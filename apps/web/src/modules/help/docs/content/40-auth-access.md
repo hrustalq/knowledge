@@ -85,9 +85,20 @@ permission. Setup is in [Single sign-on & SCIM](/settings/docs/sso-scim).
 
 ## Signup
 
-`AUTH_SIGNUP_ENABLED` controls whether `/signup` works. New accounts auto-join
-`AUTH_DEFAULT_WORKSPACE_ID` with `AUTH_DEFAULT_ROLE`, which is what makes the demo
-workspace usable immediately.
+`AUTH_SIGNUP_ENABLED` controls whether `/signup` works. If the configured
+`AUTH_DEFAULT_WORKSPACE_ID` exists, new accounts join it with `AUTH_DEFAULT_ROLE`.
+Readers who land on an empty Pages screen can choose **Create workspace** if
+the platform allows it.
+
+If you have no workspace, the welcome screen opens after any required email
+verification. You can create a workspace, choose your language and theme,
+and set up a first project. Your job role suggests a project name you can
+edit. You become the workspace admin and can choose which sections to show
+based on what you plan to use the workspace for.
+
+To join an existing workspace, ask a platform admin to add the email address
+shown on the welcome screen. Choose **Check access** once they have added you.
+This option also works when workspace creation is closed.
 
 ## In the browser
 

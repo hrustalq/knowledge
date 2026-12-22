@@ -14,6 +14,7 @@ const FLAGS: Record<string, FlagKind> = {
   mcp: 'string',
   hooks: 'string',
   skills: 'string',
+  lock: 'string',
   skill: 'string',
   kit: 'string',
   auth: 'string',
@@ -85,6 +86,7 @@ export interface Flags {
   mcp?: string;
   hooks?: string;
   skills?: string;
+  lock?: string;
   skill?: string;
   kit?: string;
   auth?: string;

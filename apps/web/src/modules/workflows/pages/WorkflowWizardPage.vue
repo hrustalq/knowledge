@@ -312,7 +312,7 @@ function leave() {
             v-if="context.aiDisabled"
             class="text-muted-foreground shrink-0 border-t px-4 py-3 text-xs leading-relaxed"
           >
-            {{ t('workflow.wizard.aiUnavailable') }}
+            {{ t('assistant.disabledForWorkspace') }}
             <button type="button" class="text-primary hover:underline" @click="send({ type: 'CHOOSE', lane: 'draw' })">
               {{ t('workflow.wizard.switchToDraw') }}
             </button>

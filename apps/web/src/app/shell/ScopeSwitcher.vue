@@ -54,8 +54,8 @@ const activeWorkspaceName = computed(
  * Offered only where the API would take it (#1142): signup open, or a platform
  * admin, and no key pinned to one workspace. The creator becomes its admin.
  */
-const canCreateWorkspace = computed(() => auth.authenticated && auth.me?.canCreateWorkspace === true)
-const showWorkspaceRow = computed(() => workspaces.items.length > 0)
+const canCreateWorkspace = computed(() => auth.me?.canCreateWorkspace === true)
+const showWorkspaceRow = computed(() => workspaces.items.length > 0 || (workspaces.loaded && canCreateWorkspace.value))
 </script>
 
 <template>

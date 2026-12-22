@@ -56,6 +56,39 @@ export function shadowByScope<T extends { name: string; projectId: string | null
   });
 }
 
+const currentFields = { id: true, builtInKey: true, versions: { orderBy: { version: 'desc' }, take: 1, select: { blueprint: true } } } as const;
+
+/** Current saved content, or the code version of an untouched built-in. */
+function currentBlueprint(row: { builtInKey: string | null; versions: { blueprint: unknown }[] }): Blueprint | undefined {
+  const saved = row.versions[0]?.blueprint as Blueprint | undefined;
+  return saved ?? (isBuiltInBlueprintKey(row.builtInKey) ? BUILT_IN_BLUEPRINTS[row.builtInKey] : undefined);
+}
+
+/** Workspace-admin inventory, including archived methodologies still linked by projects. */
+export async function methodologyScopes(prisma: PrismaService, workspaceId: string, ids: string[], locale: Locale) {
+  const scopes = new Map<string, { name: string; projects: string[] }>();
+  if (!ids.length) return scopes;
+  const [rows, projects] = await Promise.all([
+    prisma.projectBlueprint.findMany({
+      where: { workspaceId, id: { in: ids } },
+      select: currentFields,
+    }),
+    prisma.project.findMany({
+      where: { workspaceId, blueprintId: { in: ids } },
+      select: { blueprintId: true, name: true },
+      orderBy: { name: 'asc' },
+    }),
+  ]);
+  for (const row of rows) {
+    const blueprint = currentBlueprint(row);
+    if (blueprint) scopes.set(row.id, { name: blueprintText(blueprint.name, locale), projects: [] });
+  }
+  for (const project of projects) {
+    if (project.blueprintId) scopes.get(project.blueprintId)?.projects.push(project.name);
+  }
+  return scopes;
+}
+
 /**
  * Each project's methodology levels (#1126), in order; a project without a
  * methodology maps to none. One read for any number of projects: what a
@@ -70,15 +103,9 @@ export async function projectLevels(prisma: PrismaService, projectIds: readonly 
   if (!projects.length) return out;
   const rows = await prisma.projectBlueprint.findMany({
     where: { id: { in: [...new Set(projects.map((p) => p.blueprintId!))] } },
-    select: { id: true, builtInKey: true, versions: { orderBy: { version: 'desc' }, take: 1, select: { blueprint: true } } },
+    select: currentFields,
   });
-  const levels = new Map(
-    rows.map((r) => {
-      const own = r.versions[0]?.blueprint as unknown as Blueprint | undefined;
-      const builtIn = r.builtInKey && isBuiltInBlueprintKey(r.builtInKey) ? BUILT_IN_BLUEPRINTS[r.builtInKey] : undefined;
-      return [r.id, (own ?? builtIn)?.levels ?? []];
-    }),
-  );
+  const levels = new Map(rows.map((row) => [row.id, currentBlueprint(row)?.levels ?? []]));
   for (const p of projects) {
     const found = levels.get(p.blueprintId!);
     if (found?.length) out.set(p.id, found);

@@ -380,6 +380,7 @@ export type I18nTranslations = {
         };
     };
     "assistant": {
+        "newChat": string;
         "disabled": string;
         "forkTitle": string;
         "note": {
@@ -924,6 +925,7 @@ export type I18nTranslations = {
             "discussionsReadOnly": string;
             "concurrentChange": string;
             "isDraft": string;
+            "titleChanged": string;
             "pushDiffers": string;
             "needsApprovals": string;
             "nothingToMerge": string;
@@ -1155,6 +1157,7 @@ export type I18nTranslations = {
             "agentScheduleNeedsTime": string;
             "agentScheduleNeedsWeekdays": string;
             "agentScheduleBadTimezone": string;
+            "agentPagesInvalid": string;
             "agentNotPageScoped": string;
             "agentNotBuiltIn": string;
             "agentKeyInvalid": string;

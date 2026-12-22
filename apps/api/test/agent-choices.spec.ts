@@ -1,12 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_BLUEPRINTS } from '../src/blueprints/built-in/index.js';
-import { BUILT_IN_AGENT_KEYS, ownedAgentKey } from '@knowledge/contracts';
+import { BUILT_IN_AGENT_KEYS, ownedAgentKey, RUNNABLE_AGENTS } from '@knowledge/contracts';
 import { AgentRouterService, type AgentTiebreak } from '../src/agents/agent-router.service.js';
 import { AssistantService } from '../src/assistant/assistant.service.js';
 import { AiAgentsService } from '../src/ai/ai-agents.service.js';
 import { AgentRegistryService } from '../src/agents/agent-registry.service.js';
 
 describe('agent choices (#1290)', () => {
+  it('only names enabled manual runners, without resolving providers or exposing admin settings', async () => {
+    const rows = [
+      { key: 'arbiter', enabled: true, name: 'Custom arbiter', instructions: 'private' },
+      { key: 'curator', enabled: false },
+      { key: 'scribe', enabled: true },
+      { key: 'custom', enabled: true },
+    ];
+    const registry = new AgentRegistryService({ aiAgent: { findMany: async () => rows } } as never, {} as never);
+    const agents = await registry.runnable('ws');
+    expect(agents).toContainEqual({ key: 'arbiter', name: 'Custom arbiter' });
+    expect(agents.map((agent) => agent.key).sort()).toEqual([...RUNNABLE_AGENTS].filter((key) => key !== 'curator').sort());
+    for (const agent of agents) expect(Object.keys(agent).sort()).toEqual(['key', 'name']);
+  });
+
   it('keeps both scopes byte-identical without resolving providers', async () => {
     const rows = [
       { key: 'researcher', name: 'Research override', description: null, enabled: true },

@@ -266,9 +266,9 @@ POST /v1/ai/agents/archaeologist/run      editor   body { workspaceId, connector
 POST /v1/ai/agents/runs/:id/findings/:index/create-page   editor   → { documentId, title }
 ```
 
-`AgentFinding.draft` (`{ title, markdown }`) is the new field; `AgentRunSummary`
-now carries `input` so the Runs tab can say which repository a run read. Stage
-values are `snapshot`, `docs`, `candidates`, `reading`.
+`AgentFinding.draft` carries `{ title, markdown }`. Repository selection stays
+in the stored input. The [activity response](20-agents.md#run-activity) omits
+that input. Stage values are `snapshot`, `docs`, `candidates` and `reading`.
 
 ## Deliberately deferred
 

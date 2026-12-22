@@ -25,7 +25,7 @@ import {
 import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
-import { currentTrace, emitBacktest } from '@knowledge/observability';
+import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability';
 import { providerFetch } from '../ai/provider-endpoint.js';
 import { providerHeaders } from '../ai/provider-headers.js';
 
@@ -362,7 +362,9 @@ export class AssistantClient {
         ? { response_format: { type: 'json_object' as const } }
         : {}),
     });
-    return completion.choices[0]?.message?.content ?? '';
+    const choice = completion.choices[0];
+    if (ctx.operation === 'chat-title' && choice?.finish_reason !== 'stop') return '';
+    return choice?.message?.content ?? '';
   }
 
   /** `chat`, with the tokens the call was billed for — for a caller whose own response reports them (#986). */
@@ -407,6 +409,8 @@ export class AssistantClient {
       jsonFinalRound?: boolean;
       /** Stops the loop before its next round or side effect — a background run that was cancelled (#1247). */
       signal?: AbortSignal;
+      onRoundStart?: (offered: ChatCompletionFunctionTool[]) => Promise<string>;
+      onRefused?: (name: string, args: string) => Promise<void>;
       /** After each model round, with what it cost — a background run's step log (#1247). */
       onRound?: (round: { tokens: AiUsageTokens; durationMs: number }) => Promise<void>;
     },
@@ -424,16 +428,21 @@ export class AssistantClient {
       cachedPromptTokens: 0,
     };
     const { content, trace, cancelled } = await this.toolLoop(
-      ctx,
+      ctx.config.maxToolCalls,
       messages,
       tools,
       execute,
       {
         jsonFinalRound: opts?.jsonFinalRound,
         signal: opts?.signal,
+        onRefused: opts?.onRefused,
         complete: async (params) => {
+          const callId = await opts?.onRoundStart?.(params.tools ?? []);
+          const trace = currentTrace();
           const started = Date.now();
-          const completion = await this.create(ctx, params);
+          const completion = callId && trace
+            ? await withTrace({ ...trace, callId }, () => this.create(ctx, params))
+            : await this.create(ctx, params);
           const message = completion.choices[0]?.message;
           // No choices at all is an upstream failure, not an empty answer.
           if (!message)
@@ -518,7 +527,7 @@ export class AssistantClient {
     cancelled: boolean;
   }> {
     const reasoning = on.summary ? new ReasoningStream(on.summary) : undefined;
-    return this.toolLoop(ctx, messages, tools, execute, {
+    return this.toolLoop(ctx.config.maxToolCalls, messages, tools, execute, {
       ...on,
       signal,
       complete: (params) =>
@@ -531,8 +540,8 @@ export class AssistantClient {
    * `complete` runs one round, buffered or streamed; the hooks and `signal`
    * are the stream's.
    */
-  private async toolLoop(
-    ctx: AiCallContext,
+  async toolLoop(
+    maxToolCalls: number,
     messages: ChatCompletionMessageParam[],
     tools: ChatCompletionFunctionTool[],
     execute: ToolExecutor,
@@ -550,6 +559,7 @@ export class AssistantClient {
       }>;
       jsonFinalRound?: boolean;
       signal?: AbortSignal;
+      onRefused?: (name: string, args: string) => Promise<void>;
       toolStart?: (tool: string, args: string) => Promise<void> | void;
       toolEnd?: (tool: string, ok: boolean) => Promise<void> | void;
       roundEnd?: (text: string) => void;
@@ -564,7 +574,7 @@ export class AssistantClient {
     const convo: ChatCompletionMessageParam[] = [...messages];
 
     const free = tools.filter((t) => FREE_TOOLS.has(t.function.name));
-    const maxRounds = roundsFor(ctx.config.maxToolCalls);
+    const maxRounds = roundsFor(maxToolCalls);
     // Prose from the round that asked the user something (#1186): kept as part of
     // the answer, ahead of whatever the closing round says about the form.
     let asked = '';
@@ -585,7 +595,7 @@ export class AssistantClient {
           cancelled: false,
         };
 
-      const budgetLeft = this.budgetLeft(ctx, trace);
+      const budgetLeft = maxToolCalls - trace.filter((c) => !FREE_TOOLS.has(c.tool)).length;
       // Spending the budget is no longer the only way to reach the end: the
       // final round offers no tools at all, so a model that would otherwise keep
       // calling has to answer with what it has.
@@ -718,6 +728,7 @@ export class AssistantClient {
       // on which fetch happened to return first.
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
+        if (!allowed) await loop.onRefused?.(call.name, call.arguments);
         if (!isOffered) {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
@@ -892,15 +903,18 @@ export class AssistantClient {
     ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
-    // A skill review spends one rate-limited call. An upstream error may echo private evidence.
-    const review = ctx.operation === 'skill-review';
+    // Neither background call may retry or log an upstream echo of private input.
+    const title = ctx.operation === 'chat-title';
+    const singleAttempt = title || ctx.operation === 'skill-review';
+    const options = singleAttempt ? { maxRetries: 0 } : undefined;
+    if (title) params.max_tokens = 48;
     try {
       const completion = await client.chat.completions.create({
         model: ctx.config.model,
         temperature: ctx.config.temperature,
         ...params,
         messages,
-      }, review ? { maxRetries: 0 } : undefined);
+      }, title ? { ...options, timeout: Math.min(ctx.config.timeoutMs, 5000) } : options);
       this.bill(
         ctx,
         completion.usage
@@ -920,7 +934,8 @@ export class AssistantClient {
       );
       return completion;
     } catch (err) {
-      const failure = review ? new Error('Skill review unavailable') : err;
+      const message = title ? 'Chat title unavailable' : 'Skill review unavailable';
+      const failure = singleAttempt ? new Error(message) : err;
       this.bill(ctx, estimateFor(messages, '', params.tools), startedAt, {
         ok: false,
         error: errorText(failure),
@@ -974,14 +989,6 @@ export class AssistantClient {
         limit,
         model: config.model,
       }),
-    );
-  }
-
-  /** Billable calls only — asking the user something is free, see FREE_TOOLS. */
-  private budgetLeft(ctx: AiCallContext, trace: AssistantToolCall[]): number {
-    return (
-      ctx.config.maxToolCalls -
-      trace.filter((c) => !FREE_TOOLS.has(c.tool)).length
     );
   }
 

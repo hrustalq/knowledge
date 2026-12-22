@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ApiOperationInfo } from '@knowledge/contracts'
-import { SCHEMA_DEPTH, deref, expandRecursive, groupByTag, operationView, resolvePointer, schemaTree, serversOf, typeLabel } from './api-spec'
+import { operationEntityKey, type ApiOperationInfo } from '@knowledge/contracts'
+import { SCHEMA_DEPTH, deref, expandRecursive, groupByTag, openApiSelection, operationRowKey, operationView, resolvePointer, schemaTree, serversOf, typeLabel } from './api-spec'
 
 const doc = {
   openapi: '3.1.1',
@@ -15,6 +15,7 @@ const doc = {
         parameters: [{ $ref: '#/components/parameters/Expand' }],
         responses: {
           '200': { description: 'ok', content: { 'application/json': { schema: { $ref: '#/components/schemas/User' } } } },
+          'x-note': 'Not a status',
           '404': { $ref: '#/components/responses/NotFound' },
         },
       },
@@ -54,6 +55,44 @@ const op = (o: Partial<ApiOperationInfo>): ApiOperationInfo => ({
   ...o,
 })
 
+describe('OpenAPI selection', () => {
+  const spec = { kind: 'openapi', documentId: 'd', revisionId: 'r' } as const
+  const path = '/orders/{id}'
+  const row = (method: string) => op({ method, path, entityKey: operationEntityKey('orders', method, path) })
+  const get = row('GET')
+  const patch = row('PATCH')
+  const list = { ...spec, revisionStatus: 'indexed', operations: [get, patch] }
+  const key = operationRowKey(patch)
+
+  it('starts on the first row and resolves either link form without confusing methods on one path', () => {
+    expect(openApiSelection(spec, list, null)).toEqual({ operation: get, missingKey: null })
+    for (const wanted of [patch.entityKey, key]) {
+      expect(openApiSelection(spec, list, wanted)).toEqual({ operation: patch, missingKey: null })
+    }
+  })
+
+  it('retains the key but uses the new revision’s row, falling back only after indexing', () => {
+    const next = { ...spec, revisionId: 'next' }
+    const updated = { ...patch, revisionId: 'next', summary: 'Updated' }
+    const nextList = { ...list, revisionId: 'next', operations: [updated] }
+    expect(openApiSelection(next, nextList, key).operation).toBe(updated)
+    expect(openApiSelection(next, nextList, get.entityKey)).toEqual({ operation: updated, missingKey: get.entityKey })
+    expect(openApiSelection(next, { ...nextList, operations: [] }, key)).toEqual({ operation: null, missingKey: key })
+    expect(openApiSelection(next, { ...nextList, operations: [] }, null)).toEqual({ operation: null, missingKey: null })
+  })
+
+  it('never selects stale rows or reports a missing operation during loading, indexing or a failed read', () => {
+    for (const pending of [
+      undefined, { ...list, documentId: 'other' }, { ...list, revisionId: 'old' },
+      { ...list, revisionStatus: 'indexing' }, { ...list, revisionStatus: 'failed' },
+    ]) {
+      expect(openApiSelection(spec, pending, key)).toEqual({ operation: null, missingKey: null })
+    }
+    expect(openApiSelection(undefined, list, key).operation).toBeNull()
+    expect(openApiSelection({ ...spec, kind: 'asyncapi' }, list, key)).toEqual({ operation: null, missingKey: null })
+  })
+})
+
 describe('api-spec reading', () => {
   it('resolves pointers and refs, and stops at a cycle', () => {
     expect(resolvePointer(doc, '/paths/~1users~1{id}/get/summary')).toBe('Get a user')
@@ -69,7 +108,43 @@ describe('api-spec reading', () => {
       ['200', 'ok'],
       ['404', 'No such user'],
     ])
-    expect(v.security).toEqual(['bearer'])
+    expect(v.security).toEqual([['bearer']])
+  })
+
+  it('keeps alternatives, scopes and anonymous access distinct from absent security', () => {
+    const read = (get: object) => operationView({ get }, op({ pointer: '/get' }))!
+    expect(read({}).security).toBeNull()
+    expect(read({ security: [] }).security).toEqual([])
+    expect(read({ security: [{ oauth: ['read'], key: [] }, {}] }).security).toEqual([['oauth (read)', 'key'], []])
+  })
+
+  it('overrides only matching locations, distinguishes examples from defaults and protects API key fields', () => {
+    const view = operationView({
+      components: { securitySchemes: { key: { type: 'apiKey', in: 'header', name: 'X-Key' } } },
+      parameters: [{ name: 'x-key', in: 'query', example: 'old' }, { name: 'x-key', in: 'header', example: 'demo' }],
+      get: { parameters: [
+        { name: 'x-key', in: 'query', schema: { examples: [false] } },
+        { name: 'limit', in: 'query', schema: { default: 5, enum: [5, 10] } },
+      ] },
+    }, op({ pointer: '/get' }))!
+    expect(view.parameters).toMatchObject([
+      { in: 'header', example: 'demo', credential: true },
+      { in: 'query', example: 'false', credential: false },
+      { name: 'limit', example: null },
+    ])
+  })
+
+  it('stops at recursive array items and skips cyclic or external example references', () => {
+    const ref = { $ref: '#/loop' }
+    const spec = {
+      loop: { type: 'array', items: ref }, cycle: { $ref: '#/cycle' },
+      get: { requestBody: { content: { 'application/json': { examples: {
+        first: { $ref: '#/cycle' }, external: { externalValue: 'https://example.test' }, last: { value: null },
+      } } } } },
+    }
+    const tree = schemaTree(spec, { properties: { loop: { type: 'array', items: ref } } })
+    expect(tree[0].children).toEqual([])
+    expect(operationView(spec, op({ pointer: '/get' }))?.requestBody?.contents[0].examples).toEqual([{ name: 'last', value: null }])
   })
 
   it('builds a schema tree that marks recursion instead of following it', () => {

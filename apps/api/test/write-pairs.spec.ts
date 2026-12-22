@@ -152,6 +152,40 @@ describe('#658 write pairs commit together', () => {
     expect(activity.fired).toEqual([]);
   });
 
+  it.each(['Old', 'Changed meanwhile'])('merges a reviewed title atomically against the current title (%s)', async (title) => {
+    const row = { id: 'd1', workspaceId: WS, projectId: 'p', defaultBranch: 'main', title, archivedAt: null };
+    const update = vi.fn(async () => ({ ...row, title: 'New' }));
+    const { prisma, committed } = fakePrisma({ 'document.findUnique': row, 'document.update': update });
+    const activity = recorder(prisma);
+    const graph = { upsertDocumentVertex: vi.fn() };
+    const commits = { lock: vi.fn(), uniqueSlug: async () => 'new', recordState: vi.fn() };
+    const documents = stub(Object.create(DocumentsService.prototype) as DocumentsService, {
+      prisma, activity, graph, commits, applyPlaces: async () => [], finalizeRevision: async () => ({ revisionId: 'r1', deduplicated: true }),
+    });
+    const mr = { id: 'mr', documentId: 'd1', targetBranch: { name: 'main' }, sourceBranch: { name: 'fix' },
+      proposedTitles: { d1: { from: 'Old', to: 'New' } } };
+    const pages = [{ documentId: 'd1', source: { headRevisionId: 'r2' }, target: { name: 'main', id: 't', headRevisionId: 'r1' } }];
+    const service = stub(Object.create(MergeRequestsService.prototype) as MergeRequestsService, {
+      prisma, documents, commits, getMrOrThrow: async () => mr, gates: async () => ({ pages, places: [], projectId: 'p' }),
+      mergedBodies: async () => new Map(), breakingGate: vi.fn(), stage: async () => 'draft',
+      lockHeads: async () => new Map([['t', 'r1']]), dropDrafts: vi.fn(), afterMerge: vi.fn(),
+      flipMerged: () => (prisma as Prisma.TransactionClient).mergeRequest.updateMany({ data: { status: 'merged' } }),
+    });
+    if (title !== 'Old') {
+      await expect(service.merge('mr')).rejects.toMatchObject({ status: 409 });
+      expect(committed).toEqual([]);
+      expect(activity.fired).toEqual([]);
+      expect(graph.upsertDocumentVertex).not.toHaveBeenCalled();
+      return;
+    }
+    await service.merge('mr');
+    expect(update).toHaveBeenCalledWith({ where: { id: 'd1' }, data: { title: 'New', slug: 'new' } });
+    expect(committed).toEqual(['document.update', 'documentRevision.updateMany', 'mergeRequest.updateMany']);
+    expect(commits.recordState).toHaveBeenCalledWith('p', ['d1'], expect.anything());
+    expect(activity.fired).toMatchObject([{ action: 'document.updated', patch: { title: 'New' } }]);
+    expect(graph.upsertDocumentVertex).toHaveBeenCalledWith(WS, 'd1', 'New');
+  });
+
   it('PATCH /v1/documents/:id: a rejected patch leaves the owner alone', async () => {
     const { prisma, committed } = fakePrisma({ 'document.update': { id: 'd1' } });
     const activity = recorder(prisma);

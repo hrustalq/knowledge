@@ -52,6 +52,21 @@ The recursion this obviously invites is closed off by the code table —
 `notification.created` maps to no category, so a notification cannot fan out
 into another one.
 
+### Agent run outcomes (#1864)
+
+Success and failure still reach the person who started the run under the
+**Jobs** preference. Cancellation stays a live event. If an existing row
+points to a cancelled run, the inbox shows its current status.
+
+The notification stores the run ID. On each inbox read,
+[`notificationRuns`](../../apps/api/src/notifications/notification-runs.ts)
+checks run privacy and resolves current subjects in batches. The bell and
+inbox show the agent and subject, or the localized start time for an
+unscoped run. Creation time covers a run that never started. Only the
+outcome, finding count and presence of warnings accompany that title.
+The live frame carries no summary. Missing or inaccessible runs keep their
+unread state and lose their details and navigation target.
+
 ### Coalescing
 
 An unread row with the same `(userId, type, coalesceKey)` is updated —

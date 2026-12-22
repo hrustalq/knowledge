@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue'
 import { DEFAULT_LOCALE, DOCUMENT_SORTS, SORT_ORDERS, isLocale, type DocumentSort, type Locale, type SortOrder } from '@knowledge/contracts'
 import { formatRelative } from '../utils/format'
 
@@ -94,7 +95,7 @@ export function requestTraceId(): string {
   }
 }
 
-let clientWorkspaceId: string | null = null
+const clientWorkspaceId = shallowRef<string | null>(null)
 let clientProjectId: string | null = null
 let clientPane: string | null = null
 let clientRail: string | null = null
@@ -115,7 +116,7 @@ if (!import.meta.env.SSR) {
     // on the page (#278). Storage alone misses the Accept-Language fallback.
     const rendered = document.documentElement.lang
     if (isLocale(rendered)) clientLocale = rendered
-    clientWorkspaceId = localStorage.getItem(WS_KEY)
+    clientWorkspaceId.value = localStorage.getItem(WS_KEY)
     clientProjectId = localStorage.getItem(PROJECT_KEY)
     clientPane = localStorage.getItem(PANE_KEY)
     clientRail = localStorage.getItem(RAIL_KEY)
@@ -154,12 +155,12 @@ export function getToken(): string | null {
 
 /** Active workspace for all API calls; falls back to the demo workspace. */
 export function getWorkspaceId(): string {
-  return (import.meta.env.SSR ? ssrContext()?.workspaceId : clientWorkspaceId) ?? DEMO_WORKSPACE_ID
+  return (import.meta.env.SSR ? ssrContext()?.workspaceId : clientWorkspaceId.value) ?? DEMO_WORKSPACE_ID
 }
 
 export function setActiveWorkspace(workspaceId: string | null): void {
   if (import.meta.env.SSR) return
-  clientWorkspaceId = workspaceId
+  clientWorkspaceId.value = workspaceId
   // Projects belong to a workspace, so the remembered one no longer applies —
   // and with no project to be inside, the rail belongs back at its top level.
   setActiveProject(null)

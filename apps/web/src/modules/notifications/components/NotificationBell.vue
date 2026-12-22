@@ -51,6 +51,10 @@ const events = useEventsStore()
 watch(
   () => events.lastEvent,
   (event) => {
+    if (event?.type === 'acl.changed' || event?.type === 'permissions.changed') {
+      if (store.entries.some(entry => entry.agentRun)) void store.refresh()
+      return
+    }
     if (event?.type !== 'notification.created') return
     void store.refreshCount()
     if (event.reason === 'mention') {

@@ -3,6 +3,7 @@ import { AgentIcon } from '@/entities/person'
 // Agents (docs/features/20): the named actors behind every AI call site. The
 // built-in roster always exists, so this panel never has an empty state — what
 // it has instead is the distinction between a shipped default and an override.
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -23,6 +24,7 @@ import {
   type ListConnectorsResponse,
 } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
+import { useStartAgentRun } from '@/shared/api/agent-runs'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { formatCalendarPart, formatDateTime, formatList } from '@/shared/utils/format'
@@ -58,6 +60,7 @@ import { modelOffKey } from '@/modules/assistant/model/provider-rows'
 import AgentRecipesDialog from './AgentRecipesDialog.vue'
 
 const { t } = useI18n()
+const router = useRouter()
 
 defineProps<{ canManage: boolean }>()
 
@@ -68,14 +71,12 @@ const agents = computed(() => (query.data.value as ListAiAgentsResponse | undefi
 const modelsQuery = useQuery(apiQueryOptions('/v1/ai/models', { query: { workspaceId } }))
 const models = computed<AiModelSummary[]>(() => (modelsQuery.data.value as ListAiModelsResponse | undefined)?.models ?? [])
 
-const invalidates = () => [['/v1/ai/agents'], ['/v1/ai/agents/choices']]
+const invalidates = () => [['/v1/ai/agents'], ['/v1/ai/agents/choices'], ['/v1/ai/agents/runnable']]
 const createAgent = useApiMutation('post', '/v1/ai/agents', { invalidates })
 const updateAgent = useApiMutation('patch', '/v1/ai/agents/{key}', { invalidates })
 const resetAgent = useApiMutation('delete', '/v1/ai/agents/{key}/override', { invalidates })
 const deleteAgent = useApiMutation('delete', '/v1/ai/agents/{key}', { invalidates })
-const runAgent = useApiMutation('post', '/v1/ai/agents/{key}/run', {
-  invalidates: () => [['/v1/ai/agents'], ['/v1/ai/agents/runs']],
-})
+const runAgent = useStartAgentRun()
 
 /**
  * The repositories a connector-scoped agent can read (docs/features/31). The
@@ -329,11 +330,13 @@ async function runNow(agent: AiAgentSummary) {
 
 async function start(agent: AiAgentSummary, connectorId?: string) {
   try {
-    await runAgent.mutateAsync({
+    const run = await runAgent.mutateAsync({
       path: { key: agent.key },
       body: { workspaceId, ...(connectorId ? { connectorId } : {}) },
     })
-    toast.success(t('ai.agents.runStarted', { name: agent.name }))
+    toast.success(t('ai.agents.runStarted', { name: agent.name }), {
+      action: { label: t('ai.runs.openRun'), onClick: () => router.push(`/agents/runs/${run.id}`) },
+    })
     runOpen.value = false
   } catch (e) {
     // The server owns the refusals a client cannot check for itself — a run

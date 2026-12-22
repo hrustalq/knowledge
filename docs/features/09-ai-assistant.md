@@ -29,6 +29,25 @@ switch, `none` by default, zero new hard dependencies:
   existing answers for private material before sharing. Only the owner can
   change access, rename, archive, fork, rewind, delete or pin a model.
   **Copy link** uses `/assistant?thread=<id>` and grants no access itself.
+- **Chat names** (#1871). The opening line supplies a short fallback. The
+  server masks recognizable credentials and contact details before clipping
+  it. If nothing usable remains, the chat shows **New chat** in the request
+  language. After a substantive question gets a nonempty reply, a new chat
+  can receive one suggested name. Greetings, stopped turns, errors and
+  tool-only output leave that opportunity open. Explicit names, forks and
+  chats from before this change never enter generation.
+  - The workspace chat provider receives up to 240 characters of the
+    redacted request as untrusted text. The answer can quote private sources,
+    so it stays out of the prompt along with attachments and tool data.
+    The tool-free call is billed as `chat-title`, with a 48-token output cap
+    and a timeout of at most five seconds. The reply never waits for it.
+  - The database claims the attempt before the call. A refusal, timeout or
+    invalid suggestion leaves the fallback in place without retrying. The
+    owner can rename during a reply or clear the field to restore the opening
+    name. Both advance `titleVersion`, even if the text stays the same.
+    A late suggestion needs the same version, origin and fallback to apply.
+    Other tabs refetch on `assistant.thread.changed`, which carries no title
+    or message text.
 - **Access and authorship.** `PUT /v1/assistant/threads/:id/shares/:userId`
   accepts `{ "mode": "read-only" }`, `{ "mode": "cowork" }` or
   `{ "mode": null }` to revoke. The owner's summary includes `shares` and
@@ -110,17 +129,32 @@ option off.
 ## Proposing changes in Assistant Chat
 
 In Agent mode, an editor can ask for one merge request covering related edits
-to existing pages. The author calls `propose_update` with a `title`, an optional
-`description` and a `pages` array of 1–20 `{ documentId, markdown }` entries.
-Each entry supplies the full replacement body. A single page can still use
-top-level `documentId` and `markdown` instead of `pages`.
+to existing pages. In `propose_update`, `title` names the merge request and
+`description` explains it. Each of the 1–20 entries in `pages` takes a
+`documentId` and one or both of the following fields.
 
-The tool checks edit access on every page. All pages must be distinct and share
-a project and default branch. Each body keeps its own frontmatter. The branches,
-revisions and one merge request commit together. If a body in a multi-page
-proposal is unchanged, the tool identifies that page and asks the agent to
-retry with only the changed pages. Separate calls open separate requests,
-and the live pages stay unchanged until merge.
+- `documentTitle` proposes a new name in the page tree, search and breadcrumbs.
+  Omit `markdown` to preserve the entire source, including YAML comments.
+- `markdown` supplies the full replacement body. A bare body keeps the page's
+  frontmatter. Omit `documentTitle` to keep the current name.
+
+A single page can use these fields at the top level. The tool checks edit
+access on every page. All pages must be distinct and share a project and
+default branch. If a batch includes an unchanged page, the tool identifies it
+so the agent can retry with only the changed pages.
+
+The **Changes** tab shows the old and proposed title for each visible page.
+A rename has its own source revision even when the body is identical.
+The live title and body change together on merge. If someone renames a page
+in the meantime, the merge stops. Check the current name and propose the
+change again. Merge requests with title changes must be merged through the
+app or API because a Git commit only records the file path.
+
+**Page headings** follow the same convention for assistant-created pages,
+including rendered templates, and proposed Markdown bodies. The page title
+is H1. The assistant removes matching opening headings and starts sections
+at H2, keeping sibling sections together and nesting one level at a time.
+Code blocks and quoted examples keep their original text.
 
 ## Reviewing a merge request
 
@@ -270,11 +304,18 @@ is [61 — question flows](61-question-flows.md), shared with MCP.
 ## Context window use and the over-limit refusal (#1790)
 
 The composer shows a context ring beside the model picker. Wider panes also
-show the latest model call's token count. The composer and popover show exact counts
-below 1,000 and round larger counts up to whole thousands.
-Open the context control by hover, click, tap or keyboard to see the model,
-the remaining window and sources ranked by token count. The ring turns amber
-at 80% and red at 100%. An unknown window still shows usage and the breakdown.
+show the latest model call's token count. The composer and source rows round
+counts of 1,000 or more up to whole thousands. Open the ring by hover, click,
+tap or keyboard for the exact counts of tokens used, tokens left and the model
+limit. The ring turns amber at 80% and red at 100%. An unknown window still
+shows usage and the breakdown.
+
+**Current call · estimated** tracks the live prompt and output. **Last completed
+call** keeps the estimate label when the provider omitted usage. Each call
+builds its own prompt. The count can fall on a follow-up because the previous
+turn's raw tool results stay out of that prompt. Returning to an idle chat under
+the same pin keeps the saved count. Stop immediately restores it while the
+client waits for the server to reconcile any partial reply. (#1873)
 
 `ContextMeter` measures each round separately after prompt assembly. It counts
 chat, documents (including the draft and knowledge reads), attachments, web
@@ -287,11 +328,23 @@ same text, so adding their billing rows would overstate the context size.
 
 The stream sends a `context` frame at the start of each model call and updates
 the estimate during generation. The final `done` frame and the assistant reply's
-nullable `context_usage` JSON use the same measurement. It stores counts and
-model metadata only. Reload and rewind use the newest surviving measurement.
+nullable `context_usage` JSON use the same measurement. New measurements
+include an opaque random `meterId` per turn and a one-based `callSequence`.
+Both travel with the counts and model metadata under existing thread access.
+Reload and rewind use the newest surviving measurement.
 Changing the thread's model compares that usage with the new window and names
 the original model. Older replies fall back to the last successful chat usage
 row through the surviving reply's timestamp, without a resource breakdown.
+
+For a chat they can already open, platform admins and the dev principal can
+inspect the ring button's `data-context-diagnostic` in browser developer tools.
+It shows the current source (`live-estimate`, `final-frame`, `cached-view` or
+`thread-response`), meter key and call number when available, model, original
+model if different, estimate flag, used tokens and limit. Compare the same
+key and call before sending again. The browser keeps only the current reading,
+without a log or an upload. It excludes timestamps, account, thread and message
+IDs, prompts, tool arguments and page content. See the
+[diagnostic access rules](../architecture/16-assistant-diagnostics.md).
 
 The next call can have different history, grounding and tools. The pre-call
 guard in `AssistantClient.create` and `createStream` counts message text,

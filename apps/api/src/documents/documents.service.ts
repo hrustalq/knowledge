@@ -2,6 +2,7 @@ import type { WriteAuthority } from './write-authority.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import * as Y from 'yjs';
+import { pageHeadings } from '../common/page-headings.js';
 import { readPageSource } from '../common/frontmatter.js';
 import type {
   BranchInfo,
@@ -62,6 +63,7 @@ import type {
 import { Prisma, type Document, type DocumentBranch, type DocumentRevision } from '@prisma/client';
 import {
   DRAFT_BRANCH_PREFIX,
+  WORKSPACE_GRAPH_MAX_EDGES,
   entityLayerFor,
   isInactive,
   verificationStateFor,
@@ -93,16 +95,6 @@ import { LISTED_PAGE } from '../common/listed-page.js';
 import { ReadCache, READ_CACHE_FAMILIES } from '../cache/read-cache.service.js';
 import { ProjectCommitsService } from '../git/project-commits.service.js';
 import { AUTHOR_ID_STUB } from '../activity/actor.js';
-
-/** Fallback author when no principal is supplied (AUTH_MODE=none, MCP stdio). */
-
-/**
- * Edge cap for the workspace-wide graph. Chosen for legibility, not for speed:
- * a canvas past a few thousand links is a grey haze whatever the frame rate.
- * The response says when it bit so the UI can tell the reader to narrow scope
- * rather than quietly showing them a partial graph.
- */
-const WORKSPACE_GRAPH_MAX_EDGES = 4000;
 
 /**
  * The placeholder `documents.path` carries when an older image wrote the row.
@@ -153,7 +145,7 @@ export class DocumentsService {
     private readonly commits: ProjectCommitsService,
   ) {}
 
-  async createDocument(input: CreateDocumentDto, authorId?: string): Promise<CreateDocumentResponse>;
+  async createDocument(input: CreateDocumentDto, authorId?: string, opts?: { normalizeTemplateHeadings?: boolean }): Promise<CreateDocumentResponse>;
   /**
    * `headless`: the page's first content lands on a branch (a push, a capture,
    * a proposed page), so it gets no first draft on its default branch: nothing
@@ -163,7 +155,7 @@ export class DocumentsService {
   async createDocument(
     input: CreateDocumentDto,
     authorId: string = AUTHOR_ID_STUB,
-    opts: { headless?: true } = {},
+    opts: { headless?: true; normalizeTemplateHeadings?: boolean } = {},
   ): Promise<CreateDocumentResponse | Pick<CreateDocumentResponse, 'documentId'>> {
     // Workspace > Project > Document: a project id from another tenant must
     // never silently re-parent the page.
@@ -187,6 +179,9 @@ export class DocumentsService {
       }
     }
     const { dto, template } = await this.applyTemplate(input, authorId);
+    if (opts.normalizeTemplateHeadings && template && !input.content && dto.content) {
+      dto.content.text = pageHeadings(dto.content.text, dto.title, input.title);
+    }
     const contentType = isStructuredKind(kind)
       ? structuredContentType(kind, dto.content?.format === 'json' ? 'json' : 'yaml')
       : dto.content
@@ -465,17 +460,17 @@ export class DocumentsService {
    */
   async writeRevision(
     documentId: string,
-    input: { text: string; branch?: string; message?: string; contentType?: string; expectedHeadRevisionId?: string },
+    input: { text: string; branch?: string; message?: string; contentType?: string; expectedHeadRevisionId?: string; dedupe?: boolean },
     by: WriteAuthority,
     authorId: string = AUTHOR_ID_STUB,
     writer?: { connectorId: string },
   ): Promise<FinalizeRevisionResponse> {
-    const { text, expectedHeadRevisionId, ...dto } = input;
+    const { text, expectedHeadRevisionId, dedupe, ...dto } = input;
     return this.prisma.withTransaction(
       async () => {
         const draft = await this.openDraft(documentId, dto, by, expectedHeadRevisionId, authorId, writer);
         await this.storage.putObjectText(draft.s3Key, text, draft.contentType);
-        return this.finalizeRevision(documentId, draft.id);
+        return this.finalizeRevision(documentId, draft.id, { dedupe });
       },
       { timeout: 30_000, maxWait: 10_000 },
     );
@@ -577,7 +572,7 @@ export class DocumentsService {
    * writes one commit for all of its pages, attributed to the person merging.
    * `dedupe: false` keeps a body equal to the branch head: "Update branch"
    * resolving a conflict in the branch's favour is still the merge node that
-   * moves the merge base.
+   * moves the merge base. A title-only proposal likewise needs a source revision.
    */
   async finalizeRevision(
     documentId: string,
@@ -1382,6 +1377,13 @@ export class DocumentsService {
     return revision.id;
   }
 
+  /** A metadata-only proposal copies the exact source, including YAML comments and whitespace. */
+  async getSource(documentId: string) {
+    const { revision } = await this.contentRevision(documentId);
+    const markdown = await this.storage.getObjectText(revision.s3Key, revision.s3VersionId);
+    return { markdown, contentType: revision.contentType, expectedHeadRevisionId: revision.id };
+  }
+
   async getContent(documentId: string, revisionId?: string): Promise<DocumentContentResponse> {
     return this.readContent(await this.contentRevision(documentId, revisionId));
   }
@@ -1613,22 +1615,9 @@ export class DocumentsService {
         const message = reparented ? `Move ${slug}` : `Rename ${row.slug ?? row.title} to ${slug}`;
         await this.commits.recordState(document.projectId, [documentId], { actorId, message });
       }
-      // The BM25 rows carry the title (#528): the stale sweeper re-mirrors
-      // them from the graph's chunks, with nothing re-embedded.
-      if (renamed) {
-        await this.prisma.documentRevision.updateMany({
-          where: { documentId, status: 'indexed' },
-          data: { fulltextStaleAt: new Date() },
-        });
-      }
+      if (renamed) await this.refreshTitle(updatedRow);
       return updatedRow;
     });
-    if (renamed) {
-      // Keep the graph vertex label in sync (PG stays authoritative).
-      await this.graph.upsertDocumentVertex(document.workspaceId, documentId, updated.title).catch(() => {
-        /* vertex may not exist yet — created on first index */
-      });
-    }
     await this.activity.record({
       workspaceId: document.workspaceId,
       actor: actorId,
@@ -1644,6 +1633,32 @@ export class DocumentsService {
     return this.toSummary(updated);
   }
 
+  /** Under the merge's project lock. The caller records the new slug in the merge commit. */
+  async applyReviewedTitle(
+    projectId: string, branch: string, documentId: string, change: { from: string; to: string }, actorId: string,
+  ): Promise<void> {
+    const row = await this.getDocumentOrThrow(documentId);
+    this.assertNotArchived(row);
+    if (row.projectId !== projectId || row.defaultBranch !== branch || row.title !== change.from) {
+      throw new ConflictException(t('error.mergeRequest.titleChanged', { documentId }));
+    }
+    const slug = await this.commits.uniqueSlug(projectId, row.parentId, documentId, change.to, row.slug);
+    const updated = await this.prisma.document.update({ where: { id: documentId }, data: { title: change.to, slug } });
+    await this.refreshTitle(updated);
+    await this.activity.record({
+      workspaceId: row.workspaceId, actor: actorId, action: 'document.updated', documentId,
+      metadata: { title: change.to, changes: ['title'] }, patch: { title: change.to },
+    });
+  }
+
+  /** Re-mirror BM25 rows without re-embedding. Publish the graph label only after commit. */
+  private async refreshTitle(page: { workspaceId: string; id: string; title: string }): Promise<void> {
+    await this.prisma.documentRevision.updateMany({
+      where: { documentId: page.id, status: 'indexed' },
+      data: { fulltextStaleAt: new Date() },
+    });
+    this.prisma.onCommit(() => this.graph.upsertDocumentVertex(page.workspaceId, page.id, page.title));
+  }
 
   /**
    * Take the project's commit lock (plus `also`), then read the page again
@@ -2235,7 +2250,7 @@ export class DocumentsService {
     // `inScope`) and with them every entity only they mention (#76). A capture
     // still behind its merge request is not a node until it merges (#642).
     const docs = await this.prisma.document.findMany({
-      where: { workspaceId, ...(projectId ? { projectId } : {}), ...LISTED_PAGE, AND: [visibilityWhere(scope)] },
+      where: { workspaceId, archivedAt: null, ...(projectId ? { projectId } : {}), ...LISTED_PAGE, AND: [visibilityWhere(scope)] },
       include: { branches: true },
       orderBy: { title: 'asc' },
     });
@@ -2258,8 +2273,23 @@ export class DocumentsService {
     // being readable long before it stops being fast, so the cap is a
     // legibility decision reported to the client rather than a silent slice.
     const kept = g.edges.filter((e) => inScope.has(e.documentId));
-    const truncated = kept.length > WORKSPACE_GRAPH_MAX_EDGES;
-    const edges: DocumentGraphEdge[] = kept.slice(0, WORKSPACE_GRAPH_MAX_EDGES).map((e) => ({
+    // Only the current head has a link index. Collapse anchors before the
+    // limit, so a table of contents cannot crowd other page pairs out.
+    const ids = [...inScope];
+    const links = at || !headIds.length ? [] : await this.prisma.$queryRaw<WorkspaceGraphResponse['pageLinks']>`
+      SELECT DISTINCT l.source_document_id AS "from", l.target_document_id AS "to"
+      FROM page_links l
+      JOIN documents d ON d.id = l.source_document_id
+      JOIN document_branches b ON b.document_id = d.id AND b.name = d.default_branch
+        AND b.head_revision_id = l.source_revision_id
+      WHERE l.workspace_id = ${workspaceId}::uuid
+        AND l.source_document_id = ANY(${ids}::uuid[])
+        AND l.target_document_id = ANY(${ids}::uuid[])
+        AND l.source_document_id <> l.target_document_id
+      ORDER BY 1, 2 LIMIT ${WORKSPACE_GRAPH_MAX_EDGES + 1}`;
+    const pageLinks = links.slice(0, WORKSPACE_GRAPH_MAX_EDGES);
+    const truncated = links.length + kept.length > WORKSPACE_GRAPH_MAX_EDGES;
+    const edges: DocumentGraphEdge[] = kept.slice(0, WORKSPACE_GRAPH_MAX_EDGES - pageLinks.length).map((e) => ({
       from: e.documentId,
       to: e.targetKey,
       type: e.type,
@@ -2269,7 +2299,7 @@ export class DocumentsService {
 
     const degree = new Map<string, number>();
     const bump = (id: string) => degree.set(id, (degree.get(id) ?? 0) + 1);
-    for (const e of edges) {
+    for (const e of [...pageLinks, ...edges]) {
       bump(e.from);
       bump(e.to);
     }
@@ -2296,7 +2326,7 @@ export class DocumentsService {
       });
     }
 
-    return { workspaceId, projectId: projectId ?? null, nodes, edges, truncated };
+    return { workspaceId, projectId: projectId ?? null, nodes, edges, pageLinks, truncated };
   }
 
   /**

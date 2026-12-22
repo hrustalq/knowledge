@@ -84,10 +84,9 @@ or a crash lost them. Now:
   hidden. A browser that refuses the write (quota, blocked storage) is reported
   in the header rather than claimed safe. Signing out removes every
   `kn:unstaged:v1:` key from the browser (`shared/utils/signed-in-storage.ts`,
-  #1101): the copies are not keyed by person. The same list holds the other
-  per-person values: the connector, project and workflow wizards' drafts, and
-  try-it's per-spec values in `sessionStorage` (`kn_try:`, third-party tokens
-  and passwords included), which are dropped from memory too (#1142).
+  #1101). The same cleanup removes connector, project and workflow wizard
+  drafts, clears live Try-it credentials and removes legacy `kn_try:` entries
+  from `sessionStorage` (#1142, #1997).
 - "Unstaged" is **measured, not flagged**: the current page against the
   published baseline, normalised the way publishing would (`samePage`). The
   baseline is captured after the editor has parsed the page (`@ready` →

@@ -1,6 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, type AgentRun, type AiAgent } from '@prisma/client';
+import { Prisma, type AgentRun, type AgentRunStep as StoredStep, type AiAgent } from '@prisma/client';
 import {
+  ACTIVE_RUNS_PAGE,
+  AGENT_RUN_STAGES,
+  AGENT_RUN_STEP_KINDS,
   ASSISTANT_TOOL_NAMES,
   BUILT_IN_AGENT_KEYS,
   LEARNING_TARGETS,
@@ -8,26 +11,34 @@ import {
   isPageScopedAgent,
   isValidTimezone,
   resolveAgentMemoryPolicy,
+  type ActiveAgentRun,
+  type ActiveAgentRunsResponse,
   type AgentFinding,
   type AgentRunInput,
   type AgentRunStatus,
   type AgentRunStep,
-  type AgentRunStepKind,
   type AgentRunSummary,
+  type AgentRunTargetsResponse,
   type AgentRunTrigger,
   type CostCurrency,
   type AiAgentChoice,
   type AiAgentSummary,
+  type AiHealthResponse,
   type ListAgentRunStepsResponse,
   type ListAgentRunsResponse,
   type ModelTier,
   RUNNABLE_AGENTS,
 } from '@knowledge/contracts';
 import { definedProperties } from '@knowledge/utils/defined-properties';
-import { stringArray } from '@knowledge/utils/string-array';
+import { PermissionService } from '../permissions/permission.service.js';
+import { LISTED_PAGE } from '../common/listed-page.js';
+import { visibilityWhere, WORKSPACE_AUDIENCE } from '../permissions/access-scope.js';
+import { publicOperation, transitionRun } from '../agents/run-activity.js';
+import { runTitles } from './run-titles.js';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
-import { t } from '../i18n/t.js';
+import { currentLocale, t } from '../i18n/t.js';
+import { methodologyScopes } from '../projects/methodology-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRegistryService, type AgentChoiceScope, type ResolvedAgent } from '../agents/agent-registry.service.js';
 import { AiPluginsService } from './ai-plugins.service.js';
@@ -89,6 +100,33 @@ export class AiAgentsService {
     ]);
     const byKey = new Map(rows.map((row) => [row.key, row]));
     return resolved.map((agent) => toSummary(agent, byKey.get(agent.key) ?? null));
+  }
+
+  /** Use execution's resolved roster and local plugin selection. No probes or test runs. */
+  async health(workspaceId: string): Promise<AiHealthResponse> {
+    const [roster, tools] = await Promise.all([this.registry.list(workspaceId), this.plugins.toolsFor(workspaceId)]);
+    const enabled = roster.filter(agent => agent.enabled);
+    const available = new Set(tools.map(tool => tool.function.name));
+    const ids = new Set(enabled.flatMap(agent => agent.blueprintId ? [agent.blueprintId] : []));
+    const scopes = await methodologyScopes(this.prisma, workspaceId, [...ids], currentLocale());
+    const findings: AiHealthResponse['findings'] = [];
+    for (const agent of enabled) {
+      const scope = agent.blueprintId ? scopes.get(agent.blueprintId) : null;
+      const target = {
+        agentKey: agent.key,
+        agentName: agent.name,
+        methodology: scope?.name ?? agent.blueprintId,
+        projects: scope?.projects ?? [],
+      };
+      if (!agent.config.enabled) {
+        findings.push({ ...target, check: 'noProvider', evidence: [] });
+      } else if (agent.pinnedModelId && agent.config.modelId !== agent.pinnedModelId) {
+        findings.push({ ...target, check: 'fallback', evidence: [agent.config.model] });
+      }
+      const missing = agent.tools.filter(name => this.plugins.isPluginTool(name) && !available.has(name));
+      if (missing.length) findings.push({ ...target, check: 'missingTools', evidence: [...new Set(missing)] });
+    }
+    return { checkedAt: new Date().toISOString(), checkedAgents: enabled.length, findings };
   }
 
   /**
@@ -381,7 +419,49 @@ export class AgentRunsService {
     private readonly usage: AiUsageService,
     private readonly producer: AgentProducer,
     private readonly events: EventsPublisher,
+    private readonly permissions: PermissionService,
   ) {}
+
+  runnable(workspaceId: string) {
+    return this.registry.runnable(workspaceId);
+  }
+
+  private repositories(workspaceId: string, projectId?: string) {
+    return {
+      workspaceId,
+      enabled: true,
+      kind: { in: ['codebase', 'markdown-git'] },
+      project: { restricted: false },
+      ...(projectId ? { projectId } : {}),
+    };
+  }
+
+  /** Findings are shared with the workspace. Apply the worker's audience at both selection and submission. */
+  private async pageFilter(workspaceId: string, principal: Principal): Promise<Prisma.DocumentWhereInput> {
+    const scope = await this.permissions.toolScope({ workspaceId, principal, audience: WORKSPACE_AUDIENCE });
+    return { workspaceId, archivedAt: null, ...LISTED_PAGE, AND: [visibilityWhere(scope)] };
+  }
+
+  async targets(workspaceId: string, key: string, principal: Principal): Promise<AgentRunTargetsResponse> {
+    if (!(await this.runnable(workspaceId)).some((agent) => agent.key === key)) {
+      throw new BadRequestException(t('error.ai.agentNotBackground', { key }));
+    }
+    const result: AgentRunTargetsResponse = { pages: [], repositories: [] };
+    if (isPageScopedAgent(key)) {
+      result.pages = await this.prisma.document.findMany({
+        where: await this.pageFilter(workspaceId, principal),
+        select: { id: true, title: true, projectId: true },
+        orderBy: [{ title: 'asc' }, { id: 'asc' }],
+      });
+    } else if (isConnectorScopedAgent(key)) {
+      result.repositories = await this.prisma.connector.findMany({
+        where: this.repositories(workspaceId),
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      });
+    }
+    return result;
+  }
 
   async start(
     workspaceId: string,
@@ -404,9 +484,16 @@ export class AgentRunsService {
     const connectorId = await this.resolveScope(workspaceId, agentKey, input.connectorId, input.projectId);
     // Pages only mean something to an executor that reads pages; anything else
     // would ignore them and run workspace-wide, which is not what was asked.
-    const documentIds = input.documentIds?.length ? [...new Set(input.documentIds)] : null;
+    const documentIds = input.documentIds === undefined ? null : [...new Set(input.documentIds)];
     if (documentIds && !isPageScopedAgent(agentKey)) {
       throw new BadRequestException(t('error.ai.agentNotPageScoped', { key: agentKey }));
+    }
+    if (documentIds) {
+      const where = await this.pageFilter(workspaceId, principal);
+      const eligible = await this.prisma.document.count({ where: { ...where, id: { in: documentIds } } });
+      if (!eligible || eligible !== documentIds.length) {
+        throw new BadRequestException(t('error.ai.agentPagesInvalid'));
+      }
     }
     // Checked at enqueue and again in the processor: a queued run can wait long
     // enough for the month's quota to be spent by something else.
@@ -436,6 +523,7 @@ export class AgentRunsService {
       }
 
       const row = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: agentKey } } });
+      if (row?.enabled === false) throw new BadRequestException(t('error.ai.agentDisabled', { key: agentKey }));
       return this.prisma.agentRun.create({
         data: {
           workspaceId,
@@ -478,13 +566,7 @@ export class AgentRunsService {
     projectId?: string,
   ): Promise<string | null> {
     if (!isConnectorScopedAgent(agentKey)) return null;
-    const eligible = {
-      workspaceId,
-      enabled: true,
-      kind: { in: ['codebase', 'markdown-git'] },
-      project: { restricted: false },
-      ...(projectId ? { projectId } : {}),
-    };
+    const eligible = this.repositories(workspaceId, projectId);
     if (requested) {
       const row = await this.prisma.connector.findFirst({ where: { id: requested, ...eligible }, select: { id: true } });
       if (!row) throw new BadRequestException(t('error.ai.agentConnectorInvalid', { id: requested }));
@@ -505,10 +587,66 @@ export class AgentRunsService {
     );
   }
 
+  /** The closed topbar pays only for a count. Keep the open page and
+   * its total in the same snapshot as claims, retries and completions. */
+  async active(workspaceId: string, principal: Principal, offset?: number): Promise<ActiveAgentRunsResponse> {
+    const where = { workspaceId, status: { in: ['pending', 'running'] }, ...privateRunWhere(principal) };
+    const count = () => this.prisma.agentRun.count({ where });
+    if (offset === undefined) return { total: await count(), offset: 0, runs: [] };
+    return this.prisma.withTransaction(async () => {
+      const total = await count();
+      if (!total) return { total, offset: 0, runs: [] };
+      const last = Math.floor((total - 1) / ACTIVE_RUNS_PAGE) * ACTIVE_RUNS_PAGE;
+      const skip = Math.min(last, Math.max(0, offset));
+      const page = await this.prisma.agentRun.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: ACTIVE_RUNS_PAGE,
+        select: {
+          id: true, subjectKey: true, input: true, agentKey: true, status: true, startedAt: true, createdAt: true,
+          stage: true, model: true, promptHash: true,
+        },
+      });
+      const scope = await this.permissions.scopeFor(principal, workspaceId);
+      const titles = await runTitles(this.prisma, scope, principal, page);
+      const behind = await this.blockers(workspaceId, page, principal);
+      const actions = await this.latestActions(workspaceId, page);
+      const runs = page.map<ActiveAgentRun>((row) => {
+        const status = row.status === 'running' ? 'running' : 'pending';
+        const blocker = status === 'pending' && row.subjectKey && behind.get(row.subjectKey);
+        return {
+          id: row.id, ...titles.get(row.id)!.title, status,
+          queuedBehind: blocker ? { agentName: blocker.agentName } : null,
+          // A final ledger stamp is attribution, not an active call.
+          model: status === 'running' && !row.promptHash ? row.model : null,
+          stage: status === 'running' ? publicStage(row.stage) : null,
+          action: actions.get(row.id) ?? null,
+        };
+      });
+      return { total, offset: skip, runs };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  /** One indexed reverse lookup per active attempt in a single round trip.
+   * Neither the first 200 steps nor unbounded evidence enter the API process. */
+  private async latestActions(workspaceId: string, page: Pick<AgentRun, 'id' | 'status'>[]): Promise<Map<string, ActiveAgentRun['action']>> {
+    const ids = page.filter((r) => r.status === 'running').map((r) => r.id);
+    if (!ids.length) return new Map();
+    const rows = await this.prisma.$queryRaw<Pick<StoredStep, 'runId' | 'kind' | 'name' | 'ok'>[]>`
+      SELECT r.id AS "runId", s.kind, s.name, s.ok
+      FROM agent_runs r
+      CROSS JOIN LATERAL (
+        SELECT kind, name, ok FROM agent_run_steps
+        WHERE run_id = r.id AND workspace_id = r.workspace_id AND attempt = r.attempt
+          AND kind IN ('tool-start', 'tool', 'model-start', 'model', 'warning', 'truncated')
+        ORDER BY id DESC LIMIT 1
+      ) s
+      WHERE r.workspace_id = ${workspaceId}::uuid AND r.id = ANY(${ids}::uuid[])`;
+    return new Map(rows.map(row => [row.runId, publicAction(row)]));
+  }
+
   /** `principal`: a memo's analysis is listed for its uploader only (#1089, `privateRunWhere`). */
   async list(
     workspaceId: string,
-    opts: { agentKey?: string; status?: string; cursor?: string },
+    opts: { agentKey?: string; status?: string; cursor?: string; findings?: boolean },
     principal: Principal,
   ): Promise<ListAgentRunsResponse> {
     const where = {
@@ -519,7 +657,7 @@ export class AgentRunsService {
     };
     const rows = await this.prisma.agentRun.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: RUNS_PAGE + 1,
       ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
     });
@@ -544,17 +682,58 @@ export class AgentRunsService {
 
     const names = new Map((await this.registry.list(workspaceId)).map((a) => [a.key, a.name]));
     const behind = await this.blockers(workspaceId, page, principal, names);
+    const summaries = page.map((run) => toRunSummary(run, names.get(run.agentKey) ?? run.agentKey, behind));
+    await this.restrictCitations(workspaceId, principal, page, summaries, opts.findings);
     return {
-      runs: page.map((run) => toRunSummary(run, names.get(run.agentKey) ?? run.agentKey, behind)),
+      runs: summaries,
       nextCursor: rows.length > RUNS_PAGE ? page[page.length - 1].id : null,
       counts,
     };
   }
 
-  async get(workspaceId: string, id: string, principal: Principal): Promise<AgentRunSummary> {
+  async get(workspaceId: string, id: string, principal: Principal, findings = false): Promise<AgentRunSummary> {
     const run = await this.readable(workspaceId, id, principal);
     const agent = await this.registry.resolve(workspaceId, run.agentKey).catch(() => null);
-    return toRunSummary(run, agent?.name ?? run.agentKey, await this.blockers(workspaceId, [run], principal));
+    const summary = toRunSummary(run, agent?.name ?? run.agentKey, await this.blockers(workspaceId, [run], principal));
+    await this.restrictCitations(workspaceId, principal, [run], [summary], findings);
+    return summary;
+  }
+
+  /** A finding can paraphrase a page. Hide the whole finding if any citation is inaccessible.
+   * Keep the original index so an action never targets its newly adjacent neighbour. */
+  private async restrictCitations(
+    workspaceId: string, principal: Principal, runs: AgentRun[], summaries: AgentRunSummary[], include = false,
+  ) {
+    const findings = runs.map((r) => include && Array.isArray(r.findings) ? r.findings as unknown as AgentFinding[] : []);
+    const ids = new Set(findings.flat().flatMap((f) => f.documentIds));
+    const requests = summaries.flatMap(r => r.subjectKey?.startsWith('mr:') ? [r.subjectKey.slice(3)] : []);
+    for (const r of summaries) if (r.subjectKey?.startsWith('doc:')) ids.add(r.subjectKey.slice(4));
+    const visible = new Set<string>();
+    const visibleRequests = new Set<string>();
+    if (ids.size || requests.length) {
+      const scope = await this.permissions.scopeFor(principal, workspaceId);
+      const document = { workspaceId, AND: [visibilityWhere(scope)] };
+      if (ids.size) {
+        const pages = await this.prisma.document.findMany({
+          where: { ...document, id: { in: [...ids] } }, select: { id: true },
+        });
+        for (const page of pages) visible.add(page.id);
+      }
+      if (requests.length) {
+        const rows = await this.prisma.mergeRequest.findMany({
+          where: { id: { in: requests }, document }, select: { id: true },
+        });
+        for (const row of rows) visibleRequests.add(row.id);
+      }
+    }
+    for (const [i, summary] of summaries.entries()) {
+      if (summary.subjectKey?.startsWith('doc:') && !visible.has(summary.subjectKey.slice(4))) summary.subjectKey = null;
+      if (summary.subjectKey?.startsWith('mr:') && !visibleRequests.has(summary.subjectKey.slice(3))) summary.subjectKey = null;
+      if (!include) continue;
+      summary.findings = findings[i].flatMap((f, runIndex) =>
+        f.documentIds.every((id) => visible.has(id)) ? [{ ...f, runIndex }] : []);
+      summary.findingCount = summary.findings.length;
+    }
   }
 
   /**
@@ -604,7 +783,7 @@ export class AgentRunsService {
    */
   async cancel(workspaceId: string, id: string, principal: Principal): Promise<AgentRunSummary> {
     const run = await this.readable(workspaceId, id, principal);
-    const cancelled = await this.prisma.agentRun.updateMany({
+    const cancelled = await transitionRun(this.prisma, run, 'cancelled', {
       where: { id, status: { in: ['pending', 'running'] } },
       data: { status: 'cancelled', stage: null, finishedAt: new Date() },
     });
@@ -636,7 +815,7 @@ export class AgentRunsService {
    */
   private async blockers(
     workspaceId: string,
-    runs: AgentRun[],
+    runs: Pick<AgentRun, 'status' | 'subjectKey'>[],
     principal: Principal,
     names?: Map<string, string>,
   ): Promise<Map<string, AgentRunSummary['queuedBehind']>> {
@@ -646,31 +825,31 @@ export class AgentRunsService {
       where: { workspaceId, status: 'running', subjectKey: { in: subjects }, ...privateRunWhere(principal) },
       select: { id: true, agentKey: true, subjectKey: true },
     });
-    const named = names ?? new Map((await this.registry.list(workspaceId)).map((a) => [a.key, a.name]));
+    if (!running.length) return new Map();
+    const named = names ?? new Map((await this.registry.choices(workspaceId, 'all')).map((a) => [a.key, a.name]));
     return new Map(running.map((r) => [r.subjectKey!, { runId: r.id, agentName: named.get(r.agentKey) ?? r.agentKey }]));
   }
 }
 
-function toStep(row: {
-  id: bigint;
-  kind: string;
-  name: string | null;
-  args: string | null;
-  output: string | null;
-  sources: Prisma.JsonValue;
-  ok: boolean;
-  tokens: number | null;
-  durationMs: number | null;
-  createdAt: Date;
-}): AgentRunStep {
+function publicStage(value: string | null) {
+  return AGENT_RUN_STAGES.find((stage) => stage === value) ?? null;
+}
+
+function publicAction(row: Pick<StoredStep, 'kind' | 'name' | 'ok'>) {
+  const kind = AGENT_RUN_STEP_KINDS.find((k) => k === row.kind) ?? 'warning';
+  return {
+    kind,
+    name: publicOperation(kind, row.name),
+    ok: kind === 'model' || kind === 'tool' ? row.ok : null,
+  };
+}
+
+function toStep(row: StoredStep): AgentRunStep {
   return {
     id: row.id.toString(),
-    kind: row.kind as AgentRunStepKind,
-    name: row.name,
-    args: row.args,
-    output: row.output,
-    sources: Array.isArray(row.sources) ? (row.sources as AgentRunStep['sources']) : [],
-    ok: row.ok,
+    ...publicAction(row),
+    attempt: row.attempt,
+    callId: row.callId,
     tokens: row.tokens,
     durationMs: row.durationMs,
     createdAt: row.createdAt.toISOString(),
@@ -682,7 +861,7 @@ function toRunSummary(
   agentName: string,
   behind: Map<string, AgentRunSummary['queuedBehind']> = new Map(),
 ): AgentRunSummary {
-  const findings = Array.isArray(run.findings) ? (run.findings as unknown as AgentFinding[]) : [];
+  const input = run.input as AgentRunInput | null;
   return {
     id: run.id,
     workspaceId: run.workspaceId,
@@ -690,24 +869,18 @@ function toRunSummary(
     agentName,
     trigger: run.trigger as AgentRunTrigger,
     triggerId: run.triggerId,
-    subjectKey: run.subjectKey,
+    subjectKey: run.subjectKey && /^(doc|mr):/.test(run.subjectKey) ? run.subjectKey : null,
     status: run.status as AgentRunStatus,
     createdBy: run.createdBy,
-    input: run.input && typeof run.input === 'object' ? (run.input as AgentRunInput) : null,
-    summary: run.summary,
-    findings,
-    findingCount: findings.length,
+    attempt: run.attempt,
+    componentDraft: !!input?.component,
+    published: !!input?.publishedAt,
+    findings: [],
+    findingCount: Array.isArray(run.findings) ? run.findings.length : 0,
     queuedBehind: (run.status === 'pending' && run.subjectKey && behind.get(run.subjectKey)) || null,
-    error: run.error,
-    // Progress as the run wrote it (docs/features/29). `stage` is free text from
-    // the executor rather than a closed enum, so the web renders it through
-    // `labelFor` and falls back to the raw value — the documents.category rule.
-    stage: run.stage,
+    stage: publicStage(run.stage),
     progress: run.progress,
-    warnings: Array.isArray(run.warnings)
-      ? stringArray((run.warnings as unknown[]))
-      : [],
-    model: run.model,
+    warningCount: Array.isArray(run.warnings) ? run.warnings.length : 0,
     startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),

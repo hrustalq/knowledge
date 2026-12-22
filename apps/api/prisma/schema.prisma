@@ -468,6 +468,8 @@ model MergeRequest {
   mergedRevisionId      String?   @map("merged_revision_id") @db.Uuid
   /// Immutable reviewed revision pairs; null for requests merged before #1639.
   mergedPages           Json?     @map("merged_pages")
+  /// Page metadata proposed for review, keyed by document id. Each value captures { from, to }.
+  proposedTitles        Json?     @map("proposed_titles")
   /// MR_PROVENANCES: manual | agent | captured (issue #73). Who opened it, not
   /// who wrote the code: an agent-session capture is still authored by the
   /// key's owner, and the merge gates treat it exactly as theirs.
@@ -1185,6 +1187,9 @@ model AssistantThread {
   // Document the pane was opened from, if any — the default chat grounding.
   documentId  String?  @map("document_id") @db.Uuid
   title       String?
+  /// Only new → fallback → attempted can reach generated. A rename or clear ends eligibility.
+  titleOrigin String   @default("legacy") @map("title_origin")
+  titleVersion Int     @default(0) @map("title_version")
   /// ai_models row pinned to this thread by whoever is chatting. Null = whatever
   /// the workspace routes 'chat' at. No FK, like the routing columns.
   modelId     String?  @map("model_id") @db.Uuid
@@ -1851,17 +1856,17 @@ model AgentRun {
   @@map("agent_runs")
 }
 
-/// One step of a background agent run (#1247): a model call, a tool call or a
-/// warning, appended by the worker as the run goes and read on the run page.
-/// Inserted only while the run is `running`, in one guarded statement — which
-/// is also how the worker learns the run was cancelled or handed to a retry.
-/// Readable by whoever may read the run (`mayReadRun`), never by anyone else.
+/// Internal call evidence, warnings and attempt boundaries. The API returns
+/// only allowlisted activity metadata after the run privacy check.
 model AgentRunStep {
   /// Write order, and the steps cursor.
   id          BigInt   @id @default(autoincrement())
   workspaceId String   @map("workspace_id") @db.Uuid
   runId       String   @map("run_id") @db.Uuid
-  /// 'model' | 'tool' | 'warning' — AGENT_RUN_STEP_KINDS.
+  /// Zero-based execution and locally assigned invocation. Unknown on legacy steps.
+  attempt     Int?
+  callId      String?  @map("call_id") @db.Uuid
+  /// AGENT_RUN_STEP_KINDS.
   kind        String
   /// A model call's operation, a tool's name; null for a warning.
   name        String?

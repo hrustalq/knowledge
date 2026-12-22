@@ -23,7 +23,7 @@ import KnowledgeGraph from './KnowledgeGraph.vue'
 import GraphControls from './GraphControls.vue'
 import GraphTimeSlider from './GraphTimeSlider.vue'
 import type { GraphTime } from '../model/use-graph-time'
-import { DEFAULT_OPTIONS, type GraphEdgeInput, type GraphNodeInput, type GraphOptions } from '../model/graph-model'
+import { DEFAULT_OPTIONS, type GraphEdgeInput, type GraphNodeInput, type GraphOptions, type PageLinks } from '../model/graph-model'
 
 const props = withDefaults(
   defineProps<{
@@ -33,7 +33,7 @@ const props = withDefaults(
     /** Truncation is reported, never silent: a partial graph that says nothing
         looks exactly like a small one. */
     truncated?: boolean
-    showEntityControls?: boolean
+    pageLinks?: PageLinks
     storageKey?: string
     /** #81: when given, the canvas carries the time strip and the panel's Time section. */
     time?: GraphTime | null
@@ -44,7 +44,7 @@ const props = withDefaults(
      */
     loading?: boolean
   }>(),
-  { rootId: null, truncated: false, showEntityControls: true, storageKey: '', time: null, loading: false },
+  { rootId: null, truncated: false, storageKey: '', time: null, loading: false },
 )
 
 const { t } = useI18n()
@@ -67,24 +67,27 @@ async function openOperation(key: string) {
   }
 }
 
+const defaults = { ...DEFAULT_OPTIONS, showEntities: !props.pageLinks }
 function restore(): GraphOptions {
-  if (!props.storageKey || typeof localStorage === 'undefined') return { ...DEFAULT_OPTIONS }
+  if (!props.storageKey || typeof localStorage === 'undefined') return { ...defaults }
   try {
     const raw = localStorage.getItem(props.storageKey)
-    return raw ? { ...DEFAULT_OPTIONS, ...(JSON.parse(raw) as Partial<GraphOptions>) } : { ...DEFAULT_OPTIONS }
+    const saved = raw ? JSON.parse(raw) as Partial<GraphOptions> : {}
+    // Before #1867, hiding entities always showed the shared layer.
+    return { ...defaults, showShared: saved.showEntities === false, ...saved }
   } catch {
-    return { ...DEFAULT_OPTIONS }
+    return { ...defaults }
   }
 }
 
 // Storage is the browser's: the server and the hydrating render use the defaults, and the stored set lands on mount.
 const deferRestore = import.meta.env.SSR || hydration.active
-const options = ref<GraphOptions>(deferRestore ? { ...DEFAULT_OPTIONS } : restore())
+const options = ref<GraphOptions>(deferRestore ? { ...defaults } : restore())
 onMounted(() => {
   if (deferRestore) options.value = restore()
 })
 const query = ref('')
-const stats = ref({ nodes: 0, edges: 0, orphans: 0, counts: {} as Record<string, number> })
+const stats = ref({ truncated: false, nodes: 0, edges: 0, orphans: 0, counts: {} as Record<string, number> })
 const graph = ref<InstanceType<typeof KnowledgeGraph> | null>(null)
 
 watch(
@@ -96,6 +99,7 @@ watch(
   { deep: true },
 )
 
+const partial = computed(() => props.truncated || stats.value.truncated)
 const hasCommunities = computed(() => props.nodes.some((n) => !!n.community))
 
 /** Below `sm` the controls are a chip, not a panel, so the graph gets the whole canvas. */
@@ -117,6 +121,8 @@ const summary = computed(() =>
       ref="graph"
       :nodes="nodes"
       :edges="edges"
+      :page-links="pageLinks"
+      :partial="partial"
       :root-id="rootId"
       :options="options"
       :query="query"
@@ -136,10 +142,11 @@ const summary = computed(() =>
           v-model:query="query"
           :counts="stats.counts"
           :orphans="stats.orphans"
-          :show-entity-controls="showEntityControls"
+          :workspace="!!pageLinks"
+          :partial="partial"
           :time="time"
           :has-communities="hasCommunities"
-          class="max-h-full overflow-y-auto"
+          class="max-h-[calc(100%-8rem)] overflow-y-auto"
         />
         <div class="pointer-events-auto ml-auto"><slot name="actions" /></div>
       </div>
@@ -147,7 +154,7 @@ const summary = computed(() =>
       <div class="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col gap-1.5">
         <p :class="{ invisible: loading }" class="self-start rounded-md bg-background/70 px-1.5 py-0.5 text-xs text-muted-foreground backdrop-blur-sm">
           {{ summary }}
-          <span v-if="truncated" class="text-panel-warning-ink"> · {{ t('graph.truncated') }}</span>
+          <span v-if="partial" class="text-panel-warning-ink"> · {{ t('graph.truncated') }}</span>
         </p>
         <div class="flex items-end gap-3" :class="time ? '' : 'justify-end'">
         <GraphTimeSlider v-if="time" :time="time" />

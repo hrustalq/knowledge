@@ -5,12 +5,13 @@ add skills, add plugins, see token spent per user, logs»
 
 ## What this is
 
-A fifth section in `/settings` that makes the assistant layer administrable
-from the UI instead of from `.env` and a restart. Five tabs:
+Workspace admins can configure the assistant in `/settings/ai` without
+editing `.env` or restarting the server.
 
-| Tab               | What it does                                                                                                             |
+| Section           | What it does                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | **Configuration** | Providers and the models each serves, routing, temperature, tool budget, timeout, Agent-mode switch, budgets, per-model prices.  |
+| **Health**        | Checks enabled agents for blocked model calls, skipped model pins and unavailable plugin tools.                            |
 | **Skills**        | Instruction packs merged into the assistant's system prompt.                                                             |
 | **Plugins**       | External MCP servers whose tools join the assistant's tool harness.                                                      |
 | **Usage**         | Tokens and estimated cost per user (or per model), a daily chart, and budget administration.                             |
@@ -20,6 +21,34 @@ Everything is scoped to the **workspace** — the tenant/ACL boundary — and
 workspace admins manage shared settings. Members can read the skills and
 proposals visible to them. Owners with edit access can review and restore
 their own personal skills.
+
+## Editing configuration (#2085)
+
+Providers, Behavior, Relation extraction, Quality audit and Budgets each
+have a tab. **Save changes** saves edited fields across tabs. Provider
+dialogs and routing save independently. Switching tabs keeps the draft.
+Leaving the page with unsaved edits asks for confirmation.
+
+In **Edit default provider**, **Fetch models and prices** uses the saved
+connection until you edit it. Search by model name or code. When the
+provider lists both input and output prices, the dialog shows them and
+saves those rates with the model. Otherwise you can enter prices manually.
+A failed lookup still allows manual model entry. **Replace key** and
+**Clear** are explicit actions. Changing the endpoint removes its stored
+key unless you supply a new one.
+
+## Configuration health (#1862)
+
+Workspace admins open `/settings/ai/health`. On entry and refresh the panel
+reads `GET /v1/ai/health?workspaceId=…`. The registry resolves each agent
+including methodology tiers and workspace overrides. The report names
+linked projects for methodology agents. A thread's own pin can still change
+the model for that conversation.
+
+A blocked call means no provider resolved. An unavailable pin with a
+fallback or a missing plugin tool is a warning. The check uses the stored
+plugin selection and makes no external calls. A successful check says
+nothing about provider reachability, credentials or model quality.
 
 ## Why
 
@@ -53,7 +82,7 @@ also create a first model and route chat, review and extraction to it in one tra
 shape — `name`, `limit.context` / `limit.output`, `cost.text.input.price`,
 `cost.text.output.price`, `cost.text.input.cache.read`, per 1M tokens in USD — and
 leaves out whatever an upstream did not send rather than guessing. The add-provider
-dialog's **Fetch models** asks the connection the admin is typing, before it is saved:
+dialog's **Fetch models and prices** asks the connection the admin is typing, before it is saved:
 `POST /v1/ai/models/discover` takes `provider`, `baseUrl` and `apiKey` in place of
 `providerId`, dials that one request through the same URL guard and `safeFetch` a save
 does, and stores nothing — the typed key is write-only, never returned or logged.

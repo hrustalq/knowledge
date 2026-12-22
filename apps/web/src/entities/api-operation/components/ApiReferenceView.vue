@@ -1,20 +1,14 @@
 <script setup lang="ts">
 /**
- * The main column of a spec document (#78): the spec's own front matter, then
- * every operation, each in its own card, under its tag. The index is the
- * Operations widget in the page rail (ApiOperationIndex); below `lg`, where the
- * rail falls under the content, the same index opens inline above the cards.
- *
- * A scroll-spy reports the card being read back to the shared state, so the
- * index keeps its active trail as the reader scrolls — what "On this page"
- * does for headings. A card mounts its linked pages the first time it is on
- * screen, not before.
+ * The overview stays above the selected OpenAPI operation. AsyncAPI keeps
+ * grouped channel cards and loads their links as they enter the viewport.
+ * OpenAPI uses a drawer when the rail isn't beside the document.
  *
  * A custom renderer rather than Scalar's: its client would send requests
  * around the try-it proxy and the ACLs, it has no Russian, and it brings a
  * second theme (docs/features/52).
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronsDownUp, ChevronsUpDown } from 'lucide-vue-next'
 import { MarkdownView } from '@/entities/document'
@@ -25,27 +19,30 @@ import ApiOperationDetail from './ApiOperationDetail.vue'
 import ApiOperationIndex from './ApiOperationIndex.vue'
 import type { ApiReferenceState } from '../model/use-api-reference'
 
-const props = defineProps<{ state: ApiReferenceState; workspaceId: string }>()
+const props = defineProps<{ state: ApiReferenceState; workspaceId: string; drawer: boolean }>()
 const { t } = useI18n()
 
 const spec = computed(() => props.state.spec.value)
+const selection = computed(() => props.state.selection.value)
+const selected = computed(() => props.state.selected.value)
 const count = computed(() => props.state.operations.value.length)
 const info = computed(() => (spec.value?.document.info ?? {}) as Record<string, unknown>)
 const servers = computed(() => (spec.value ? serversOf(spec.value.document) : []))
 const description = computed(() => (typeof info.value.description === 'string' ? info.value.description : null))
-const indexing = computed(() => !!props.state.revisionStatus.value && props.state.revisionStatus.value !== 'indexed')
-const tagLabel = (tag: string | null) =>
-  tag ?? t(spec.value?.kind === 'asyncapi' ? 'apiRef.untaggedChannels' : 'apiRef.untagged')
 
-/** Cards that have been on screen at least once. */
+/** Channels that have been on screen at least once. */
 const seen = ref(new Set<string>())
 const root = ref<HTMLElement | null>(null)
-let spy: IntersectionObserver | null = null
+const missing = ref<HTMLElement | null>(null)
+watch(missing, el => {
+  el?.scrollIntoView({ block: 'nearest' })
+  el?.focus({ preventScroll: true })
+})
 
-function observe() {
-  spy?.disconnect()
-  if (import.meta.env.SSR || typeof IntersectionObserver === 'undefined' || !root.value) return
-  spy = new IntersectionObserver(
+watchPostEffect((onCleanup) => {
+  if (spec.value?.kind !== 'asyncapi' || !props.state.operations.value.length) return
+  if (!root.value || typeof IntersectionObserver === 'undefined') return
+  const spy = new IntersectionObserver(
     (entries) => {
       const next = new Set(seen.value)
       for (const e of entries) {
@@ -65,24 +62,15 @@ function observe() {
     { rootMargin: '-112px 0px -60% 0px', threshold: 0 },
   )
   for (const el of root.value.querySelectorAll<HTMLElement>('[data-key]')) spy.observe(el)
-}
-
-watch(
-  () => props.state.operations.value.map(operationRowKey).join('|') + (spec.value ? '+' : ''),
-  async () => {
-    await nextTick()
-    observe()
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => spy?.disconnect())
+  onCleanup(() => spy.disconnect())
+})
 </script>
 
 <template>
-  <PageState v-if="state.error.value" state="error" :description="state.error.value.message" />
+  <PageState v-if="state.error.value" state="error" :error="state.error.value" />
   <PageState v-else-if="!spec" state="loading" :rows="1" row-class="h-96" />
   <div v-else ref="root" class="space-y-8">
-    <header class="max-w-[46rem] space-y-3">
+    <header class="relative max-w-[46rem] space-y-3 [overflow-wrap:anywhere]">
       <dl class="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-muted-foreground">
         <div class="flex gap-1.5">
           <dt class="sr-only">{{ t('apiRef.format') }}</dt>
@@ -99,15 +87,46 @@ onBeforeUnmount(() => spy?.disconnect())
         <dt class="text-muted-foreground">{{ t('apiRef.servers') }}</dt>
         <dd v-for="s in servers" :key="s"><code class="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-ui">{{ s }}</code></dd>
       </dl>
+      <button
+        v-if="state.rail.value && !state.feedback.value"
+        type="button"
+        class="sr-only scroll-mt-28 focus:not-sr-only focus:absolute focus:top-full focus:left-0 focus:mt-1 focus:h-6 focus:rounded-md focus:bg-popover focus:px-2 focus:text-sm focus:ring-3 focus:ring-ring focus:outline-hidden"
+        @click="state.rail.value?.querySelector('input')?.focus()"
+      >
+        {{ t('apiRef.search') }}
+      </button>
     </header>
 
-    <PageState v-if="count === 0" state="empty" :title="indexing ? t('apiRef.indexing') : t('apiRef.empty')" />
+    <div v-if="selection.missingKey" ref="missing" role="status" tabindex="-1" class="flex scroll-mt-28 flex-wrap items-center gap-x-3 gap-y-1 rounded-md text-sm focus-visible:outline-2 focus-visible:outline-offset-2">
+      <p class="min-w-0 [overflow-wrap:anywhere]">
+        {{ t('apiRef.missing') }} <code class="text-ui">{{ selection.missingKey }}</code>
+      </p>
+      <Button
+        v-if="selection.operation"
+        variant="outline"
+        class="h-auto min-h-11 max-w-full whitespace-normal py-2 [overflow-wrap:anywhere] lg:min-h-9"
+        @click="state.select(selection.operation)"
+      >
+        {{ t('apiRef.openOperation', { method: selection.operation.method, path: selection.operation.path }) }}
+      </Button>
+    </div>
+    <PageState v-if="state.feedback.value" :state="state.revisionStatus.value === 'failed' ? 'error' : 'empty'" :title="t(state.feedback.value)" />
     <template v-else>
-      <ApiOperationIndex :state="state" inline class="lg:hidden" />
-      <section v-for="(g, gi) in state.groups.value" :key="g.tag ?? ''" class="space-y-3">
+      <ApiOperationIndex v-if="drawer || spec.kind === 'asyncapi'" :state="state" inline />
+      <template v-if="spec.kind === 'openapi'">
+        <ApiOperationDetail
+          v-if="selected"
+          :key="`${spec.revisionId}:${operationRowKey(selected)}`"
+          :document="spec.document"
+          :operation="selected"
+          :workspace-id="workspaceId"
+          links
+        />
+      </template>
+      <section v-else v-for="(g, gi) in state.groups.value" :key="g.tag ?? ''" class="space-y-3">
         <div class="flex items-end gap-3 border-b pb-2">
           <h2 class="min-w-0 flex-1 font-display text-[1.35rem] font-semibold tracking-[-0.015em]">
-            {{ tagLabel(g.tag) }}
+            {{ g.tag ?? t('apiRef.untaggedChannels') }}
             <span class="ml-1 font-sans text-sm font-normal text-muted-foreground tabular-nums">{{ g.operations.length }}</span>
           </h2>
           <!-- Once, on the first group: it opens or closes every card on the page. -->
@@ -118,7 +137,7 @@ onBeforeUnmount(() => spy?.disconnect())
         </div>
         <ApiOperationDetail
           v-for="o in g.operations"
-          :key="operationRowKey(o)"
+          :key="`${spec.revisionId}:${operationRowKey(o)}`"
           :data-key="operationRowKey(o)"
           :document="spec.document"
           :operation="o"

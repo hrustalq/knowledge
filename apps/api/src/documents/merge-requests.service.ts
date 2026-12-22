@@ -85,6 +85,12 @@ type ComparisonPage = Pick<MrPage, 'documentId' | 'mergeBase'> & {
   target: { headRevisionId: string | null };
 };
 
+type ProposedTitles = Record<string, { from: string; to: string }>;
+
+function titleChanges(mr: MergeRequest): ProposedTitles {
+  return (mr.proposedTitles as ProposedTitles | null) ?? {};
+}
+
 /** A page body and its content type. */
 interface Body {
   text: string;
@@ -180,7 +186,7 @@ export class MergeRequestsService {
     documentId: string,
     dto: CreateMergeRequestDto,
     authorId: string = AUTHOR_ID_STUB,
-    opts: { provenance?: MergeRequestProvenance; captureId?: string } = {},
+    opts: { provenance?: MergeRequestProvenance; captureId?: string; proposedTitles?: ProposedTitles } = {},
   ): Promise<CreateMergeRequestResponse> {
     const document = await this.prisma.document.findUnique({ where: { id: documentId } });
     if (!document) throw new NotFoundException(t('error.document.notFound', { id: documentId }));
@@ -224,6 +230,7 @@ export class MergeRequestsService {
           title: dto.title,
           description: dto.description ?? null,
           authorId,
+          proposedTitles: opts.proposedTitles,
           ...(opts.provenance ? { provenance: opts.provenance } : {}),
           ...(opts.captureId ? { captureId: opts.captureId } : {}),
         },
@@ -510,6 +517,7 @@ export class MergeRequestsService {
       shown.map(async (p) => ({
         documentId: p.documentId,
         title: titles.get(p.documentId) ?? '',
+        titleChange: titleChanges(mr)[p.documentId],
         compare: await compareOf(p.documentId, p.target.headRevisionId, p.source.headRevisionId),
       })),
     );
@@ -967,8 +975,15 @@ export class MergeRequestsService {
           for (const x of staged) {
             results.push({ documentId: x.documentId, ...(await this.documents.finalizeRevision(x.documentId, x.revisionId, { commit: false })) });
           }
-          // The branch's moves, renames and archives land with its content (#636 phase 4).
-          const placed = await this.documents.applyPlaces(projectId, places, principal?.userId ?? AUTHOR_ID_STUB);
+          const actor = principal?.userId ?? AUTHOR_ID_STUB;
+          const placed = await this.documents.applyPlaces(projectId, places, actor);
+          // Keep the entire proposal inside the set checked by the gates, even if a page left the branch.
+          for (const [id, change] of Object.entries(titleChanges(mr))) {
+            if (!pages.some((p) => p.documentId === id)) throw new ConflictException(t('error.mergeRequest.concurrentChange', { id: mr.id }));
+            await this.documents.applyReviewedTitle(projectId, mr.targetBranch.name, id, change, actor);
+            if (!placed.includes(id)) placed.push(id);
+          }
+
           const mergedFrom = strategy === 'merge-commit' ? mr.sourceBranch.name : undefined;
           const revisionIds = results.filter((r) => !r.deduplicated).map((r) => r.revisionId);
           if (revisionIds.length) await this.commits.recordRevisions(revisionIds, { authorId: principal?.userId, mergedFrom, placed });
@@ -1023,6 +1038,9 @@ export class MergeRequestsService {
     const bodies = await this.mergedBodies(pages, { target: mr.targetBranch.name, source: mr.sourceBranch.name });
     const differs = (documentId: string) =>
       new ConflictException({ statusCode: 409, message: t('error.mergeRequest.pushDiffers'), reason: 'merge-differs', documentId });
+    // Git carries file names, but cannot express a reviewed page title.
+    const [rename] = Object.keys(titleChanges(mr));
+    if (rename) throw differs(rename);
     const content = new Set(pages.map((p) => p.documentId));
     for (const p of pages) {
       const want = bodies.get(p.documentId)!.text;

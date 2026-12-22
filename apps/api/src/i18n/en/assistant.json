@@ -1,5 +1,6 @@
 {
-  "disabled": "Assistant disabled for this workspace.",
+  "newChat": "New chat",
+  "disabled": "This action is unavailable. Contact a workspace admin.",
   "forkTitle": "Fork of {title}",
   "note": {
     "published": "Created and published immediately — it is a new page, so there was nothing to review.",

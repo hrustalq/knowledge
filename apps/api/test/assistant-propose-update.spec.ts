@@ -4,8 +4,8 @@ import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { parseMarkdown } from '../src/common/frontmatter.js';
 
 const ctx = { principal: DEV_PRINCIPAL, workspaceId: 'ws', mode: 'agent' as const };
-const first = { documentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', markdown: '# First' };
-const second = { documentId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', markdown: '# Second' };
+const first = { documentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', markdown: '## First' };
+const second = { documentId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', markdown: '## Second' };
 const batch = { title: 'Update terms', description: 'Consistent names', pages: [first, second] };
 
 function fixture() {
@@ -22,6 +22,7 @@ function fixture() {
   };
   const documents = {
     getContent: vi.fn(async (id: string) => ({ revisionId: 'base-' + id, frontmatter: { tags: [id] } })),
+    getSource: vi.fn(async (id: string) => ({ markdown: '---\n# comment\n---\n# Original\n', contentType: 'text/markdown', expectedHeadRevisionId: 'base-' + id })),
     createBranch: vi.fn(),
     writeRevision: vi.fn(async (_id: string, _input: { text: string }, _authority: unknown, _user: string) => ({ deduplicated: false })),
   };
@@ -46,7 +47,7 @@ describe('Assistant Chat propose_update', () => {
     const definition = (mode: 'agent' | 'ask') => svc.definitions(mode).find(t => t.function.name === 'propose_update');
     expect(definition('agent')?.function.parameters).toMatchObject({
       required: ['title'],
-      properties: { pages: { type: 'array', maxItems: 20, items: { required: ['documentId', 'markdown'] } } },
+      properties: { pages: { type: 'array', maxItems: 20, items: { required: ['documentId'], properties: { documentTitle: { type: 'string' } } } } },
     });
     expect(definition('ask')).toBeUndefined();
     expect((await svc.execute('propose_update', batch, { ...ctx, mode: 'ask' })).ok).toBe(false);
@@ -80,6 +81,31 @@ describe('Assistant Chat propose_update', () => {
     );
   });
 
+  it('returns the proposed page title separately from the MR title', async () => {
+    const { svc, create } = fixture();
+    const result = await svc.execute('propose_update', { ...first, title: 'Edit', documentTitle: 'Renamed' }, ctx);
+    expect(create).toHaveBeenCalledWith(first.documentId, expect.objectContaining({ title: 'Edit' }), DEV_PRINCIPAL.userId,
+      expect.objectContaining({ proposedTitles: { [first.documentId]: { from: 'One', to: 'Renamed' } } }));
+    expect(JSON.parse(result.content)).toMatchObject({ documentTitle: 'Renamed' });
+  });
+
+  it('combines an exact-source rename and an edited body with its own heading hierarchy', async () => {
+    const { svc, documents, create } = fixture();
+    const result = await svc.execute('propose_update', { title: 'Rename pages', pages: [
+      { documentId: first.documentId, documentTitle: ' First ' },
+      { ...second, documentTitle: 'Second', markdown: '# Two\n\n# Section\n\n## Detail' },
+    ] }, ctx);
+    expect(result.ok).toBe(true);
+    expect(JSON.parse(result.content).pages.map((p: { title: string }) => p.title)).toEqual(['First', 'Second']);
+    expect(documents.writeRevision.mock.calls[0][1]).toMatchObject({
+      text: '---\n# comment\n---\n# Original\n', dedupe: false, expectedHeadRevisionId: 'base-' + first.documentId,
+    });
+    const parsed = parseMarkdown(documents.writeRevision.mock.calls[1][1].text);
+    expect(parsed.body.trim()).toBe('## Section\n\n### Detail');
+    expect(parsed.data.tags).toEqual([second.documentId]);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the original single-page arguments and response fields', async () => {
     const { svc } = fixture();
     const result = await svc.execute('propose_update', { ...first, title: 'Edit' }, ctx);
@@ -102,10 +128,14 @@ describe('Assistant Chat propose_update', () => {
     Object.assign(other, change);
     expect((await svc.execute('propose_update', batch, ctx)).ok).toBe(false);
     expect(documents.getContent).not.toHaveBeenCalled();
+    expect(documents.getSource).not.toHaveBeenCalled();
     expect(withTransaction).not.toHaveBeenCalled();
   });
 
   it.each([
+    { documentId: first.documentId, documentTitle: 'One' }, { ...first, documentTitle: ' ' },
+    { ...first, documentTitle: null }, { ...first, documentTitle: 'a'.repeat(301) },
+    { pages: [first], documentTitle: 'Ambiguous' }, { documentId: first.documentId },
     { pages: [] }, { pages: null }, { pages: [first, null] }, { pages: Array(21).fill(first) },
     { pages: [first, { ...first, documentId: first.documentId.toUpperCase() }] },
     { pages: [first, { ...second, markdown: ' ' }] }, { pages: [second], ...first },
@@ -113,6 +143,7 @@ describe('Assistant Chat propose_update', () => {
     const { svc, documents, withTransaction } = fixture();
     expect((await svc.execute('propose_update', { title: 'Edit', ...args }, ctx)).ok).toBe(false);
     expect(documents.getContent).not.toHaveBeenCalled();
+    expect(documents.getSource).not.toHaveBeenCalled();
     expect(withTransaction).not.toHaveBeenCalled();
   });
 

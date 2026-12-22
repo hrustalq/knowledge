@@ -1,5 +1,8 @@
+import type { AgentActivityEvent } from '@knowledge/contracts/observability';
+import { readAgentCase, replayAgentCase } from './agent-replay.js';
+import { agentReport } from './agent-report.js';
 import { parseArgs } from 'node:util';
-import { Module, type INestApplicationContext } from '@nestjs/common';
+import { Logger, Module, type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { appendFileSync, createWriteStream, mkdirSync, readFileSync, readdirSync } from 'node:fs';
@@ -7,7 +10,6 @@ import { join } from 'node:path';
 import type { FeedbackBacktestCase, FeedbackCaseScore, FeedbackMetrics, TrustWeights } from '@knowledge/contracts';
 import { scoreFeedbackCase, summarizeFeedbackScores } from '@knowledge/contracts';
 import { backtestDir } from '@knowledge/observability';
-import { AppModule } from '../app.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SearchService } from '../search/search.service.js';
 import type { SearchDto } from '../search/search.dto.js';
@@ -50,9 +52,6 @@ import {
   type CaseScores,
 } from '../captures/capture-calibration.js';
 import { BUILT_IN_CASES, caseTexts, measure, recommend, type LabelledFinding } from '../learner/learner-calibration.js';
-import { BootstrapModule } from '../config/bootstrap.module.js';
-import { PrismaModule } from '../prisma/prisma.module.js';
-import { EmbeddingModule } from '../embedding/embedding.module.js';
 import type { AgentFinding } from '@knowledge/contracts';
 
 /**
@@ -97,6 +96,7 @@ const bool = { type: 'boolean' } as const;
 const { values } = parseArgs({
   // Strict: an unknown or misspelt flag fails the run instead of being ignored.
   options: {
+    'agent-case': str, compare: str, conversation: str, 'compare-results': str,
     tune: bool, learner: bool, captures: bool, generate: bool, 'export-feedback': bool, report: bool, reembed: bool, verbose: bool,
     workspace: str, limit: str, k: str, as: str, out: str, from: str, to: str, feedback: str, with: str, 'capture-limit': str, 'min-size': str,
   },
@@ -104,6 +104,12 @@ const { values } = parseArgs({
 const arg = (name: string): string | boolean | undefined => values[name.replace(/^--/, '') as keyof typeof values];
 const flag = (name: string): boolean => arg(name) !== undefined;
 const option = (name: string, fallback: string): string => (arg(name) as string | undefined) || fallback;
+
+// Offline cases must never load BootstrapModule (including .env validation).
+async function openApp() {
+  const { AppModule } = await import('../app.module.js');
+  return NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
+}
 
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
@@ -173,10 +179,7 @@ async function generate(): Promise<void> {
   const k = Number(option('--k', '10'));
   const asUser = option('--as', '');
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: false,
-    abortOnError: false,
-  });
+  const app = await openApp();
   const prisma = app.get(PrismaService);
   const search = app.get(SearchService);
   const over = overrideKnobs(app);
@@ -315,6 +318,7 @@ function report(): void {
   const emptySearches: number[] = [];
   const aiCalls: number[] = [];
   let aiFailures = 0;
+  const activity: AgentActivityEvent[] = [];
   const ingestTotal: number[] = [];
   const ingestSteps = new Map<string, number[]>();
   let ingestFailures = 0;
@@ -364,6 +368,9 @@ function report(): void {
           if (Array.isArray(e.results) && e.results.length === 0) emptySearches.push(ms);
           break;
         }
+        case 'agent.activity':
+          activity.push(e as unknown as AgentActivityEvent);
+          break;
         case 'ai.call': {
           aiCalls.push(ms);
           if (e.ok === false) aiFailures += 1;
@@ -419,6 +426,7 @@ function report(): void {
     console.log(summarize('ai.call', aiCalls));
     console.log(`  failed               ${aiFailures}/${aiCalls.length}`);
   }
+  for (const line of agentReport(activity)) console.log(line);
   if (ingestTotal.length) {
     console.log(summarize('ingest total', ingestTotal));
     for (const [step, values] of ingestSteps) console.log(summarize(`  ${step}`, values));
@@ -440,7 +448,7 @@ function report(): void {
 async function exportFeedback(): Promise<void> {
   const workspaceId = option('--workspace', DEMO_WORKSPACE);
   const out = option('--out', '');
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
+  const app = await openApp();
   const dataset = app.get(FeedbackDatasetService);
   const sink = out ? createWriteStream(out, { encoding: 'utf8' }) : process.stdout;
   const stream = dataset.cases(workspaceId, { from: option('--from', '') || undefined, to: option('--to', '') || undefined });
@@ -495,7 +503,7 @@ async function replayFeedback(): Promise<void> {
     console.error(`No cases in ${file}. Export one with --export-feedback first.`);
     process.exit(1);
   }
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
+  const app = await openApp();
   const search = app.get(SearchService);
 
   const all: FeedbackCaseScore[] = [];
@@ -608,7 +616,7 @@ async function calibrateCaptures(): Promise<void> {
   const workspaceId = option('--workspace', DEMO_WORKSPACE);
   const limit = Number(option('--limit', '200'));
   const reembed = flag('--reembed');
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
+  const app = await openApp();
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const embedder = app.get<EmbeddingProvider>(EMBEDDING_PROVIDER);
   const provider = config.get('EMBEDDINGS_PROVIDER', { infer: true });
@@ -714,7 +722,7 @@ async function tune(): Promise<void> {
   const k = Number(option('--k', '10'));
   const limit = Number(option('--limit', '120'));
   const file = option('--feedback', '');
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: false, abortOnError: false });
+  const app = await openApp();
   const prisma = app.get(PrismaService);
   const search = app.get(SearchService);
   const policy = app.get(VerificationPolicyService);
@@ -847,10 +855,6 @@ async function tune(): Promise<void> {
   process.exit(0);
 }
 
-/** Only what the learner calibration reads: env, Postgres and the embedding provider. */
-@Module({ imports: [BootstrapModule, PrismaModule, EmbeddingModule] })
-class LearnerCalibrationModule {}
-
 /**
  * LEARNER_CLUSTER_THRESHOLD calibration (#305): labelled findings — the
  * built-in cases (`learner-calibration.ts`), plus, with `--workspace`, every
@@ -863,6 +867,11 @@ class LearnerCalibrationModule {}
 async function calibrateLearner(): Promise<void> {
   const workspaceId = option('--workspace', '');
   const minSize = Number(option('--min-size', '3'));
+  const { BootstrapModule } = await import('../config/bootstrap.module.js');
+  const { PrismaModule } = await import('../prisma/prisma.module.js');
+  const { EmbeddingModule } = await import('../embedding/embedding.module.js');
+  @Module({ imports: [BootstrapModule, PrismaModule, EmbeddingModule] })
+  class LearnerCalibrationModule {}
   const app = await NestFactory.createApplicationContext(LearnerCalibrationModule, { logger: false, abortOnError: false });
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const embedder = app.get<EmbeddingProvider>(EMBEDDING_PROVIDER);
@@ -918,7 +927,23 @@ async function calibrateLearner(): Promise<void> {
   process.exit(0);
 }
 
-if (flag('--tune')) {
+if (flag('--conversation') || flag('--compare-results')) {
+  Logger.overrideLogger(false);
+  const { conversationCommand } = await import('./conversation-replay.js');
+  process.exitCode = await conversationCommand(values);
+} else if (flag('--agent-case') || flag('--compare')) {
+  try {
+    const baseline = readAgentCase(option('--agent-case', ''));
+    const candidate = flag('--compare') ? readAgentCase(option('--compare', '')) : undefined;
+    const failure = await replayAgentCase(candidate ?? baseline, candidate ? baseline : undefined);
+    console.log(failure ?? 'Agent replay passed (offline, fixed replies)');
+    if (failure) process.exitCode = 1;
+  } catch {
+    // Parser errors can contain private text. Never print the exception.
+    console.error('Agent replay refused. Check the case, permissions, approval and expiry.');
+    process.exitCode = 1;
+  }
+} else if (flag('--tune')) {
   await tune();
 } else if (flag('--learner')) {
   await calibrateLearner();
@@ -931,5 +956,6 @@ if (flag('--tune')) {
 } else if (flag('--feedback')) {
   await replayFeedback();
 } else {
+  await import('../config/bootstrap.module.js'); // Load LOG_DIR from .env for the existing report mode.
   report();
 }

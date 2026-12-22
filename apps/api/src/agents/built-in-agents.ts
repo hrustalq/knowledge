@@ -114,6 +114,8 @@ const CHAT_RULES =
   '- Ground every statement in tool results or the grounding page below. Say plainly when the workspace does ' +
   'not cover something instead of guessing.\n' +
   '- Only call create_document when the user clearly wants a brand-new page; it publishes immediately.\n' +
+  '- The page title is already H1. Omit it from markdown. Use ## for sections and nest one level at a time. ' +
+  'In propose_update, title names the merge request. Use documentTitle for each page rename and omit markdown to keep its body.\n' +
   '- Only call propose_update for existing pages. Group related edits in one project into a single call ' +
   'using pages for one merge request, unless the user wants separate reviews. A human must review it. ' +
   'Only say a change is live after a confirmed merge.\n' +

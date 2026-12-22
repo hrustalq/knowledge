@@ -104,9 +104,7 @@ async function runSuggest() {
 
     <div v-if="review" class="space-y-2">
       <p v-if="!review.enabled" class="text-xs text-muted-foreground">
-        <i18n-t keypath="assistant.reviewDisabled" tag="span" scope="global">
-          <template #setting><code>ASSISTANT_PROVIDER=openai-compatible</code></template>
-        </i18n-t>
+        {{ t('assistant.disabledForWorkspace') }}
       </p>
       <template v-else>
         <p class="text-xs text-muted-foreground">{{ review.summary }}</p>
@@ -141,9 +139,7 @@ async function runSuggest() {
       </form>
       <div v-if="suggestion" class="space-y-2">
         <p v-if="!suggestion.enabled" class="text-xs text-muted-foreground">
-          <i18n-t keypath="assistant.suggestionsDisabled" tag="span" scope="global">
-            <template #setting><code>ASSISTANT_PROVIDER=openai-compatible</code></template>
-          </i18n-t>
+          {{ t('assistant.disabledForWorkspace') }}
         </p>
         <template v-else>
           <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-2 text-xs">{{ suggestion.suggestion }}</pre>

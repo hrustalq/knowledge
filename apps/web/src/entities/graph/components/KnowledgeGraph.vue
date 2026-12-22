@@ -6,8 +6,9 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useResizeObserver } from '@vueuse/core'
-import { Crosshair } from 'lucide-vue-next'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
+import { Crosshair, X } from 'lucide-vue-next'
+import { labelFor } from '@/shared/i18n/labels'
 import { Button } from '@knowledge/ui/button'
 import { DocumentPreviewSheet } from '@/entities/document'
 import {
@@ -17,13 +18,15 @@ import {
   type GraphFocus,
   type GraphVisualState,
 } from '../model/graph-renderer'
-import { DEFAULT_OPTIONS, project, type GraphEdgeInput, type GraphNodeInput, type GraphOptions } from '../model/graph-model'
+import { DEFAULT_OPTIONS, project, type GraphEdgeInput, type GraphNodeInput, type GraphOptions, type PageLinks } from '../model/graph-model'
 import { isOperationType, readPalette, type GraphPalette } from '../model/graph-theme'
 
 const props = withDefaults(
   defineProps<{
     nodes: GraphNodeInput[]
     edges: GraphEdgeInput[]
+    pageLinks?: PageLinks
+    partial?: boolean
     rootId?: string | null
     options?: GraphOptions
     query?: string
@@ -36,7 +39,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'open-operation': [key: string]
   select: [node: GraphNodeInput | null]
-  stats: [value: { nodes: number; edges: number; orphans: number; counts: Record<string, number> }]
+  stats: [value: { truncated: boolean; nodes: number; edges: number; orphans: number; counts: Record<string, number> }]
 }>()
 
 const { t } = useI18n()
@@ -44,7 +47,7 @@ const uid = `kn-graph-${Math.random().toString(36).slice(2, 8)}`
 const hostEl = ref<HTMLElement | null>(null)
 const canvasEl = ref<HTMLCanvasElement | null>(null)
 const palette = shallowRef<GraphPalette | null>(null)
-const projection = computed(() => project(props.nodes, props.edges, props.options))
+const projection = computed(() => project(props.nodes, props.edges, props.options, props.pageLinks))
 const isEmpty = computed(() => projection.value.nodes.length === 0)
 const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -103,6 +106,9 @@ function onAction(action: GraphAction) {
   }
   popup?.close()
   switch (action.type) {
+    case 'connection':
+      selection.value = action.index
+      break
     case 'preview':
       preview.value = { id: action.node.id, title: action.node.label }
       emit('select', action.node)
@@ -143,7 +149,10 @@ function buildState(): GraphBuildState {
   // not frame frequency, and gives both engines precisely the same input.
   return {
     nodes: projection.value.nodes.map((n) => ({ ...n })),
-    edges: projection.value.edges.map((e) => ({ ...e })),
+    // Keep the full set of reasons here. Hit testing returns the line index.
+    edges: projection.value.edges.map(({ from, to, extractor, change, connection }) => ({
+      from, to, extractor, change, forward: connection?.forward, reverse: connection?.reverse,
+    })),
     rootId: props.rootId,
     options: { ...props.options, hidden: [...props.options.hidden] },
     query: props.query,
@@ -159,7 +168,9 @@ function visualState(): GraphVisualState {
 function build() {
   closePendingPopup()
   const { nodes, edges, counts, orphanCount } = projection.value
-  emit('stats', { nodes: nodes.length, edges: edges.length, orphans: orphanCount, counts })
+  selection.value = null
+  focus.value = { hovered: null, pinned: null, point: null }
+  emit('stats', { truncated: projection.value.truncated, nodes: nodes.length, edges: edges.length, orphans: orphanCount, counts })
   revision++
   if (renderer) renderer.build(buildState())
   else if (worker) worker.postMessage({ type: 'build', generation, revision, state: buildState() })
@@ -285,6 +296,9 @@ function zoomBy(factor: number, cx?: number, cy?: number) {
 }
 
 function clearFocus() {
+  if (inspector.value?.contains(document.activeElement)) inspector.value.querySelector('select')?.focus()
+  selection.value = null
+  cancelPointerFrame()
   interaction++
   closePendingPopup()
   if (renderer) renderer.clearFocus()
@@ -460,10 +474,12 @@ onMounted(() => {
 })
 
 useResizeObserver(hostEl, () => resize())
-watch([() => props.nodes, () => props.edges, () => props.rootId], () => build())
+watch([() => props.nodes, () => props.edges, () => props.pageLinks, () => props.rootId], () => build())
 watch(
   () => [
     props.options.showEntities,
+    props.options.showShared,
+    props.options.showLinks,
     props.options.showOrphans,
     props.options.showInferred,
     props.options.hidden.join(','),
@@ -472,7 +488,7 @@ watch(
   ].join('|'),
   () => build(),
 )
-watch([() => props.options.labelZoom, () => props.options.colorByCommunity, () => props.query], () => updateVisuals())
+watch([() => props.insetLeft, () => props.options.labelZoom, () => props.options.colorByCommunity, () => props.query], () => updateVisuals())
 
 onBeforeUnmount(() => {
   mounted = false
@@ -507,6 +523,24 @@ const cardRelations = computed(() => {
 
 const documentNodes = computed(() => projection.value.nodes.filter((n) => n.kind === 'document'))
 const operationNodes = computed(() => projection.value.nodes.filter((n) => n.kind === 'entity' && isOperationType(n.entityType)))
+const documents = computed(() => props.pageLinks && !props.options.showEntities)
+const labels = computed(() => new Map(props.nodes.map((n) => [n.id, n.label])))
+const inspector = ref<HTMLElement | null>(null)
+const selection = ref<string | number | null>(null)
+const inspecting = computed(() => selection.value ?? focus.value.edge ?? -1)
+const connections = computed(() => {
+  const target = inspecting.value
+  const edges = projection.value.edges
+  if (typeof target === 'string') return edges.filter((e) => e.from === target || e.to === target)
+  return edges[target] ? [edges[target]] : []
+})
+useEventListener('pointerdown', (event) => {
+  if (selection.value !== null && !inspector.value?.contains(event.target as Node)) clearFocus()
+})
+useEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !event.defaultPrevented && inspecting.value !== -1) clearFocus()
+})
+
 const FOCUS_REVEAL =
   'sr-only focus:not-sr-only focus:block focus:max-w-72 focus:truncate focus:rounded-md focus:border focus:bg-card focus:px-2.5 focus:py-1.5 focus:text-sm focus:shadow-md focus:outline-none focus:ring-2 focus:ring-ring'
 </script>
@@ -535,6 +569,44 @@ const FOCUS_REVEAL =
 
     <p :id="`${uid}-help`" class="sr-only">{{ t('graph.keyboardHelp') }}</p>
 
+    <div v-if="documents" ref="inspector" class="pointer-events-none absolute inset-x-3 top-3 flex max-h-[calc(100%-8rem)] flex-col items-end gap-2">
+      <select
+        class="pointer-events-auto h-11 sm:h-9 w-48 max-w-[48%] shrink-0 rounded-lg border bg-card px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+        :aria-label="t('graph.connections')"
+        :value="typeof selection === 'string' ? selection : ''"
+        @change="selection = ($event.target as HTMLSelectElement).value || null"
+      >
+        <option value="">{{ t('graph.connections') }}</option>
+        <option v-for="n in documentNodes" :key="n.id" :value="n.id">{{ n.label }}</option>
+      </select>
+      <section
+        v-if="inspecting !== -1"
+        class="z-20 w-96 max-w-full overflow-y-auto overscroll-contain rounded-lg border bg-card text-sm wrap-anywhere shadow-md focus-visible:ring-2 focus-visible:ring-ring sm:max-w-[calc(100%-16rem)]"
+        :class="selection !== null ? 'pointer-events-auto' : ''"
+        :aria-label="t('graph.connections')"
+        :tabindex="selection !== null ? 0 : undefined"
+      >
+        <div class="flex items-center justify-between gap-2 border-b px-3 py-1.5">
+          <h3 class="font-semibold">{{ typeof selection === 'string' ? labels.get(selection) : t('graph.connections') }}</h3>
+          <Button v-if="selection !== null" variant="ghost" size="icon-sm" :aria-label="t('common.close')" @click="clearFocus">
+            <X class="size-4" />
+          </Button>
+        </div>
+        <p v-if="partial" class="px-3 py-2 text-xs text-panel-warning-ink">{{ t('graph.truncated') }}</p>
+        <p v-else-if="!connections.length" class="px-3 py-2 text-muted-foreground">{{ t('graph.noneShown') }}</p>
+        <ul class="divide-y">
+          <li v-for="e in connections" :key="e.from + e.to" class="space-y-1 px-3 py-2">
+            <p v-if="e.connection?.forward">{{ labels.get(e.from) }} <span class="font-medium text-primary">{{ t('graph.linksTo') }}</span> {{ labels.get(e.to) }}</p>
+            <p v-if="e.connection?.reverse">{{ labels.get(e.to) }} <span class="font-medium text-primary">{{ t('graph.linksTo') }}</span> {{ labels.get(e.from) }}</p>
+            <div v-for="reason in e.connection?.shared" :key="reason.entity">
+              <p v-for="tag in reason.fromTags" :key="e.from + tag">{{ labels.get(e.from) }} <span class="text-muted-foreground">{{ labelFor(t, 'graph.relations', tag) }}</span> <strong class="font-medium">{{ labels.get(reason.entity) }}</strong></p>
+              <p v-for="tag in reason.toTags" :key="e.to + tag">{{ labels.get(e.to) }} <span class="text-muted-foreground">{{ labelFor(t, 'graph.relations', tag) }}</span> <strong class="font-medium">{{ labels.get(reason.entity) }}</strong></p>
+            </div>
+          </li>
+        </ul>
+      </section>
+    </div>
+
     <ul class="absolute top-2 left-2 z-20">
       <li v-for="n in documentNodes" :key="n.id">
         <a :href="pageHref(n.id)" :class="FOCUS_REVEAL" @click="onLinkClick($event, n)">{{ n.label }}</a>
@@ -550,7 +622,7 @@ const FOCUS_REVEAL =
 
     <Transition name="kn-fade">
       <div
-        v-if="cardNode && hoverPoint"
+        v-if="cardNode && hoverPoint && inspecting === -1"
         data-graph-card
         class="pointer-events-none absolute z-10 max-w-60 rounded-lg border bg-card/95 px-2.5 py-2 shadow-[0_16px_48px_-12px] shadow-foreground/20 backdrop-blur-sm dark:shadow-black/60"
         :style="cardStyle"
@@ -560,9 +632,9 @@ const FOCUS_REVEAL =
           <span class="rounded-full border px-1.5 py-px">
             {{ cardNode.kind === 'document' ? t('graph.kindPage') : (cardNode.entityType ?? t('graph.kindEntity')) }}
           </span>
-          <span>{{ t('graph.linkCount', { n: cardNode.degree ?? 0 }, cardNode.degree ?? 0) }}</span>
+          <span v-if="!partial || cardNode.degree">{{ t('graph.linkCount', { n: cardNode.degree ?? 0 }, cardNode.degree ?? 0) }}</span>
         </p>
-        <p v-if="cardRelations.length" class="mt-1 truncate font-mono text-micro text-muted-foreground">
+        <p v-if="!documents && cardRelations.length" class="mt-1 truncate font-mono text-micro text-muted-foreground">
           {{ cardRelations.map(([type, n]) => (n > 1 ? `${type} ×${n}` : type)).join(' · ') }}
         </p>
       </div>

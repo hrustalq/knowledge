@@ -3421,6 +3421,23 @@ export interface paths {
         patch: operations["AiController_updateSettings"];
         trace?: never;
     };
+    "/v1/ai/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check enabled agents against effective model and plugin settings without contacting providers */
+        get: operations["AiController_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/page-actions": {
         parameters: {
             query?: never;
@@ -3685,6 +3702,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/agents/runnable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Names and keys of enabled agents available for manual runs */
+        get: operations["AiController_runnableAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/agents/runs": {
         parameters: {
             query?: never;
@@ -3702,6 +3736,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/agents/runs/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visible active runs across the workspace. Omit offset for just the count. */
+        get: operations["AiController_activeAgentRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/agents/runs/{id}": {
         parameters: {
             query?: never;
@@ -3709,7 +3760,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One run, with its findings */
+        /** One run, optionally with visible findings */
         get: operations["AiController_getAgentRun"];
         put?: never;
         post?: never;
@@ -3868,6 +3919,23 @@ export interface paths {
         put?: never;
         /** Add a trigger to an agent. Off unless enabled is sent; enabling makes the caller its owner. */
         post: operations["AiController_createAgentTrigger"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/agents/{key}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eligible pages or repositories for a manual agent run */
+        get: operations["AiController_runTargets"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11502,7 +11570,7 @@ export interface components {
              * @description Narrow a connector-scoped agent to the repositories connected to this project. With no connectorId, the project's only repository is read; a project with none or several is refused, naming them.
              */
             projectId?: string;
-            /** @description Restrict a page-reading agent (curator, reviewer, glossarist) to these pages instead of the most recent ones. Pages the caller cannot open are skipped. */
+            /** @description Choose one or more pages visible to the workspace for a page-scoped agent. Omit for a workspace run. */
             documentIds?: string[];
         };
         AddFindingTermDto: {
@@ -13983,6 +14051,29 @@ export interface components {
         AccessResourceType: "project" | "document";
         /** @enum {string} */
         AccessSubjectType: "user" | "group";
+        ActiveAgentRun: {
+            id: string;
+            agentName: string | null;
+            subjectTitle: string | null;
+            startedAt: string;
+            /** @enum {string} */
+            status: "pending" | "running";
+            queuedBehind: {
+                agentName: string;
+            } | null;
+            model: string | null;
+            stage: string | null;
+            action: {
+                kind: components["schemas"]["AgentRunStepKind"];
+                name: string | null;
+                ok: boolean | null;
+            } | null;
+        };
+        ActiveAgentRunsResponse: {
+            total: number;
+            offset: number;
+            runs: components["schemas"]["ActiveAgentRun"][];
+        };
         ActivityCalendarDay: {
             date: string;
             total: number;
@@ -14194,6 +14285,7 @@ export interface components {
         /** @enum {string} */
         AgentCapability: "tools" | "vision" | "json";
         AgentFinding: {
+            runIndex?: number;
             kind: components["schemas"]["AgentFindingKind"];
             /** @enum {string} */
             severity: "info" | "warning" | "error";
@@ -14364,98 +14456,21 @@ export interface components {
                 reason: string;
             }[];
         };
-        AgentRunComponent: {
-            name: string;
-            paths: string[];
-            symbols?: string[];
-            projectId?: string;
-            parentId?: string;
-        };
-        AgentRunEvent: {
-            type: components["schemas"]["AgentTriggerEvent"];
-            source: string;
-            subjectId?: string;
-            documentId?: string;
-            revisionId?: string;
-            deliveryId?: string;
-            signed?: string;
-            threadId?: string;
-        };
-        AgentRunInput: {
-            note?: string;
-            connectorId?: string;
-            documentIds?: string[];
-            pullRequest?: components["schemas"]["AgentRunPullRequest"];
-            issueId?: string;
-            apiSpecDocumentId?: string;
-            apiTestSuite?: {
-                documentId: string;
-                entityKey: string;
-                revisionId: string;
-            };
-            apiFixtureRanking?: {
-                documentId: string;
-                entityKey: string;
-                candidatesHash: string;
-            };
-            memo?: {
-                memoId: string;
-            };
-            noteAudit?: {
-                noteId: string;
-                projectIds?: string[] | null;
-            };
-            coverage?: {
-                windowDays: number;
-            };
-            publishedAt?: string;
-            mergedAt?: string;
-            outdatedAt?: string;
-            event?: components["schemas"]["AgentRunEvent"];
-            payload?: string;
-            component?: components["schemas"]["AgentRunComponent"];
-            lint?: components["schemas"]["AgentRunLint"];
-            sourceChange?: components["schemas"]["AgentRunSourceChange"];
-        };
-        AgentRunLint: {
-            mergeRequestId: string;
-            headRevisionId: string;
-            checkId: string;
-        };
-        AgentRunPullRequest: {
-            number: number;
-            title: string;
-            url: string;
-            headSha: string;
-            headRef: string | null;
-            baseRef: string | null;
-            author: string | null;
-        };
-        AgentRunSourceChange: {
-            documentId: string;
-            fromRevisionId: string;
-            toRevisionId: string;
-            flagged?: string[];
-        };
         /** @enum {string} */
         AgentRunStatus: "pending" | "running" | "succeeded" | "failed" | "cancelled";
         AgentRunStep: {
             id: string;
             kind: components["schemas"]["AgentRunStepKind"];
+            attempt: number | null;
+            callId: string | null;
             name: string | null;
-            args: string | null;
-            output: string | null;
-            sources: {
-                documentId: string;
-                title: string;
-            }[];
-            ok: boolean;
+            ok: boolean | null;
             tokens: number | null;
             durationMs: number | null;
             createdAt: string;
         };
         /** @enum {string} */
-        AgentRunStepKind: "model" | "tool" | "warning";
+        AgentRunStepKind: "model" | "tool" | "warning" | "model-start" | "tool-start" | "claimed" | "requeued" | "exhausted" | "succeeded" | "failed" | "cancelled" | "truncated";
         AgentRunSummary: {
             id: string;
             workspaceId: string;
@@ -14466,22 +14481,32 @@ export interface components {
             subjectKey: string | null;
             status: components["schemas"]["AgentRunStatus"];
             createdBy: string;
-            input: components["schemas"]["AgentRunInput"] | null;
-            summary: string | null;
+            attempt: number;
+            componentDraft: boolean;
+            published: boolean;
             findings: components["schemas"]["AgentFinding"][];
             findingCount: number;
             queuedBehind: {
                 runId: string;
                 agentName: string;
             } | null;
-            error: string | null;
             stage: string | null;
             progress: number | null;
-            warnings: string[];
-            model: string | null;
+            warningCount: number;
             startedAt: string | null;
             finishedAt: string | null;
             createdAt: string;
+        };
+        AgentRunTargetsResponse: {
+            pages: {
+                id: string;
+                title: string;
+                projectId: string;
+            }[];
+            repositories: {
+                id: string;
+                name: string;
+            }[];
         };
         /** @enum {string} */
         AgentRunTrigger: "manual" | "schedule" | "event" | "webhook" | "report" | "merge-request" | "source";
@@ -14604,6 +14629,21 @@ export interface components {
             pricePromptPerMTok?: number;
             priceCompletionPerMTok?: number;
             priceCachedPerMTok?: number;
+        };
+        /** @enum {string} */
+        AiHealthCheck: "noProvider" | "fallback" | "missingTools";
+        AiHealthFinding: {
+            check: components["schemas"]["AiHealthCheck"];
+            agentKey: string;
+            agentName: string;
+            methodology: string | null;
+            projects: string[];
+            evidence: string[];
+        };
+        AiHealthResponse: {
+            checkedAt: string;
+            checkedAgents: number;
+            findings: components["schemas"]["AiHealthFinding"][];
         };
         AiModelChoice: {
             reasoning?: boolean;
@@ -14815,7 +14855,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AiUsageOperation: "ask" | "chat" | "chat-stream" | "review" | "suggest" | "glossary" | "import" | "workflow" | "route" | "agent" | "connector" | "codebase" | "wiki" | "changelog" | "chat-capture" | "component-draft" | "lint" | "audit" | "note-audit" | "contradiction" | "community" | "harvest" | "citation_check" | "coach" | "memory-extract" | "memory-recall" | "memory-reflect" | "skill-review" | "memory-mental-model" | "memory-consolidate" | "memory-consolidate-screen" | "extraction" | "public_ask" | "test-suite" | "test-fixture-ranking" | "transcription" | "speaker-match" | "memo" | "memo-triage" | "source-recipe" | "source-judge" | "blueprint-derive" | "blueprint-generate" | "blueprint-interview" | "purpose-interview" | "configurator";
+        AiUsageOperation: "ask" | "chat" | "chat-stream" | "chat-title" | "review" | "suggest" | "glossary" | "import" | "workflow" | "route" | "agent" | "connector" | "codebase" | "wiki" | "changelog" | "chat-capture" | "component-draft" | "lint" | "audit" | "note-audit" | "contradiction" | "community" | "harvest" | "citation_check" | "coach" | "memory-extract" | "memory-recall" | "memory-reflect" | "skill-review" | "memory-mental-model" | "memory-consolidate" | "memory-consolidate-screen" | "extraction" | "public_ask" | "test-suite" | "test-fixture-ranking" | "transcription" | "speaker-match" | "memo" | "memo-triage" | "source-recipe" | "source-judge" | "blueprint-derive" | "blueprint-generate" | "blueprint-interview" | "purpose-interview" | "configurator";
         AiUsageResponse: {
             from: string;
             to: string;
@@ -15568,6 +15608,8 @@ export interface components {
             suggestion: string;
         };
         AssistantThreadContext: {
+            meterId?: string;
+            callSequence?: number;
             usedTokens: number;
             limitTokens: number | null;
             model: string;
@@ -15586,6 +15628,7 @@ export interface components {
             workspaceId: string;
             documentId: string | null;
             title: string | null;
+            titleVersion?: number;
             modelId: string | null;
             level: string | null;
             createdBy: string;
@@ -18430,6 +18473,12 @@ export interface components {
             documentId: string;
             revisions: components["schemas"]["RevisionNode"][];
         };
+        ListRunnableAgentsResponse: {
+            agents: {
+                key: string;
+                name: string;
+            }[];
+        };
         ListSavedFiltersResponse: {
             workspaceId: string;
             filters: components["schemas"]["SavedFilter"][];
@@ -19192,6 +19241,10 @@ export interface components {
         MergeRequestPage: {
             documentId: string;
             title: string;
+            titleChange?: {
+                from: string;
+                to: string;
+            };
             compare: components["schemas"]["CompareResponse"];
         };
         MergeRequestPermissions: {
@@ -19507,6 +19560,15 @@ export interface components {
             accountLabel: string | null;
             expiresAt: string | null;
         };
+        NotificationAgentRun: {
+            agentName: string | null;
+            subjectTitle: string | null;
+            startedAt: string;
+            /** @enum {string} */
+            status: "succeeded" | "failed" | "cancelled";
+            findingCount: number;
+            hasWarnings: boolean;
+        };
         /** @enum {string} */
         NotificationCategory: "mention" | "review" | "comment" | "document" | "verification" | "access" | "job" | "source";
         NotificationEntry: {
@@ -19520,6 +19582,7 @@ export interface components {
             subjectType: components["schemas"]["NotificationSubjectType"] | null;
             subjectId: string | null;
             title: string | null;
+            agentRun?: components["schemas"]["NotificationAgentRun"];
             metadata: {
                 [key: string]: unknown;
             };
@@ -21698,6 +21761,10 @@ export interface components {
             projectId: string | null;
             nodes: components["schemas"]["WorkspaceGraphNode"][];
             edges: components["schemas"]["DocumentGraphEdge"][];
+            pageLinks: {
+                from: string;
+                to: string;
+            }[];
             truncated: boolean;
             resolvedAsOf?: components["schemas"]["ResolvedAsOf"];
         };
@@ -33189,6 +33256,48 @@ export interface operations {
             };
         };
     };
+    AiController_health: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiHealthResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     AiController_getPageActions: {
         parameters: {
             query: {
@@ -34218,6 +34327,48 @@ export interface operations {
             };
         };
     };
+    AiController_runnableAgents: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListRunnableAgentsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     AiController_listAgentRuns: {
         parameters: {
             query: {
@@ -34225,6 +34376,7 @@ export interface operations {
                 agentKey?: string;
                 status?: string;
                 cursor?: string;
+                findings?: boolean;
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
@@ -34263,10 +34415,54 @@ export interface operations {
             };
         };
     };
+    AiController_activeAgentRuns: {
+        parameters: {
+            query: {
+                workspaceId: string;
+                offset?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveAgentRunsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     AiController_getAgentRun: {
         parameters: {
             query: {
                 workspaceId: string;
+                findings?: boolean;
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
@@ -34771,6 +34967,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentTriggerSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AiController_runTargets: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunTargetsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

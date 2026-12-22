@@ -20,10 +20,10 @@ import { DialogFooter } from '@knowledge/ui/dialog'
 
 const { t } = useI18n()
 
-const props = defineProps<{ workspaceId: string; workspaceName?: string | null }>()
+const props = defineProps<{ workspaceId: string; workspaceName?: string | null; initialName?: string }>()
 const emit = defineEmits<{ created: [ProjectSummary]; skip: []; wizard: [] }>()
 
-const name = ref('')
+const name = ref(props.initialName ?? '')
 const submitting = ref(false)
 const error = ref<string | null>(null)
 // The step mounts after the dialog already placed initial focus, so it has to
@@ -61,6 +61,7 @@ async function submit() {
       <Input
         id="create-project-step-name"
         v-model="name"
+        maxlength="120"
         :placeholder="t('nav.projectNamePlaceholder')"
         :aria-invalid="error !== null || undefined"
         :disabled="submitting"

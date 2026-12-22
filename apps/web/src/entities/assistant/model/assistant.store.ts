@@ -38,6 +38,7 @@ import { assistantMode } from './use-mode'
 import { streamAssistantTurn } from '@/entities/assistant/model/assistant-stream'
 import { useFeedbackStore } from '@/entities/assistant/model/feedback.store'
 import { onKnowledgeEvent } from '@/stores/events'
+import { useAuthStore } from '@/stores/auth'
 
 /**
  * The editor's side of a turn (docs/features/34): what the page says right now,
@@ -242,6 +243,7 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
     loading: false,
     read: null as AbortController | null,
     context: null as AssistantThreadContext | null,
+    contextSource: 'thread-response' as 'thread-response' | 'cached-view' | 'final-frame',
     live: null as LiveTurn | null,
     reasoning: false,
     reasoningUnavailable: false,
@@ -289,7 +291,21 @@ export const useAssistantStore = defineStore('assistant', {
   getters: {
     activeThread: (state) => state.view.thread,
     messages: (state) => state.view.messages,
-    context: (state) => state.view.context,
+    contextMeter({ view }) {
+      if (view.live?.context && !view.live.stopped) {
+        return { context: view.live.context, source: 'live-estimate' as const }
+      }
+      if (!view.context) return null
+      return { context: view.context, source: view.contextSource }
+    },
+    // A single inspectable reading. Never log the thread, messages or the full frame.
+    contextDiagnostic(): string | undefined {
+      const auth = useAuthStore()
+      if (!this.contextMeter || !(auth.isDev || auth.me?.isAdmin)) return
+      const { source, context } = this.contextMeter
+      const { meterId, callSequence, model, measuredModel, estimated, usedTokens, limitTokens } = context
+      return JSON.stringify({ source, meterId, callSequence, model, measuredModel, estimated, usedTokens, limitTokens })
+    },
     live: (state) => state.view.live,
     error: (state) => state.view.error,
     sending: (state) => !!state.view.abort || state.view.creating,
@@ -333,6 +349,8 @@ export const useAssistantStore = defineStore('assistant', {
       try {
         const res = await this.loadPage()
         if (request !== this.rosterRequest) return
+        const previous = new Map(this.threads.map(thread => [thread.id, thread]))
+        for (const thread of res.threads) this.syncTitle(thread, previous.get(thread.id))
         this.threads = res.threads
         this.nextCursor = res.nextCursor
         this.threadsLoaded = true
@@ -353,7 +371,11 @@ export const useAssistantStore = defineStore('assistant', {
         // Concurrent activity can re-order the roster between pages; drop any
         // id already on screen rather than rendering a duplicate row.
         const seen = new Set(this.threads.map((t) => t.id))
-        this.threads.push(...res.threads.filter((t) => !seen.has(t.id)))
+        for (const thread of res.threads) {
+          if (seen.has(thread.id)) continue
+          this.syncTitle(thread)
+          this.threads.push(thread)
+        }
         this.nextCursor = res.nextCursor
       } finally {
         if (request === this.rosterRequest) this.threadsLoading = false
@@ -398,7 +420,7 @@ export const useAssistantStore = defineStore('assistant', {
      */
     async openForDocument(documentId: string | null) {
       if (!(await this.rosterForOpening())) return
-      if (this.activeThread && !this.shared && this.activeThread.documentId === documentId) return
+      if (this.activeThread && !this.shared && this.activeThread.documentId === documentId) return this.reuseView()
       const existing = documentId ? this.threads.find((t) => !t.sharedMode && !t.shares?.length && t.documentId === documentId) : undefined
       if (existing) return this.openThread(existing.id)
       this.startBlank()
@@ -449,9 +471,13 @@ export const useAssistantStore = defineStore('assistant', {
       return stillOurs
     },
 
+    reuseView() {
+      if (this.view.context) this.view.contextSource = 'cached-view'
+    },
+
     async openThread(threadId: string) {
       this.resuming = false
-      if (this.view.id === threadId && !this.view.error) return
+      if (this.view.id === threadId && !this.view.error) return this.reuseView()
       this.leaveView()
       const running = Object.hasOwn(this.running, threadId) && this.running[threadId]
       if (running) {
@@ -568,6 +594,7 @@ export const useAssistantStore = defineStore('assistant', {
       useFeedbackStore().hydrate(res.messages)
       view.earlierSources = res.earlierSources ?? []
       view.context = res.context
+      view.contextSource = 'thread-response'
       view.live = null
       this.syncSummary(res.thread)
     },
@@ -622,8 +649,23 @@ export const useAssistantStore = defineStore('assistant', {
       if (this.view === view) await this.sendMessage(content, opts.documentId, { mode: opts.mode })
     },
 
+    // A rename can overtake a stream frame, a roster refresh or an older PATCH.
+    // Reconcile just the title so a background refresh never resets a live turn.
+    syncTitle(incoming: Pick<AssistantThreadSummary, 'id' | 'title' | 'titleVersion'>, row?: AssistantThreadSummary) {
+      const current = this.running[incoming.id]?.thread ?? (this.view.id === incoming.id ? this.view.thread : null)
+      const copies = [incoming, current, row]
+      const latest = copies.reduce<typeof incoming>((best, copy) =>
+        copy && (copy.titleVersion ?? 0) > (best.titleVersion ?? 0) ? copy : best, incoming)
+      const { title, titleVersion } = latest
+      for (const copy of copies) {
+        if (copy && copy !== latest) Object.assign(copy, { title, titleVersion })
+      }
+    },
+
     /** Keeps the roster row in step with a thread the server just returned. */
     syncSummary(thread: AssistantThreadSummary) {
+      const index = this.threads.findIndex((t) => t.id === thread.id)
+      this.syncTitle(thread, this.threads[index])
       if (this.view.id === thread.id) this.view.thread = thread
       const running = this.running[thread.id]
       if (running) running.thread = thread
@@ -633,7 +675,6 @@ export const useAssistantStore = defineStore('assistant', {
         view.summaries = {}
         if (view.live) view.live.summary = undefined
       }
-      const index = this.threads.findIndex((t) => t.id === thread.id)
       if (!!thread.archivedAt !== this.archived) {
         if (index >= 0) this.threads.splice(index, 1)
         return
@@ -724,6 +765,9 @@ export const useAssistantStore = defineStore('assistant', {
                 break
               case 'user-message': {
                 if (live) live.agentKey = frame.agentKey
+                if (frame.title !== undefined && frame.titleVersion !== undefined) {
+                  this.syncTitle({ id: thread.id, title: frame.title, titleVersion: frame.titleVersion }, this.threads.find(t => t.id === thread.id))
+                }
                 const i = view.messages.findIndex((m) => m.id === placeholder.id)
                 if (i >= 0) view.messages.splice(i, 1, frame.message)
                 break
@@ -731,14 +775,19 @@ export const useAssistantStore = defineStore('assistant', {
               case 'draft-edit':
                 if (draftBridge === bridge && this.view === view) bridge?.edit(frame.edit)
                 break
-              case 'done':
+              case 'done': {
                 settled = true
                 if (live?.summary && view === this.view) view.summaries[frame.message.id] = live.summary
                 view.messages.push(frame.message)
-                if (frame.context !== undefined) view.context = frame.context
+                if (frame.context !== undefined) {
+                  view.context = frame.context
+                  view.contextSource = 'final-frame'
+                }
                 view.live = null
-                this.touchThread(thread.id, frame.message.createdAt, view.messages)
+                const row = this.threads.find(t => t.id === thread.id)
+                if (row) row.updatedAt = frame.message.createdAt
                 break
+              }
               case 'error':
                 settled = true
                 view.error = frame.error.message
@@ -761,7 +810,6 @@ export const useAssistantStore = defineStore('assistant', {
         view.abort = null
         delete this.running[thread.id]
         if (view === this.view && !settled && abort.signal.aborted) {
-          if (view.live) view.live.stopped = true
           window.setTimeout(() => {
             if (view === this.view && view.live?.stopped) void this.reloadActive()
           }, STOP_SETTLE_FALLBACK_MS)
@@ -779,7 +827,10 @@ export const useAssistantStore = defineStore('assistant', {
      * publish a page.
      */
     stopStreaming() {
-      if (this.view.live) this.view.live.summary = undefined
+      if (this.view.live) {
+        this.view.live.summary = undefined
+        this.view.live.stopped = true
+      }
       this.view.abort?.abort()
     },
 
@@ -807,6 +858,7 @@ export const useAssistantStore = defineStore('assistant', {
         }
         view.earlierSources = res.earlierSources ?? []
         view.context = res.context
+        view.contextSource = 'thread-response'
         view.live = null
         useFeedbackStore().hydrate(res.messages)
         this.syncSummary(res.thread)
@@ -833,18 +885,6 @@ export const useAssistantStore = defineStore('assistant', {
     onTurnFinished(threadId: string) {
       if (this.sending || this.view.id !== threadId) return
       void this.reloadActive()
-    },
-
-    touchThread(threadId: string, at: string, messages: AssistantMessageInfo[]) {
-      const known = this.threads.find((t) => t.id === threadId)
-      if (!known) return
-      known.updatedAt = at
-      // The server names an untitled thread after its first message; reflect
-      // that here instead of leaving the row reading "New chat" until reload.
-      if (!known.title) {
-        const first = messages.find((m) => m.role === 'user')
-        if (first) known.lastMessagePreview = first.content.slice(0, 140)
-      }
     },
   },
 })

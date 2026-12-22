@@ -14,6 +14,7 @@ const project = vi.fn(() => 'active-project')
 vi.mock('@/shared/api/api', () => ({ getWorkspaceId: () => 'ws', getProjectId: () => project() }))
 
 const { useAssistantStore } = await import('./assistant.store')
+const { useAuthStore } = await import('@/stores/auth')
 
 const old = { id: 't-old', documentId: null }
 
@@ -44,7 +45,7 @@ describe('context updates', () => {
     stream.mockImplementationOnce(async ({ onFrame }) => {
       for (const usedTokens of [450, 600]) {
         onFrame({ type: 'context', context: { ...context, usedTokens, estimated: true } })
-        counts.push(store.live!.context!.usedTokens, store.context!.usedTokens)
+        counts.push(store.contextMeter!.context.usedTokens, store.view.context!.usedTokens)
       }
       onFrame({
         type: 'done',
@@ -55,7 +56,42 @@ describe('context updates', () => {
     await store.sendMessage('test')
     expect(counts).toEqual([450, 400, 600, 400])
     expect(store.live).toBeNull()
-    expect(store.context).toEqual({ ...context, usedTokens: 612 })
+    const saved = { ...context, usedTokens: 612 }
+    expect(store.contextMeter).toEqual({ source: 'final-frame', context: saved })
+    const auth = useAuthStore()
+    auth.$patch({ me: { mode: 'session', isAdmin: false } })
+    expect(store.contextDiagnostic).toBeUndefined()
+    auth.$patch({ me: { isAdmin: true } })
+    expect(JSON.parse(store.contextDiagnostic!)).toEqual({ source: 'final-frame', ...saved })
+    fetchApi.mockClear()
+    await store.openThread(old.id)
+    expect(fetchApi).not.toHaveBeenCalled()
+    expect(store.contextMeter).toEqual({ source: 'cached-view', context: saved })
+    store.startBlank()
+    fetchApi.mockResolvedValueOnce({ thread: old, messages: [], context: saved })
+    await store.openThread(old.id)
+    expect(store.contextMeter).toEqual({ source: 'thread-response', context: saved })
+  })
+
+  it('immediately discards the smaller estimate on Stop, even before the stream unwinds', async () => {
+    setActivePinia(createPinia())
+    const store = useAssistantStore()
+    const context = { usedTokens: 400, limitTokens: 1000, model: 'test', estimated: false }
+    fetchApi.mockResolvedValueOnce({ thread: old, messages: [], context })
+    await store.openThread(old.id)
+    const gate = deferred<void>()
+    stream.mockReturnValueOnce(gate.promise)
+    const pending = store.sendMessage('test')
+    const { onFrame } = stream.mock.calls.at(-1)![0]
+    const smaller = { ...context, usedTokens: 150, estimated: true }
+    onFrame({ type: 'context', context: smaller })
+    expect(store.contextMeter).toEqual({ source: 'live-estimate', context: smaller })
+    store.stopStreaming()
+    onFrame({ type: 'context', context: smaller })
+    expect(store.contextMeter?.context).toEqual(context)
+    store.startBlank()
+    gate.resolve()
+    await pending
   })
 })
 
@@ -116,6 +152,24 @@ describe('thread navigation', () => {
   const other = { ...old, id: 't-other' }
   const page = (thread: typeof old, id: string) => ({
     thread, messages: [{ id, threadId: thread.id, role: 'assistant', content: id }], nextCursor: null,
+  })
+
+  it('keeps the newest title across a second client, a late frame and a stale history read', async () => {
+    const store = useAssistantStore()
+    const first = { ...old, title: 'Opening', titleVersion: 1 }
+    fetchApi.mockResolvedValueOnce(page(first, 'one'))
+    await store.openThread(first.id)
+    stream.mockImplementationOnce(async ({ onFrame }) => {
+      fetchApi.mockResolvedValueOnce({ threads: [{ ...first, title: 'Saved', titleVersion: 2 }] })
+      await store.fetchThreads()
+      onFrame({ type: 'user-message', message: store.messages.at(-1)!, title: 'Opening', titleVersion: 1 })
+      onFrame({ type: 'done', message: { ...store.messages.at(-1)!, role: 'assistant' } })
+    })
+    await store.sendMessage('test')
+    fetchApi.mockResolvedValueOnce({ threads: [{ ...old, title: 'Opening', titleVersion: 1 }] })
+    await store.fetchThreads()
+    expect(store.activeThread?.title).toBe('Saved')
+    expect(store.threads[0]?.title).toBe('Saved')
   })
 
   it('keeps the original skill project and agent on follow-ups across project and thread switches', async () => {

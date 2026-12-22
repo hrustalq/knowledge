@@ -19135,6 +19135,70 @@
         ]
       }
     },
+    "/v1/ai/health": {
+      "get": {
+        "operationId": "AiController_health",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiHealthResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check enabled agents against effective model and plugin settings without contacting providers",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ai/page-actions": {
       "get": {
         "operationId": "AiController_getPageActions",
@@ -20692,6 +20756,70 @@
         ]
       }
     },
+    "/v1/ai/agents/runnable": {
+      "get": {
+        "operationId": "AiController_runnableAgents",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListRunnableAgentsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Names and keys of enabled agents available for manual runs",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ai/agents/runs": {
       "get": {
         "operationId": "AiController_listAgentRuns",
@@ -20726,6 +20854,14 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "findings",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -20780,6 +20916,78 @@
         ]
       }
     },
+    "/v1/ai/agents/runs/active": {
+      "get": {
+        "operationId": "AiController_activeAgentRuns",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveAgentRunsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Visible active runs across the workspace. Omit offset for just the count.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ai/agents/runs/{id}": {
       "get": {
         "operationId": "AiController_getAgentRun",
@@ -20798,6 +21006,14 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "findings",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -20846,7 +21062,7 @@
             }
           }
         },
-        "summary": "One run, with its findings",
+        "summary": "One run, optionally with visible findings",
         "tags": [
           "ai"
         ]
@@ -21634,6 +21850,78 @@
           }
         },
         "summary": "Add a trigger to an agent. Off unless enabled is sent; enabling makes the caller its owner.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/agents/{key}/targets": {
+      "get": {
+        "operationId": "AiController_runTargets",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunTargetsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Eligible pages or repositories for a manual agent run",
         "tags": [
           "ai"
         ]
@@ -53720,7 +54008,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.74.0",
+    "version": "0.75.0",
     "contact": {}
   },
   "tags": [],
@@ -58021,7 +58309,7 @@
             "description": "Narrow a connector-scoped agent to the repositories connected to this project. With no connectorId, the project's only repository is read; a project with none or several is refused, naming them."
           },
           "documentIds": {
-            "description": "Restrict a page-reading agent (curator, reviewer, glossarist) to these pages instead of the most recent ones. Pages the caller cannot open are skipped.",
+            "description": "Choose one or more pages visible to the workspace for a page-scoped agent. Omit for a workspace run.",
             "type": "array",
             "items": {
               "type": "string"
@@ -64585,6 +64873,115 @@
           "group"
         ]
       },
+      "ActiveAgentRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "subjectTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running"
+            ]
+          },
+          "queuedBehind": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "agentName": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentName"
+                ]
+              }
+            ],
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/AgentRunStepKind"
+                  },
+                  "name": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ok": {
+                    "type": "boolean",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "ok"
+                ]
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "agentName",
+          "subjectTitle",
+          "startedAt",
+          "status",
+          "queuedBehind",
+          "model",
+          "stage",
+          "action"
+        ]
+      },
+      "ActiveAgentRunsResponse": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveAgentRun"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "offset",
+          "runs"
+        ]
+      },
       "ActivityCalendarDay": {
         "type": "object",
         "properties": {
@@ -65496,6 +65893,9 @@
       "AgentFinding": {
         "type": "object",
         "properties": {
+          "runIndex": {
+            "type": "number"
+          },
           "kind": {
             "$ref": "#/components/schemas/AgentFindingKind"
           },
@@ -66225,283 +66625,6 @@
           "rejected"
         ]
       },
-      "AgentRunComponent": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "paths": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "symbols": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "projectId": {
-            "type": "string"
-          },
-          "parentId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "paths"
-        ]
-      },
-      "AgentRunEvent": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "$ref": "#/components/schemas/AgentTriggerEvent"
-          },
-          "source": {
-            "type": "string"
-          },
-          "subjectId": {
-            "type": "string"
-          },
-          "documentId": {
-            "type": "string"
-          },
-          "revisionId": {
-            "type": "string"
-          },
-          "deliveryId": {
-            "type": "string"
-          },
-          "signed": {
-            "type": "string"
-          },
-          "threadId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "source"
-        ]
-      },
-      "AgentRunInput": {
-        "type": "object",
-        "properties": {
-          "note": {
-            "type": "string"
-          },
-          "connectorId": {
-            "type": "string"
-          },
-          "documentIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "pullRequest": {
-            "$ref": "#/components/schemas/AgentRunPullRequest"
-          },
-          "issueId": {
-            "type": "string"
-          },
-          "apiSpecDocumentId": {
-            "type": "string"
-          },
-          "apiTestSuite": {
-            "type": "object",
-            "properties": {
-              "documentId": {
-                "type": "string"
-              },
-              "entityKey": {
-                "type": "string"
-              },
-              "revisionId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "documentId",
-              "entityKey",
-              "revisionId"
-            ]
-          },
-          "apiFixtureRanking": {
-            "type": "object",
-            "properties": {
-              "documentId": {
-                "type": "string"
-              },
-              "entityKey": {
-                "type": "string"
-              },
-              "candidatesHash": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "documentId",
-              "entityKey",
-              "candidatesHash"
-            ]
-          },
-          "memo": {
-            "type": "object",
-            "properties": {
-              "memoId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "memoId"
-            ]
-          },
-          "noteAudit": {
-            "type": "object",
-            "properties": {
-              "noteId": {
-                "type": "string"
-              },
-              "projectIds": {
-                "anyOf": [
-                  {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                ],
-                "nullable": true
-              }
-            },
-            "required": [
-              "noteId"
-            ]
-          },
-          "coverage": {
-            "type": "object",
-            "properties": {
-              "windowDays": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "windowDays"
-            ]
-          },
-          "publishedAt": {
-            "type": "string"
-          },
-          "mergedAt": {
-            "type": "string"
-          },
-          "outdatedAt": {
-            "type": "string"
-          },
-          "event": {
-            "$ref": "#/components/schemas/AgentRunEvent"
-          },
-          "payload": {
-            "type": "string"
-          },
-          "component": {
-            "$ref": "#/components/schemas/AgentRunComponent"
-          },
-          "lint": {
-            "$ref": "#/components/schemas/AgentRunLint"
-          },
-          "sourceChange": {
-            "$ref": "#/components/schemas/AgentRunSourceChange"
-          }
-        }
-      },
-      "AgentRunLint": {
-        "type": "object",
-        "properties": {
-          "mergeRequestId": {
-            "type": "string"
-          },
-          "headRevisionId": {
-            "type": "string"
-          },
-          "checkId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "mergeRequestId",
-          "headRevisionId",
-          "checkId"
-        ]
-      },
-      "AgentRunPullRequest": {
-        "type": "object",
-        "properties": {
-          "number": {
-            "type": "number"
-          },
-          "title": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "headSha": {
-            "type": "string"
-          },
-          "headRef": {
-            "type": "string",
-            "nullable": true
-          },
-          "baseRef": {
-            "type": "string",
-            "nullable": true
-          },
-          "author": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "number",
-          "title",
-          "url",
-          "headSha",
-          "headRef",
-          "baseRef",
-          "author"
-        ]
-      },
-      "AgentRunSourceChange": {
-        "type": "object",
-        "properties": {
-          "documentId": {
-            "type": "string"
-          },
-          "fromRevisionId": {
-            "type": "string"
-          },
-          "toRevisionId": {
-            "type": "string"
-          },
-          "flagged": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "documentId",
-          "fromRevisionId",
-          "toRevisionId"
-        ]
-      },
       "AgentRunStatus": {
         "type": "string",
         "enum": [
@@ -66521,38 +66644,21 @@
           "kind": {
             "$ref": "#/components/schemas/AgentRunStepKind"
           },
+          "attempt": {
+            "type": "number",
+            "nullable": true
+          },
+          "callId": {
+            "type": "string",
+            "nullable": true
+          },
           "name": {
             "type": "string",
             "nullable": true
           },
-          "args": {
-            "type": "string",
-            "nullable": true
-          },
-          "output": {
-            "type": "string",
-            "nullable": true
-          },
-          "sources": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "documentId": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "documentId",
-                "title"
-              ]
-            }
-          },
           "ok": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true
           },
           "tokens": {
             "type": "number",
@@ -66569,10 +66675,9 @@
         "required": [
           "id",
           "kind",
+          "attempt",
+          "callId",
           "name",
-          "args",
-          "output",
-          "sources",
           "ok",
           "tokens",
           "durationMs",
@@ -66584,7 +66689,16 @@
         "enum": [
           "model",
           "tool",
-          "warning"
+          "warning",
+          "model-start",
+          "tool-start",
+          "claimed",
+          "requeued",
+          "exhausted",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "truncated"
         ]
       },
       "AgentRunSummary": {
@@ -66619,17 +66733,14 @@
           "createdBy": {
             "type": "string"
           },
-          "input": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentRunInput"
-              }
-            ],
-            "nullable": true
+          "attempt": {
+            "type": "number"
           },
-          "summary": {
-            "type": "string",
-            "nullable": true
+          "componentDraft": {
+            "type": "boolean"
+          },
+          "published": {
+            "type": "boolean"
           },
           "findings": {
             "type": "array",
@@ -66660,10 +66771,6 @@
             ],
             "nullable": true
           },
-          "error": {
-            "type": "string",
-            "nullable": true
-          },
           "stage": {
             "type": "string",
             "nullable": true
@@ -66672,15 +66779,8 @@
             "type": "number",
             "nullable": true
           },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "model": {
-            "type": "string",
-            "nullable": true
+          "warningCount": {
+            "type": "number"
           },
           "startedAt": {
             "type": "string",
@@ -66704,19 +66804,67 @@
           "subjectKey",
           "status",
           "createdBy",
-          "input",
-          "summary",
+          "attempt",
+          "componentDraft",
+          "published",
           "findings",
           "findingCount",
           "queuedBehind",
-          "error",
           "stage",
           "progress",
-          "warnings",
-          "model",
+          "warningCount",
           "startedAt",
           "finishedAt",
           "createdAt"
+        ]
+      },
+      "AgentRunTargetsResponse": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "projectId"
+              ]
+            }
+          },
+          "repositories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "pages",
+          "repositories"
         ]
       },
       "AgentRunTrigger": {
@@ -67270,6 +67418,74 @@
         },
         "required": [
           "code"
+        ]
+      },
+      "AiHealthCheck": {
+        "type": "string",
+        "enum": [
+          "noProvider",
+          "fallback",
+          "missingTools"
+        ]
+      },
+      "AiHealthFinding": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/AiHealthCheck"
+          },
+          "agentKey": {
+            "type": "string"
+          },
+          "agentName": {
+            "type": "string"
+          },
+          "methodology": {
+            "type": "string",
+            "nullable": true
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "check",
+          "agentKey",
+          "agentName",
+          "methodology",
+          "projects",
+          "evidence"
+        ]
+      },
+      "AiHealthResponse": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string"
+          },
+          "checkedAgents": {
+            "type": "number"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiHealthFinding"
+            }
+          }
+        },
+        "required": [
+          "checkedAt",
+          "checkedAgents",
+          "findings"
         ]
       },
       "AiModelChoice": {
@@ -68180,6 +68396,7 @@
           "ask",
           "chat",
           "chat-stream",
+          "chat-title",
           "review",
           "suggest",
           "glossary",
@@ -71512,6 +71729,12 @@
       "AssistantThreadContext": {
         "type": "object",
         "properties": {
+          "meterId": {
+            "type": "string"
+          },
+          "callSequence": {
+            "type": "number"
+          },
           "usedTokens": {
             "type": "number"
           },
@@ -71580,6 +71803,9 @@
           "title": {
             "type": "string",
             "nullable": true
+          },
+          "titleVersion": {
+            "type": "number"
           },
           "modelId": {
             "type": "string",
@@ -84058,6 +84284,32 @@
           "revisions"
         ]
       },
+      "ListRunnableAgentsResponse": {
+        "type": "object",
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "agents"
+        ]
+      },
       "ListSavedFiltersResponse": {
         "type": "object",
         "properties": {
@@ -87363,6 +87615,21 @@
           "title": {
             "type": "string"
           },
+          "titleChange": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
           "compare": {
             "$ref": "#/components/schemas/CompareResponse"
           }
@@ -88742,6 +89009,44 @@
           "expiresAt"
         ]
       },
+      "NotificationAgentRun": {
+        "type": "object",
+        "properties": {
+          "agentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "subjectTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "findingCount": {
+            "type": "number"
+          },
+          "hasWarnings": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agentName",
+          "subjectTitle",
+          "startedAt",
+          "status",
+          "findingCount",
+          "hasWarnings"
+        ]
+      },
       "NotificationCategory": {
         "type": "string",
         "enum": [
@@ -88808,6 +89113,9 @@
           "title": {
             "type": "string",
             "nullable": true
+          },
+          "agentRun": {
+            "$ref": "#/components/schemas/NotificationAgentRun"
           },
           "metadata": {
             "type": "object",
@@ -98141,6 +98449,24 @@
               "$ref": "#/components/schemas/DocumentGraphEdge"
             }
           },
+          "pageLinks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ]
+            }
+          },
           "truncated": {
             "type": "boolean"
           },
@@ -98153,6 +98479,7 @@
           "projectId",
           "nodes",
           "edges",
+          "pageLinks",
           "truncated"
         ]
       },

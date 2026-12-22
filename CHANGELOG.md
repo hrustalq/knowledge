@@ -13,6 +13,149 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.76.0] — 2026-12-22
+
+### Breaking
+
+- `POST /v1/ai/agents/{key}/run` rejects empty page selections and selections
+  that include archived, unlisted or restricted pages. (#1860)
+  **Migration:** Omit `documentIds` for a workspace run. For a page run, send
+  one to twenty IDs from `GET /v1/ai/agents/{key}/targets`.
+
+- Agent run responses omit raw inputs, summaries, model names, exceptions,
+  warning text and step arguments, output and sources. Only visible page and
+  merge request subjects can be linked. (#1880)
+  **Migration:** Regenerate API clients. Read `status`, `warningCount` and the
+  timed steps. Request `findings=true` to read findings and use each finding’s
+  `runIndex` for actions. Only model and tool outcomes have a non-null `ok`.
+
+### Added
+
+- In **Settings → AI → Configuration**, switch tabs without losing edits
+  and save changes across tabs. The default provider can fetch searchable
+  models and their prices. Missing rates can be entered manually. (#2085)
+
+- Ask the assistant to rename one or more pages in a merge request, with
+  or without body edits. Review the old and proposed names in **Changes**. (#2078)
+
+- In the OpenAPI reader, jump to operation search with the keyboard and
+  return with Shift+Tab from a request heading. Back and Forward focus the
+  restored request. If a revision drops it, focus moves to the notice. (#1999)
+
+- Open **Operations** in a drawer on smaller screens or when the page rail
+  is hidden. The OpenAPI reader keeps your search, tag choices and selected
+  request when you resize the window or rotate your phone. (#1998)
+
+- Choose an OpenAPI response status and media type to compare its schema
+  with the example from the spec. The reader now says when an example is
+  missing or the response has no body. (#1996)
+
+- OpenAPI operations group request parameters by location and show which
+  authentication options apply, including when a request needs no credentials.
+  Choose a body format to inspect its schema and declared examples. (#1995)
+
+- Share the selected OpenAPI operation by copying the page URL. Reload,
+  Back and Forward restore your selection. If another revision omits the
+  operation, the reader offers one available in that revision. (#1993)
+
+- Search OpenAPI operations by method, path, tag or summary. Collapse tag
+  groups or narrow the results while keeping the selected operation in view.
+  Clearing the search restores your previous groups and scroll position. (#1992)
+
+- Pin generated platform skills with `knowledge skills lock --harness codex`.
+  Preview and apply the reviewed files with `knowledge install --lock skill-lock.json --skills project`.
+  The CLI checks the live server and leaves hooks and MCP settings alone. (#1865)
+
+- Workspace admins can open **Settings → AI → Health** to find blocked model
+  calls, fallback models and unavailable plugin tools. Follow the links to
+  repair the settings and return to check the result. (#1862)
+
+- Open active agent runs beside the notification bell to see what’s running
+  or waiting across the workspace. Select a run to follow its progress. (#1861)
+
+- Operators can replay a scripted chat offline with
+  `make backtest ARGS="--conversation retention-resume.json"`. Compare saved
+  results to find the first changed call, lost context, wrong answer or
+  unsupported citation after a reload. (#1856)
+
+- Editors can search the command palette for “find conflicts”, «найти
+  конфликты» or an agent name. Review the workspace and target, add an
+  optional note and choose **Run** to follow the activity. (#1860)
+
+- Open a run from its launch confirmation or the Runs list. Follow attempts,
+  recoveries and incomplete calls, and choose **Show latest** for long histories.
+  Backtest reports count failed tools even when the run succeeds. Operators can
+  check reviewed search cases offline with `--agent-case`. (#1880)
+
+- The Documents graph groups connected pages and shows arrows for direct links.
+  Turn on shared entities to see how each page relates to the same subject.
+  Hover or tap a line, or choose a page from Connections, to inspect it. (#1867)
+
+### Changed
+
+- OpenAPI Try it clears credentials, drafts and responses when you switch
+  operations or revisions. Credentials stay out of browser storage and copied
+  samples. Enter credentials separately when running a test suite. (#1997)
+
+- OpenAPI documents show one operation at a time below the overview. Only
+  the selected operation loads linked pages. If those links fail to load,
+  you can retry without leaving the operation. (#1994)
+
+- Agent notifications now show the current subject, outcome and any warning
+  indicator. Open the exact run from the inbox or bell. If access is lost,
+  the row stays in the inbox without details or a link. (#1864)
+
+- New assistant chats start with a short, sanitized opening line and can
+  get a suggested name after the first meaningful exchange. Follow-ups keep
+  that name. Rename during a reply or clear the name to restore the opening
+  line. Other open tabs update too. (#1871)
+
+### Fixed
+
+- A stuck member page render can no longer block the entire web server.
+  After ten seconds without a heartbeat, pending member renders fail and
+  the next request starts a fresh renderer. (#2074)
+
+- The first AI setting edit enables Save. Leaving the page warns about
+  unsaved changes. Editing a model on the same connection keeps the
+  default provider’s API key. (#2085)
+
+- Assistant-authored Markdown no longer repeats the page title as its
+  opening heading. Sections start at H2 and nested headings no longer skip levels. (#2078)
+
+- People who sign up without a workspace can now create one, set their
+  preferences and start a first project. Those joining an existing team
+  can check access after a platform admin adds them. (#2011)
+
+- Assistant chat now distinguishes the current call’s estimate from the last
+  completed call. The meter keeps the estimate label when the provider omits
+  usage and shows the saved count again as soon as you press Stop. (#1873)
+
+- Production rollouts now preserve ArcadeDB’s 3.5 GiB heap limit. At 3 GiB,
+  ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
+
+### Operations
+
+- Apply the additive `20271220140000_merge_request_page_titles` migration
+  before deploying. Upgrade all API and Git instances before opening title
+  proposals. The previous image can run against the new schema, but it
+  ignores proposed titles. Pause merges of these requests during rollback. (#2078)
+
+- Apply the additive agent step migration before starting new workers. Old
+  images can still write rows without attempt and call IDs. Rollback needs
+  no database changes. Keep `LOG_DIR` private and shared with the worker
+  for the 30-day agent diagnostics sweep. See the [replay procedure](docs/features/20-agents.md#offline-search-cases)
+  for separate fixture permissions, approval and expiry. (#1880)
+
+- The additive chat title migration is compatible with the previous image.
+  Existing chats keep their names. Each eligible new chat can use one
+  additional budgeted provider call, reported as `chat-title`. (#1871)
+
+- After rollout, verify ArcadeDB’s 3,584 MiB JVM maximum, `/api/v1/ready`
+  and a read-only SQL query from the API. During indexing and vector graph
+  rebuilds, record peak heap, available VM memory and swap. Watch for heap
+  errors, restarts and pressure on other services.
+
 ## [0.75.0] — 2026-12-19
 
 ### Added
@@ -9701,7 +9844,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.75.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.76.0...HEAD
+[0.76.0]: https://github.com/hrustalq/knowledge/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/hrustalq/knowledge/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/hrustalq/knowledge/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/hrustalq/knowledge/compare/v0.72.0...v0.73.0

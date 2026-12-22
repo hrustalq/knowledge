@@ -271,6 +271,16 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/ai/agents/{key}/targets",
+      "tag": "ai",
+      "summary": "Eligible pages or repositories for a manual agent run",
+      "role": "editor",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/ai/agents/{key}/triggers",
       "tag": "ai",
@@ -342,6 +352,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/ai/agents/runnable",
+      "tag": "ai",
+      "summary": "Names and keys of enabled agents available for manual runs",
+      "role": "editor",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/ai/agents/runs",
       "tag": "ai",
       "summary": "Background agent runs, newest first",
@@ -354,7 +374,7 @@
       "method": "GET",
       "path": "/v1/ai/agents/runs/{id}",
       "tag": "ai",
-      "summary": "One run, with its findings",
+      "summary": "One run, optionally with visible findings",
       "role": "viewer",
       "source": "query",
       "public": false,
@@ -435,6 +455,16 @@
       "path": "/v1/ai/agents/runs/{id}/steps",
       "tag": "ai",
       "summary": "One run's step log, oldest first, with its model spend",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ai/agents/runs/active",
+      "tag": "ai",
+      "summary": "Visible active runs across the workspace. Omit offset for just the count.",
       "role": "viewer",
       "source": "query",
       "public": false,
@@ -575,6 +605,16 @@
       "path": "/v1/ai/feedback/summary",
       "tag": "ai",
       "summary": "Votes, implicit signals and reports in a window, counted by rating, reason, surface and status",
+      "role": "admin",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ai/health",
+      "tag": "ai",
+      "summary": "Check enabled agents against effective model and plugin settings without contacting providers",
       "role": "admin",
       "source": "query",
       "public": false,
@@ -8410,7 +8450,7 @@
     },
     {
       "name": "knowledge_get_workspace_graph",
-      "description": "The whole workspace (or one project) as a single relation graph: every document as a node, every entity it references, and the typed edges between them with provenance. Use this for an overview of how a knowledge base hangs together — or to find orphan pages, which appear with degree 0. For one page's neighbourhood use knowledge_find_relations instead.",
+      "description": "The whole workspace (or one project) as a single relation graph: every document as a node, every entity it references, and the typed edges between them with provenance. Current reads also include directed pageLinks. Degree counts returned edges only. When truncated, a zero degree may mean links were omitted. For one page's neighbourhood use knowledge_find_relations instead.",
       "inputs": [
         {
           "name": "workspaceId",

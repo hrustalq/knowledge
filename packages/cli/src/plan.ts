@@ -55,7 +55,7 @@ export interface HarnessPlanOptions {
 }
 
 /** Which of the server's two skills directories this harness reads (`SKILL_DIRS`). */
-function skillDirKey(harness: HarnessDescriptor): 'claude' | 'agents' {
+export function skillDirKey(harness: HarnessDescriptor): 'claude' | 'agents' {
   const target = harness.skills.global;
   return target.supported && target.path.startsWith('~/.claude/') ? 'claude' : 'agents';
 }

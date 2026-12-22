@@ -3,6 +3,7 @@ import type {
   KnowledgeEvent,
   ListNotificationSubscriptionsResponse,
   ListNotificationsResponse,
+  NotificationAgentRun,
   NotificationCategory,
   NotificationEntry,
   NotificationPreferences,
@@ -19,6 +20,8 @@ import {
   notificationRowCategory,
   typesForCategory,
 } from '@knowledge/contracts';
+import type { Principal } from '../auth/principal.js';
+import { notificationRuns } from './notification-runs.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isDevActor } from '../activity/actor.js';
 import { parseUserMentions } from '../documents/mentions.js';
@@ -387,6 +390,7 @@ export class NotificationsService {
     title: string | null;
     metadata?: Record<string, unknown>;
   }): Promise<NotificationEntry | null> {
+    const run = input.type.startsWith('agent.run.');
     const key = coalesceKey(input);
     if (key) {
       const existing = await this.prisma.notification.findFirst({
@@ -406,8 +410,8 @@ export class NotificationsService {
                 ? input.reason
                 : existing.reason,
             actor: input.actor ?? existing.actor,
-            title: input.title ?? existing.title,
-            metadata: { ...previous, ...input.metadata, count } as object,
+            title: run ? null : input.title ?? existing.title,
+            metadata: run ? { count } : { ...previous, ...input.metadata, count } as object,
             // Bumped so a coalesced row rises back to the top of the inbox
             // rather than staying where the first of its kind landed.
             createdAt: new Date(),
@@ -427,8 +431,8 @@ export class NotificationsService {
         documentId: input.documentId,
         subjectType: input.subjectType,
         subjectId: input.subjectId,
-        title: input.title,
-        metadata: (input.metadata ?? {}) as object,
+        title: run ? null : input.title,
+        metadata: run ? {} : (input.metadata ?? {}) as object,
       },
     });
     return toEntry(created);
@@ -798,10 +802,11 @@ export class NotificationsService {
   // ------------------------------------------------------------ inbox
 
   async list(
-    workspaceId: string,
-    userId: string,
+    scope: AccessScope,
+    principal: Principal,
     opts: { unread?: boolean; category?: NotificationCategory; limit?: number; cursor?: string } = {},
   ): Promise<ListNotificationsResponse> {
+    const { workspaceId, userId } = scope;
     const limit = Math.min(Math.max(opts.limit ?? 30, 1), 100);
     const rows = await this.prisma.notification.findMany({
       where: {
@@ -824,11 +829,15 @@ export class NotificationsService {
     });
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
-    const { count, counts } = await this.unreadTallies(workspaceId, userId);
+    const runIds = page.flatMap((r) => r.type.startsWith('agent.run.') && r.subjectId ? [r.subjectId] : []);
+    const [{ count, counts }, runs] = await Promise.all([
+      this.unreadTallies(workspaceId, userId),
+      notificationRuns(this.prisma, scope, principal, runIds),
+    ]);
 
     return {
       workspaceId,
-      entries: page.map(toEntry),
+      entries: page.map((row) => toEntry(row, row.subjectId ? runs.get(row.subjectId) : undefined)),
       nextCursor: hasMore ? page[page.length - 1].id : null,
       unreadCount: count,
       counts,
@@ -1019,8 +1028,8 @@ interface NotificationRow {
   createdAt: Date;
 }
 
-function toEntry(row: NotificationRow): NotificationEntry {
-  return {
+function toEntry(row: NotificationRow, run?: NotificationAgentRun): NotificationEntry {
+  const entry: NotificationEntry = {
     id: row.id,
     workspaceId: row.workspaceId,
     type: row.type,
@@ -1035,4 +1044,14 @@ function toEntry(row: NotificationRow): NotificationEntry {
     readAt: row.readAt ? row.readAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
   };
+  if (row.type.startsWith('agent.run.')) {
+    // Deliveries and old rows have no authorized snapshot. Even a stale title
+    // or a legacy document link must not survive a missing run.
+    const count = entry.metadata.count;
+    entry.metadata = run && typeof count === 'number' ? { count } : {};
+    entry.actor = entry.title = entry.documentId = entry.subjectType = null;
+    if (run) entry.agentRun = run;
+    else entry.subjectId = null;
+  }
+  return entry;
 }

@@ -21,9 +21,9 @@ import { type ContentAt, documentContentQuery, documentDetailQuery, readFrontmat
 import { headingOutline, parsePageRef, splitTitleHeading, type LineSpan } from '@knowledge/editor-schema/markdown'
 import { relocateLines } from '@/core/anchor-match'
 import { usePageView } from '@/entities/insight'
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { useDocumentVisibility } from '@vueuse/core'
+import { useDocumentVisibility, useMediaQuery } from '@vueuse/core'
 import { isCancelledError, useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
   Activity as ActivityIcon,
@@ -179,7 +179,10 @@ watch(
   () => route.query.tab,
   (tab) => (tabShowsRail.value = typeof tab === 'string'),
 )
+// PageLayout stacks the rail below the document until xl.
+const sideBySide = useMediaQuery('(min-width: 80rem)', { ssrWidth: 0 })
 const railShown = computed(() => tabShowsRail.value || (layout.pageRail ?? mayEdit.value))
+const operationsDrawer = computed(() => openApi.value && !(railShown.value && sideBySide.value))
 function setRailShown(shown: boolean) {
   tabShowsRail.value = false
   layout.setPageRail(shown)
@@ -270,7 +273,7 @@ function widgetVisible(id: RailWidget): boolean {
     case 'conflicts': return openConflicts.value > 0
     case 'backlinks': return backlinkCount.value > 0
     case 'comments': return unplacedThreads.value.length > 0
-    case 'operations': return isSpec.value
+    case 'operations': return isSpec.value && !operationsDrawer.value
     default: return true
   }
 }
@@ -925,8 +928,22 @@ const viewingRevision = computed(
 const isSpec = computed(() => detail.value?.document.kind === 'openapi' || detail.value?.document.kind === 'asyncapi')
 // A QA test fixture (#483) renders its steps, and has its own step editor.
 const isFixture = computed(() => detail.value?.document.kind === 'test-fixture')
-// One state for the rail's operation index and the main column's operation.
-const apiRef = useApiReference(documentId, viewingRevision, isSpec)
+// Pin both OpenAPI reads to the same head, including when a live update
+// advances it. A historical view must resolve before we show any operations.
+const openApi = computed(() => detail.value?.document.kind === 'openapi')
+const specRevision = computed(() => {
+  if (!openApi.value || asOfParam.value || viewingBranch.value) return viewingRevision.value
+  return viewingRevision.value ?? detail.value?.revision.revisionId ?? null
+})
+// Wait for the lazy reference to mount so loading agrees with SSR and a
+// cached selection has a scroll target.
+const referenceView = useTemplateRef('referenceView')
+const specReady = computed(() => openApi.value ? !!referenceView.value && !!specRevision.value : isSpec.value)
+const apiRef = useApiReference(documentId, specRevision, specReady)
+const readerQuery = computed(() => openApi.value
+  ? { ...route.query, revision: undefined, exact: undefined, asOf: undefined, branch: undefined }
+  : undefined)
+const headLink = computed(() => ({ path: `/documents/${documentId.value}`, query: readerQuery.value }))
 // A reader's act (feature 15): a guest granted the page comments, as the API lets them.
 const mayComment = usePermission('document:comment', pageId)
 const canComment = computed(() => mayComment.value && !viewingRevision.value)
@@ -1348,7 +1365,7 @@ watch(visibility, (now, before) => {
             <pre class="overflow-x-auto rounded bg-muted/40 p-2 text-xs">{{ JSON.stringify(content?.frontmatter, null, 2) }}</pre>
           </template>
 
-          <template #widget-revisions><RevisionsView :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" /></template>
+          <template #widget-revisions><RevisionsView :document-id="documentId" :reader-query="readerQuery" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" /></template>
           <template #widget-merge-requests><MergeRequestList :document-id="documentId" /></template>
           <template #widget-conflicts>
             <ConflictsRail :document-id="documentId" />
@@ -1430,7 +1447,7 @@ watch(visibility, (now, before) => {
               : t('documents.asOfBanner', { date: formatDate(asOfResolved.at) }) }}
           </span>
           <span class="font-mono">({{ viewingRevision.slice(0, 8) }})</span>
-          <RouterLink :to="`/documents/${documentId}`" class="underline">{{ t('documents.backToHead') }}</RouterLink>
+          <RouterLink :to="headLink" class="underline">{{ t('documents.backToHead') }}</RouterLink>
         </p>
         <!-- #474: an unpublished edit, named as one, with the way into it for
              whoever may write there and the way back to what readers see. -->
@@ -1452,11 +1469,11 @@ watch(visibility, (now, before) => {
           >
             {{ t('documents.branchView.edit') }}
           </RouterLink>
-          <RouterLink :to="`/documents/${documentId}`" class="underline">{{ t('documents.branchView.published') }}</RouterLink>
+          <RouterLink :to="headLink" class="underline">{{ t('documents.branchView.published') }}</RouterLink>
         </p>
         <p v-else-if="viewingRevision" class="text-xs text-muted-foreground">
           {{ t('documents.viewingRevision', { id: viewingRevision.slice(0, 8) }) }}
-          <RouterLink :to="`/documents/${documentId}`" class="underline">{{ t('documents.backToHead') }}</RouterLink>
+          <RouterLink :to="headLink" class="underline">{{ t('documents.backToHead') }}</RouterLink>
         </p>
         <!-- About the head, like the verification stamp. -->
         <ComponentDeclarationNotice v-if="!viewingRevision" :document-id="documentId" />
@@ -1469,7 +1486,7 @@ watch(visibility, (now, before) => {
           <summary class="cursor-pointer font-medium">{{ t('tree.onThisPage') }}</summary>
           <TocRail bare class="mt-2" :headings="headings" />
         </details>
-        <ApiReferenceView v-if="isSpec" :state="apiRef" :workspace-id="detail.document.workspaceId" />
+        <ApiReferenceView v-if="isSpec" ref="referenceView" :state="apiRef" :drawer="operationsDrawer" :workspace-id="detail.document.workspaceId" />
         <TestFixtureView v-else-if="isFixture" :document-id="documentId" :revision-id="viewingRevision" />
         <PageState v-else-if="contentError" state="error" :description="contentError" />
         <PageState v-else-if="!content" state="loading" :rows="1" row-class="h-96" />
@@ -1512,7 +1529,7 @@ watch(visibility, (now, before) => {
           <DialogTitle>{{ expandedWidget?.label }} — {{ detail.document.title }}</DialogTitle>
         </DialogHeader>
         <div class="max-h-[70vh] max-sm:max-h-none max-sm:min-h-0 overflow-auto pr-1">
-          <RevisionsView v-if="expanded === 'revisions'" :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" />
+          <RevisionsView v-if="expanded === 'revisions'" :document-id="documentId" :reader-query="readerQuery" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" />
           <MergeRequestList v-else-if="expanded === 'merge-requests'" :document-id="documentId" />
           <!-- Sized under the dialog's own 70vh so the feed keeps the scroll,
                for the same reason it does in the rail. -->

@@ -16,6 +16,7 @@ import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AGENT_LEARNING_STATUSES, AGENT_RECIPE_KEYS, UUID_RE } from '@knowledge/contracts';
 import type {
+  ActiveAgentRunsResponse,
   AgentLearningStatus,
   AgentLearningSummary,
   DismissAgentFindingResponse,
@@ -31,6 +32,8 @@ import type {
   ListAgentRunStepsResponse,
   ListAgentRunsResponse,
   ListAiAgentChoicesResponse,
+  ListRunnableAgentsResponse,
+  AgentRunTargetsResponse,
   ListAiAgentsResponse,
   AiConnectionTestResponse,
   AiPluginSummary,
@@ -38,6 +41,7 @@ import type {
   AiProviderSummary,
   AiPageActionsResponse,
   AiSettingsResponse,
+  AiHealthResponse,
   AiSkillSummary,
   GetStyleguideResponse,
   StyleguideSummary,
@@ -109,8 +113,8 @@ import { Returns } from '../common/returns.decorator.js';
 
 /**
  * AI settings surface (docs/features/12): provider configuration, skills and
- * MCP plugins. Everything here is workspace-admin except reading the skill
- * roster, which the chat composer's skill picker needs for any member.
+ * MCP plugins. Admin configuration stays separate from member-safe pickers,
+ * editor launches and run activity.
  */
 @ApiTags('ai')
 @Controller('v1/ai')
@@ -144,6 +148,15 @@ export class AiController {
   @ApiOperation({ summary: 'Effective assistant configuration (DB overrides ∪ env). Never returns the API key.' })
   getSettings(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<AiSettingsResponse> {
     return this.settings.get(workspaceId);
+  }
+
+  @Get('health')
+  @Returns('AiHealthResponse')
+  @Access('admin', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiOperation({ summary: 'Check enabled agents against effective model and plugin settings without contacting providers' })
+  health(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<AiHealthResponse> {
+    return this.agents.health(workspaceId);
   }
 
   @Get('page-actions')
@@ -560,6 +573,15 @@ export class AiController {
     return { agents: await this.agents.choices(workspaceId, scope === 'all' || scope === 'ask' || scope === 'agent' ? scope : 'offered') };
   }
 
+  @Get('agents/runnable')
+  @Returns('ListRunnableAgentsResponse')
+  @Access('editor', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiOperation({ summary: 'Names and keys of enabled agents available for manual runs' })
+  async runnableAgents(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<ListRunnableAgentsResponse> {
+    return { agents: await this.runs.runnable(workspaceId) };
+  }
+
   // Runs (background execution). Declared before ':key' so "runs" is not read
   // as an agent key.
   @Get('agents/runs')
@@ -569,6 +591,7 @@ export class AiController {
   @ApiQuery({ name: 'agentKey', required: false })
   @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'findings', required: false, type: Boolean })
   @ApiOperation({ summary: 'Background agent runs, newest first' })
   listAgentRuns(
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
@@ -576,21 +599,38 @@ export class AiController {
     @Query('status') status?: string,
     @Query('cursor') cursor?: string,
     @CurrentPrincipal() principal?: Principal,
+    @Query('findings') findings?: string,
   ): Promise<ListAgentRunsResponse> {
-    return this.runs.list(workspaceId, { agentKey, status, cursor }, principal!);
+    return this.runs.list(workspaceId, { agentKey, status, cursor, findings: findings === 'true' }, principal!);
+  }
+
+  @Get('agents/runs/active')
+  @Returns('ActiveAgentRunsResponse')
+  @Access('viewer', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiOperation({ summary: 'Visible active runs across the workspace. Omit offset for just the count.' })
+  activeAgentRuns(
+    @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
+    @CurrentPrincipal() principal: Principal,
+    @Query('offset', new ParseIntPipe({ optional: true })) offset?: number,
+  ): Promise<ActiveAgentRunsResponse> {
+    return this.runs.active(workspaceId, principal, offset);
   }
 
   @Get('agents/runs/:id')
   @Returns('AgentRunSummary')
   @Access('viewer', 'query')
   @ApiQuery({ name: 'workspaceId', required: true })
-  @ApiOperation({ summary: 'One run, with its findings' })
+  @ApiQuery({ name: 'findings', required: false, type: Boolean })
+  @ApiOperation({ summary: 'One run, optionally with visible findings' })
   getAgentRun(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
     @CurrentPrincipal() principal: Principal,
+    @Query('findings') findings?: string,
   ): Promise<AgentRunSummary> {
-    return this.runs.get(workspaceId, id, principal);
+    return this.runs.get(workspaceId, id, principal, findings === 'true');
   }
 
   // The run page's step log (#1247), live over `agent.run.step`.
@@ -821,6 +861,19 @@ export class AiController {
       metadata: { key: trigger.agentKey, event: trigger.event, enabled: trigger.enabled },
     });
     return trigger;
+  }
+
+  @Get('agents/:key/targets')
+  @Returns('AgentRunTargetsResponse')
+  @Access('editor', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiOperation({ summary: 'Eligible pages or repositories for a manual agent run' })
+  runTargets(
+    @Param('key') key: string,
+    @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<AgentRunTargetsResponse> {
+    return this.runs.targets(workspaceId, key, principal);
   }
 
   @Post('agents/:key/run')

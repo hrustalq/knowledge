@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { Clock, FilePlus2, GitPullRequest, Loader2, Pickaxe, Play, TriangleAlert } from 'lucide-vue-next'
 import type { AgentFinding, AgentRunSummary, ListAgentRunsResponse, ListConnectorsResponse } from '@knowledge/contracts'
+import { useStartAgentRun } from '@/shared/api/agent-runs'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { labelFor } from '@/shared/i18n/labels'
@@ -39,7 +40,7 @@ const workspaceId = getWorkspaceId()
  * while in flight, the Runs tab's rule.
  */
 const query = useQuery({
-  ...apiQueryOptions('/v1/ai/agents/runs', { query: { workspaceId, agentKey: 'surveyor' } }),
+  ...apiQueryOptions('/v1/ai/agents/runs', { query: { workspaceId, agentKey: 'surveyor', findings: true } }),
   refetchInterval: (q) => {
     const runs = (q.state.data as ListAgentRunsResponse | undefined)?.runs ?? []
     return runs.some((r) => r.status === 'pending' || r.status === 'running') ? 5_000 : false
@@ -51,9 +52,7 @@ const inFlight = computed(() => latest.value?.status === 'pending' || latest.val
 /** Only findings that stand on questions; anything else in the run is not a gap card. */
 const gaps = computed(() => (latest.value?.findings ?? []).filter((f) => !!f.coverage))
 
-const startRun = useApiMutation('post', '/v1/ai/agents/{key}/run', {
-  invalidates: () => [['/v1/ai/agents'], ['/v1/ai/agents/runs']],
-})
+const startRun = useStartAgentRun()
 const createPage = useApiMutation('post', '/v1/ai/agents/runs/{id}/findings/{index}/create-page', {
   invalidates: () => [['/v1/ai/agents/runs'], ['/v1/documents']],
 })
@@ -207,14 +206,12 @@ const SIGNAL_KINDS = ['vote', 'low-confidence', 'no-answer'] as const
         </span>
       </div>
 
-      <p v-else class="text-muted-foreground text-sm">{{ latest.summary || latest.error || t('ai.runs.noSummary') }}</p>
+      <p v-else class="text-muted-foreground text-sm">{{ t(`ai.runs.status.${latest.status}`) }}</p>
 
-      <ul v-if="latest.warnings.length" class="space-y-1">
-        <li v-for="(w, i) in latest.warnings" :key="i" class="flex gap-2 text-caption text-panel-warning-ink">
-          <TriangleAlert class="mt-0.5 size-3 shrink-0" />
-          <span>{{ w }}</span>
-        </li>
-      </ul>
+      <p v-if="latest.warningCount" class="text-panel-warning-ink flex items-center gap-2 text-caption">
+        <TriangleAlert class="size-3 shrink-0" />
+        {{ t('ai.runs.page.warnings', { n: latest.warningCount }) }}
+      </p>
 
       <AiEmptyState
         v-if="!inFlight && gaps.length === 0"
@@ -269,13 +266,13 @@ const SIGNAL_KINDS = ['vote', 'low-confidence', 'no-answer'] as const
               <GitPullRequest class="size-3" /> {{ t('ai.runs.viewProposal') }}
             </RouterLink>
             <template v-else-if="canManage">
-              <Button v-if="canDraft(f)" variant="outline" size="sm" :disabled="busy !== null" @click="draft(latest, latest.findings.indexOf(f))">
-                <Loader2 v-if="busy === `${latest.id}:${latest.findings.indexOf(f)}`" class="size-3.5 animate-spin" />
+              <Button v-if="canDraft(f)" variant="outline" size="sm" :disabled="busy !== null" @click="draft(latest, f.runIndex ?? latest.findings.indexOf(f))">
+                <Loader2 v-if="busy === `${latest.id}:${f.runIndex ?? latest.findings.indexOf(f)}`" class="size-3.5 animate-spin" />
                 <FilePlus2 v-else class="size-3.5" />
                 {{ t('ai.coverage.draftPage') }}
               </Button>
-              <Button v-else-if="canPropose(f)" variant="outline" size="sm" :disabled="busy !== null" @click="propose(latest, latest.findings.indexOf(f))">
-                <Loader2 v-if="busy === `${latest.id}:${latest.findings.indexOf(f)}`" class="size-3.5 animate-spin" />
+              <Button v-else-if="canPropose(f)" variant="outline" size="sm" :disabled="busy !== null" @click="propose(latest, f.runIndex ?? latest.findings.indexOf(f))">
+                <Loader2 v-if="busy === `${latest.id}:${f.runIndex ?? latest.findings.indexOf(f)}`" class="size-3.5 animate-spin" />
                 <GitPullRequest v-else class="size-3.5" />
                 {{ t('ai.coverage.proposeUpdate') }}
               </Button>

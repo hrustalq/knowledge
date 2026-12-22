@@ -492,12 +492,14 @@ describe('one agent run per page at a time (#1248)', () => {
   });
 
   it('a page run and a workspace-wide run of one agent both start manually; a second click on the page 409s', async () => {
-    const { prisma, t } = rig();
+    const { prisma, t } = rig({ document: [{ id: 'd1', workspaceId: WS }] });
     const runs = new AgentRunsService(
       prisma as never,
-      { resolve: async () => ({ enabled: true, name: 'Reviewer' }), list: async () => [] } as never,
+      { resolve: async () => ({ enabled: true, name: 'Reviewer' }), choices: async () => [] } as never,
       { assertWithinBudget: async () => undefined } as never,
       producer() as never,
+      {} as never,
+      { toolScope: async () => ({ bypass: true }) } as never,
     );
     const page = await runs.start(WS, 'reviewer', principal, { documentIds: ['d1'] });
     expect(page.subjectKey).toBe('doc:d1');

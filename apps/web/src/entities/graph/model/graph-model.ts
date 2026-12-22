@@ -4,7 +4,7 @@
  * which are the interesting part -- can be read without wading through a
  * renderer.
  */
-import type { DocumentGraphEdge, WorkspaceGraphNode } from '@knowledge/contracts'
+import { WORKSPACE_GRAPH_MAX_EDGES, type DocumentGraphEdge, type WorkspaceGraphNode, type WorkspaceGraphResponse } from '@knowledge/contracts'
 
 export interface GraphNodeInput {
   id: string
@@ -32,14 +32,27 @@ export type GraphEdgeInput = Pick<DocumentGraphEdge, 'from' | 'to' | 'type' | 'e
   change?: EdgeChange
 }
 
+export type PageLinks = WorkspaceGraphResponse['pageLinks']
+
+interface Connection {
+  forward: boolean
+  reverse: boolean
+  shared: { entity: string; fromTags: string[]; toTags: string[] }[]
+}
+
+type ProjectedEdge = Omit<GraphEdgeInput, 'confidence'> & { connection?: Connection }
+
 export interface GraphPair {
+  pageLinks?: PageLinks
+  truncated?: boolean
   nodes: GraphNodeInput[]
   edges: GraphEdgeInput[]
 }
 
 export interface GraphOptions {
-  /** Off collapses the bipartite graph into page-to-page links via shared entities. */
   showEntities: boolean
+  showLinks: boolean
+  showShared: boolean
   /** Off hides pages nothing links to. They are the reason to look, so: on. */
   showOrphans: boolean
   /** Off leaves only frontmatter/explicit/curated facts — the deterministic set. */
@@ -56,6 +69,8 @@ export interface GraphOptions {
 
 export const DEFAULT_OPTIONS: GraphOptions = {
   showEntities: true,
+  showLinks: true,
+  showShared: false,
   showOrphans: true,
   showInferred: true,
   hidden: [],
@@ -78,72 +93,74 @@ export const groupOf = (n: GraphNodeInput) => (n.kind === 'document' ? PAGES_GRO
 
 export interface Projection {
   nodes: GraphNodeInput[]
-  edges: GraphEdgeInput[]
-  /** Group key -> how many nodes carry it, before `hidden` is applied. */
+  edges: ProjectedEdge[]
+  truncated: boolean
   counts: Record<string, number>
   orphanCount: number
 }
 
-function sharedPageEdges(edges: GraphEdgeInput[]) {
-  // Group page ids by the entity they share, then link every pair in a group.
-  const byEntity = new Map<string, string[]>()
-  for (const e of edges) {
-    const bucket = byEntity.get(e.to)
-    if (bucket) bucket.push(e.from)
-    else byEntity.set(e.to, [e.from])
+// Each pair is drawn once. Tags always belong to a page and its entity,
+// never to the other page at the far end of the line.
+function documentEdges(links: PageLinks, facts: GraphEdgeInput[]) {
+  const pairs = new Map<string, ProjectedEdge & { connection: Connection }>()
+  let truncated = false
+  function pair(a: string, b: string) {
+    const [from, to] = a < b ? [a, b] : [b, a]
+    const key = `${from} ${to}`
+    let edge = pairs.get(key)
+    if (!edge) {
+      if (pairs.size >= WORKSPACE_GRAPH_MAX_EDGES) {
+        truncated = true
+        return
+      }
+      edge = { from, to, type: 'SHARES', extractor: 'derived', connection: { forward: false, reverse: false, shared: [] } }
+      pairs.set(key, edge)
+    }
+    return edge
   }
-  const pairs = new Map<string, GraphEdgeInput & { shared: number }>()
-  for (const [, docs] of byEntity) {
-    const uniq = [...new Set(docs)]
-    // A hub entity mentioned by thirty pages would otherwise contribute 435
-    // links that say nothing except "this is a common word".
-    if (uniq.length > 12) continue
-    for (let i = 0; i < uniq.length; i++) {
-      for (let j = i + 1; j < uniq.length; j++) {
-        const a = uniq[i]!
-        const b = uniq[j]!
-        const key = a < b ? `${a} ${b}` : `${b} ${a}`
-        const found = pairs.get(key)
-        if (found) found.shared += 1
-        else pairs.set(key, { from: a, to: b, type: 'SHARES', extractor: 'derived', confidence: 1, shared: 1 })
+  for (const { from, to } of links) {
+    const edge = pair(from, to)
+    if (!edge) continue
+    edge.type = 'LINKS_TO'
+    edge.connection[from === edge.from ? 'forward' : 'reverse'] = true
+  }
+
+  const byEntity = new Map<string, Map<string, Set<string>>>()
+  for (const { from, to, type } of facts) {
+    const pages = byEntity.get(to) ?? new Map<string, Set<string>>()
+    const tags = pages.get(from) ?? new Set<string>()
+    pages.set(from, tags.add(type))
+    byEntity.set(to, pages)
+  }
+  for (const [entity, pages] of byEntity) {
+    if (pages.size > 12) continue
+    const ids = [...pages.keys()].sort()
+    for (const [i, from] of ids.entries()) {
+      for (const to of ids.slice(i + 1)) {
+        pair(from, to)?.connection.shared.push({ entity, fromTags: [...pages.get(from)!], toTags: [...pages.get(to)!] })
       }
     }
   }
-  return [...pairs.values()]
+  return { edges: [...pairs.values()], truncated }
 }
 
-/**
- * Apply the filters, then — when entities are hidden — rebuild page-to-page
- * links out of the entities those pages shared.
- *
- * That projection is derived, and the UI says so, because the store holds no
- * page-to-page edge: every link here means "these two pages talk about the same
- * thing", which is a weaker claim than any edge the extractor wrote and must
- * not be mistaken for one.
- */
-export function project(nodes: GraphNodeInput[], edges: GraphEdgeInput[], opts: GraphOptions): Projection {
-  const counts: Record<string, number> = {}
-  for (const n of nodes) counts[groupOf(n)] = (counts[groupOf(n)] ?? 0) + 1
-
+export function project(nodes: GraphNodeInput[], edges: GraphEdgeInput[], opts: GraphOptions, pageLinks?: PageLinks): Projection {
+  const counts: Record<string, number> = Object.create(null)
   const hidden = new Set(opts.hidden)
-  const byId = new Map(nodes.map((n) => [n.id, n]))
-  const visible = (id: string) => {
-    const n = byId.get(id)
-    if (!n) return false
-    if (n.kind === 'entity' && !opts.showEntities) return false
-    return !hidden.has(groupOf(n))
+  const visible = new Map<string, GraphNodeInput['kind']>()
+  for (const n of nodes) {
+    const group = groupOf(n)
+    counts[group] = (counts[group] ?? 0) + 1
+    if (!hidden.has(group)) visible.set(n.id, n.kind)
   }
-
-  let kept = edges.filter((e) => (opts.showInferred || e.extractor !== 'inferred') && visible(e.from))
-
-  let outNodes: GraphNodeInput[]
-  if (opts.showEntities) {
-    kept = kept.filter((e) => visible(e.to))
-    outNodes = nodes.filter((n) => visible(n.id))
-  } else {
-    kept = sharedPageEdges(kept)
-    outNodes = nodes.filter((n) => n.kind === 'document' && visible(n.id))
-  }
+  let outNodes = nodes.filter((n) => visible.has(n.id) && (opts.showEntities || n.kind === 'document'))
+  const facts = edges.filter((e) => (opts.showInferred || e.extractor !== 'inferred') && visible.has(e.from) && visible.has(e.to))
+  const { edges: kept, truncated } = opts.showEntities
+    ? { edges: facts, truncated: false }
+    : documentEdges(
+        opts.showLinks && pageLinks ? pageLinks.filter((e) => e.from !== e.to && visible.get(e.from) === 'document' && visible.get(e.to) === 'document') : [],
+        opts.showShared || !pageLinks ? facts.filter((e) => visible.get(e.from) === 'document' && visible.get(e.to) === 'entity') : [],
+      )
 
   const degree = new Map<string, number>()
   for (const e of kept) {
@@ -153,12 +170,10 @@ export function project(nodes: GraphNodeInput[], edges: GraphEdgeInput[], opts: 
   const orphanCount = outNodes.filter((n) => !degree.get(n.id)).length
   if (!opts.showOrphans) outNodes = outNodes.filter((n) => degree.get(n.id))
 
-  const present = new Set(outNodes.map((n) => n.id))
-  kept = kept.filter((e) => present.has(e.from) && present.has(e.to))
-
   return {
     nodes: outNodes.map((n) => ({ ...n, degree: degree.get(n.id) ?? 0 })),
     edges: kept,
+    truncated,
     counts,
     orphanCount,
   }
@@ -211,5 +226,5 @@ export function diffSince(past: GraphPair, now: GraphPair): GraphPair {
       if (n && !nodes.has(id)) nodes.set(id, n)
     }
   }
-  return { nodes: [...nodes.values()], edges }
+  return { nodes: [...nodes.values()], edges, truncated: past.truncated || now.truncated }
 }

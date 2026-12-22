@@ -5,10 +5,10 @@ import { useI18n } from 'vue-i18n'
 import type { AssistantThreadContext } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@knowledge/ui/popover'
-import { formatTokens, formatPercent } from '@/shared/utils/format'
+import { formatNumber, formatTokens, formatPercent } from '@/shared/utils/format'
 import { contextResources, contextView } from '../model/context-view'
 
-const props = defineProps<{ context: AssistantThreadContext; live?: boolean }>()
+const props = defineProps<{ context: AssistantThreadContext; source: string; diagnostic?: string }>()
 const { t } = useI18n()
 const view = computed(() => contextView(props.context))
 const resources = computed(() => contextResources(props.context.breakdown))
@@ -19,10 +19,25 @@ function share(tokens: number, total: number) {
 }
 const percent = computed(() => view.value ? share(props.context.usedTokens, props.context.limitTokens!) : '')
 const used = computed(() => formatTokens(props.context.usedTokens))
-const summary = computed(() => {
-  if (!view.value) return t('chat.context.count', { used: used.value })
-  return t('chat.context.usage', { used: used.value, limit: formatTokens(props.context.limitTokens!) })
+const label = computed(() => {
+  const call = props.source === 'live-estimate' ? t('chat.context.current') : t('chat.context.latest')
+  return props.context.estimated ? call + ' · ' + t('chat.context.estimated') : call
 })
+const counts = computed(() => {
+  const total = t('chat.context.count', { used: formatNumber(props.context.usedTokens) })
+  if (!view.value) return [total, t('chat.context.unknown')]
+  return [
+    total,
+    t('chat.context.left', { n: formatNumber(view.value.remaining) }),
+    t('chat.context.limit', { n: formatNumber(props.context.limitTokens!) }),
+  ]
+})
+const measured = computed(() => props.context.measuredModel
+  ? t('chat.context.measured', { model: props.context.measuredModel }) : '')
+const accessibleLabel = computed(() => [
+  t('chat.context.title'), label.value, ...counts.value, percent.value, props.context.model, measured.value,
+].filter(Boolean).join(', '))
+
 const tone = computed(() => {
   if (view.value?.tone === 'full') return 'text-destructive'
   if (view.value?.tone === 'near') return 'text-amber-700 dark:text-amber-400'
@@ -40,7 +55,8 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
         variant="ghost"
         size="sm"
         class="size-8 gap-1 px-0 has-[>svg]:px-0 @md:w-auto @md:has-[>svg]:px-1.5 text-ui tabular-nums data-[state=open]:bg-muted"
-        :aria-label="[t('chat.context.title'), summary, percent].filter(Boolean).join(', ')"
+        :aria-label="accessibleLabel"
+        :data-context-diagnostic="diagnostic"
         @pointerenter="enter"
         @pointerleave="leave"
       >
@@ -83,18 +99,14 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
         <p class="break-all text-ui text-muted-foreground">{{ context.model }}</p>
       </div>
       <div>
-        <p class="font-medium">{{ summary }}</p>
-        <p class="text-muted-foreground">
-          <template v-if="live">{{ t('chat.context.live') }} · </template>
-          {{ view ? t('chat.context.left', { n: formatTokens(view.remaining) }) : t('chat.context.unknown') }}
-        </p>
-        <p v-if="context.measuredModel" class="mt-1 break-words text-muted-foreground">
-          {{ t('chat.context.measured', { model: context.measuredModel }) }}
-        </p>
+        <h4 class="mb-1 font-medium">{{ label }}</h4>
+        <p v-for="count in counts" :key="count">{{ count }}</p>
+        <p v-if="measured" class="mt-1 wrap-anywhere text-muted-foreground">{{ measured }}</p>
+        <p class="mt-1 text-muted-foreground">{{ t('chat.context.perCall') }}</p>
       </div>
       <div class="border-t pt-2.5">
         <template v-if="resources.length">
-          <h4 class="mb-1.5 font-medium">{{ t(live ? 'chat.context.current' : 'chat.context.latest') }}</h4>
+          <h4 class="mb-1.5 font-medium">{{ t('chat.context.bySource') }}</h4>
           <dl class="grid grid-cols-[minmax(0,1.4fr)_1fr_auto_auto] items-center gap-x-2 gap-y-1">
             <div v-for="row in resources" :key="row.key" class="col-span-full grid grid-cols-subgrid items-center">
               <dt class="wrap-anywhere">{{ t(`chat.context.resources.${row.key}`) }}</dt>

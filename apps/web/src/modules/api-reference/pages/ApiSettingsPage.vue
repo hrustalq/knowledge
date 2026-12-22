@@ -133,7 +133,7 @@ async function save(body: UpdateApiSettingsRequest) {
             <span class="kn-measure mt-0.5 block text-ui leading-relaxed text-muted-foreground">
               {{ t(`apiSettings.mode.${mode}.body`) }}
               <RouterLink
-                v-if="mode === 'allowlist' || mode === 'open'"
+                v-if="canManage && (mode === 'allowlist' || mode === 'open')"
                 to="/settings/ai/plugins"
                 class="text-primary underline underline-offset-2"
               >{{ t('apiSettings.policies') }}</RouterLink>

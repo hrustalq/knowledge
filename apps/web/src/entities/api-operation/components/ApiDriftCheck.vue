@@ -44,7 +44,7 @@ const query = useQuery(
   computed(() => ({
     ...apiQueryOptions('/v1/ai/agents/runs/{id}', {
       path: { id: runId.value ?? '' },
-      query: { workspaceId: getWorkspaceId() },
+      query: { workspaceId: getWorkspaceId(), findings: true },
     }),
     enabled: !!runId.value,
     refetchInterval: (q: { state: { data: unknown } }) => (finished(q.state.data as AgentRunSummary | undefined) ? false : POLL_MS),
@@ -75,11 +75,11 @@ function subject(m: ApiDriftMismatch): string {
 
     <p v-if="startError" class="text-xs text-destructive">{{ startError }}</p>
     <p v-else-if="run && (run.status === 'failed' || run.status === 'cancelled')" class="text-xs text-destructive">
-      {{ run.error || t('apiDrift.failed') }}
+      {{ t('apiDrift.failed') }}
     </p>
     <div v-else-if="run && run.status === 'succeeded'" class="space-y-2" role="status">
-      <p class="text-xs text-muted-foreground">{{ run.summary }}</p>
-      <p v-for="w in run.warnings" :key="w" class="text-xs text-muted-foreground">{{ w }}</p>
+      <p class="text-xs text-muted-foreground">{{ t('ai.runs.status.succeeded') }}</p>
+      <p v-if="run.warningCount" class="text-xs text-panel-warning-ink">{{ t('ai.runs.page.warnings', { n: run.warningCount }) }}</p>
       <ul v-if="shown.length" class="space-y-1.5">
         <li v-for="(m, i) in shown" :key="i" class="space-y-0.5 text-xs">
           <div class="flex flex-wrap items-center gap-1.5">

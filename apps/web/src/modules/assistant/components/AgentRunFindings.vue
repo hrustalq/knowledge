@@ -98,7 +98,7 @@ function canApplyRelations(f: AgentFinding): boolean {
 
 /** A component draft (#236) opens as a merge request on its own, so it is never created directly. */
 function canCreatePage(run: AgentRunSummary, f: AgentFinding): boolean {
-  return !run.input?.component && !!f.draft && f.documentIds.length === 0 && !f.proposedAt
+  return !run.componentDraft && !!f.draft && f.documentIds.length === 0 && !f.proposedAt
 }
 
 /**
@@ -232,7 +232,7 @@ function canAddTerm(f: AgentFinding): boolean {
   return canContribute.value && !!f.term && !f.termId && !f.dismissedAt
 }
 function askAddTerm(run: AgentRunSummary, index: number) {
-  const proposed = run.findings[index]?.term
+  const proposed = findingAt(run, index)?.term
   if (!proposed) return
   termForm.value = { term: proposed.term, aliases: proposed.aliases.join(', '), definition: proposed.definition }
   addingTerm.value = { run, index }
@@ -258,10 +258,14 @@ async function confirmAddTerm() {
   }
 }
 
+function findingAt(run: AgentRunSummary, index: number) {
+  return run.findings.find((f, i) => (f.runIndex ?? i) === index)
+}
+
 const showDismissed = ref(false)
 /** The findings to list, each with its index in the run — every verb addresses a finding by it. */
 function findingRows(run: AgentRunSummary): Array<{ f: AgentFinding; i: number }> {
-  return run.findings.map((f, i) => ({ f, i })).filter(({ f }) => showDismissed.value || !f.dismissedAt)
+  return run.findings.map((f, i) => ({ f, i: f.runIndex ?? i })).filter(({ f }) => showDismissed.value || !f.dismissedAt)
 }
 const dismissedCount = (run: AgentRunSummary) => run.findings.filter((f) => f.dismissedAt).length
 
@@ -423,7 +427,7 @@ const severityClass = (f: AgentFinding) =>
         <DialogHeader>
           <DialogTitle>{{ t('ai.runs.addTermTitle') }}</DialogTitle>
           <DialogDescription>
-            {{ t('ai.runs.addTermDesc', { page: addingTerm?.run.findings[addingTerm.index]?.documentTitles[0] ?? '' }) }}
+            {{ t('ai.runs.addTermDesc', { page: addingTerm ? findingAt(addingTerm.run, addingTerm.index)?.documentTitles[0] : '' }) }}
           </DialogDescription>
         </DialogHeader>
         <form id="kn-add-finding-term" class="space-y-3" @submit.prevent="confirmAddTerm">
@@ -460,7 +464,7 @@ const severityClass = (f: AgentFinding) =>
         </DialogHeader>
         <form id="kn-dismiss-finding" class="space-y-3" @submit.prevent="confirmDismiss">
           <p v-if="dismissing" class="bg-muted/50 rounded-md px-3 py-2 text-sm font-medium">
-            {{ dismissing.run.findings[dismissing.index]?.title }}
+            {{ findingAt(dismissing.run, dismissing.index)?.title }}
           </p>
           <label class="block space-y-1">
             <span class="text-muted-foreground text-xs font-medium">{{ t('ai.runs.rememberWhy') }}</span>

@@ -9,7 +9,7 @@
  * pinned first row, because "Default provider" and "Providers" as two sections
  * asked them to learn that distinction before they could add a model.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
@@ -63,6 +63,10 @@ const defaultRowName = computed(() => {
 })
 
 // --- dialog ---------------------------------------------------------------
+const dialog = useTemplateRef('dialog')
+const thresholds = useTemplateRef('thresholds')
+defineExpose({ dirty: computed(() => dialog.value?.dirty || thresholds.value?.dirty) })
+
 const dialogOpen = ref(false)
 const dialogTarget = ref<ProviderDialogTarget>({ kind: 'new' })
 
@@ -179,7 +183,7 @@ async function route(field: string, value: string) {
 
     <p v-if="query.isError.value" class="text-destructive text-xs">{{ errorMessage(query.error.value, t) }}</p>
 
-    <AiProviderDialog v-model:open="dialogOpen" :target="dialogTarget" :settings="settings" />
+    <AiProviderDialog ref="dialog" v-model:open="dialogOpen" :target="dialogTarget" :settings="settings" />
   </AiSettingsSection>
 
   <!-- Routing only means anything once there is something to route to. -->
@@ -206,6 +210,7 @@ async function route(field: string, value: string) {
       </label>
     </div>
     <AiDecisionRoute
+      ref="thresholds"
       class="border-t pt-3"
       :can-manage="canManage"
       :routed="settings.routing.decision"

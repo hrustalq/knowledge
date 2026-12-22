@@ -358,12 +358,10 @@ across five slots runs once, and moving 09:00 to 08:00 at ten o'clock does not
 fire the 08:00 slot the moment it is saved. A null `schedule_kind` is
 `interval`, so rows written before #70 behave exactly as they did.
 
-`AgentRunInput.documentIds` limits a curator, reviewer or glossarist run to
-the named pages (`PAGE_SCOPED_AGENT_KEYS`). The pages are added to the
-executor's query next to `visibilityWhere`, never instead of it, so naming a
-page the owner cannot open gives the run nothing to read. It does not let the
-run read that page. Event triggers depend on this: a "page merged" run reads
-that page only.
+The curator, reviewer and glossarist read the pages named in
+`AgentRunInput.documentIds`. The arbiter looks for conflicts involving those
+pages. All four use `PAGE_SCOPED_AGENT_KEYS`. The worker still applies the
+workspace audience and the caller's access when it reads the pages.
 
 Events start runs too, since #70: a page merged or indexed, a merge request or
 pull request opened, a connector sync, a signed webhook, or a mention. They are
@@ -374,6 +372,169 @@ it adds is the guards an unattended source needs (enabled, filter, owner,
 in flight per subject, a cooldown, a per-workspace cap). Triggers, recipes,
 learnings and imported repository guidance are written up in
 [49](49-agent-triggers.md).
+
+## Run from the command palette
+
+Editors can press ⌘P or Ctrl+P and type an agent name, key or task in English
+or Russian. For example, “find conflicts” opens a choice for Arbiter. Shared
+phrases such as “check quality” list each matching agent separately. Use the
+arrow keys and Enter to review one. Escape cancels.
+
+The dialog shows the workspace and suggests the current page when eligible.
+For page-capable agents, choose up to 20 pages or select **Entire workspace**.
+Archaeologist needs one enabled repository in an unrestricted project. Other
+agents work across the workspace. Only **Run** submits the selection and
+optional note, then opens the activity page.
+
+Manual starts recheck the selected pages against the same audience as the
+picker. An empty list or a single unavailable page rejects the whole request.
+Omit `documentIds` to request workspace scope. If a budget or concurrent run
+blocks the request, the dialog keeps the selection and note for a later attempt.
+
+## Run activity
+
+Open **Active runs across the workspace** beside the notification bell to see
+queued and running agents across projects. The badge counts all visible runs.
+Choose a row to follow that run or **Runs** to browse the full history. While
+open, the list checks for missed updates every 15 seconds.
+
+`GET /v1/ai/agents/runs/active?workspaceId=…` returns the count. Add `offset=0`
+for the first eight runs, newest first. The server applies the same privacy
+rule to the count, rows and blockers. A hidden blocker leaves the run queued.
+When the inbox title resolver cannot name a subject, the row uses the start
+or creation time. The worker clears the model on claim and records the model
+from the actual call context under the attempt guard. Until then the model is
+pending. Only a recognized stage or the current attempt’s latest safe action
+can describe ongoing work.
+
+Choose **Open run** in the launch confirmation or on a collapsed row in
+**Settings → AI → Runs**. The header gives the final outcome. A successful
+run can still have failed tools. **Show latest** follows the step cursors
+without scrolling away from earlier work. A partial page, a failed read and
+an empty history have different states. Active detail refreshes every five
+seconds and on reconnect. **Refresh** also works after settlement.
+
+`GET /v1/ai/agents/runs/:id/steps` returns 200 records at a time in ascending
+ID order. Pass the last `nextCursor` as `cursor`. Usage totals cover all attempts.
+The API numbers attempts from zero. The UI starts at one. Each claim, recovery,
+cancellation and settlement commits with its boundary row. Earlier calls survive
+a retry. The worker assigns local UUIDs to pair starts with outcomes, even when
+reads overlap. A start without an outcome after settlement means unknown.
+Timestamps record writes, so they cannot establish dispatch order. Existing rows
+have null attempt and call IDs. Beyond 2,000 activity records per attempt the
+worker writes one truncation marker and continues counting calls.
+
+List, detail and steps use the same private-run rules on every page. The viewer
+receives only activity metadata. Request `findings=true` on list or detail to
+include findings. A missing or inaccessible cited document hides the entire
+finding. Use `runIndex` for actions since visible positions can shift. Private
+frames go to the creator and carry only invalidation identifiers. Step evidence
+remains in PostgreSQL under the existing run lifecycle.
+
+### Operator measurements
+
+Run `make backtest ARGS="--report"` over a private `LOG_DIR`. With
+`OPS_JSONL_ENABLED`, `ops-agent-<service>-YYYY-MM-DD.jsonl` contains attempt
+boundaries and bounded call measurements, including rejected calls. Join by
+workspace, run, attempt and call ID. The job trace joins model and retrieval
+events. The model start carries the offered schema hash for a tool loop, and
+settlement carries the trusted prompt hash when available. A report can show
+0/2 model failures, 1/1 tool failures and 1/1 successful runs with failed tools.
+Incomplete attempts include missing starts or outcomes, missing settlement,
+and gaps against the worker counters. A wholly missing trace cannot be counted.
+The worker removes agent files in the shared log directory after 30 days.
+Protect other streams separately. Search events can contain private text.
+
+### Offline search cases
+
+Run `make backtest ARGS="--agent-case retention"` for the synthetic control.
+The real search argument check runs against fixed hits. No model, network,
+application database or write tool is available. The only local write for
+a reviewed case is its audit entry. The case checks handling of a scripted
+choice. Use the conversation check below to exercise a second turn.
+
+For a reported incident, use an explicitly authorized sanitized snapshot
+or reproduce the problem synthetically. No conversation is exported
+automatically. Obtain the complete values before clipping, preserve argument
+types and missing keys, and replace identities and secrets consistently.
+Use the [version 1 example and schema](../../apps/api/src/scripts/agent-replay.ts)
+for the input, prior turns, instructions, scope, tool schemas, model replies,
+ordered search calls, actual arguments, results with revisions, errors, answer
+and labelled facts and citations. Mark a clipped case `truncated: true`.
+It will fail as incomplete. A null expected query means the validator must
+reject the call with `query is required` and perform zero lookups.
+
+1. Check authorization for this workspace and run, including private ownership.
+   Have a reviewer inspect the sanitized file. Use a dedicated operator account
+   and a private `~/.knowledge-agent-replay/` directory (0700). Keep the
+   following files owner-only (0600) outside the checkout.
+2. Place the snapshot in `<workspaceUUID>-<runUUID>.json` and create an empty
+   `access.jsonl` once. The reader appends the time, local UID, workspace, run
+   and action for requested and accepted access. Preserve the audit file.
+3. Beside the snapshot, place `<workspaceUUID>-<runUUID>.approval.json`
+   with `workspaceId`, `runId`, `reviewer` (UUIDs), `sanitized: true`,
+   `capturedAt` and `expiresAt` (UTC ISO timestamps), and `sha256` of the
+   exact reviewed bytes. Expiry is at most 30 days from capture. The operator
+   account is the trust boundary. The reader checks the local approval record
+   offline. Arrange deletion of the snapshot and approval at expiry.
+4. Run `make backtest ARGS="--agent-case <workspaceUUID>/<runUUID> --compare <workspaceUUID>/<candidateRunUUID>"`
+   with two independently approved snapshots from the builds. The first
+   mismatch exits nonzero without printing case text. For the retention
+   control, `{}` fails with `Call 1 query missing`, a D2 citation fails with
+   `Wrong citation` and “30 days” fails the expected “7 days” fact check.
+
+### Replaying a conversation
+
+Run `make backtest ARGS="--conversation retention-resume.json"` from the
+repository root. The [synthetic case](../../apps/api/scripts/retention-resume.json)
+runs offline. The provider requests a search for “retention” and answers
+“7 days [S1]”. Expect two provider calls, one lookup and a citation to D1.
+The runner saves the reply and source reference in memory, opens another
+session and compares the follow-up prompt and answer with the uninterrupted
+session. The follow-up must retain the fact and the refreshed source without
+carrying over the search response. The second control sends `{}`. Expect
+`failed tools 1/1`, `query is required` and zero lookups even though the
+turn succeeded. Both controls must pass for exit code zero.
+
+This exercises how the application handles a scripted choice. Evaluating a
+live model’s choice requires a separate run. No provider credentials,
+database or network access are needed for replay.
+
+**Fixture format.** Start with the version 1 search case above. This runner
+starts with empty `priorTurns` and `retainedFacts`. The two `replies` are the
+text accompanying one batch of ordered search calls and the final reply
+with inline labels. `answer` is the settled text and `citations` lists the
+corresponding page IDs. Both turns must satisfy `expected.facts` and
+`expected.citations`. A reply of “30 days [S1]” fails the fact check.
+A correct answer pointing to D2 fails the citation check.
+
+Add `resume` with the original attempt number, follow-up `input`, scripted
+`reply` and `visible`, an array of currently permitted pages in the same
+shape as search results. Supply fresh excerpts here. Removing D1 withholds
+the earlier source and reply and fails the context check. The runner uses
+the assistant’s tool loop, thread persistence mapping and history helpers.
+The page list simulates authorization and retrieval.
+
+For a reviewed incident, include `resume` **before** approval and use
+`--conversation <workspaceUUID>/<runUUID>` with the same private files and
+audit procedure as above. Use the activity call UUID for each search ID.
+Match the workspace, run, attempt and call to the operator measurements.
+Durations and counts describe the offline execution. Truncated or incomplete
+evidence fails. The runner prints no case text and refuses `--out` for
+reviewed cases. Only the built-in synthetic case accepts a result file.
+
+**Compare two builds.** Use new file names. Relative paths start in `apps/api`.
+Run the first command on the reference build and the second on the candidate.
+
+```sh
+make backtest ARGS="--conversation retention-resume.json --out /tmp/retention-before.json"
+make backtest ARGS="--conversation retention-resume.json --out /tmp/retention-after.json"
+make backtest ARGS="--compare-results /tmp/retention-before.json --compare /tmp/retention-after.json"
+```
+
+Matching runs print `Conversation results match`. Durations can vary. The
+first difference exits nonzero. For example, removing the first query
+produces `case 1, turn 1, call 1, expected retention, query missing`.
 
 ## One run per page at a time
 
@@ -456,13 +617,16 @@ instead of hiding it in module wiring.
 | -------------------------------------- | ------ | ------------------------------------------ |
 | `GET /v1/ai/agents`                    | admin  | Effective roster: defaults ⊕ overrides     |
 | `GET /v1/ai/agents/choices`            | viewer | Names and descriptions. `scope=ask` and `scope=agent` filter for chat, `offered` for interactive mentions and `all` for display names. |
+| `GET /v1/ai/agents/runnable`           | editor | Names and keys of enabled manual runners |
+| `GET /v1/ai/agents/:key/targets`       | editor | Eligible pages or repository connectors |
 | `POST /v1/ai/agents`                   | admin  | A workspace's own agent                    |
 | `PATCH /v1/ai/agents/:key`             | admin  | `null` on a field restores its default     |
 | `DELETE /v1/ai/agents/:key/override`   | admin  | Reset a built-in                           |
 | `DELETE /v1/ai/agents/:key`            | admin  | Custom only; built-ins reset or disable    |
 | `POST /v1/ai/agents/route`             | viewer | Dry-run the router, with rejection reasons |
 | `POST /v1/ai/agents/:key/run`          | editor | Runs as the caller, capped by their role   |
-| `GET /v1/ai/agents/runs` · `/runs/:id` | viewer | Runs and their findings                    |
+| `GET /v1/ai/agents/runs/active`        | viewer | Workspace count and optional activity page |
+| `GET /v1/ai/agents/runs` · `/runs/:id` | viewer | Run activity and optional findings         |
 
 Triggers, recipes, learnings and finding dismissal add routes of their own;
 they are listed in [49 §Routes](49-agent-triggers.md#routes).

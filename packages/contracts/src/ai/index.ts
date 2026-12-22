@@ -46,6 +46,8 @@ export interface AssistantThreadSummary {
   workspaceId: string;
   documentId: string | null;
   title: string | null;
+  /** Increases even when a rename keeps the same text. */
+  titleVersion?: number;
   /** The model pinned to this thread, when the member picked one. */
   modelId: string | null;
   /** The methodology level the thread works at (#1121), a key from GET /v1/projects/{id}/levels. */
@@ -503,6 +505,10 @@ export interface GetAssistantThreadResponse {
  * the window of the model the thread would run on now.
  */
 export interface AssistantThreadContext {
+  /** Opaque meter key shared by the calls of one turn. Absent on older replies. */
+  meterId?: string;
+  /** One-based model call within this turn, unchanged by streaming updates. */
+  callSequence?: number;
   /** Prompt + completion tokens of the latest call; 0 before any. */
   usedTokens: number;
   /** The model's context window; null when neither its row nor the code table knows one. */
@@ -679,7 +685,7 @@ export type AssistantStreamFrame =
   /** Current round's estimate, superseded by the saved reply on completion. */
   | { type: 'context'; context: AssistantThreadContext }
   /** The user's turn, persisted, with its real id — replaces the client's optimistic copy. */
-  | { type: 'user-message'; message: AssistantMessageInfo; agentKey?: string }
+  | { type: 'user-message'; message: AssistantMessageInfo; agentKey?: string; title?: string; titleVersion?: number }
   /** Coarse phase for the status line, ahead of any token. */
   | { type: 'status'; phase: 'thinking' | 'responding' }
   /** A chunk of the current round's prose. Append verbatim; never re-order. */
@@ -1599,6 +1605,7 @@ export type AiUsageOperation =
   | 'ask'
   | 'chat'
   | 'chat-stream'
+  | 'chat-title'
   | 'review'
   | 'suggest'
   | 'glossary'
@@ -1990,7 +1997,7 @@ export interface AgentRunInput {
   note?: string;
   connectorId?: string;
   /**
-   * Restrict a page-reading run (curator, reviewer, glossarist) to these pages
+   * Restrict a page-reading run (see PAGE_SCOPED_AGENT_KEYS) to these pages
    * instead of the workspace's most recent ones (#70). Still read under the
    * run's scope: a page the owner cannot open is dropped, never read. At most
    * {@link AGENT_RUN_MAX_DOCUMENTS}.
@@ -2628,6 +2635,27 @@ function slotNear(
 // GET /v1/ai/agents?workspaceId=
 export interface ListAiAgentsResponse {
   agents: AiAgentSummary[];
+}
+
+/** Read-only configuration checks. Only the model call can be blocked. */
+export const AI_HEALTH_CHECKS = ['noProvider', 'fallback', 'missingTools'] as const;
+export type AiHealthCheck = (typeof AI_HEALTH_CHECKS)[number];
+
+export interface AiHealthFinding {
+  check: AiHealthCheck;
+  agentKey: string;
+  agentName: string;
+  /** Null for workspace agents. One methodology can serve several projects. */
+  methodology: string | null;
+  projects: string[];
+  /** The selected fallback model code, or the unavailable plugin tool names. */
+  evidence: string[];
+}
+
+export interface AiHealthResponse {
+  checkedAt: string;
+  checkedAgents: number;
+  findings: AiHealthFinding[];
 }
 
 /** Background agent runs (docs/features/20). */
@@ -3389,6 +3417,8 @@ export type AgentFindingKind = (typeof AGENT_FINDING_KINDS)[number];
  * dropped by the executor rather than shown.
  */
 export interface AgentFinding {
+  /** Original position for actions after filtering inaccessible citations. */
+  runIndex?: number;
   kind: AgentFindingKind;
   severity: 'info' | 'warning' | 'error';
   title: string;
@@ -3702,9 +3732,11 @@ export interface AgentRunSummary {
   subjectKey: string | null;
   status: AgentRunStatus;
   createdBy: string;
-  /** What the run was asked to do; null for a run that took no parameters. */
-  input: AgentRunInput | null;
-  summary: string | null;
+  /** Zero-based. Earlier attempts retain their own steps. */
+  attempt: number;
+  componentDraft: boolean;
+  published: boolean;
+  /** Populated only on explicit findings reads. */
   findings: AgentFinding[];
   findingCount: number;
   /**
@@ -3713,23 +3745,11 @@ export interface AgentRunSummary {
    * Null for any other run, and when the reader may not see the blocker.
    */
   queuedBehind: { runId: string; agentName: string } | null;
-  error: string | null;
-  /**
-   * What the run is doing now, free text from the executor (docs/features/29).
-   *
-   * Not a closed union: the stages a curator passes through are not the ones a
-   * research run passes through, and freezing them here would mean widening a
-   * contract every time an executor learns a step. The web renders it through
-   * `labelFor`, which falls back to the raw value — the `documents.category`
-   * rule.
-   */
+  /** Only recognized executor stages are public. */
   stage: string | null;
   /** 0–1 where the executor can honestly say how far in it is; null where it cannot. */
   progress: number | null;
-  /** What degraded without failing the run. Capped at MAX_RUN_WARNINGS. */
-  warnings: string[];
-  /** The model that served the run, stamped when it ends (#305); null before then and for a run with no model. */
-  model: string | null;
+  warningCount: number;
   startedAt: string | null;
   finishedAt: string | null;
   createdAt: string;
@@ -3742,27 +3762,51 @@ export interface ListAgentRunsResponse {
   counts: Record<AgentRunStatus, number>;
 }
 
+/** Workspace activity, with no raw run or step evidence. */
+export interface ActiveAgentRun {
+  id: string;
+  agentName: string | null;
+  subjectTitle: string | null;
+  /** Creation time until the attempt starts. */
+  startedAt: string;
+  status: 'pending' | 'running';
+  queuedBehind: { agentName: string } | null;
+  model: string | null;
+  stage: string | null;
+  action: { kind: AgentRunStepKind; name: string | null; ok: boolean | null } | null;
+}
+
+export const ACTIVE_RUNS_PAGE = 8;
+
+export interface ActiveAgentRunsResponse {
+  total: number;
+  offset: number;
+  runs: ActiveAgentRun[];
+}
+
 /** What one step of a run's log is (#1247). */
-export const AGENT_RUN_STEP_KINDS = ['model', 'tool', 'warning'] as const;
+export const AGENT_RUN_STEP_KINDS = [
+  'model', 'tool', 'warning', 'model-start', 'tool-start', 'claimed', 'requeued',
+  'exhausted', 'succeeded', 'failed', 'cancelled', 'truncated',
+] as const;
 export type AgentRunStepKind = (typeof AGENT_RUN_STEP_KINDS)[number];
 
-/**
- * One step of a background run (#1247), appended by the worker as it happens.
- * Text fields are truncated; `output` is a prefix of what the tool handed the
- * model, its untrusted wrapper included — render it as text, never as markup.
- */
+export const AGENT_RUN_STAGES = [
+  'candidates', 'clustering', 'comparing', 'diff', 'docs', 'facts', 'graph', 'judging',
+  'linting', 'reading', 'related', 'report', 'reviewing', 'routes', 'scanning', 'scoring',
+  'screening', 'searching', 'signals', 'snapshot', 'summarising', 'terms', 'thinking', 'topics', 'writing',
+] as const;
+
+/** Viewer activity. Raw evidence stays in storage. */
 export interface AgentRunStep {
   id: string;
   kind: AgentRunStepKind;
-  /** A model call's operation, a tool's name; null for a warning. */
+  attempt: number | null;
+  callId: string | null;
+  /** Approved built-in operation, or null for a generic label. */
   name: string | null;
-  /** A tool call's arguments as the model wrote them. */
-  args: string | null;
-  /** What the tool returned, a failed call's error, or the warning. */
-  output: string | null;
-  /** The pages a tool returned. */
-  sources: Array<{ documentId: string; title: string }>;
-  ok: boolean;
+  /** Only call outcomes have a success flag. */
+  ok: boolean | null;
   tokens: number | null;
   durationMs: number | null;
   createdAt: string;
@@ -3803,6 +3847,16 @@ export interface AiAgentChoice {
   key: string;
   name: string;
   description: string;
+}
+
+/** Editor-only launch choices. No agent configuration or repository settings. */
+export interface ListRunnableAgentsResponse {
+  agents: Array<{ key: string; name: string }>;
+}
+
+export interface AgentRunTargetsResponse {
+  pages: Array<{ id: string; title: string; projectId: string }>;
+  repositories: Array<{ id: string; name: string }>;
 }
 
 // GET /v1/ai/agents/choices?workspaceId=

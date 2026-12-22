@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AiAgent } from '@prisma/client';
 import {
   ASSISTANT_WRITE_TOOL_NAMES,
+  RUNNABLE_AGENTS,
   isModelTier,
   ownedAgentKey,
   resolveAgentMemoryPolicy,
@@ -77,6 +78,8 @@ export interface ResolvedAgent {
   enabled: boolean;
   /** Provider, model + harness budget, with this agent's overrides folded in. */
   config: ResolvedAiConfig;
+  /** The agent pin before resolution, even when execution skipped it. */
+  pinnedModelId: string | null;
   /**
    * Capabilities the agent needs that the resolved model does not offer.
    * Empty means it is safe to call. Callers must check this rather than assume:
@@ -163,6 +166,14 @@ export class AgentRegistryService {
     ]);
   }
 
+  /** A launch picker needs neither model resolution nor the admin roster. */
+  async runnable(workspaceId: string) {
+    const rows = await this.rowsFor(workspaceId);
+    return Object.values(BUILT_IN_AGENT_DEFAULTS)
+      .filter(({ key }) => RUNNABLE_AGENTS.has(key) && rows.get(key)?.enabled !== false)
+      .map(({ key, name }) => ({ key, name: rows.get(key)?.name ?? t(name) }));
+  }
+
   /** Picker fields only: resolving a provider for every name costs one config resolution per agent. */
   async choices(workspaceId: string, scope: AgentChoiceScope): Promise<AiAgentChoice[]> {
     const rows = await this.rowsFor(workspaceId);
@@ -224,6 +235,7 @@ export class AgentRegistryService {
       requires,
       enabled: row?.enabled ?? true,
       config: tuned,
+      pinnedModelId: row?.modelId ?? null,
       missing: tuned.enabled ? missingCapabilities(requires, tuned.model, tuned.capabilities) : [],
       blueprintId: row?.blueprintId ?? null,
       minTier,

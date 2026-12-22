@@ -15,11 +15,13 @@ import { useQuery } from '@tanstack/vue-query'
 import { CONFLICT_STATUSES, type ConflictStatus, type ListConflictsResponse } from '@knowledge/contracts'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
+import { usePermission } from '@/stores/permissions'
 import { Button } from '@knowledge/ui/button'
 import { PageLayout, PageState, PageTabs, panelId, tabId, usePageTabs, type PageTab } from '@knowledge/ui/layout'
 import ConflictCard from '@/modules/documents/components/ConflictCard.vue'
 
 const { t } = useI18n()
+const canManage = usePermission('workspace:admin')
 
 const tabs = computed<PageTab<ConflictStatus>[]>(() => CONFLICT_STATUSES.map((key) => ({ key, label: t(`conflicts.status.${key}`) })))
 const tab = usePageTabs(tabs, 'open')
@@ -46,9 +48,9 @@ const conflicts = computed(() => (query.data.value as ListConflictsResponse | un
         v-else-if="!conflicts.length"
         state="empty"
         :title="t(`conflicts.empty.${tab}`)"
-        :description="tab === 'open' ? t('conflicts.empty.hint') : undefined"
+        :description="tab === 'open' ? t(canManage ? 'conflicts.empty.hint' : 'ai.health.restricted') : undefined"
       >
-        <template v-if="tab === 'open'" #actions>
+        <template v-if="canManage && tab === 'open'" #actions>
           <Button as-child size="sm" variant="outline">
             <RouterLink to="/settings/ai/agents">{{ t('conflicts.empty.hintLink') }}</RouterLink>
           </Button>

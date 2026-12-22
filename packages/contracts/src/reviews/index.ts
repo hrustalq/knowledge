@@ -107,6 +107,8 @@ export interface ListMergeRequestsResponse {
 export interface MergeRequestPage {
   documentId: string;
   title: string;
+  /** Reviewed page metadata, retained even if the page is renamed again after merge. */
+  titleChange?: { from: string; to: string };
   /** merge-base comparison of this page's target head...source head. */
   compare: CompareResponse;
 }

@@ -4,6 +4,7 @@ import {
   createQuickNavIndex,
   QUICK_NAV_ACTION_LIMIT,
   QUICK_NAV_LIMIT,
+  type AgentCommand,
   type NavPage,
   type QuickNavAction,
   type QuickNavDestination,
@@ -65,6 +66,7 @@ const actions = [
 ]
 
 interface Overrides {
+  agents?: AgentCommand[]
   pages?: NavPage[]
   actions?: QuickNavAction[]
   destinations?: QuickNavDestination[]
@@ -77,6 +79,8 @@ interface Overrides {
 const build = (query: string, over: Overrides = {}) =>
   buildQuickNav({
     query,
+    agents: over.agents,
+    locale: 'en',
     index: createQuickNavIndex(over.pages ?? pages, over.actions ?? actions, over.destinations ?? destinations),
     scope: over.scope ?? 'all',
     recentIds: over.recentIds ?? [],
@@ -279,5 +283,27 @@ describe('buildQuickNav actions', () => {
     const sections = build('create', { scope: 'actions' })
     expect(sections.map((s) => s.key)).toEqual(['actions'])
     expect(sections[0]!.rows.map((row) => row.key)).toEqual(['action:new-page', 'action:new-project'])
+  })
+})
+
+describe('agent commands', () => {
+  const agent = (key: string, name: string) => ({ key, name, label: `Run ${name}` })
+  const agents = [agent('reviewer', 'Reviewer'), agent('auditor', 'Quality auditor'), agent('arbiter', 'Арбитр')]
+  const keys = (query: string, roster = agents) =>
+    rows(build(query, { agents: roster, scope: 'actions' })).flatMap((row) => row.agent ? [row.agent.key] : [])
+
+  it('matches either language, the localized name and the stable key, only in action scopes', () => {
+    for (const query of [' Find Conflicts ', 'найти конфликты', 'АРБИТР', 'arbiter']) expect(keys(query)).toEqual(['arbiter'])
+    expect(keys('')).toEqual([])
+    expect(keys('arbiter', [])).toEqual([])
+    expect(build('arbiter', { agents, scope: 'pages' })).toEqual([])
+  })
+
+  it('orders exact name/key, exact shared alias, prefix and substring, then localized name and key', () => {
+    const roster = [...agents, agent('digest', 'Check quality'), agent('atlas', 'Check quality again'), agent('curator', 'Also check quality')]
+    expect(keys('check quality', roster)).toEqual(['digest', 'auditor', 'reviewer', 'atlas', 'curator'])
+    expect(keys('проверить качество')).toEqual(['auditor', 'reviewer'])
+    expect(keys('reviewer', [...agents, agent('atlas', 'Another reviewer')])).toEqual(['reviewer', 'atlas'])
+    expect(keys('check quality', [agent('reviewer', 'Same'), agent('auditor', 'Same')])).toEqual(['auditor', 'reviewer'])
   })
 })

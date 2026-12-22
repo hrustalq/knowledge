@@ -11,6 +11,7 @@ import { answer, offlineProvider } from './skill-review.fixtures.js';
 import * as transport from '../src/common/safe-fetch.js';
 import { AuditService } from '../src/auth/audit.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { SkillPackageFilesService } from '../src/skill-packages/skill-package-files.service.js';
 import { SkillPackageResolver } from '../src/skill-packages/skill-package-resolver.service.js';
 import { SkillBuiltInCatalog } from '../src/skill-packages/skill-built-in-catalog.service.js';
 import { AccessService } from '../src/auth/access.service.js';
@@ -2068,6 +2069,106 @@ describe('manual skill imports (e2e, #1908)', () => {
       } finally {
         await prisma.aiSkill.delete({ where: { id: legacy.id } });
       }
+    });
+
+    it('reads verified stored and bundled files by exact path and masks missing or damaged objects (#1923)', async () => {
+      const taskRole = 'documentation';
+      const sharedPath = 'templates/release-notes.md';
+      const template = utf8('Stored template.');
+      const archive = fixtureZip([
+        ...fixture, { path: sharedPath, bytes: template, sizeBytes: template.length, executable: false },
+      ], true);
+      const actor = await person('editor', 'package-reader');
+      const target = { kind: 'personal' };
+      const job = await reserve(actor, {
+        workspaceId, target, taskRoles: [taskRole], form: 'zip', files: [{ path: 'package.zip', sizeBytes: archive.length }],
+      });
+      await putTarget(job.uploads[0], archive);
+      const staged = await finalize(actor, job.importId);
+      await worker().process((await attempt(staged.versionId)).id);
+      const installed = (await confirm(actor, staged, { target }).expect(ok(201))).body;
+      const id = installed.installationId;
+      const [builtin] = await (await catalogFor(actor)).list();
+      const principal = await app.get(TokenAuthService).resolve(actor.key);
+      const context = { principal, workspaceId, audience: { kind: 'private' }, turn: true } as const;
+      const resolver = app.get(SkillPackageResolver);
+      const loaded = await Promise.all([installed, builtin].map(entry =>
+        resolver.load(context, entry.installationId, { ...entry, taskRole })));
+      expect(loaded[1]!.activatedAt).toBeNull();
+      const turn = app.get(SkillPackageFilesService).forTurn(context, loaded);
+      const reads = storage.counts.gets;
+      const inventory = await turn.listFiles(id, taskRole);
+      expect(inventory.files).toHaveLength(fixture.length + 1);
+      expect(JSON.stringify(inventory)).not.toMatch(/Stored template|objectPointers|workspaces\/|bucket-v/);
+      expect(await resolver.detail(context, id)).not.toHaveProperty('files');
+      expect((await turn.listFiles(builtin.installationId, taskRole)).files).toEqual(builtin.files);
+      await expect(turn.readFile(builtin.installationId, taskRole, 'assets/badge.png')).rejects.toThrow();
+      const release = await turn.readFile(builtin.installationId, taskRole, '../' + sharedPath, 'references/checklist.md');
+      expect(release.text).toContain('skill_file');
+      expect(release.text).not.toContain('Stored template.');
+      expect(storage.counts.gets).toBe(reads);
+      const stored = await turn.readFile(id, taskRole, '../' + sharedPath, 'references/release-checklist.md');
+      expect(stored.text).toContain('Stored template.');
+      expect(storage.counts.gets).toBe(reads + 1);
+      const script = await turn.readFile(id, taskRole, 'scripts/format.py');
+      expect(script.file.executable).toBe(true);
+      expect(script.text).toContain('skill_file');
+      const image = 'assets/badge.png';
+      const binary = await turn.readFile(id, taskRole, image);
+      expect(binary.file).toEqual(expectedV1.find(file => file.path === image));
+      expect(binary.bytes).toEqual(fixture.find(file => file.path === image)!.bytes);
+      const key = skillObjectKey(skillVersionPrefix(workspaceId, id, staged.versionId), image);
+      storage.versionsOf(key)[0]!.bytes[0] ^= 1;
+      await expect(turn.readFile(id, taskRole, image)).rejects.toMatchObject({ status: 409 });
+      await storage.purgePrefix(key);
+      await expect(turn.readFile(id, taskRole, image)).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('rejects stale roles, activations, disabled packages and revoked readers without fetching bytes (#1923)', async () => {
+      const actor = await person('viewer', 'file-reader');
+      const principal = await app.get(TokenAuthService).resolve(actor.key);
+      const context = { principal, workspaceId, audience: { kind: 'workspace' } } as const;
+      const resolver = app.get(SkillPackageResolver);
+      const service = app.get(SkillPackageFilesService);
+      const name = 'file-cycle';
+      const a = await reviewed(name, 'First.');
+      const id = a.installationId;
+      const b = await reviewed(name, 'Second.', id);
+      const taskRole = 'documentation';
+      const first = (await confirm(admin, a, { taskRoles: [taskRole, 'handoff-ui'] }).expect(ok(201))).body;
+      const turn = service.forTurn(context, [await resolver.load(context, id, { ...first, taskRole })]);
+      await turn.listFiles(id, taskRole);
+      const denied = async () => {
+        const reads = storage.counts.gets;
+        await expect(turn.listFiles(id, taskRole)).rejects.toThrow();
+        await expect(turn.readFile(id, taskRole, 'SKILL.md')).rejects.toThrow();
+        expect(storage.counts.gets).toBe(reads);
+      };
+      const reads = storage.counts.gets;
+      await expect(turn.readFile(id, 'handoff-ui', 'SKILL.md')).rejects.toThrow();
+      expect(storage.counts.gets).toBe(reads);
+      const second = (await confirm(admin, b, guard(first)).expect(ok(201))).body;
+      await denied();
+      const restored = (await action(second, 'rollback', selection(a)).expect(ok(201))).body;
+      await denied();
+      const fresh = service.forTurn(context, [await resolver.load(context, id, { ...restored, taskRole })]);
+      await fresh.listFiles(id, taskRole);
+      const edited = (await action(restored, 'roles', { confirmed: true, taskRoles: ['handoff-ui'] }).expect(ok(201))).body;
+      const afterEdit = storage.counts.gets;
+      await expect(fresh.readFile(id, taskRole, 'SKILL.md')).rejects.toThrow();
+      expect(storage.counts.gets).toBe(afterEdit);
+      const current = service.forTurn(context, [await resolver.load(context, id, { ...edited, taskRole: 'handoff-ui' })]);
+      await current.listFiles(id, 'handoff-ui');
+      const afterList = storage.counts.gets;
+      await prisma.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId, userId: actor.id } } });
+      await expect(current.readFile(id, 'handoff-ui', 'SKILL.md')).rejects.toThrow();
+      expect(storage.counts.gets).toBe(afterList);
+      await prisma.workspaceMember.create({ data: { workspaceId, userId: actor.id, role: 'viewer' } });
+      await current.listFiles(id, 'handoff-ui');
+      await action(edited, 'disable').expect(ok(201));
+      const afterDisable = storage.counts.gets;
+      await expect(current.readFile(id, 'handoff-ui', 'SKILL.md')).rejects.toThrow();
+      expect(storage.counts.gets).toBe(afterDisable);
     });
 
     it('preserves current roles on upgrades and rollback and refuses replay after a pointer cycle', async () => {

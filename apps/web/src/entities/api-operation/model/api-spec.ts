@@ -10,7 +10,7 @@ import { isRecord } from '@knowledge/utils/is-record'
  * Only `#/…` pointers resolve. The server already refused anything else at
  * finalize, so a remote ref here is a corrupt spec, shown as unresolved.
  */
-import type { ApiOperationInfo } from '@knowledge/contracts'
+import type { ApiOperationInfo, ApiSpecDocumentResponse, ListApiOperationsResponse } from '@knowledge/contracts'
 
 type Json = Record<string, unknown>
 
@@ -185,8 +185,8 @@ function hasChildren(doc: unknown, node: Json, chain: readonly string[]): boolea
   if (isRecord(node.properties) && Object.keys(node.properties).length > 0) return true
   if (Array.isArray(node.allOf) || Array.isArray(node.oneOf) || Array.isArray(node.anyOf)) return true
   if (node.items !== undefined) {
-    const { node: items, cycle } = deref(doc, node.items, chain)
-    return cycle || (isRecord(items) && hasChildren(doc, items, chain))
+    const { node: items, ref, cycle } = deref(doc, node.items, chain)
+    return cycle || (isRecord(items) && hasChildren(doc, items, ref ? [...chain, ref] : chain))
   }
   return false
 }
@@ -220,15 +220,16 @@ export interface ParameterView {
   description: string | null
   type: string
   schema: unknown
-  /** The spec's own example — `example`, then the schema's example, default or first enum. Null when it gives none. */
+  /** Only a declared parameter or schema example. */
   example: string | null
+  credential: boolean
   enumValues: string[]
 }
 
 export interface ContentView {
   mediaType: string
   schema: unknown
-  example: unknown
+  examples: { name: string; value: unknown }[]
 }
 
 export interface ResponseView {
@@ -256,8 +257,8 @@ export interface OperationView {
   requestBody: { required: boolean; description: string | null; contents: ContentView[] } | null
   responses: ResponseView[]
   messages: MessageView[]
-  /** Security requirement names, operation-level or else spec-level. */
-  security: string[]
+  /** Alternatives of jointly required schemes. Null means undeclared, [] explicitly allows anonymous access. */
+  security: string[][] | null
 }
 
 /** One operation, read out of the spec by the pointer its row carries. */
@@ -274,7 +275,7 @@ export function operationView(doc: Json, op: ApiOperationInfo): OperationView | 
     operationId: str(raw.operationId) ?? op.operationId,
   }
   if (op.protocol === 'async') {
-    return { ...base, parameters: [], requestBody: null, responses: [], messages: asyncMessages(doc, raw, op), security: [] }
+    return { ...base, parameters: [], requestBody: null, responses: [], messages: asyncMessages(doc, raw, op), security: null }
   }
   // Path-level parameters apply unless the operation redeclares the same name + in.
   const pathItem = resolvePointer(doc, op.pointer.slice(0, op.pointer.lastIndexOf('/')))
@@ -283,54 +284,81 @@ export function operationView(doc: Json, op: ApiOperationInfo): OperationView | 
     .map((p) => deref(doc, p).node)
     .filter(isRecord)
     .filter((p) => !own.some((o) => o.name === p.name && o.in === p.in))
+  const schemes = isRecord(doc.components) ? doc.components.securitySchemes : null
+  const definitions = isRecord(schemes) ? Object.values(schemes).map(s => deref(doc, s).node).filter(isRecord) : []
   const parameters = [...inherited, ...own].map((p) => ({
     name: str(p.name) ?? '',
     in: str(p.in) ?? '',
-    required: p.required === true,
+    required: p.in === 'path' || p.required === true,
     deprecated: p.deprecated === true,
     description: str(p.description),
     type: typeLabel(doc, p.schema),
     schema: p.schema,
     example: paramExample(doc, p),
+    credential: isCredential(p, definitions),
     enumValues: enumOf(doc, p.schema),
   }))
   const body = deref(doc, raw.requestBody).node
   const responses = isRecord(raw.responses)
-    ? Object.entries(raw.responses).map(([status, r]) => {
+    ? Object.entries(raw.responses).filter(([status]) => !status.startsWith('x-')).map(([status, r]) => {
         const res = deref(doc, r).node
         return {
           status,
           description: isRecord(res) ? str(res.description) : null,
-          contents: contentsOf(isRecord(res) ? res.content : undefined),
+          contents: contentsOf(doc, isRecord(res) ? res.content : undefined),
         }
       })
     : []
-  const security = (Array.isArray(raw.security) ? raw.security : asArray(doc.security))
-    .filter(isRecord)
-    .flatMap((s) => Object.keys(s))
+  const security = Array.isArray(raw.security) ? raw.security : doc.security
   return {
     ...base,
     parameters,
     requestBody: isRecord(body)
-      ? { required: body.required === true, description: str(body.description), contents: contentsOf(body.content) }
+      ? { required: body.required === true, description: str(body.description), contents: contentsOf(doc, body.content) }
       : null,
     responses,
     messages: [],
-    security: [...new Set(security)],
+    security: Array.isArray(security) ? security.filter(isRecord).map(requirementLabels) : null,
   }
 }
 
-/** An example the spec states. Unlike a sample's filler, never invented from the type. */
+/** Even an alternative API key can also be declared as an ordinary parameter. */
+function isCredential(p: Json, schemes: Json[]): boolean {
+  const name = str(p.name)
+  if (!name) return false
+  if (p.in === 'header' && /^(authorization|proxy-authorization|cookie|x-api-key)$/i.test(name)) return true
+  return schemes.some((s) => {
+    if (s.type !== 'apiKey' || s.in !== p.in) return false
+    return p.in === 'header' ? str(s.name)?.toLowerCase() === name.toLowerCase() : s.name === name
+  })
+}
+
+function requirementLabels(requirement: Json): string[] {
+  return Object.entries(requirement).map(([name, scopes]) =>
+    Array.isArray(scopes) && scopes.length ? `${name} (${scopes.join(', ')})` : name,
+  )
+}
+
+/** Parameter/media examples override schema examples. Never fetch an externalValue. */
+function examplesOf(doc: Json, source: Json): ContentView['examples'] {
+  if (source.example !== undefined) return [{ name: '', value: source.example }]
+  if (isRecord(source.examples)) {
+    return Object.entries(source.examples).flatMap(([name, entry]) => {
+      const { node } = deref(doc, entry)
+      if (!isRecord(node) || node.value === undefined) return []
+      return [{ name, value: node.value }]
+    })
+  }
+  const schema = deref(doc, source.schema).node
+  if (!isRecord(schema)) return []
+  if (schema.example !== undefined) return [{ name: '', value: schema.example }]
+  return asArray(schema.examples).map((value, i) => ({ name: String(i + 1), value }))
+}
+
 function paramExample(doc: Json, p: Json): string | null {
-  const schema = deref(doc, p.schema).node
-  const examples = isRecord(p.examples) ? Object.values(p.examples).find(isRecord)?.value : undefined
-  // A 3.0 schema's `example` arrives as 3.1 `examples: [...]` after the server's upgrade.
-  const own = isRecord(schema)
-    ? [schema.example, Array.isArray(schema.examples) ? schema.examples[0] : undefined, schema.default, Array.isArray(schema.enum) ? schema.enum[0] : undefined]
-    : []
-  const candidates = [p.example, examples, ...own]
-  const hit = candidates.find((v) => v !== undefined && v !== null)
-  return hit === undefined ? null : typeof hit === 'string' ? hit : JSON.stringify(hit)
+  const example = examplesOf(doc, p)[0]
+  if (!example) return null
+  return typeof example.value === 'string' ? example.value : JSON.stringify(example.value)
 }
 
 function enumOf(doc: Json, schema: unknown): string[] {
@@ -359,19 +387,13 @@ function asyncMessages(doc: Json, raw: Json, op: ApiOperationInfo): MessageView[
     }))
 }
 
-function contentsOf(content: unknown): ContentView[] {
+function contentsOf(doc: Json, content: unknown): ContentView[] {
   if (!isRecord(content)) return []
   return Object.entries(content).map(([mediaType, media]) => ({
     mediaType,
     schema: isRecord(media) ? media.schema : undefined,
-    example: isRecord(media) ? (media.example ?? firstExample(media.examples)) : undefined,
+    examples: isRecord(media) ? examplesOf(doc, media) : [],
   }))
-}
-
-function firstExample(examples: unknown): unknown {
-  if (!isRecord(examples)) return undefined
-  const first = Object.values(examples)[0]
-  return isRecord(first) ? first.value : undefined
 }
 
 function asArray(v: unknown): unknown[] {
@@ -442,6 +464,31 @@ export function statusTone(status: string): ApiTone | null {
 /** Two rows can share an entity key — an AsyncAPI channel's send and receive — so a row is key + method. */
 export function operationRowKey(o: { entityKey: string; method: string | null }): string {
   return `${o.entityKey} ${o.method ?? ''}`
+}
+
+export function findOperation(rows: ApiOperationInfo[], key: string | null) {
+  return key ? rows.find((o) => o.entityKey === key || operationRowKey(o) === key) : null
+}
+
+/** Resolve against the whole revision, never the sidebar's visible rows.
+ * A missing key is meaningful only once both reads agree and indexing is done. */
+export function openApiSelection(
+  spec: Pick<ApiSpecDocumentResponse, 'kind' | 'documentId' | 'revisionId'> | undefined,
+  list: ListApiOperationsResponse | undefined,
+  wanted: string | null,
+) {
+  if (
+    spec?.kind !== 'openapi' ||
+    list?.revisionStatus !== 'indexed' ||
+    list.documentId !== spec.documentId ||
+    list.revisionId !== spec.revisionId
+  ) return { operation: null, missingKey: null }
+
+  const hit = findOperation(list.operations, wanted)
+  return {
+    operation: hit ?? list.operations[0] ?? null,
+    missingKey: hit ? null : wanted,
+  }
 }
 
 /** A path as segments, so `{params}` can be set apart from the literal parts. */

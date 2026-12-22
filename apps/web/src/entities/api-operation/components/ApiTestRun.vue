@@ -11,9 +11,8 @@
  * the spec that defines it. A 429 from the proxy holds the row and resumes.
  *
  * The values a run asks for live in this component and nowhere else: never
- * stored, sent only in the requests that use them. Credential slots start
- * from the Try-it console's values (read, never written back), and each
- * spec's requests go to the server picked there.
+ * stored, sent only in the requests that use them. Try-it credentials
+ * never prefill a suite, which can span several operations and specs.
  *
  * A third route, **Server** (phase 5), while the workspace's runner is on:
  * the worker runs the plan with a test environment's values, which never
@@ -37,7 +36,6 @@ import {
   type ApiTestRunDetail,
   type ListApiTestEnvironmentsResponse,
   type ListApiTestRunsResponse,
-  type TestRunCall,
   type TestRunOutcome,
   type TestRunPlan,
   type TestRunRequest,
@@ -55,7 +53,7 @@ import { statusTone } from '@/entities/api-operation/model/api-spec'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import ApiTone from './ApiTone.vue'
-import { credentialSlots, useTryEnv, type TryVia } from '../model/use-try-env'
+import type { TryVia } from '../model/use-try-env'
 
 const props = defineProps<{
   document: Record<string, unknown>
@@ -84,9 +82,8 @@ const plan = computed(() => planQuery.data.value as TestRunPlan | undefined)
 const settingsQuery = useQuery(apiQueryOptions('/v1/workspaces/{id}/api-settings', { path: { id: props.workspaceId } }))
 const proxyOff = computed(() => (settingsQuery.data.value as ApiSettingsResponse | undefined)?.tryProxy.effective === 'off')
 const runnerOn = computed(() => (settingsQuery.data.value as ApiSettingsResponse | undefined)?.testRunner.effective === 'on')
-const suiteEnv = useTryEnv(props.operation.documentId)
 type Via = TryVia | 'server'
-const chosenVia = ref<Via>(suiteEnv.via)
+const chosenVia = ref<Via>('browser')
 const via = computed<Via>(() => {
   if (chosenVia.value === 'server' && runnerOn.value) return 'server'
   return chosenVia.value === 'proxy' && settingsQuery.data.value && !proxyOff.value ? 'proxy' : 'browser'
@@ -94,11 +91,12 @@ const via = computed<Via>(() => {
 const routes = computed<Via[]>(() => (runnerOn.value ? ['browser', 'proxy', 'server'] : ['browser', 'proxy']))
 
 const servers = computed(() => apiServerOptions(props.document).filter((s) => /^https?:\/\//iu.test(s.url)))
-const server = ref(servers.value.find((s) => s.url === suiteEnv.serverUrl)?.url ?? servers.value[0]?.url ?? '')
+const server = ref(servers.value[0]?.url ?? '')
 
-/** The plan's URL on the server picked for its spec: here for the suite's, in Try it for any other. */
+/** The suite's server selector applies only to its own spec. Other steps keep their planned target. */
 function rebase(target: TestRunTarget, url: string): string {
-  const picked = (target.documentId === props.operation.documentId ? server.value : useTryEnv(target.documentId).serverUrl)?.replace(/\/+$/u, '')
+  if (target.documentId !== props.operation.documentId) return url
+  const picked = server.value.replace(/\/+$/u, '')
   if (!picked || !target.server || picked === target.server || !url.startsWith(target.server)) return url
   return picked + url.slice(target.server.length)
 }
@@ -108,31 +106,23 @@ function rebase(target: TestRunTarget, url: string): string {
 interface Field {
   name: string
   secret: boolean
-  fromTryIt: boolean
 }
 const values = reactive<Record<string, string>>({})
 const fields = ref<Field[]>([])
 
-/** One field per value the plan names; a credential slot starts from the first spec's Try-it value that has one. */
 function prepare(p: TestRunPlan) {
-  const docs = [props.operation.documentId, ...allCalls(p).map((s) => s.target.documentId)]
-  const slots = [...new Set(docs)].map((id) => credentialSlots(useTryEnv(id)))
   const out: Field[] = []
   for (const name of p.secrets) {
-    const prefill = slots.map((s) => s[name]).find((v) => !!v) ?? ''
-    if (values[name] === undefined) values[name] = prefill
-    out.push({ name, secret: true, fromTryIt: !!prefill && values[name] === prefill })
+    values[name] ??= ''
+    out.push({ name, secret: true })
   }
   for (const [name, def] of Object.entries(p.inputs)) {
     const key = `input.${name}`
     if (values[key] === undefined) values[key] = def === null ? '' : String(def)
-    out.push({ name: key, secret: false, fromTryIt: false })
+    out.push({ name: key, secret: false })
   }
   fields.value = out
 }
-
-const allCalls = (p: TestRunPlan): TestRunCall[] =>
-  [...p.setup, ...p.teardown, ...p.cases.flatMap((c) => [...c.setup, ...c.teardown])].filter((s): s is TestRunCall => s.kind === 'call')
 
 // ---- On the server (phase 5) -----------------------------------------------------
 
@@ -469,7 +459,6 @@ watch(plan, (p) => p && prepare(p), { immediate: true })
             <label :for="`${uid}-v-${f.name}`" class="kn-run-field-label">
               <code>{{ f.name }}</code>
               <span class="kn-run-field-tag">{{ f.secret ? t('apiTests.run.secret') : t('apiTests.run.input') }}</span>
-              <span v-if="f.fromTryIt" class="kn-run-field-tag">{{ t('apiTests.run.fromTryIt') }}</span>
             </label>
             <Input
               :id="`${uid}-v-${f.name}`"

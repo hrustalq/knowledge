@@ -1,16 +1,6 @@
 <script setup lang="ts">
 /**
- * One operation or channel (#78), drawn as Swagger UI's opblock in the panel
- * ramp: the whole card takes its method's hue — a hairline frame, a faint
- * ground, a stronger header — so a column of operations reads by colour
- * before it reads by word. GET is note-blue, POST tip-green and so on
- * (`methodTone`); the indexing lifecycle's emerald, amber and red stay its own.
- *
- * Closed, the card is one line: the solid method badge, the route, the
- * summary, a lock when it needs credentials. Open, it unfolds in place
- * (Collapse, the app's one way to open a section) into what to send, what
- * comes back, the request with its try-it console, and who links it. The body
- * mounts only while open, so a spec of 300 operations is 300 header rows.
+ * The selected HTTP operation stays open. AsyncAPI channels expand in place.
  *
  * Descriptions are the spec author's markdown, so they go through MarkdownView
  * and its sanitizer; nothing here uses `v-html`.
@@ -23,7 +13,7 @@ import { MarkdownView } from '@/entities/document'
 import { Collapse } from '@knowledge/ui/collapse'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@knowledge/ui/dropdown-menu'
 import { usePermission } from '@/stores/permissions'
-import { operationView, statusTone, type ResponseView } from '@/entities/api-operation/model/api-spec'
+import { operationView, statusTone } from '@/entities/api-operation/model/api-spec'
 import { operationDomId } from '../model/use-api-reference'
 import { useCopy } from '@/shared/composables/use-copy'
 import ApiEndpoint from './ApiEndpoint.vue'
@@ -42,60 +32,57 @@ const props = withDefaults(
     operation: ApiOperationInfo
     workspaceId: string
     open?: boolean
-    /** Read the linked pages: only once the card has been on screen, so a spec of 300 operations is not 300 graph reads. */
+    /** Always for the selected operation, on first sight for a channel. */
     links?: boolean
   }>(),
   { open: true, links: false },
 )
 const emit = defineEmits<{ toggle: [open: boolean] }>()
-const { t, te } = useI18n()
+const { t } = useI18n()
 const { state: copyState, copy } = useCopy()
 const uid = useId()
 
 const view = computed(() => operationView(props.document, props.operation))
-const params = computed(() => {
-  const order = ['path', 'query', 'header', 'cookie']
-  return [...(view.value?.parameters ?? [])].sort((a, b) => order.indexOf(a.in) - order.indexOf(b.in))
+const parameterGroups = computed(() => {
+  const parameters = view.value?.parameters ?? []
+  return ['path', 'query', 'header', 'cookie']
+    .map(location => ({ location, rows: parameters.filter(p => p.in === location) }))
+    .filter(group => group.rows.length)
 })
-const where = (loc: string) => (te(`apiLink.in.${loc}`) ? t(`apiLink.in.${loc}`) : loc)
+const auth = computed(() => {
+  const requirements = view.value?.security
+  if (!requirements) return null
+  const groups = requirements.filter(group => group.length)
+  if (!groups.length) return { label: t('apiRef.noAuth'), required: false }
+  const schemes = groups.map(group => group.join(` ${t('apiRef.and')} `)).join(` ${t('apiRef.or')} `)
+  const required = groups.length === requirements.length
+  return { label: required ? schemes : `${t('apiRef.optional')} (${schemes})`, required }
+})
 
-/** Successful responses with a body start open; the rest wait to be asked. */
-const openResponses = ref(new Set((view.value?.responses ?? []).filter((r) => r.status.startsWith('2') && r.contents.length).map((r) => r.status)))
-/**
- * Test requests (#468), HTTP only. The suite is read only while the card is
- * open; Generate opens the card so its progress and result are in view.
- */
+const status = ref(view.value?.responses.find(r => r.status.startsWith('2'))?.status ?? view.value?.responses[0]?.status)
+const response = computed(() => view.value?.responses.find(r => r.status === status.value))
+
 // QA switched off in the workspace (#604): no suite read, nothing to generate or run.
 const qaOn = computed(() => useFeaturesStore().isOn('qa'))
 const mayGenerate = usePermission('api-test-suites:generate')
 const mayRun = usePermission('api-test-suites:run')
 const canGenerate = computed(() => qaOn.value && mayGenerate.value)
 const canRun = computed(() => qaOn.value && mayRun.value)
+const readSuite = computed(() => view.value?.protocol === 'http' && qaOn.value)
 const tests = useTestSuite(
   () => props.workspaceId,
   () => props.operation.documentId,
   () => props.operation.entityKey,
-  computed(() => props.open && qaOn.value),
+  readSuite,
 )
 /** The suite's fixtures (#483): read with the suite, for an open HTTP card only. */
 const fixtures = useSuiteFixtures(
   () => props.workspaceId,
   () => props.operation.documentId,
   () => props.operation.entityKey,
-  computed(() => props.open && qaOn.value && view.value?.protocol === 'http'),
+  readSuite,
   tests.queryKey,
 )
-function generateTests(regenerate: boolean) {
-  if (!props.open) emit('toggle', true)
-  void tests.generate(regenerate)
-}
-
-function toggleResponse(r: ResponseView) {
-  const next = new Set(openResponses.value)
-  if (next.has(r.status)) next.delete(r.status)
-  else next.add(r.status)
-  openResponses.value = next
-}
 </script>
 
 <template>
@@ -107,25 +94,27 @@ function toggleResponse(r: ResponseView) {
     :data-op="operation.entityKey"
   >
     <template v-if="view">
-      <h3 class="kn-op-headrow m-0">
-        <button
-          type="button"
+      <h3 class="kn-op-headrow m-0 focus-visible:outline-2 focus-visible:-outline-offset-2" :tabindex="view.protocol === 'http' ? -1 : undefined">
+        <component
+          :is="view.protocol === 'async' ? 'button' : 'span'"
           class="kn-op-head"
-          :aria-expanded="open"
-          :aria-controls="`${uid}-body`"
-          @click="emit('toggle', !open)"
+          v-bind="view.protocol === 'async' ? {
+            type: 'button',
+            'aria-expanded': open,
+            'aria-controls': `${uid}-body`,
+            onClick: () => emit('toggle', !open),
+          } : {}"
         >
           <ApiEndpoint :method="view.method" :path="view.path" :protocol="view.protocol" variant="solid" size="lg" class="kn-op-route" />
           <span v-if="view.summary" class="kn-op-summary">{{ view.summary }}</span>
           <span class="kn-op-flags">
             <ApiTone v-if="view.deprecated" tone="warning" size="sm">{{ t('apiRef.deprecated') }}</ApiTone>
-            <span v-if="view.security.length" class="kn-op-lock" :title="t('apiRef.needsAuth', { schemes: view.security.join(', ') })">
-              <LockKeyhole class="size-3.5" aria-hidden="true" /><span class="sr-only">{{ t('apiRef.needsAuth', { schemes: view.security.join(', ') }) }}</span>
+            <span v-if="auth?.required" class="kn-op-lock" :title="t('apiRef.needsAuth', { schemes: auth.label })">
+              <LockKeyhole class="size-3.5" aria-hidden="true" /><span class="sr-only">{{ t('apiRef.needsAuth', { schemes: auth.label }) }}</span>
             </span>
-            <ChevronDown class="kn-op-chevron" aria-hidden="true" />
+            <ChevronDown v-if="view.protocol === 'async'" class="kn-op-chevron" aria-hidden="true" />
           </span>
-        </button>
-        <!-- A sibling of the toggle, never inside it: a button in a button is invalid and unreachable. -->
+        </component>
         <DropdownMenu v-if="view.protocol === 'http' && qaOn">
           <DropdownMenuTrigger as-child>
             <button type="button" class="kn-op-iconbtn kn-op-actions" :aria-label="t('apiTests.menu')" :title="t('apiTests.menu')">
@@ -133,7 +122,7 @@ function toggleResponse(r: ResponseView) {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" class="w-72">
-            <DropdownMenuItem class="items-start gap-2.5" :disabled="!canGenerate || tests.generating.value" @select="generateTests(false)">
+            <DropdownMenuItem class="items-start gap-2.5" :disabled="!canGenerate || tests.generating.value" @select="tests.generate(false)">
               <FlaskConical class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span class="grid gap-0.5">
                 <span>{{ t('apiTests.generate') }}</span>
@@ -144,7 +133,7 @@ function toggleResponse(r: ResponseView) {
               v-if="tests.suite.value"
               class="gap-2.5"
               :disabled="!canGenerate || tests.generating.value"
-              @select="generateTests(true)"
+              @select="tests.generate(true)"
             >
               <RefreshCw class="size-4 shrink-0" aria-hidden="true" />
               {{ t('apiTests.regenerate') }}
@@ -155,16 +144,16 @@ function toggleResponse(r: ResponseView) {
 
       <Collapse :open="open">
         <div :id="`${uid}-body`" class="kn-op-body">
-          <div v-if="view.description || view.operationId || view.security.length" class="kn-op-intro">
+          <div v-if="view.description || view.operationId || auth" class="kn-op-intro">
             <MarkdownView v-if="view.description" :markdown="view.description" />
             <dl class="kn-op-meta">
               <div v-if="view.operationId">
                 <dt>{{ t('apiRef.operationId') }}</dt>
-                <dd><code>{{ view.operationId }}</code></dd>
+                <dd class="min-w-0 wrap-anywhere"><code>{{ view.operationId }}</code></dd>
               </div>
-              <div v-if="view.security.length">
+              <div v-if="auth">
                 <dt>{{ t('apiRef.auth') }}</dt>
-                <dd><code>{{ view.security.join(', ') }}</code></dd>
+                <dd class="min-w-0 wrap-anywhere">{{ auth.label }}</dd>
               </div>
               <div class="min-w-0">
                 <dt>{{ t('apiRef.entityKey') }}</dt>
@@ -185,77 +174,63 @@ function toggleResponse(r: ResponseView) {
             </dl>
           </div>
 
-          <!-- Parameters: one table, the way Swagger lists them, path first. -->
-          <section v-if="params.length" class="kn-op-section">
-            <h4 class="kn-op-section-title">{{ t('apiRef.params') }}<span class="kn-op-count">{{ params.length }}</span></h4>
-            <div class="kn-op-table" role="table" :aria-label="t('apiRef.params')">
+          <section v-for="{ location, rows } in parameterGroups" :key="location" class="kn-op-section">
+            <h4 class="kn-op-section-title">{{ t(`apiRef.${location}`) }}<span class="kn-op-count">{{ rows.length }}</span></h4>
+            <div class="kn-op-table" role="table" :aria-label="t(`apiRef.${location}`)">
               <div class="kn-op-thead" role="row">
                 <span role="columnheader">{{ t('apiRef.col.name') }}</span>
                 <span role="columnheader">{{ t('apiRef.col.description') }}</span>
               </div>
-              <div v-for="p in params" :key="`${p.in}:${p.name}`" class="kn-op-row" role="row">
+              <div v-for="p in rows" :key="p.name" class="kn-op-row" role="row">
                 <div role="cell" class="kn-op-name">
                   <p class="flex flex-wrap items-baseline gap-x-1.5">
                     <code class="kn-op-key" :class="p.deprecated && 'line-through opacity-60'">{{ p.name }}</code>
                     <span v-if="p.required" class="kn-op-required">{{ t('apiRef.requiredMark') }}</span>
+                    <span v-else class="text-xs text-muted-foreground">{{ t('apiRef.optional') }}</span>
                   </p>
-                  <p class="kn-op-type">{{ p.type }} <span class="kn-op-in">({{ where(p.in) }})</span></p>
+                  <p class="kn-op-type">{{ p.type }}</p>
                 </div>
-                <div role="cell" class="kn-op-desc">
+                <div role="cell" class="kn-op-desc space-y-1.5 wrap-anywhere">
                   <p v-if="p.description">{{ p.description }}</p>
-                  <p v-else class="text-muted-foreground">—</p>
-                  <p v-if="p.enumValues.length" class="mt-1.5 flex flex-wrap gap-1">
+                  <p v-else-if="!p.enumValues.length && p.example === null" class="text-muted-foreground">—</p>
+                  <p v-if="p.enumValues.length" class="flex flex-wrap gap-1">
                     <code v-for="v in p.enumValues" :key="v" class="kn-op-chip">{{ v }}</code>
                   </p>
-                  <p v-if="p.example" class="mt-1.5 text-ui text-muted-foreground">
-                    {{ t('apiRef.exampleLabel') }} <code class="kn-op-chip">{{ p.example }}</code>
+                  <p v-if="p.example !== null" class="text-ui text-muted-foreground">
+                    {{ t('apiRef.exampleLabel') }} <code class="kn-op-chip">{{ p.example || '""' }}</code>
                   </p>
                 </div>
               </div>
             </div>
           </section>
 
-          <section v-if="view.requestBody" class="kn-op-section">
+          <section v-if="view.requestBody?.contents.length" class="kn-op-section">
             <h4 class="kn-op-section-title">
               {{ t('apiRef.body') }}
               <span v-if="view.requestBody.required" class="kn-op-required">{{ t('apiRef.requiredMark') }}</span>
             </h4>
             <div class="kn-op-pad space-y-3">
               <MarkdownView v-if="view.requestBody.description" :markdown="view.requestBody.description" />
-              <ApiMediaContent :document="document" :contents="view.requestBody.contents" />
+              <ApiMediaContent kind="request" :document="document" :contents="view.requestBody.contents" />
             </div>
           </section>
 
-          <section v-if="view.responses.length" class="kn-op-section">
+          <section v-if="response" class="kn-op-section" :aria-label="t('apiRef.responses')">
             <h4 class="kn-op-section-title">{{ t('apiRef.responses') }}<span class="kn-op-count">{{ view.responses.length }}</span></h4>
-            <div class="kn-op-table" role="table" :aria-label="t('apiRef.responses')">
-              <div class="kn-op-thead kn-op-thead--code" role="row">
-                <span role="columnheader">{{ t('apiRef.col.code') }}</span>
-                <span role="columnheader">{{ t('apiRef.col.description') }}</span>
+            <div class="kn-op-pad space-y-3">
+              <div role="radiogroup" :aria-label="t('apiRef.responseStatus')" class="flex flex-wrap gap-x-1 border-b">
+                <label
+                  v-for="r in view.responses"
+                  :key="r.status"
+                  class="relative flex min-h-11 cursor-pointer items-center border-b-2 border-transparent px-1.5 hover:bg-accent has-checked:border-primary has-focus-visible:ring-2 has-focus-visible:ring-ring"
+                >
+                  <input v-model="status" type="radio" :name="`${uid}-status`" :value="r.status" class="sr-only" />
+                  <ApiTone :tone="statusTone(r.status)">{{ r.status }}</ApiTone>
+                </label>
               </div>
-              <div v-for="r in view.responses" :key="r.status" class="kn-op-row kn-op-row--code" role="row">
-                <div role="cell"><ApiTone :tone="statusTone(r.status)">{{ r.status }}</ApiTone></div>
-                <div role="cell" class="kn-op-desc min-w-0">
-                  <button
-                    v-if="r.contents.length"
-                    type="button"
-                    class="kn-op-response-toggle"
-                    :aria-expanded="openResponses.has(r.status)"
-                    :aria-controls="`${uid}-r-${r.status}`"
-                    @click="toggleResponse(r)"
-                  >
-                    <span class="min-w-0 flex-1 text-start">{{ r.description || t('apiRef.noDescription') }}</span>
-                    <span v-if="!openResponses.has(r.status)" class="font-mono text-xs text-muted-foreground">{{ r.contents.map((c) => c.mediaType).join(', ') }}</span>
-                    <ChevronDown class="kn-op-chevron size-4" aria-hidden="true" />
-                  </button>
-                  <p v-else>{{ r.description || t('apiRef.noDescription') }}</p>
-                  <Collapse v-if="r.contents.length" :open="openResponses.has(r.status)">
-                    <div :id="`${uid}-r-${r.status}`" class="pt-2.5 pb-1">
-                      <ApiMediaContent :document="document" :contents="r.contents" />
-                    </div>
-                  </Collapse>
-                </div>
-              </div>
+              <p class="kn-op-desc wrap-anywhere text-sm">{{ response.description || t('apiRef.noDescription') }}</p>
+              <ApiMediaContent v-if="response.contents.length" :key="response.status" kind="response" :document="document" :contents="response.contents" />
+              <p v-else class="text-sm text-muted-foreground">{{ t('apiRef.noBody') }}</p>
             </div>
           </section>
 
@@ -266,7 +241,7 @@ function toggleResponse(r: ResponseView) {
                 <p class="text-sm font-semibold">{{ m.name ?? t('apiRef.message', { n: i + 1 }) }}</p>
                 <p v-if="m.summary" class="text-sm text-muted-foreground">{{ m.summary }}</p>
                 <MarkdownView v-if="m.description" :markdown="m.description" />
-                <ApiMediaContent :document="document" :contents="[{ mediaType: t('apiRef.payload'), schema: m.payload, example: undefined }]" />
+                <ApiMediaContent kind="message" :document="document" :contents="[{ mediaType: t('apiRef.payload'), schema: m.payload, examples: [] }]" />
               </div>
             </div>
           </section>
@@ -296,15 +271,14 @@ function toggleResponse(r: ResponseView) {
             :can-generate="canGenerate"
             :can-run="canRun"
             :fixtures="fixtures"
-            @generate="generateTests"
+            @generate="tests.generate"
           />
 
           <ApiOperationLinks
             v-if="links"
             class="kn-op-section"
             :workspace-id="workspaceId"
-            :entity-key="operation.entityKey"
-            :spec-document-id="operation.documentId"
+            :operation="operation"
           />
         </div>
       </Collapse>
@@ -319,9 +293,6 @@ function toggleResponse(r: ResponseView) {
    here is the reference card's own interior — unscoped, because the request
    panel inside the card opens on the same section band. Every class is
    `kn-op-*`, so nothing outside a card can match. */
-/* The header row: the toggle and the quick-action menu side by side on the
-   header wash, so the menu is a sibling of the toggle and the open-state
-   hairline runs under both. */
 .kn-op-headrow {
   display: flex;
   align-items: center;
@@ -364,6 +335,10 @@ function toggleResponse(r: ResponseView) {
   white-space: nowrap;
   text-align: start;
 }
+span.kn-op-head .kn-op-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .kn-op-flags {
   display: inline-flex;
   flex-shrink: 0;
@@ -385,15 +360,13 @@ function toggleResponse(r: ResponseView) {
 .kn-op[data-state='closed'] .kn-op-head .kn-op-chevron {
   transform: rotate(-90deg);
 }
-.kn-op-response-toggle[aria-expanded='false'] .kn-op-chevron {
-  transform: rotate(-90deg);
-}
 
 .kn-op-body {
   padding-bottom: 1.25rem;
 }
 .kn-op-intro {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   padding: 1rem 1.25rem;
 }
@@ -458,6 +431,7 @@ function toggleResponse(r: ResponseView) {
 }
 .kn-op-section-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   margin: 0 0 0.75rem;
@@ -493,7 +467,7 @@ function toggleResponse(r: ResponseView) {
 }
 
 /* Name | Description, as Swagger's parameter table: the name column holds the
-   name, its type and where it travels; the description column the prose. */
+   name, type and required state; the description column the prose. */
 .kn-op-table {
   padding-inline: 1.25rem;
   font-size: var(--kn-text-sm);
@@ -503,10 +477,6 @@ function toggleResponse(r: ResponseView) {
   display: grid;
   grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr);
   column-gap: 1.5rem;
-}
-.kn-op-thead--code,
-.kn-op-row--code {
-  grid-template-columns: 4.5rem minmax(0, 1fr);
 }
 .kn-op-thead {
   padding-bottom: 0.4rem;
@@ -538,11 +508,6 @@ function toggleResponse(r: ResponseView) {
   color: color-mix(in oklab, var(--foreground) 72%, var(--card));
   overflow-wrap: anywhere;
 }
-.kn-op-in {
-  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
-  font-style: italic;
-  color: var(--muted-foreground);
-}
 .kn-op-desc {
   line-height: 1.55;
   color: color-mix(in oklab, var(--foreground) 88%, var(--card));
@@ -555,24 +520,6 @@ function toggleResponse(r: ResponseView) {
   font-size: var(--kn-text-xs);
   color: var(--foreground);
 }
-.kn-op-response-toggle {
-  display: flex;
-  width: calc(100% + 0.8rem);
-  align-items: center;
-  gap: 0.6rem;
-  margin: -0.2rem -0.4rem;
-  padding: 0.2rem 0.4rem;
-  border-radius: 6px;
-  transition: background-color 120ms ease-out;
-}
-.kn-op-response-toggle:hover {
-  background: color-mix(in oklab, var(--kn-accent) 7%, transparent);
-}
-.kn-op-response-toggle:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 0;
-}
-
 @container kn-op (max-width: 34rem) {
   .kn-op-thead {
     display: none;
@@ -580,7 +527,7 @@ function toggleResponse(r: ResponseView) {
   .kn-op-thead + .kn-op-row {
     border-top: 0;
   }
-  .kn-op-row:not(.kn-op-row--code) {
+  .kn-op-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.35rem;
   }

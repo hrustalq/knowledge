@@ -34,6 +34,30 @@ in the pull request that introduces them — see
 - Ask the assistant to rename one or more pages in a merge request, with
   or without body edits. Review the old and proposed names in **Changes**. (#2078)
 
+- In the OpenAPI reader, jump to operation search with the keyboard and
+  return with Shift+Tab from a request heading. Back and Forward focus the
+  restored request. If a revision drops it, focus moves to the notice. (#1999)
+
+- Open **Operations** in a drawer on smaller screens or when the page rail
+  is hidden. The OpenAPI reader keeps your search, tag choices and selected
+  request when you resize the window or rotate your phone. (#1998)
+
+- Choose an OpenAPI response status and media type to compare its schema
+  with the example from the spec. The reader now says when an example is
+  missing or the response has no body. (#1996)
+
+- OpenAPI operations group request parameters by location and show which
+  authentication options apply, including when a request needs no credentials.
+  Choose a body format to inspect its schema and declared examples. (#1995)
+
+- Share the selected OpenAPI operation by copying the page URL. Reload,
+  Back and Forward restore your selection. If another revision omits the
+  operation, the reader offers one available in that revision. (#1993)
+
+- Search OpenAPI operations by method, path, tag or summary. Collapse tag
+  groups or narrow the results while keeping the selected operation in view.
+  Clearing the search restores your previous groups and scroll position. (#1992)
+
 - Pin generated platform skills with `knowledge skills lock --harness codex`.
   Preview and apply the reviewed files with `knowledge install --lock skill-lock.json --skills project`.
   The CLI checks the live server and leaves hooks and MCP settings alone. (#1865)
@@ -64,6 +88,14 @@ in the pull request that introduces them — see
   Hover or tap a line, or choose a page from Connections, to inspect it. (#1867)
 
 ### Changed
+
+- OpenAPI Try it clears credentials, drafts and responses when you switch
+  operations or revisions. Credentials stay out of browser storage and copied
+  samples. Enter credentials separately when running a test suite. (#1997)
+
+- OpenAPI documents show one operation at a time below the overview. Only
+  the selected operation loads linked pages. If those links fail to load,
+  you can retry without leaving the operation. (#1994)
 
 - Agent notifications now show the current subject, outcome and any warning
   indicator. Open the exact run from the inbox or bell. If access is lost,

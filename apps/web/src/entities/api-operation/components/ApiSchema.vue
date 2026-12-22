@@ -77,7 +77,7 @@ provide<SchemaTreeState>(SCHEMA_TREE, {
         {{ allOpen ? t('apiRef.collapseAll') : t('apiRef.expandAll') }}
       </button>
     </div>
-    <ApiSchemaTree v-if="nodes.length" :nodes="nodes" path="" />
+    <ApiSchemaTree v-if="nodes.length" :nodes="nodes" path="" class="overflow-x-auto wrap-anywhere" />
     <p v-else class="text-sm text-muted-foreground">{{ t('apiRef.schema.noFields') }}</p>
   </div>
 </template>

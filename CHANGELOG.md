@@ -81,6 +81,14 @@ in the pull request that introduces them — see
   expiry. Retrying a failed import preserves shared versions, and cleanup
   removes late uploads even when other staging prefixes fail. (#1908)
 
+- Skills Hub imports check files named in commands and embedded HTML, skip
+  generated output files and enforce the same deadline after automatic or
+  manual folder selection. (#1911, #1962)
+
+- Agent Skills preflight now follows JavaScript request options across scopes
+  and reassignments and detects missing Python inputs in chained assignments,
+  parameter defaults, inline blocks and grouped paths. (#1913)
+
 - Assistant chat now distinguishes the current call’s estimate from the last
   completed call. The meter keeps the estimate label when the provider omits
   usage and shows the saved count again as soon as you press Stop. (#1873)

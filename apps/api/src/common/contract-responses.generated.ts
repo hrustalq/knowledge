@@ -405,8 +405,12 @@ import type {
   SiteSignInResponse,
   SiteVersionSummary,
   SiteVisitorSecretResponse,
+  SkillFilePreview,
   SkillHistoryResponse,
   SkillImportStatusResponse,
+  SkillInstallationDetail,
+  SkillInstallationSummary,
+  SkillLibraryResponse,
   SkillPackageReviewResponse,
   SkillProposalSummary,
   SkillStackResponse,
@@ -864,8 +868,12 @@ export interface ContractResponses {
   SiteSignInResponse: SiteSignInResponse;
   SiteVersionSummary: SiteVersionSummary;
   SiteVisitorSecretResponse: SiteVisitorSecretResponse;
+  SkillFilePreview: SkillFilePreview;
   SkillHistoryResponse: SkillHistoryResponse;
   SkillImportStatusResponse: SkillImportStatusResponse;
+  SkillInstallationDetail: SkillInstallationDetail;
+  SkillInstallationSummary: SkillInstallationSummary;
+  SkillLibraryResponse: SkillLibraryResponse;
   SkillPackageReviewResponse: SkillPackageReviewResponse;
   SkillProposalSummary: SkillProposalSummary;
   SkillStackResponse: SkillStackResponse;

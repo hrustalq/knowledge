@@ -8492,6 +8492,8 @@
         "ai_skill_updated": "Skill changed",
         "ai_skill_deleted": "Skill deleted",
         "ai_skill_imported": "Skill imported",
+        "ai_skill_install_confirmed": "Skill installation confirmed",
+        "ai_skill_update_confirmed": "Skill update confirmed",
         "ai_styleguide_updated": "Styleguide changed",
         "ai_styleguide_deleted": "Styleguide removed",
         "ai_lint-policy_updated": "Lint policy changed",

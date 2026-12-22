@@ -531,3 +531,56 @@ export interface SkillImportStatusResponse {
   installationId: string | null;
   versionId: string | null;
 }
+
+// Reviewed installations (#1916). The expected pointer is mandatory even on first install.
+export interface ConfirmSkillInstallationRequest {
+  workspaceId: string;
+  target: SkillTargetInput;
+  versionId: string;
+  digest: string;
+  expectedActiveVersionId: string | null;
+  taskRoles: string[];
+}
+
+export interface SkillInstallationSummary {
+  installationId: string;
+  name: string;
+  target: SkillTarget;
+  taskRoles: SkillTaskRole[];
+  enabled: boolean;
+  activeVersionId: string | null;
+  activeDigest: string | null;
+  activatedAt: string | null;
+}
+
+export interface SkillLibraryResponse {
+  installations: SkillInstallationSummary[];
+}
+
+export interface SkillInstallationDetail extends SkillInstallationSummary {
+  /** Only the management view includes candidate metadata and the activation history. */
+  versions?: {
+    versionId: string;
+    digest: string;
+    createdAt: string;
+    provenance: SkillProvenance;
+    /** Array index identifies a file even if its display path was escaped or redacted. */
+    files: SkillFileDescriptor[];
+    reviewStatus: SkillReviewStatus | null;
+    reviewPassed: boolean;
+  }[];
+  history?: {
+    action: string;
+    actorId: string | null;
+    versionId: string | null;
+    taskRoles: SkillTaskRole[];
+    createdAt: string;
+  }[];
+}
+
+export interface SkillFilePreview {
+  file: SkillFileDescriptor;
+  /** Escaped plain text. Binary files have no inline representation. */
+  text: string | null;
+  truncated: boolean;
+}

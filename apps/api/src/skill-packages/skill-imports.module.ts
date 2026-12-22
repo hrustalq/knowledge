@@ -1,17 +1,22 @@
 import { Logger, Module } from '@nestjs/common';
+import { AuthCoreModule } from '../auth/auth-core.module.js';
+import { AuthTokensModule } from '../auth/auth-tokens.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { StorageService } from '../storage/storage.service.js';
 import { SkillImportsCoreModule } from './skill-imports-core.module.js';
 import { SkillImportsController, SkillReviewsController } from './skill-imports.controller.js';
+import { SkillLibraryController } from './skill-library.controller.js';
+import { SkillLibraryService } from './skill-library.service.js';
 import { SkillStagingSweeper } from './skill-staging.sweeper.js';
 
 @Module({
-  imports: [PrismaModule, StorageModule, SkillImportsCoreModule],
+  imports: [AuthCoreModule, AuthTokensModule, PrismaModule, StorageModule, SkillImportsCoreModule],
   exports: [SkillImportsCoreModule],
-  controllers: [SkillImportsController, SkillReviewsController],
+  controllers: [SkillImportsController, SkillReviewsController, SkillLibraryController],
   providers: [
+    SkillLibraryService,
     {
       provide: SkillStagingSweeper,
       useFactory: (prisma: PrismaService, storage: StorageService) =>

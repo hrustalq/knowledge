@@ -30400,6 +30400,26 @@
       "other"
     ]
   },
+  "SkillFilePreview": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "$ref": "#/components/schemas/SkillFileDescriptor"
+      },
+      "text": {
+        "type": "string",
+        "nullable": true
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "file",
+      "text",
+      "truncated"
+    ]
+  },
   "SkillHistoryResponse": {
     "type": "object",
     "properties": {
@@ -30605,12 +30625,197 @@
       "versionId"
     ]
   },
+  "SkillInstallationDetail": {
+    "type": "object",
+    "properties": {
+      "installationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/components/schemas/SkillTarget"
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "activeVersionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "activeDigest": {
+        "type": "string",
+        "nullable": true
+      },
+      "activatedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "versions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "versionId": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "provenance": {
+              "$ref": "#/components/schemas/SkillProvenance"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SkillFileDescriptor"
+              }
+            },
+            "reviewStatus": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SkillReviewStatus"
+                }
+              ],
+              "nullable": true
+            },
+            "reviewPassed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "versionId",
+            "digest",
+            "createdAt",
+            "provenance",
+            "files",
+            "reviewStatus",
+            "reviewPassed"
+          ]
+        }
+      },
+      "history": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "actorId": {
+              "type": "string",
+              "nullable": true
+            },
+            "versionId": {
+              "type": "string",
+              "nullable": true
+            },
+            "taskRoles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SkillTaskRole"
+              }
+            },
+            "createdAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "actorId",
+            "versionId",
+            "taskRoles",
+            "createdAt"
+          ]
+        }
+      }
+    },
+    "required": [
+      "activatedAt",
+      "activeDigest",
+      "activeVersionId",
+      "enabled",
+      "installationId",
+      "name",
+      "target",
+      "taskRoles"
+    ]
+  },
+  "SkillInstallationSummary": {
+    "type": "object",
+    "properties": {
+      "installationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/components/schemas/SkillTarget"
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "activeVersionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "activeDigest": {
+        "type": "string",
+        "nullable": true
+      },
+      "activatedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "installationId",
+      "name",
+      "target",
+      "taskRoles",
+      "enabled",
+      "activeVersionId",
+      "activeDigest",
+      "activatedAt"
+    ]
+  },
   "SkillLearningMode": {
     "type": "string",
     "enum": [
       "off",
       "propose",
       "auto"
+    ]
+  },
+  "SkillLibraryResponse": {
+    "type": "object",
+    "properties": {
+      "installations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillInstallationSummary"
+        }
+      }
+    },
+    "required": [
+      "installations"
     ]
   },
   "SkillManualImportForm": {
@@ -31158,6 +31363,86 @@
       "version",
       "dir",
       "files"
+    ]
+  },
+  "SkillTarget": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "built-in"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workspace"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workspaceId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workspaceId",
+          "projectId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "personal"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workspaceId",
+          "ownerId"
+        ]
+      }
     ]
   },
   "SkillTargetInput": {

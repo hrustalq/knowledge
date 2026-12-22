@@ -8492,6 +8492,8 @@
         "ai_skill_updated": "Навык изменён",
         "ai_skill_deleted": "Навык удалён",
         "ai_skill_imported": "Навык импортирован",
+        "ai_skill_install_confirmed": "Установка навыка подтверждена",
+        "ai_skill_update_confirmed": "Обновление навыка подтверждено",
         "ai_styleguide_updated": "Стайлгайд изменён",
         "ai_styleguide_deleted": "Стайлгайд удалён",
         "ai_lint-policy_updated": "Политика проверки изменена",

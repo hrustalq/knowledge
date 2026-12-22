@@ -10,33 +10,13 @@ import { passageMessages } from '../common/passage-prompt.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
-  detectRasterMagic, preflightReviewStatus, runSkillPreflight, SKILL_PREFLIGHT_POLICY_VERSION,
-  type SkillPreflightReport,
+  preflightReviewStatus, runSkillPreflight, SKILL_PREFLIGHT_POLICY_VERSION,
 } from './skill-preflight.js';
 import { readSkillManifest } from './skill-storage.js';
 import { SkillStorageService } from './skill-storage.service.js';
-import { SKILL_TREE_MAX_PATH_LENGTH } from './skill-tree.js';
+import { MAX_RANGES, MAX_REQUESTS, planSkillReview, reviewRange as range, reviewFinding as finding } from './skill-review.js';
 
-// Usage is recorded asynchronously. Bound spend even if every budget read sees the same balance.
-const MAX_REQUESTS = 16;
-const MAX_CHARS = 12_000;
-const MAX_RANGES = 16;
-
-const range = z.strictObject({
-  manifestIndex: z.int().nonnegative(), start: z.int().nonnegative(), end: z.int().nonnegative(),
-});
 type Range = z.infer<typeof range>;
-
-// A fixed vocabulary prevents a model from laundering source excerpts or secrets into findings.
-const finding = z.strictObject({
-  path: z.string().min(1).max(SKILL_TREE_MAX_PATH_LENGTH),
-  severity: z.enum(['warning', 'block']),
-  reason: z.enum([
-    'Prompt injection', 'Credential access', 'Data disclosure', 'Unsafe execution',
-    'Privilege escalation', 'Destructive action', 'Untrusted dependency', 'Obfuscated behavior',
-    'Insufficient evidence',
-  ]),
-});
 const reply = z.strictObject({
   verdict: z.enum(['pass', 'block', 'inconclusive']),
   covered: z.array(range).max(MAX_RANGES),
@@ -52,39 +32,6 @@ Findings must use exact supplied paths and one of the fixed reasons. Give a bloc
 finding for a block. Pass only if all ranges were inspected and safe. If uncertain
 or missing necessary context, return inconclusive.
 ${JSON.stringify(z.toJSONSchema(reply))}`;
-
-type Batch = { ranges: Range[]; chars: number };
-
-/** UTF-16 offsets, end exclusive. Keep small files together and never split a surrogate pair. */
-function plan(report: SkillPreflightReport, bytes: Uint8Array[]) {
-  const passiveImages: number[] = [];
-  const batches: Batch[] = [];
-  const texts: string[] = [];
-  for (const { manifestIndex } of report.entries) {
-    const file = bytes[manifestIndex];
-    // Only after preflight has validated structure, type and size for every raster signature.
-    if (detectRasterMagic(file)) {
-      passiveImages.push(manifestIndex);
-      continue;
-    }
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(file);
-    texts[manifestIndex] = text;
-    let start = 0;
-    do {
-      let end = Math.min(start + MAX_CHARS, text.length);
-      if (end < text.length && text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end--;
-      let batch = batches.at(-1);
-      if (!batch || batch.chars + end - start > MAX_CHARS || batch.ranges.length >= MAX_RANGES) {
-        batch = { ranges: [], chars: 0 };
-        batches.push(batch);
-      }
-      batch.ranges.push({ manifestIndex, start, end });
-      batch.chars += end - start;
-      start = end;
-    } while (start < text.length);
-  }
-  return { passiveImages, batches, texts };
-}
 
 @Injectable()
 export class SkillPackageReviewerService {
@@ -139,9 +86,9 @@ export class SkillPackageReviewerService {
     });
     if (preflight.blocked || !preflight.complete) return result('blocked');
 
-    const { passiveImages, batches, texts } = plan(preflight, bytes);
+    const { passiveImages, batches, texts, planned } = planSkillReview(bytes);
     coverage.passiveImages = passiveImages;
-    coverage.planned = batches.flatMap(batch => batch.ranges);
+    coverage.planned = planned;
     if (!userId || !batches.length || batches.length > MAX_REQUESTS ||
         !preflight.entries.some(e => e.path === 'SKILL.md' && texts[e.manifestIndex]?.trim())) {
       return result('inconclusive');

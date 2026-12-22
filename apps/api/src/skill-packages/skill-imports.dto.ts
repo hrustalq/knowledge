@@ -1,8 +1,9 @@
 import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
-import { IsArray, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsArray, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { UUID_RE } from '@knowledge/contracts';
 import {
   SKILL_MANUAL_IMPORT_FORMS,
+  type ConfirmSkillInstallationRequest,
   type SkillManualImportForm,
   type SkillTargetInput,
 } from '@knowledge/contracts/ai/skills';
@@ -144,4 +145,28 @@ export class StageSkillImportDto extends PickType(ReserveManualSkillImportDto, [
   @IsOptional()
   @Matches(UUID_RE)
   updateInstallationId?: string;
+}
+
+export class ConfirmSkillInstallationDto extends PickType(ReserveManualSkillImportDto, [
+  'workspaceId', 'target', 'taskRoles',
+]) implements ConfirmSkillInstallationRequest {
+  @ApiProperty({ format: 'uuid' })
+  @Matches(UUID_RE)
+  versionId!: string;
+
+  @ApiProperty({ description: 'Exact reviewed tree digest.' })
+  @Matches(/^[0-9a-f]{64}$/)
+  digest!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Send null for a first install.' })
+  @ValidateIf((_object, value) => value !== null)
+  @Matches(UUID_RE)
+  expectedActiveVersionId!: string | null;
+}
+
+export class SkillLibraryQueryDto extends FinalizeSkillImportDto {
+  @ApiPropertyOptional({ enum: ['active', 'management'], description: 'Defaults to active, eligible installations.' })
+  @IsOptional()
+  @IsIn(['active', 'management'])
+  view?: 'active' | 'management';
 }

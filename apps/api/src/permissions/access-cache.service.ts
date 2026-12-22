@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { currentAccess } from '../auth/access-context.js';
 import type { Env } from '../config/env.js';
 
 /** Who one entry answers for, carried beside its value so a drop never parses a key string. */
@@ -70,7 +71,7 @@ export class AccessCacheService {
    * load overlapped a drop is returned but not stored.
    */
   async get<T>(key: string, owner: AccessCacheOwner, load: () => Promise<T>): Promise<T> {
-    if (this.ttlMs === 0) return load();
+    if (this.ttlMs === 0 || currentAccess()?.fresh) return load();
     const cached = this.entries.get(key);
     if (cached) {
       if (Date.now() - cached.at < this.ttlMs) return cached.value as T;

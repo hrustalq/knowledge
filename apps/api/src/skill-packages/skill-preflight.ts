@@ -265,7 +265,7 @@ function shannonEntropy(bytes: Uint8Array): number {
 }
 
 /** Whether decoded UTF-8 text still carries binary control characters (any NUL, or control-byte density). */
-function hasBinaryTextControls(text: string): boolean {
+export function hasBinaryTextControls(text: string): boolean {
   if (text.length === 0) return false;
   let controls = 0;
   for (let index = 0; index < text.length; index += 1) {
@@ -795,7 +795,7 @@ const RASTER_EXTENSIONS: Readonly<Record<string, string>> = {
  * The raster type the descriptor declares, or null when it does not declare a
  * passive raster image (or its extension and mediaType contradict each other).
  */
-function declaredRasterType(descriptor: SkillFileDescriptor): string | null {
+export function declaredRasterType(descriptor: SkillFileDescriptor): string | null {
   const extension = extensionOf(descriptor.path);
   const byExtension = RASTER_EXTENSIONS[extension] ?? null;
   const byMedia = RASTER_MEDIA_TYPES.has(descriptor.mediaType) ? descriptor.mediaType : null;
@@ -1531,7 +1531,7 @@ function pathAwareCredentialPattern(pattern: RegExp): RegExp {
 }
 
 /** Whether a manifest path/filename carries a credential shape anywhere, including after `_` prefixes. */
-function pathCarriesCredentialShape(path: string): boolean {
+export function pathCarriesCredentialShape(path: string): boolean {
   for (const [, pattern] of SECRET_PATTERNS) {
     if (pathAwareCredentialPattern(pattern).test(path)) return true;
   }

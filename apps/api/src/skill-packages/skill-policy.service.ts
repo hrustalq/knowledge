@@ -27,7 +27,7 @@ import {
 } from './skill-policy.js';
 
 /** A miss on an installation, and a row the caller may not discover, answer with this same error. */
-const installationNotFound = (): NotFoundException => new NotFoundException('Skill installation not found');
+export const installationNotFound = (): NotFoundException => new NotFoundException('Skill installation not found');
 /** A miss on a version, and a version the caller may not discover, answer with this same error. */
 const versionNotFound = (): NotFoundException => new NotFoundException('Skill package version not found');
 /** A stored row whose scope ids do not match its target kind, or a built-in with no context workspace. */

@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Search OpenAPI operations by method, path, tag or summary. Collapse tag
+  groups or narrow the results while keeping the selected operation in view.
+  Clearing the search restores your previous groups and scroll position. (#1992)
+
 - Pin generated platform skills with `knowledge skills lock --harness codex`.
   Preview and apply the reviewed files with `knowledge install --lock skill-lock.json --skills project`.
   The CLI checks the live server and leaves hooks and MCP settings alone. (#1865)

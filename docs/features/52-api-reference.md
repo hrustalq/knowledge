@@ -31,7 +31,11 @@ declares.
   instead of the page canvas: one Swagger-style card per operation, grouped by
   tag, with parameters, bodies, responses or messages, schemas as a field tree,
   examples, and the pages that link the operation. An **Operations** card in
-  the rail indexes them. `?op=<entityKey>` lands on one operation.
+  the rail indexes them. `?op=<entityKey>` lands on one operation. For OpenAPI,
+  search the rail or the inline list by method, path, summary or any tag.
+  Results stay under the first tag, with untagged operations last. A filter
+  or collapsed group that hides the selection leaves a shortcut to it above
+  the list. Clearing the filter restores the previous folds and scroll position.
 - **Code samples and try-it.** Every HTTP operation shows cURL, JavaScript
   `fetch`, Python `requests` and Go `net/http`. A Postman-style console sends
   the request from the browser, or through an opt-in proxy that is off by

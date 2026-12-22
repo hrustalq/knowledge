@@ -7824,6 +7824,7 @@
     "linked": {
       "title": "Linked pages",
       "loading": "Looking for pages that link this operation…",
+      "failed": "Could not load linked pages.",
       "empty": "No page links this operation yet. Link it from a page with Link API operation in the page settings, or an API block’s Link to spec — or name its key in frontmatter:",
       "copyKey": "Copy key",
       "copied": "Copied",

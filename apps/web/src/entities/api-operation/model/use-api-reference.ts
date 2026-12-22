@@ -61,15 +61,21 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
   watch([documentId, linkedKey], ([, key]) => { wanted.value = key })
   const selection = computed(() => openApiSelection(spec.value, list.value, wanted.value))
 
-  /** The operation being read, as the content's scroll-spy last saw it. */
+  // A missing deep link offers a fallback. Wait for the reader to choose it.
+  const selected = computed(() => selection.value.missingKey ? null : selection.value.operation)
+  const error = computed(() => specQuery.error.value ?? opsQuery.error.value)
+  const feedback = computed(() => {
+    if (error.value) return 'page.errorTitle'
+    if (operations.value.length) return null
+    if (!list.value) return 'common.loading'
+    if (list.value.revisionStatus === 'failed') return 'revisionStatus.failed'
+    if (list.value.revisionStatus !== 'indexed') return 'apiRef.indexing'
+    return 'apiRef.empty'
+  })
+
+  /** Only AsyncAPI channels have a scroll-spy and expandable cards. */
   const active = ref<string | null>(null)
 
-  /**
-   * Cards open, by row key. A spec reads like Swagger UI: a column of one-line
-   * operations, each opening in place. A short spec (three or fewer) starts
-   * open, since a list of three is not worth a click; a long one starts closed,
-   * which is also what keeps 300 operations from mounting 300 bodies.
-   */
   const expanded = ref(new Set<string>())
   let seeded = false
   const isOpen = (op: { entityKey: string; method: string | null }) => expanded.value.has(operationRowKey(op))
@@ -86,14 +92,16 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
 
   function reveal(op: ApiOperationInfo, behavior: ScrollBehavior = 'auto') {
     if (import.meta.env.SSR) return
-    active.value = operationRowKey(op)
-    setOpen(op, true)
+    if (op.protocol === 'async') {
+      active.value = operationRowKey(op)
+      setOpen(op, true)
+    }
     void nextTick(() => document.getElementById(operationDomId(op))?.scrollIntoView({ behavior, block: 'start' }))
   }
 
   function select(op: ApiOperationInfo) {
     if (op.protocol !== 'http') return reveal(op, 'smooth')
-    const current = selection.value.operation === op && !selection.value.missingKey
+    const current = selected.value === op
     if (current && linkedKey.value) return reveal(op)
     void router.push({
       query: { ...route.query, op: op.entityKey },
@@ -111,41 +119,21 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
   watch(
     operations,
     (rows) => {
-      if (seeded || !rows.length) return
+      if (spec.value?.kind !== 'asyncapi' || seeded || !rows.length) return
       seeded = true
       if (rows.length <= 3) setAll(true)
-      if (spec.value?.kind === 'asyncapi') {
-        const hit = findOperation(rows, linkedKey.value)
-        if (hit) reveal(hit)
-      }
+      const hit = findOperation(rows, linkedKey.value)
+      if (hit) reveal(hit)
     },
     { immediate: true },
   )
 
   watch(
-    [linkedKey, () => selection.value.operation],
-    ([key, op], [previousKey, previous], onCleanup) => {
-      if (!op || selection.value.missingKey) return
+    [linkedKey, selected],
+    ([key, op], [previousKey]) => {
+      if (!op) return
       wanted.value ??= op.entityKey
-      if (!key && !previousKey) return
-      reveal(op)
-
-      // On rapid Forward, the card above can still grow as it opens and
-      // loads links. Hold the destination only until the reader scrolls.
-      if (!previous || import.meta.env.SSR) return
-      const above = document.getElementById(operationDomId(previous))
-      const target = document.getElementById(operationDomId(op))
-      const main = target?.closest('main')
-      if (!above || !target || !main || !(above.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) return
-      let top: number
-      const observer = new ResizeObserver(() => {
-        if (main.scrollTop !== top) return observer.disconnect()
-        target.scrollIntoView({ block: 'start' })
-        top = main.scrollTop
-      })
-      void nextTick(() => { top = main.scrollTop })
-      observer.observe(above)
-      onCleanup(() => observer.disconnect())
+      if (key || previousKey) reveal(op)
     },
     { immediate: true },
   )
@@ -155,6 +143,7 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     operations,
     groups,
     selection,
+    selected,
     active,
     select,
     isOpen,
@@ -162,7 +151,8 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     allOpen,
     setAll,
     revisionStatus: computed(() => list.value?.revisionStatus ?? null),
-    error: computed(() => specQuery.error.value ?? opsQuery.error.value),
+    error,
+    feedback,
   }
 }
 

@@ -28,11 +28,13 @@ declares.
   (or `channel:…`) for each. Search, BM25 and the assistant read the spec
   through a markdown projection, with no code of their own.
 - **A reference reader.** `/documents/:id` on a spec renders `ApiReferenceView`
-  instead of the page canvas: one Swagger-style card per operation, grouped by
-  tag, with parameters, bodies, responses or messages, schemas as a field tree,
-  examples, and the pages that link the operation. An **Operations** card in
-  the rail indexes them. `?op=<entityKey>` lands on one operation. For OpenAPI,
-  choosing an operation in the index updates the URL and keeps the revision.
+  in place of the page canvas. OpenAPI shows the overview and servers above
+  a single operation with its parameters, bodies, responses, schema trees
+  and examples. Only that operation loads linked pages. Changing the operation
+  or revision replaces the detail and keeps late results out of the new view.
+  AsyncAPI keeps expandable channel cards grouped by tag, with their messages.
+  The **Operations** widget indexes both formats. For OpenAPI, `?op=<entityKey>`
+  opens an operation. Choosing one in the index updates the URL and keeps the revision.
   Reload, Back and Forward restore the selection. Older links with the method
   appended to the key still work. If a revision drops the operation, the
   reader waits for indexing, then offers the first available operation and
@@ -600,7 +602,7 @@ Only `knowledge_generate_test_suite` and `knowledge_set_test_fixtures` are in
 `WRITE_TOOLS`, and there is no try-it tool: an agent runs a plan with its own
 client, so no request an agent writes is sent through us.
 
-Web: `components/api-reference/` (`ApiReferenceView`, `ApiOperationDetail`,
+Web: `entities/api-operation/components/` (`ApiReferenceView`, `ApiOperationDetail`,
 `ApiSchemaTree`, `ApiCodeSamples`, `ApiTryConsole`, `ApiChangesPanel`,
 `ApiDriftCheck`, `ApiTestSuite` with `use-test-suite.ts`, `ApiSuiteSetup` with `use-suite-fixtures.ts` and the runner `ApiTestRun`, `ApiOperationPicker`, `ApiOperationEmbed`, and the shared
 `ApiTabs`, `ApiCode`, `ApiTone`, `ApiMediaContent`), `modules/api-reference/pages/ApiSpecEditorPage.vue`

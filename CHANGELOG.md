@@ -70,6 +70,10 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- OpenAPI documents show one operation at a time below the overview. Only
+  the selected operation loads linked pages. If those links fail to load,
+  you can retry without leaving the operation. (#1994)
+
 - Agent notifications now show the current subject, outcome and any warning
   indicator. Open the exact run from the inbox or bell. If access is lost,
   the row stays in the inbox without details or a link. (#1864)

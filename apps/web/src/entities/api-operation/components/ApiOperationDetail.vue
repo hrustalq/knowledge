@@ -1,16 +1,6 @@
 <script setup lang="ts">
 /**
- * One operation or channel (#78), drawn as Swagger UI's opblock in the panel
- * ramp: the whole card takes its method's hue — a hairline frame, a faint
- * ground, a stronger header — so a column of operations reads by colour
- * before it reads by word. GET is note-blue, POST tip-green and so on
- * (`methodTone`); the indexing lifecycle's emerald, amber and red stay its own.
- *
- * Closed, the card is one line: the solid method badge, the route, the
- * summary, a lock when it needs credentials. Open, it unfolds in place
- * (Collapse, the app's one way to open a section) into what to send, what
- * comes back, the request with its try-it console, and who links it. The body
- * mounts only while open, so a spec of 300 operations is 300 header rows.
+ * The selected HTTP operation stays open. AsyncAPI channels expand in place.
  *
  * Descriptions are the spec author's markdown, so they go through MarkdownView
  * and its sanitizer; nothing here uses `v-html`.
@@ -42,7 +32,7 @@ const props = withDefaults(
     operation: ApiOperationInfo
     workspaceId: string
     open?: boolean
-    /** Read the linked pages: only once the card has been on screen, so a spec of 300 operations is not 300 graph reads. */
+    /** Always for the selected operation, on first sight for a channel. */
     links?: boolean
   }>(),
   { open: true, links: false },
@@ -61,34 +51,27 @@ const where = (loc: string) => (te(`apiLink.in.${loc}`) ? t(`apiLink.in.${loc}`)
 
 /** Successful responses with a body start open; the rest wait to be asked. */
 const openResponses = ref(new Set((view.value?.responses ?? []).filter((r) => r.status.startsWith('2') && r.contents.length).map((r) => r.status)))
-/**
- * Test requests (#468), HTTP only. The suite is read only while the card is
- * open; Generate opens the card so its progress and result are in view.
- */
 // QA switched off in the workspace (#604): no suite read, nothing to generate or run.
 const qaOn = computed(() => useFeaturesStore().isOn('qa'))
 const mayGenerate = usePermission('api-test-suites:generate')
 const mayRun = usePermission('api-test-suites:run')
 const canGenerate = computed(() => qaOn.value && mayGenerate.value)
 const canRun = computed(() => qaOn.value && mayRun.value)
+const readSuite = computed(() => view.value?.protocol === 'http' && qaOn.value)
 const tests = useTestSuite(
   () => props.workspaceId,
   () => props.operation.documentId,
   () => props.operation.entityKey,
-  computed(() => props.open && qaOn.value),
+  readSuite,
 )
 /** The suite's fixtures (#483): read with the suite, for an open HTTP card only. */
 const fixtures = useSuiteFixtures(
   () => props.workspaceId,
   () => props.operation.documentId,
   () => props.operation.entityKey,
-  computed(() => props.open && qaOn.value && view.value?.protocol === 'http'),
+  readSuite,
   tests.queryKey,
 )
-function generateTests(regenerate: boolean) {
-  if (!props.open) emit('toggle', true)
-  void tests.generate(regenerate)
-}
 
 function toggleResponse(r: ResponseView) {
   const next = new Set(openResponses.value)
@@ -108,12 +91,15 @@ function toggleResponse(r: ResponseView) {
   >
     <template v-if="view">
       <h3 class="kn-op-headrow m-0">
-        <button
-          type="button"
+        <component
+          :is="view.protocol === 'async' ? 'button' : 'span'"
           class="kn-op-head"
-          :aria-expanded="open"
-          :aria-controls="`${uid}-body`"
-          @click="emit('toggle', !open)"
+          v-bind="view.protocol === 'async' ? {
+            type: 'button',
+            'aria-expanded': open,
+            'aria-controls': `${uid}-body`,
+            onClick: () => emit('toggle', !open),
+          } : {}"
         >
           <ApiEndpoint :method="view.method" :path="view.path" :protocol="view.protocol" variant="solid" size="lg" class="kn-op-route" />
           <span v-if="view.summary" class="kn-op-summary">{{ view.summary }}</span>
@@ -122,10 +108,9 @@ function toggleResponse(r: ResponseView) {
             <span v-if="view.security.length" class="kn-op-lock" :title="t('apiRef.needsAuth', { schemes: view.security.join(', ') })">
               <LockKeyhole class="size-3.5" aria-hidden="true" /><span class="sr-only">{{ t('apiRef.needsAuth', { schemes: view.security.join(', ') }) }}</span>
             </span>
-            <ChevronDown class="kn-op-chevron" aria-hidden="true" />
+            <ChevronDown v-if="view.protocol === 'async'" class="kn-op-chevron" aria-hidden="true" />
           </span>
-        </button>
-        <!-- A sibling of the toggle, never inside it: a button in a button is invalid and unreachable. -->
+        </component>
         <DropdownMenu v-if="view.protocol === 'http' && qaOn">
           <DropdownMenuTrigger as-child>
             <button type="button" class="kn-op-iconbtn kn-op-actions" :aria-label="t('apiTests.menu')" :title="t('apiTests.menu')">
@@ -133,7 +118,7 @@ function toggleResponse(r: ResponseView) {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" class="w-72">
-            <DropdownMenuItem class="items-start gap-2.5" :disabled="!canGenerate || tests.generating.value" @select="generateTests(false)">
+            <DropdownMenuItem class="items-start gap-2.5" :disabled="!canGenerate || tests.generating.value" @select="tests.generate(false)">
               <FlaskConical class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <span class="grid gap-0.5">
                 <span>{{ t('apiTests.generate') }}</span>
@@ -144,7 +129,7 @@ function toggleResponse(r: ResponseView) {
               v-if="tests.suite.value"
               class="gap-2.5"
               :disabled="!canGenerate || tests.generating.value"
-              @select="generateTests(true)"
+              @select="tests.generate(true)"
             >
               <RefreshCw class="size-4 shrink-0" aria-hidden="true" />
               {{ t('apiTests.regenerate') }}
@@ -296,15 +281,14 @@ function toggleResponse(r: ResponseView) {
             :can-generate="canGenerate"
             :can-run="canRun"
             :fixtures="fixtures"
-            @generate="generateTests"
+            @generate="tests.generate"
           />
 
           <ApiOperationLinks
             v-if="links"
             class="kn-op-section"
             :workspace-id="workspaceId"
-            :entity-key="operation.entityKey"
-            :spec-document-id="operation.documentId"
+            :operation="operation"
           />
         </div>
       </Collapse>
@@ -319,9 +303,6 @@ function toggleResponse(r: ResponseView) {
    here is the reference card's own interior — unscoped, because the request
    panel inside the card opens on the same section band. Every class is
    `kn-op-*`, so nothing outside a card can match. */
-/* The header row: the toggle and the quick-action menu side by side on the
-   header wash, so the menu is a sibling of the toggle and the open-state
-   hairline runs under both. */
 .kn-op-headrow {
   display: flex;
   align-items: center;
@@ -363,6 +344,10 @@ function toggleResponse(r: ResponseView) {
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: start;
+}
+span.kn-op-head .kn-op-summary {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .kn-op-flags {
   display: inline-flex;

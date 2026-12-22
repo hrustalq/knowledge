@@ -13,7 +13,7 @@ const emit = defineEmits<{ select: [operation: ApiOperationInfo, event: Event] }
 const { t } = useI18n()
 const search = ref('')
 const query = computed(() => search.value.trim().toLowerCase())
-const selected = computed(() => props.state.selection.value.operation)
+const selected = computed(() => props.state.selected.value)
 
 function matches(op: ApiOperationInfo) {
   return [op.method, op.path, op.summary, ...op.tags].some(value => value?.toLowerCase().includes(query.value))
@@ -55,8 +55,7 @@ const hiddenSelection = computed(() => {
 
 <template>
   <div class="space-y-2">
-    <p v-if="state.revisionStatus.value !== 'indexed'" role="status" class="text-ui text-muted-foreground">{{ t('apiRef.indexing') }}</p>
-    <p v-else-if="!state.operations.value.length" class="text-ui text-muted-foreground">{{ t('apiRef.empty') }}</p>
+    <p v-if="state.feedback.value" role="status" class="text-ui text-muted-foreground">{{ t(state.feedback.value) }}</p>
     <template v-else>
       <Input v-model="search" type="search" :aria-label="t('apiRef.search')" :placeholder="t('apiRef.search')" class="h-11 lg:h-9" />
       <button

@@ -5,10 +5,8 @@
  * console sends — less the credentials, which a sample never carries.
  *
  * The console mounts only when asked for, and opens above the samples in
- * place (Collapse), the way Swagger's "Try it out" turns a card live. A spec
- * of 300 operations renders 300 samples, not 300 forms, and the server render
- * never contains a field. The draft lives here, so closing the console and
- * opening it again finds the values where they were left.
+ * place (Collapse). The draft survives closing and reopening the console
+ * while the same operation and revision stay selected.
  */
 import { computed, reactive, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'

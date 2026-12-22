@@ -23,6 +23,13 @@ loads — a FOUC plus layout shift. In dev the global stylesheet is linked
 directly (`/src/style.css` is served as real CSS); `vite build` already stamps a
 `<link>` into `index.html` for production.
 
+Production runs the member app in one reusable Node worker (#2074). The
+HTTP server still serves static files, health checks and the public reader.
+While member requests are pending, ten seconds without a worker heartbeat
+or response terminates that worker. All its pending requests fail with 500
+and the next member request starts a fresh worker. Slow API calls leave the
+event loop free to send heartbeats. Vite development renders stay in process.
+
 A render failure logs the stack and returns a bare `500 Internal Server Error`.
 It used to send the stack as the response body, which hands anyone who can
 trigger a render error the server's internal paths and dependency layout.

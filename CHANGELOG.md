@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- In **Settings → AI → Configuration**, switch tabs without losing edits
+  and save changes across tabs. The default provider can fetch searchable
+  models and their prices. Missing rates can be entered manually. (#2085)
+
 - Ask the assistant to rename one or more pages in a merge request, with
   or without body edits. Review the old and proposed names in **Changes**. (#2078)
 
@@ -107,6 +111,14 @@ in the pull request that introduces them — see
   line. Other open tabs update too. (#1871)
 
 ### Fixed
+
+- A stuck member page render can no longer block the entire web server.
+  After ten seconds without a heartbeat, pending member renders fail and
+  the next request starts a fresh renderer. (#2074)
+
+- The first AI setting edit enables Save. Leaving the page warns about
+  unsaved changes. Editing a model on the same connection keeps the
+  default provider’s API key. (#2085)
 
 - Assistant-authored Markdown no longer repeats the page title as its
   opening heading. Sections start at H2 and nested headings no longer skip levels. (#2078)

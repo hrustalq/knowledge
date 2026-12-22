@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import express from 'express'
-import { configureBacktest, createRootLogger, envLogLevel } from '@knowledge/observability'
+import { configureBacktest } from '@knowledge/observability'
+import { logger } from './server/ssr-runtime.js'
 import { traceMiddleware } from '@knowledge/observability/express'
 import { aiReadableMiddleware } from './server/ai-readable.js'
 import { appHostMiddleware, publicResponseHeaders } from './server/app-host.js'
@@ -9,43 +10,15 @@ import { createSiteHostResolver, siteFilesMiddleware } from './server/site-files
 import { siteWidgetRoute } from './server/site-widget.js'
 import { exportRenderRoute } from './server/export-render.js'
 import { spliceTemplate } from './server/splice-template.js'
+import { createMemberRenderer } from './server/member-render.js'
 import { createPreloadLinks } from './server/preload-links.js'
-
-// Vue's compile-time flags. The SSR bundles leave `vue-i18n` external, so
-// Node loads its esm build unreplaced, and its plugin install() reads
-// `__VUE_PROD_DEVTOOLS__` whenever NODE_ENV is production. Nothing defines it
-// under plain Node unless some other module happens to first: a member-app
-// render did, so a public page rendered first after boot threw inside the
-// async install(), and the unhandled rejection killed the process.
-globalThis.__VUE_PROD_DEVTOOLS__ ??= false
 
 // Constants
 const isProduction = process.env.NODE_ENV === 'production'
+const renderMember = createMemberRenderer()
 const port = process.env.PORT || 5173
 const base = process.env.BASE || '/'
 
-// The same logger apps/api runs, so an SSR render and the API request it makes
-// land in one stream under one trace id. This process previously wrote nothing
-// but bare console.log, which made an SSR failure unattributable to the page
-// that caused it.
-const logger = createRootLogger({ service: 'web-ssr', level: envLogLevel() })
-
-// A page that fires a request without awaiting it (`void store.fetchX()` in an
-// immediate watcher) runs that request during SSR too, and a refusal there is
-// an unhandled rejection — which Node answers by killing the process, and
-// every render with it. An API refusal (a 4xx — say a workspace that enforces
-// SSO answering a password session, #75) is data about one request, not about
-// this process: log it and carry on; the browser repeats the request after
-// hydration and handles it (shared/api/reauth.ts). Anything else is a real bug and
-// still crashes, as Node intends.
-process.on('unhandledRejection', (reason) => {
-  const status = typeof reason === 'object' && reason !== null ? reason.status : undefined
-  if (typeof status === 'number' && status >= 400 && status < 500) {
-    logger.warn({ msg: 'unawaited API request refused during SSR', status, err: reason })
-    return
-  }
-  throw reason
-})
 const OFF = new Set(['false', '0', 'no', 'off'])
 configureBacktest({
   enabled: !OFF.has(String(process.env.OPS_JSONL_ENABLED ?? 'true').toLowerCase()),
@@ -346,7 +319,7 @@ app.use('*all', async (req, res) => {
       render = (await vite.ssrLoadModule('/src/entry-server.ts')).render
     } else {
       template = templateHtml
-      render = (await import('./dist/server/entry-server.js')).render
+      render = renderMember
     }
 
     // Language for this render (docs/features/18): the user's own choice first

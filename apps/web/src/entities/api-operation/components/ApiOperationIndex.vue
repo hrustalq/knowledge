@@ -1,18 +1,18 @@
 <script setup lang="ts">
 /**
- * A spec's operations as its table of contents (#78): the body of the
- * Operations widget in the page rail, and — below `lg`, where the rail falls
- * under the content — a disclosure above the operations. OpenAPI follows the
- * revision's selection. AsyncAPI follows the channel in view.
+ * OpenAPI uses the Operations widget or a sheet above the detail.
+ * AsyncAPI keeps the inline disclosure and follows the channel in view.
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronDown } from 'lucide-vue-next'
+import { ChevronDown, ListTree } from 'lucide-vue-next'
+import { Button } from '@knowledge/ui/button'
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@knowledge/ui/sheet'
 import type { ApiOperationInfo } from '@knowledge/contracts'
 import { methodTone, operationRowKey } from '@/entities/api-operation/model/api-spec'
 import OpenApiOperationList from './OpenApiOperationList.vue'
 import ApiTone from './ApiTone.vue'
-import type { ApiReferenceState } from '../model/use-api-reference'
+import { operationDomId, type ApiReferenceState } from '../model/use-api-reference'
 
 const props = defineProps<{ state: ApiReferenceState; inline?: boolean }>()
 const { t } = useI18n()
@@ -25,6 +25,21 @@ const activeOp = computed(() => openApi.value
   ? props.state.selected.value
   : props.state.operations.value.find((o) => operationRowKey(o) === activeKey.value))
 
+const open = ref(false)
+let chosen: ApiOperationInfo | null = null
+function choose(op: ApiOperationInfo) {
+  chosen = op
+  open.value = false
+  props.state.select(op)
+}
+
+function onClose(event: Event) {
+  if (!chosen) return // Cancellation returns focus to the trigger.
+  event.preventDefault()
+  document.getElementById(operationDomId(chosen))?.querySelector('h3')?.focus({ preventScroll: true })
+  chosen = null
+}
+
 function go(o: ApiOperationInfo, event: Event) {
   ;(event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')
   props.state.select(o)
@@ -32,7 +47,21 @@ function go(o: ApiOperationInfo, event: Event) {
 </script>
 
 <template>
-  <details v-if="inline" class="group rounded-xl border bg-card">
+  <Sheet v-if="inline && openApi" v-model:open="open">
+    <SheetTrigger as-child>
+      <Button variant="outline" class="h-11 w-full justify-start gap-3" :aria-label="t('apiRef.nav')">
+        <ListTree aria-hidden="true" />
+        {{ t('apiRef.nav') }}
+        <span v-if="activeOp" class="min-w-0 truncate font-mono text-ui text-muted-foreground">{{ activeOp.method }} {{ activeOp.path }}</span>
+      </Button>
+    </SheetTrigger>
+    <SheetContent class="w-[min(92vw,28rem)] p-4 motion-reduce:animate-none sm:max-w-none" :aria-describedby="undefined" @close-auto-focus="onClose">
+      <SheetTitle class="pr-10">{{ t('apiRef.nav') }}</SheetTitle>
+      <OpenApiOperationList :state="state" drawer @select="choose" />
+    </SheetContent>
+  </Sheet>
+
+  <details v-else-if="inline" class="group rounded-xl border bg-card lg:hidden">
     <summary class="flex cursor-pointer list-none items-center gap-3 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
       <span class="font-medium">{{ t('apiRef.nav') }}</span>
       <span class="min-w-0 flex-1 truncate font-mono text-ui text-muted-foreground">
@@ -40,8 +69,7 @@ function go(o: ApiOperationInfo, event: Event) {
       </span>
       <ChevronDown class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
     </summary>
-    <OpenApiOperationList v-if="openApi" :key="state.spec.value?.documentId" :state="state" class="border-t p-2" @select="go" />
-    <div v-else class="max-h-[60vh] overflow-y-auto border-t px-2 py-2">
+    <div class="max-h-[60vh] overflow-y-auto border-t px-2 py-2">
       <template v-for="g in state.groups.value" :key="g.tag ?? ''">
         <p class="px-2 pt-2 pb-1 text-ui font-medium">{{ tagLabel(g.tag) }}</p>
         <button
@@ -59,9 +87,7 @@ function go(o: ApiOperationInfo, event: Event) {
     </div>
   </details>
 
-  <nav v-else-if="openApi" :aria-label="t('apiRef.nav')">
-    <OpenApiOperationList :key="state.spec.value?.documentId" :state="state" @select="go" />
-  </nav>
+  <OpenApiOperationList v-else-if="openApi" :state="state" @select="state.select" />
   <nav v-else :aria-label="t('apiRef.nav')" class="max-h-[26rem] space-y-3 overflow-y-auto text-sm lg:max-h-[32rem]">
     <section v-for="g in state.groups.value" :key="g.tag ?? ''">
       <p class="mb-1.5 text-ui font-semibold">{{ tagLabel(g.tag) }}</p>

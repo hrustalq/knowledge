@@ -23,7 +23,7 @@ import { relocateLines } from '@/core/anchor-match'
 import { usePageView } from '@/entities/insight'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { useDocumentVisibility } from '@vueuse/core'
+import { useDocumentVisibility, useMediaQuery } from '@vueuse/core'
 import { isCancelledError, useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
   Activity as ActivityIcon,
@@ -179,7 +179,10 @@ watch(
   () => route.query.tab,
   (tab) => (tabShowsRail.value = typeof tab === 'string'),
 )
+// PageLayout stacks the rail below the document until xl.
+const sideBySide = useMediaQuery('(min-width: 80rem)', { ssrWidth: 0 })
 const railShown = computed(() => tabShowsRail.value || (layout.pageRail ?? mayEdit.value))
+const operationsDrawer = computed(() => openApi.value && !(railShown.value && sideBySide.value))
 function setRailShown(shown: boolean) {
   tabShowsRail.value = false
   layout.setPageRail(shown)
@@ -270,7 +273,7 @@ function widgetVisible(id: RailWidget): boolean {
     case 'conflicts': return openConflicts.value > 0
     case 'backlinks': return backlinkCount.value > 0
     case 'comments': return unplacedThreads.value.length > 0
-    case 'operations': return isSpec.value
+    case 'operations': return isSpec.value && !operationsDrawer.value
     default: return true
   }
 }
@@ -1483,7 +1486,7 @@ watch(visibility, (now, before) => {
           <summary class="cursor-pointer font-medium">{{ t('tree.onThisPage') }}</summary>
           <TocRail bare class="mt-2" :headings="headings" />
         </details>
-        <ApiReferenceView v-if="isSpec" ref="referenceView" :state="apiRef" :workspace-id="detail.document.workspaceId" />
+        <ApiReferenceView v-if="isSpec" ref="referenceView" :state="apiRef" :drawer="operationsDrawer" :workspace-id="detail.document.workspaceId" />
         <TestFixtureView v-else-if="isFixture" :document-id="documentId" :revision-id="viewingRevision" />
         <PageState v-else-if="contentError" state="error" :description="contentError" />
         <PageState v-else-if="!content" state="loading" :rows="1" row-class="h-96" />

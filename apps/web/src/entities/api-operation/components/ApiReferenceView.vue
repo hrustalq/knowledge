@@ -2,7 +2,7 @@
 /**
  * The overview stays above the selected OpenAPI operation. AsyncAPI keeps
  * grouped channel cards and loads their links as they enter the viewport.
- * Below lg the rail's index is also available inline.
+ * OpenAPI uses a drawer when the rail isn't beside the document.
  *
  * A custom renderer rather than Scalar's: its client would send requests
  * around the try-it proxy and the ACLs, it has no Russian, and it brings a
@@ -19,7 +19,7 @@ import ApiOperationDetail from './ApiOperationDetail.vue'
 import ApiOperationIndex from './ApiOperationIndex.vue'
 import type { ApiReferenceState } from '../model/use-api-reference'
 
-const props = defineProps<{ state: ApiReferenceState; workspaceId: string }>()
+const props = defineProps<{ state: ApiReferenceState; workspaceId: string; drawer: boolean }>()
 const { t } = useI18n()
 
 const spec = computed(() => props.state.spec.value)
@@ -101,7 +101,7 @@ watchPostEffect((onCleanup) => {
     </div>
     <PageState v-if="state.feedback.value" :state="state.revisionStatus.value === 'failed' ? 'error' : 'empty'" :title="t(state.feedback.value)" />
     <template v-else>
-      <ApiOperationIndex :state="state" inline class="lg:hidden" />
+      <ApiOperationIndex v-if="drawer || spec.kind === 'asyncapi'" :state="state" inline />
       <template v-if="spec.kind === 'openapi'">
         <ApiOperationDetail
           v-if="selected"

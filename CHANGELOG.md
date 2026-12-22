@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Open **Operations** in a drawer on smaller screens or when the page rail
+  is hidden. The OpenAPI reader keeps your search, tag choices and selected
+  request when you resize the window or rotate your phone. (#1998)
+
 - Choose an OpenAPI response status and media type to compare its schema
   with the example from the spec. The reader now says when an example is
   missing or the response has no body. (#1996)

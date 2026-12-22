@@ -152,6 +152,120 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     expect(sends).toEqual([])
   })
 
+  test.describe('responsive reader', () => {
+    test.use({ hasTouch: true })
+
+    const name = ru ? 'Операции' : 'Operations'
+    test('keep one list and its filters across touch selection, dismissal and resizing', async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
+      const nav = page.getByRole('navigation', { name, exact: true })
+      const trigger = page.getByRole('button', { name, exact: true })
+      const drawer = page.getByRole('dialog', { name })
+      const search = nav.getByRole('searchbox')
+      const orders = nav.getByRole('button', { name: 'Orders', exact: true })
+      const detail = page.locator('[data-op]')
+      const current = nav.locator('[aria-current="location"]')
+      await expect(search).toBeVisible({ timeout: 30_000 })
+      await expect(trigger).toHaveCount(0)
+      await expect(current).toContainText('GET')
+      await orders.tap()
+      await search.fill('purchase')
+      await orders.tap()
+
+      await page.setViewportSize({ width: 1100, height: 800 })
+      await expect(nav).toHaveCount(0)
+      await trigger.tap()
+      await expect(drawer).toBeVisible()
+      await expect(page.locator('input[type="search"]')).toHaveCount(1)
+      await expect(search).toHaveValue('purchase')
+      await expect(orders).toHaveAttribute('aria-expanded', 'false')
+      await expect(current).toContainText('GET')
+      await drawer.getByRole('button', { name: ru ? 'Закрыть' : 'Close' }).tap()
+      await expect(drawer).toBeHidden()
+      await expect(detail).toHaveAttribute('data-op', getOrderKey)
+      await expect(page).toHaveURL(url => url.searchParams.get('op') === getOrderKey)
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      await trigger.tap()
+      await expect(search).toHaveValue('purchase')
+      await orders.tap()
+      await nav.getByRole('button', { name: /^PATCH\s*\/orders/i }).tap()
+      await expect(drawer).toBeHidden()
+      await expect(detail).toHaveAttribute('data-op', patchOrderKey)
+      const heading = detail.getByRole('heading', { level: 3 })
+      await expect(heading).toBeInViewport({ ratio: 1 })
+      await expect(heading).toBeFocused()
+      await trigger.tap()
+      await expect(current).toContainText('PATCH')
+      await search.clear()
+      await expect(orders).toHaveAttribute('aria-expanded', 'false')
+      await orders.tap()
+      await page.touchscreen.tap(6, 300)
+      await expect(drawer).toBeHidden()
+      await trigger.tap()
+      await expect(current).toBeInViewport({ ratio: 1 })
+      await search.fill('orders')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await expect(drawer).toHaveCount(0)
+      await expect(trigger).toHaveCount(0)
+      await expect(search).toHaveValue('orders')
+      await expect(current).toContainText('PATCH')
+      await expect(detail).toHaveAttribute('data-op', patchOrderKey)
+      await page.getByRole('button', { name: ru ? 'Сведения о странице' : 'Page details', exact: true }).tap()
+      await expect(nav).toHaveCount(0)
+      await trigger.tap()
+      await expect(search).toHaveValue('orders')
+    })
+
+    test('contain long labels, paths, nested schemas and code in the document column', async ({ page }) => {
+      const label = (ru ? 'ИдентификаторЗаказа' : 'PurchaseIdentifier').repeat(6)
+      const path = `/orders/${label}`
+      await page.route(`**/api-specs/${fixture.documentId}/operations?*`, async route => {
+        const response = await route.fetch()
+        const json = await response.json()
+        const op = json.operations.find((row: { entityKey: string }) => row.entityKey === getOrderKey)
+        op.path = path
+        op.tags = [label]
+        await route.fulfill({ response, json })
+      })
+      await page.route(`**/api-specs/${fixture.documentId}?*`, async route => {
+        const response = await route.fetch()
+        const json = await response.json()
+        const get = json.document.paths['/orders/{id}'].get
+        get.operationId = label
+        get.responses[200].content['application/json'].example.id = label
+        json.document.components.schemas.Line.properties[label] = { type: 'string' }
+        await route.fulfill({ response, json })
+      })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
+      const detail = page.locator('[data-op]')
+      const responses = detail.getByRole('region', { name: ru ? 'Ответы' : 'Responses', exact: true })
+      await expect(detail.getByRole('heading', { level: 3 })).toContainText(path, { timeout: 30_000 })
+      await responses.getByRole('button', { name: 'previous' }).tap()
+      await responses.getByRole('button', { name: 'lines' }).first().tap()
+      await expect(responses.getByText(label, { exact: true })).toBeVisible()
+      const code = responses.locator('pre')
+      await expect(code).toContainText(label)
+      for (const width of [1440, 1280, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        await expect.poll(() => responses.getByRole('heading', { level: 5 }).evaluateAll(([schema, example]) =>
+          schema.getBoundingClientRect().top === example.getBoundingClientRect().top,
+        )).toBe(width === 1440)
+        expect(await page.locator('html, main, [data-op], .kn-op-body, .kn-op-head, .kn-schema').evaluateAll(nodes =>
+          nodes.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName),
+        )).toEqual([])
+        expect(await code.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto')).toBe(true)
+      }
+      await page.getByRole('button', { name, exact: true }).tap()
+      const drawer = page.getByRole('dialog', { name })
+      await expect(drawer.getByRole('button', { name: label, exact: true })).toBeVisible()
+      await expect(drawer.locator('[aria-current]')).toBeInViewport()
+      expect(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    })
+  })
+
   test('keep credentials out of all four samples and copied text even when authentication is optional', async ({ page }) => {
     const sends = await blockSends(page)
     await page.route('**/workspaces/*/api-settings', route => route.fulfill({

@@ -2095,6 +2095,7 @@
     "comparingAgainst": "Comparing merge base against",
     "pagesChanged": "{n} page | {n} pages",
     "pagesHidden": "{n} changed page is hidden from you. Merging needs edit access to every page. | {n} changed pages are hidden from you. Merging needs edit access to every page.",
+    "pageTitle": "Page title",
     "pagesIndex": "Changed pages",
     "untitledPage": "Untitled page",
     "newComment": "New comment",

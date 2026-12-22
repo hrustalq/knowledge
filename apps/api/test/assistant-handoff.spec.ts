@@ -325,12 +325,26 @@ describe('the target agent writes on its own turn', () => {
 
   it('creates the page through the documents service', async () => {
     const { svc, internals } = assistantTools();
-    const res = await svc.execute('create_document', { title: 'Runbook', markdown: '# Runbook' }, ctx);
+    const res = await svc.execute('create_document', { title: 'Runbook', markdown: '# Runbook\n\nRestart the service.' }, ctx);
     expect(res.ok).toBe(true);
     expect(internals.access.requireRole).toHaveBeenCalledWith(DEV_PRINCIPAL, WS, 'editor');
     expect(internals.documents.createDocument).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId: WS, projectId: PROJECT, title: 'Runbook' }),
       DEV_PRINCIPAL.userId,
+      { normalizeTemplateHeadings: true },
+    );
+  });
+
+  it('uses the page title as H1 and nests body headings without gaps', async () => {
+    const { svc, internals } = assistantTools();
+    const res = await svc.execute('create_document', {
+      title: 'Runbook', markdown: '# Runbook\n\n# Setup\n\n### Details\n\n# Deploy',
+    }, ctx);
+    expect(res.ok).toBe(true);
+    expect(internals.documents.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ content: expect.objectContaining({ text: '## Setup\n\n### Details\n\n## Deploy' }) }),
+      DEV_PRINCIPAL.userId,
+      { normalizeTemplateHeadings: true },
     );
   });
 

@@ -55,6 +55,16 @@ describe('merged request comparisons (#1639)', () => {
     expect(f.prisma.revisionParent.findMany).not.toHaveBeenCalled();
   });
 
+  it('retains reviewed renames and never includes hidden titles in the diff', async () => {
+    const f = fixture();
+    const change = { from: 'Scenario 1 — Setup', to: 'Setup' };
+    Object.assign(f.mr, { proposedTitles: { a: change, b: { from: 'Hidden', to: 'Secret' } } });
+    f.permissions.visibleDocumentIds.mockResolvedValue(new Set(['a']));
+    const result = await f.service.diff('mr', scope);
+    expect(result.pages).toMatchObject([{ documentId: 'a', titleChange: change }]);
+    expect(JSON.stringify(result)).not.toContain('Secret');
+  });
+
   it('filters recorded pages by current visibility before comparing them', async () => {
     const f = fixture();
     f.permissions.visibleDocumentIds.mockResolvedValue(new Set(['a']));

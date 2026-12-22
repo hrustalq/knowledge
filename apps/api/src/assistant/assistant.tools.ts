@@ -24,6 +24,7 @@ import type {
 import { errorText } from '@knowledge/utils/error-text';
 import { stringArray } from '@knowledge/utils/string-array';
 import { AccessService } from '../auth/access.service.js';
+import { pageHeadings } from '../common/page-headings.js';
 import { keepFrontmatter } from '../common/frontmatter.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
@@ -84,7 +85,8 @@ const MAX_PROMPT_OPTIONS = 8;
 const MAX_PROPOSAL_PAGES = 20;
 const PROPOSAL_PAGE_FIELDS = {
   documentId: { type: 'string', description: 'UUID of the existing document' },
-  markdown: { type: 'string', description: 'Full replacement markdown body for this page' },
+  documentTitle: { type: 'string', maxLength: 300, description: 'New page title in the tree, search and breadcrumbs. Omit to keep the current title.' },
+  markdown: { type: 'string', description: 'Full replacement body. Omit for a title-only rename. Use ## for sections, ### for subsections and omit the page title.' },
 };
 
 /**
@@ -372,7 +374,7 @@ export class AssistantToolsService {
               title: { type: 'string', description: 'Document title' },
               markdown: {
                 type: 'string',
-                description: 'Full markdown content of the new page. Required unless templateRef is given.',
+                description: 'Markdown body without the title. Start sections at ## and nest one level at a time. Required unless templateRef is given.',
               },
               templateRef: {
                 type: 'string',
@@ -406,8 +408,9 @@ export class AssistantToolsService {
           description:
             'Open ONE merge request for human review without changing live pages. For related changes to several ' +
             'existing pages in the same project with the same default branch, send them together in pages. ' +
-            'For one page you can instead pass documentId and markdown at the top level. Read each page with ' +
-            'read_document first and supply its complete replacement body. Each page keeps its frontmatter ' +
+            'Read each page with read_document first. Provide documentId and either documentTitle to rename the ' +
+            'page, markdown to replace its body, or both. For one page pass these fields at the top level. ' +
+            'Each page keeps its frontmatter ' +
             '(tags, relations). Use edit_relations to change those.',
           parameters: {
             type: 'object',
@@ -417,7 +420,7 @@ export class AssistantToolsService {
                 type: 'array',
                 minItems: 1,
                 maxItems: MAX_PROPOSAL_PAGES,
-                items: { type: 'object', properties: PROPOSAL_PAGE_FIELDS, required: ['documentId', 'markdown'] },
+                items: { type: 'object', properties: PROPOSAL_PAGE_FIELDS, required: ['documentId'] },
               },
               title: { type: 'string', description: 'Merge request title, e.g. summarizing the change' },
               description: { type: 'string', description: 'Optional merge request description explaining why' },
@@ -743,10 +746,10 @@ export class AssistantToolsService {
 
   private async createDocument(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
     const title = String(args.title ?? '').trim().slice(0, 300);
-    const markdown = String(args.markdown ?? '');
     const templateRef = typeof args.templateRef === 'string' ? args.templateRef.trim() : '';
     if (!title) return this.fail('title is required');
-    if (!markdown.trim() && !templateRef) return this.fail('markdown is required (or a templateRef to fill in)');
+    const markdown = pageHeadings(String(args.markdown ?? ''), title);
+    if (!markdown.trim() && !templateRef) return this.fail('Supply a markdown body without the page title, or a templateRef to fill in.');
     const authorId = ctx.principal.userId; // matches DEV_PRINCIPAL's stub id in AUTH_MODE=none
 
     // Every document needs a project. A project id from args is validated
@@ -784,6 +787,7 @@ export class AssistantToolsService {
         ...(templateRef ? { template: { ref: templateRef, values: templateValues(args.values) } } : {}),
       },
       authorId,
+      { normalizeTemplateHeadings: true },
     );
     return {
       content: JSON.stringify({
@@ -842,7 +846,7 @@ export class AssistantToolsService {
     const scope = await this.permissions.scopeFor(ctx.principal, ctx.workspaceId);
     const conflicts = await this.mergeRequests.mergeConflicts(mr.id, scope);
     const diff = await this.mergeRequests.diff(mr.id, scope);
-    const changes = diff.pages.map(({ documentId, title, compare }) => ({ documentId, title, ...compare.summary, hunks: compare.hunks }));
+    const changes = diff.pages.map(({ documentId, title, titleChange, compare }) => ({ documentId, title, titleChange, ...compare.summary, hunks: compare.hunks }));
     const wrap = (data: object) => wrapUntrusted(JSON.stringify(data), 'read_merge_request', 'document');
     const summary = { number, ...mr, hiddenPages: diff.hiddenPages };
     let content = wrap({ ...summary, conflicts, changes });
@@ -861,8 +865,8 @@ export class AssistantToolsService {
   private async proposeUpdate(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
     const title = clip(args.title, 300);
     if (!title) return this.fail('title is required');
-    if (args.pages !== undefined && (args.documentId !== undefined || args.markdown !== undefined)) {
-      return this.fail('Use either pages or a single documentId and markdown.');
+    if (args.pages !== undefined && (args.documentId !== undefined || args.markdown !== undefined || args.documentTitle !== undefined)) {
+      return this.fail('Use either pages or a single page at the top level.');
     }
     const pages = args.pages === undefined ? [args] : args.pages;
     if (!Array.isArray(pages) || !pages.length || pages.length > MAX_PROPOSAL_PAGES) {
@@ -870,11 +874,16 @@ export class AssistantToolsService {
     }
 
     // Authorize every page before fetching any bodies or starting the transaction.
-    const updates: { documentId: string; title: string; markdown: string }[] = [];
+    const updates: { documentId: string; title: string; markdown?: string; titleChange?: { from: string; to: string } }[] = [];
     let target: { projectId: string; defaultBranch: string } | undefined;
     for (const page of pages) {
-      if (typeof page?.documentId !== 'string' || typeof page.markdown !== 'string' || !page.markdown.trim()) {
-        return this.fail('Each page requires a documentId and non-empty markdown.');
+      if (typeof page?.documentId !== 'string') return this.fail('Each page requires a documentId.');
+      if (page.markdown !== undefined && (typeof page.markdown !== 'string' || !page.markdown.trim())) {
+        return this.fail('Provide non-empty markdown or omit it for a rename.');
+      }
+      if (page.documentTitle !== undefined &&
+          (typeof page.documentTitle !== 'string' || !page.documentTitle.trim() || page.documentTitle.length > 300)) {
+        return this.fail('documentTitle must be a non-empty page title of at most 300 characters.');
       }
       const doc = await this.requireWorkspaceDocument(page.documentId, ctx, 'edit');
       if (typeof doc === 'string') return this.fail(doc);
@@ -883,15 +892,27 @@ export class AssistantToolsService {
       if (doc.projectId !== target.projectId || doc.defaultBranch !== target.defaultBranch) {
         return this.fail('All pages in one merge request must share a project and default branch.');
       }
-      updates.push({ documentId: doc.id, title: doc.title, markdown: page.markdown });
+      const next = page.documentTitle?.trim() ?? doc.title;
+      const titleChange = next !== doc.title ? { from: doc.title, to: next } : undefined;
+      if (!titleChange && !page.markdown) return this.fail(`Provide markdown or a changed documentTitle for ${doc.id}.`);
+      updates.push({ documentId: doc.id, title: next, titleChange, markdown: page.markdown });
     }
 
     // read_document returns the body alone. A failed base read must not silently
     // strip that page's frontmatter from the proposal.
     const drafts = [];
-    for (const { documentId, markdown } of updates) {
+    for (const { documentId, markdown, titleChange, title: pageTitle } of updates) {
+      if (markdown === undefined) {
+        drafts.push({ documentId, titleChange, ...await this.documents.getSource(documentId) });
+        continue;
+      }
       const base = await this.documents.getContent(documentId);
-      drafts.push({ documentId, markdown: keepFrontmatter(markdown, base.frontmatter), expectedHeadRevisionId: base.revisionId });
+      // A spec or fixture is YAML/JSON. A leading # there is a comment.
+      const body = base.contentType && !base.contentType.startsWith('text/markdown')
+        ? markdown
+        : pageHeadings(markdown, pageTitle, titleChange?.from ?? pageTitle);
+      if (!body.trim()) return this.fail(`Supply a body without the page title for ${documentId}, or omit markdown to rename it.`);
+      drafts.push({ documentId, titleChange, markdown: keepFrontmatter(body, base.frontmatter), expectedHeadRevisionId: base.revisionId });
     }
 
     const branch = `assistant/${randomUUID()}`;

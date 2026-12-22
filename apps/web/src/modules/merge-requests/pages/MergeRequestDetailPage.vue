@@ -226,7 +226,7 @@ const reviewOutdated = computed(() => new Set(outdatedInReview.value))
 const tabCounts = computed<Partial<Record<Tab, number>>>(() => ({
   overview: threads.value.length || undefined,
   review: threads.value.filter((t) => t.anchor?.type === 'text').length || undefined,
-  changes: diffPages.value.reduce((n, p) => n + p.compare.hunks.length, 0) || undefined,
+  changes: diffPages.value.reduce((n, p) => n + p.compare.hunks.length + Number(!!p.titleChange), 0) || undefined,
   api: apiChanges.value?.diff?.changes.length || undefined,
 }))
 
@@ -573,6 +573,14 @@ function refresh() {
                   <span class="ml-1 text-panel-caution-ink">−{{ page.compare.summary.deletions }}</span>
                 </span>
               </h3>
+              <div v-if="page.titleChange" class="space-y-1 rounded-lg border bg-card px-3 py-2 text-sm">
+                <p class="text-xs font-medium text-muted-foreground">{{ t('mr.pageTitle') }}</p>
+                <p class="flex flex-wrap items-baseline gap-x-2 [overflow-wrap:anywhere]">
+                  <del class="text-panel-caution-ink">{{ page.titleChange.from }}</del>
+                  <span aria-hidden="true">→</span>
+                  <ins class="font-medium text-panel-tip-ink no-underline">{{ page.titleChange.to }}</ins>
+                </p>
+              </div>
               <div
                 v-if="pendingAnchor && (!('revisionId' in pendingAnchor) || pendingAnchor.revisionId === page.compare.to.revisionId)"
                 class="rounded-lg border bg-card p-3"
@@ -592,6 +600,7 @@ function refresh() {
                 />
               </div>
               <DiffView
+                v-if="!page.titleChange || page.compare.hunks.length"
                 :compare="page.compare"
                 :threads="threadsOn(page.documentId)"
                 :can-comment="canComment"

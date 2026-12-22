@@ -47,7 +47,11 @@ declares.
   appended to the key still work. If a revision drops the operation, the
   reader waits for indexing, then offers the first available operation and
   keeps the original link until you choose another.
-  Search the rail or the inline list by method, path, summary or any tag.
+  When the rail sits below the document or is hidden, **Operations** opens
+  the OpenAPI list in a drawer above the selected request. Dismiss it to keep
+  reading, or choose a request to jump to its heading. Search and tag choices
+  survive resizing. Reopening the drawer brings the current row into view.
+  Search by method, path, summary or any tag.
   Results stay under the first tag, with untagged operations last. A filter
   or collapsed group that hides the selection leaves a shortcut to it above
   the list. Clearing the filter restores the previous folds and scroll position.

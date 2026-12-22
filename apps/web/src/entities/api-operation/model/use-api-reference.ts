@@ -5,6 +5,10 @@ import { operationAnchor, type ApiOperationInfo, type ApiSpecDocumentResponse, t
 import { apiQueryOptions } from '@/shared/api/queries'
 import { findOperation, groupByTag, openApiSelection, operationRowKey } from '@/entities/api-operation/model/api-spec'
 
+function operationFilters() {
+  return { search: '', folded: new Set<string | null>(), searchFolded: new Set<string | null>(), scrollTop: 0 }
+}
+
 /** The element id an operation's card carries: stable, so `#op-…` links keep working. */
 export const operationDomId = operationAnchor
 
@@ -53,6 +57,9 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     return list.value?.operations ?? []
   })
   const groups = computed(() => groupByTag(operations.value))
+  // The rail and sheet mount independently. Keep their filters for this document.
+  const filters = ref(operationFilters())
+  watch(documentId, () => { filters.value = operationFilters() })
 
   const linkedKey = computed(() => typeof route.query.op === 'string' ? route.query.op || null : null)
   // Keep an implicit first choice across a revision change, but reset it on
@@ -142,6 +149,7 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     spec,
     operations,
     groups,
+    filters,
     selection,
     selected,
     active,

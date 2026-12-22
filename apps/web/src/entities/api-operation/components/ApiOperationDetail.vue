@@ -94,7 +94,7 @@ const fixtures = useSuiteFixtures(
     :data-op="operation.entityKey"
   >
     <template v-if="view">
-      <h3 class="kn-op-headrow m-0">
+      <h3 class="kn-op-headrow m-0 focus-visible:-outline-offset-2" :tabindex="view.protocol === 'http' ? -1 : undefined">
         <component
           :is="view.protocol === 'async' ? 'button' : 'span'"
           class="kn-op-head"
@@ -149,7 +149,7 @@ const fixtures = useSuiteFixtures(
             <dl class="kn-op-meta">
               <div v-if="view.operationId">
                 <dt>{{ t('apiRef.operationId') }}</dt>
-                <dd><code>{{ view.operationId }}</code></dd>
+                <dd class="min-w-0 wrap-anywhere"><code>{{ view.operationId }}</code></dd>
               </div>
               <div v-if="auth">
                 <dt>{{ t('apiRef.auth') }}</dt>
@@ -366,6 +366,7 @@ span.kn-op-head .kn-op-summary {
 }
 .kn-op-intro {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   padding: 1rem 1.25rem;
 }
@@ -430,6 +431,7 @@ span.kn-op-head .kn-op-summary {
 }
 .kn-op-section-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   margin: 0 0 0.75rem;

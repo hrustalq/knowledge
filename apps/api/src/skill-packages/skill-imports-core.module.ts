@@ -9,6 +9,7 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { SkillBuiltInCatalog } from './skill-built-in-catalog.service.js';
 import { SkillImportsService } from './skill-imports.service.js';
+import { SkillPackageFilesService } from './skill-package-files.service.js';
 import { SkillPackageResolver } from './skill-package-resolver.service.js';
 import { SkillPackageReviewerService } from './skill-package-reviewer.service.js';
 import { SkillPolicyService } from './skill-policy.service.js';
@@ -17,7 +18,7 @@ import { SkillStorageService } from './skill-storage.service.js';
 
 @Module({
   imports: [PrismaModule, StorageModule, PermissionsCoreModule, AuthCoreModule, AuthTokensModule, AgentCoreModule, AiCoreModule, AssistantClientModule],
-  providers: [SkillPackageResolver, SkillBuiltInCatalog, SkillPolicyService, SkillStorageService, SkillImportsService, SkillPreviewService, SkillPackageReviewerService],
-  exports: [SkillPackageResolver, SkillBuiltInCatalog, SkillPolicyService, SkillStorageService, SkillImportsService, SkillPreviewService, SkillPackageReviewerService],
+  providers: [SkillPackageFilesService, SkillPackageResolver, SkillBuiltInCatalog, SkillPolicyService, SkillStorageService, SkillImportsService, SkillPreviewService, SkillPackageReviewerService],
+  exports: [SkillPackageFilesService, SkillPackageResolver, SkillBuiltInCatalog, SkillPolicyService, SkillStorageService, SkillImportsService, SkillPreviewService, SkillPackageReviewerService],
 })
 export class SkillImportsCoreModule {}

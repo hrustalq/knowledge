@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The package runtime can read individual references, templates and assets
+  from a loaded skill. Each read checks the current role, access and activation.
+  The runtime limits each read to 256 KiB and each turn to 1 MiB or 32 reads.
+  Script files are data only. (#1923)
+
 - Background runs can apply shared skill packages when you supply a matching
   `taskRole`. Only the run note can trigger a package. Workspace readers never
   receive personal or restricted project instructions. (#1922)

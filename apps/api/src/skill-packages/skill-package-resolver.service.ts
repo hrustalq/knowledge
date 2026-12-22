@@ -17,6 +17,7 @@ import { installationNotFound, SkillPolicyService, targetOfInstallation } from '
 import { SKILL_PREFLIGHT_POLICY_VERSION as policyVersion } from './skill-preflight.js';
 import { hasPassingReview } from './skill-review.js';
 import { matchSkillRole, skillRoleOptions } from './skill-roles.js';
+import { readSkillManifest } from './skill-storage.js';
 import { SkillStorageService } from './skill-storage.service.js';
 
 export interface SkillPackageContext {
@@ -35,6 +36,8 @@ function invocationOf(value: Prisma.JsonValue): SkillInstallationDetail['invocat
   if (typeof description !== 'string' || description.length > 1024 || typeof explicitOnly !== 'boolean') return undefined;
   return { description, explicitOnly, ...(typeof trigger === 'string' && trigger.length <= 100 && { trigger }) };
 }
+
+type Lookup = { id: string; inventory?: true };
 
 const PAGE_SIZE = 50;
 const MAX_RESULTS = 100;
@@ -63,12 +66,14 @@ export class SkillPackageResolver {
   }
 
   async find(context: SkillPackageContext, id: string, request: SkillRoleRequest = {}) {
-    const [entry] = await this.resolve(context, request, id.toLowerCase());
+    const [entry] = await this.resolve(context, request, { id: id.toLowerCase() });
     return entry ?? null;
   }
 
   async verify(context: SkillPackageContext, id: string, pin: SkillPackageSelection) {
-    const entry = await this.detail(context, id);
+    // Raw installed paths are internal. Public detail and discovery never request them.
+    const [entry] = await this.resolve(context, {}, { id: id.toLowerCase(), inventory: true });
+    if (!entry?.files) throw installationNotFound();
     const { installationId, activeVersionId, activatedAt, taskRoles } = entry;
     if (!activeVersionId || activeVersionId !== pin.activeVersionId?.toLowerCase() || activatedAt !== pin.activatedAt) {
       throw new ConflictException(t('error.skill.import.installationChanged'));
@@ -78,7 +83,7 @@ export class SkillPackageResolver {
       throw new ConflictException({ statusCode: 409, reason: match.reason, message: t('error.skill.import.roleMismatch') });
     }
 
-    return { installationId, activeVersionId, activatedAt, taskRole: match.role, target: entry.target };
+    return { installationId, activeVersionId, activatedAt, taskRole: match.role, target: entry.target, files: entry.files };
   }
 
   async load(context: SkillPackageContext, id: string, pin: SkillPackageSelection): Promise<SkillPackageBody> {
@@ -96,14 +101,15 @@ export class SkillPackageResolver {
     return { installationId, activeVersionId, activatedAt, taskRole, text: Buffer.from(bytes).toString('utf8') };
   }
 
-  private resolve(context: SkillPackageContext, request: SkillRoleRequest, id?: string, offset = 0) {
+  private resolve(context: SkillPackageContext, request: SkillRoleRequest, lookup?: Lookup, offset = 0) {
     // A second load in the same turn must observe permission changes too.
-    return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.eligible(context, request, id, offset));
+    return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.eligible(context, request, lookup, offset));
   }
 
   private async eligible(
-    context: SkillPackageContext, { taskRole }: SkillRoleRequest, id: string | undefined, offset: number,
+    context: SkillPackageContext, { taskRole }: SkillRoleRequest, lookup: Lookup | undefined, offset: number,
   ): Promise<SkillInstallationDetail[]> {
+    const id = lookup?.id;
     const { audience } = context;
     if (!audience || !context.principal) return [];
     const actor = canonicalPrincipal(context.principal);
@@ -198,6 +204,7 @@ export class SkillPackageResolver {
         const taskRoles = skillRoleOptions(row.taskRoles);
         if (!taskRoles || !onPage(taskRoles)) continue;
         results.push({
+          ...(lookup?.inventory && { files: readSkillManifest(live.manifest) }),
           ...(context.turn && { invocation: invocationOf(live.invocation) }),
           installationId: row.id, name: row.name, target, taskRoles, enabled: true,
           activeVersionId: live.id, activeDigest: live.digest, activatedAt: row.activatedAt.toISOString(),

@@ -1674,6 +1674,8 @@ export type AiUsageOperation =
   | 'memory-reflect'
   /** One background review of retained evidence for a skill draft (#1832). */
   | 'skill-review'
+  /** One isolated review request for an immutable imported package (#1914). */
+  | 'skill-package-review'
   /** Generating a saved mental model, or structured output from its merged delta document (#1160). */
   | 'memory-mental-model'
   /** The `consolidator` folding a bank's new facts into observations (#993). One row per batch, billed to no person (the zeros stub). */

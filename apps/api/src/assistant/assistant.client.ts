@@ -363,7 +363,8 @@ export class AssistantClient {
         : {}),
     });
     const choice = completion.choices[0];
-    if (ctx.operation === 'chat-title' && choice?.finish_reason !== 'stop') return '';
+    if ((ctx.operation === 'chat-title' || ctx.operation === 'skill-package-review') && choice?.finish_reason !== 'stop') return '';
+    if (ctx.operation === 'skill-package-review' && (choice.message.refusal || choice.message.tool_calls?.length)) return '';
     return choice?.message?.content ?? '';
   }
 
@@ -903,9 +904,9 @@ export class AssistantClient {
     ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
-    // Neither background call may retry or log an upstream echo of private input.
+    // These background calls must never retry or log an upstream echo of private input.
     const title = ctx.operation === 'chat-title';
-    const singleAttempt = title || ctx.operation === 'skill-review';
+    const singleAttempt = title || ctx.operation === 'skill-review' || ctx.operation === 'skill-package-review';
     const options = singleAttempt ? { maxRetries: 0 } : undefined;
     if (title) params.max_tokens = 48;
     try {

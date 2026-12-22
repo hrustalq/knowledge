@@ -59900,6 +59900,16 @@
       "StartAgentRunDto": {
         "type": "object",
         "properties": {
+          "taskRole": {
+            "type": "string",
+            "enum": [
+              "documentation",
+              "handoff-backend",
+              "handoff-frontend",
+              "handoff-ui"
+            ],
+            "description": "Required to apply shared skill packages on this run."
+          },
           "workspaceId": {
             "type": "string",
             "format": "uuid"

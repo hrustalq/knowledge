@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SkillInstallationSummary } from '@knowledge/contracts/ai/skills';
 import type { TurnSkill } from '../src/ai/ai-skills.service.js';
-import { selectTurnSkills } from '../src/assistant/turn-skills.js';
+import { selectTurnSkills } from '../src/ai/turn-skills.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 
 const context = { principal: DEV_PRINCIPAL, workspaceId: 'ws', turn: true, audience: { kind: 'private' } } as const;

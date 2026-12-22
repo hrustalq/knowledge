@@ -888,6 +888,7 @@ export class AiController {
     @CurrentPrincipal() principal: Principal,
   ): Promise<AgentRunSummary> {
     return this.runs.start(dto.workspaceId, key, principal, {
+      taskRole: dto.taskRole,
       note: dto.note,
       connectorId: dto.connectorId,
       projectId: dto.projectId,

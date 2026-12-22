@@ -69,6 +69,9 @@ import { TemplatesService } from '../templates/templates.service.js';
 import { CompareService } from '../documents/compare.service.js';
 import { TrackerRegistry } from '../connectors/tracker-registry.service.js';
 import type { Principal } from '../auth/principal.js';
+import type { SkillRoleRequest } from '@knowledge/contracts/ai/skills';
+import { SkillPackageResolver, type SkillPackageContext } from '../skill-packages/skill-package-resolver.service.js';
+import { selectTurnSkills } from '../ai/turn-skills.js';
 import { appliedSkills } from '../memory/session-evidence.js';
 import { currentAgentRun } from '../ai/agent-run-context.js';
 export type { AgentRunLog, AgentRunStepInput } from '../ai/agent-run-context.js';
@@ -167,7 +170,8 @@ export const MAX_FINDINGS = 20;
  */
 interface RunLedger {
   guidance: Promise<string> | null;
-  project?: { projectId: string; principal: Principal };
+  context?: SkillPackageContext & SkillRoleRequest;
+  packages?: { grounding: string; evidence: ReturnType<typeof appliedSkills> };
   skills?: ReturnType<typeof appliedSkills>;
   trusted: Set<string>;
   learningIds: string[];
@@ -240,17 +244,18 @@ export class AgentServices {
     readonly fixtures: ApiFixturesService,
     readonly decision: DecisionClient,
     readonly specDiff: ApiSpecDiffService,
-    @Optional() readonly memory?: MemoryRuntimeService,
+    @Optional() @Inject(MemoryRuntimeService) readonly memory: MemoryRuntimeService | undefined,
+    private readonly packages: SkillPackageResolver,
   ) {
     // The same wrapper is where a run's step log is written (#1247): a step per
     // model call (per round of a tool loop) and per tool call, each asked
     // `live` first, so a cancelled run stops before its next step.
     this.client = {
       chat: async (call, messages, opts) => {
-        const grounded = await this.withMemoryGrounding(messages);
         const log = currentAgentRun()?.log;
+        if (log && !await log.live(call.config.model)) throw new RunStoppedError();
+        const grounded = await this.withMemoryGrounding(messages);
         if (!log) return assistant.chat(call, grounded, opts);
-        if (!(await log.live(call.config.model))) throw new RunStoppedError();
         const model = { name: call.operation, callId: randomUUID(), round: 1 };
         await log.step({ ...model, kind: 'model-start' });
         if (log.signal.aborted) throw new RunStoppedError();
@@ -265,10 +270,10 @@ export class AgentServices {
         }
       },
       runWithTools: async (call, messages, tools, execute, opts) => {
-        const grounded = await this.withMemoryGrounding(messages);
         const log = currentAgentRun()?.log;
+        if (log && !await log.live(call.config.model)) throw new RunStoppedError();
+        const grounded = await this.withMemoryGrounding(messages);
         if (!log) return assistant.runWithTools(call, grounded, tools, execute, opts);
-        if (!(await log.live(call.config.model))) throw new RunStoppedError();
         let round = 0;
         let modelId: string | undefined;
         let modelStart = 0;
@@ -279,6 +284,7 @@ export class AgentServices {
         };
         const logged: ToolExecutor = async (name, args, providerId) => {
           if (!(await log.live())) throw new RunStoppedError();
+          await this.packageGrounding();
           const step = { ...await beginTool(name), kind: 'tool' as const, args: JSON.stringify(args) };
           if (log.signal.aborted) throw new RunStoppedError();
           const started = Date.now();
@@ -303,6 +309,7 @@ export class AgentServices {
               await log.step({ ...await beginTool(name), kind: 'tool', args, ok: false, errorCode: 'refused', durationMs: 0 });
             },
             onRoundStart: async (offered) => {
+              if (round) await this.packageGrounding();
               modelId = randomUUID();
               const schemaHash = createHash('sha256').update(JSON.stringify(offered)).digest('hex');
               await log.step({ kind: 'model-start', name: call.operation, round: ++round, callId: modelId, schemaHash });
@@ -354,14 +361,18 @@ export class AgentServices {
     ledger: RunLedger,
   ): Promise<string> {
     const { note } = (run.input ?? {}) as AgentRunInput;
-    const context = ledger.project && {
-      scope: await this.runScope(run, ledger.project.principal),
-      projectId: ledger.project.projectId,
-    };
-    const [skills, projectIds] = await Promise.all([
-      this.skills.forTurn(run.workspaceId, typeof note === 'string' ? note : '', agent.skillIds, context),
-      this.runProjects(run),
-    ]);
+    const message = typeof note === 'string' ? note : '';
+    const context = ledger.context;
+    const pins = context?.principal.apiKey?.projectIds;
+    const projectId = context?.projectId;
+    const legacyScope = context && projectId && (!pins?.length || pins.includes(projectId))
+      ? { scope: await this.runScope(run, context.principal), projectId } : undefined;
+    const selection = context?.taskRole ? await selectTurnSkills({
+      resolver: this.packages, context, taskRole: context.taskRole, message, picks: [], pins: agent.skillIds,
+      legacy: await this.skills.activeSkills(run.workspaceId, legacyScope),
+    }) : undefined;
+    const skills = selection?.skills ?? await this.skills.forTurn(run.workspaceId, message, agent.skillIds, legacyScope);
+    const projectIds = await this.runProjects(run);
     const [learnings, dismissed] = await Promise.all([
       this.learnings.promptFor({
         workspaceId: run.workspaceId,
@@ -372,6 +383,9 @@ export class AgentServices {
     ]);
     const skillText = this.skills.renderPrompt(skills);
     ledger.skills = appliedSkills(skills);
+    if (selection?.blocks.length) {
+      ledger.packages = { grounding: selection.blocks.join('\n\n'), evidence: selection.evidence };
+    }
     ledger.trusted.add(skillText);
     ledger.trusted.add(learnings.prompt);
     ledger.learningIds = learnings.learningIds;
@@ -484,12 +498,25 @@ export class AgentServices {
     this.memoryGroundings.delete(runId);
   }
 
+  /** Reauthorize the original selection without reloading bytes or choosing replacements. */
+  private async packageGrounding() {
+    const runId = currentAgentRun()?.agentRunId;
+    const ledger = runId && this.ledgers.get(runId);
+    if (!ledger || !ledger.context || !ledger.packages) return '';
+    const { evidence, grounding } = ledger.packages;
+    for (const entry of evidence) {
+      if ('installationId' in entry) await this.packages.verify(ledger.context, entry.installationId, entry);
+    }
+    ledger.skills = evidence;
+    return grounding;
+  }
+
   private async withMemoryGrounding(
     messages: ChatCompletionMessageParam[],
   ): Promise<ChatCompletionMessageParam[]> {
     const runId = currentAgentRun()?.agentRunId;
     const recall = runId ? this.memoryGroundings.get(runId) : undefined;
-    const memory = recall ? await recall() : '';
+    const memory = [recall && await recall(), await this.packageGrounding()].filter(Boolean).join('\n\n');
     if (!memory) return messages;
     const last = messages.at(-1);
     if (last?.role === 'user' && typeof last.content === 'string') {

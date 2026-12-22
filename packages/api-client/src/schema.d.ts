@@ -11901,6 +11901,11 @@ export interface components {
             event: "page.merged" | "page.indexed" | "merge-request.opened" | "connector.synced" | "webhook" | "comment.mention" | "work-item.updated";
         };
         StartAgentRunDto: {
+            /**
+             * @description Required to apply shared skill packages on this run.
+             * @enum {string}
+             */
+            taskRole?: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
             /** Format: uuid */
             workspaceId: string;
             /** @description Extra instruction seeded into this run only. */

@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Background runs can apply shared skill packages when you supply a matching
+  `taskRole`. Only the run note can trigger a package. Workspace readers never
+  receive personal or restricted project instructions. (#1922)
+
 - Admins can pin the same workspace or built-in installation on multiple
   agents. Assistant messages accept a per-turn `taskRole` and use the current
   eligible version of each selected package. Personal packages keep the

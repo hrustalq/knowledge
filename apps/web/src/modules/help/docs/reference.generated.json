@@ -6841,6 +6841,16 @@
       "platformAdmin": false
     },
     {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/select",
+      "tag": "skills",
+      "summary": "Read the exact active SKILL.md for one explicitly selected task role.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "GET",
       "path": "/v1/skills/versions/{versionId}/files/{index}",
       "tag": "skills",

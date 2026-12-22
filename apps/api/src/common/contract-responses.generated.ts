@@ -412,6 +412,7 @@ import type {
   SkillInstallationRemoval,
   SkillInstallationSummary,
   SkillLibraryResponse,
+  SkillPackageBody,
   SkillPackageReviewResponse,
   SkillProposalSummary,
   SkillStackResponse,
@@ -877,6 +878,7 @@ export interface ContractResponses {
   SkillInstallationRemoval: SkillInstallationRemoval;
   SkillInstallationSummary: SkillInstallationSummary;
   SkillLibraryResponse: SkillLibraryResponse;
+  SkillPackageBody: SkillPackageBody;
   SkillPackageReviewResponse: SkillPackageReviewResponse;
   SkillProposalSummary: SkillProposalSummary;
   SkillStackResponse: SkillStackResponse;

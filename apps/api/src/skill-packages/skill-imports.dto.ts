@@ -3,6 +3,9 @@ import { IsArray, IsDateString, IsIn, IsObject, IsOptional, IsString, Matches, M
 import { UUID_RE } from '@knowledge/contracts';
 import {
   SKILL_MANUAL_IMPORT_FORMS,
+  SKILL_TASK_ROLES,
+  type SkillPackageSelection,
+  type SkillTaskRole,
   type ChangeSkillRolesRequest,
   type ConfirmSkillInstallationRequest,
   type SkillInstallationGuard,
@@ -209,9 +212,43 @@ export class SkillDiffQueryDto extends FinalizeSkillImportDto {
   offset?: string;
 }
 
-export class SkillLibraryQueryDto extends FinalizeSkillImportDto {
+export class SkillPackageContextDto extends FinalizeSkillImportDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @Matches(UUID_RE)
+  projectId?: string;
+}
+
+export class SelectSkillPackageDto extends SkillPackageContextDto implements SkillPackageSelection {
+  @ApiProperty({ format: 'uuid' })
+  @Matches(UUID_RE)
+  activeVersionId!: string;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Exact library stamp, null for built-ins.' })
+  @ValidateIf((_object, value) => value !== null)
+  @IsDateString()
+  activatedAt!: string | null;
+
+  @ApiProperty({ enum: SKILL_TASK_ROLES })
+  @IsIn(SKILL_TASK_ROLES)
+  taskRole!: SkillTaskRole;
+}
+
+export class SkillLibraryQueryDto extends SkillPackageContextDto {
+  @ApiPropertyOptional({ enum: SKILL_TASK_ROLES })
+  @IsOptional()
+  @IsIn(SKILL_TASK_ROLES)
+  taskRole?: SkillTaskRole;
+
   @ApiPropertyOptional({ enum: ['active', 'management'], description: 'Defaults to active, eligible installations.' })
   @IsOptional()
   @IsIn(['active', 'management'])
   view?: 'active' | 'management';
+}
+
+export class SkillLibraryListQueryDto extends SkillLibraryQueryDto {
+  @ApiPropertyOptional({ description: 'Active view only. Pass nextOffset for the next 100 eligible results. Built-ins appear first.' })
+  @IsOptional()
+  @Matches(/^\d{1,9}$/)
+  offset?: string;
 }

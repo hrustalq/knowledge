@@ -54700,6 +54700,29 @@
             }
           },
           {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskRole",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "documentation",
+                "handoff-backend",
+                "handoff-frontend",
+                "handoff-ui"
+              ]
+            }
+          },
+          {
             "name": "view",
             "required": false,
             "in": "query",
@@ -54710,6 +54733,15 @@
                 "active",
                 "management"
               ]
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Active view only. Pass nextOffset for the next 100 eligible results. Built-ins appear first.",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -54786,6 +54818,29 @@
             }
           },
           {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskRole",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "documentation",
+                "handoff-backend",
+                "handoff-frontend",
+                "handoff-ui"
+              ]
+            }
+          },
+          {
             "name": "view",
             "required": false,
             "in": "query",
@@ -54845,6 +54900,80 @@
           }
         },
         "summary": "Get an eligible skill summary or inspect versions, file inventories and activation history.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/select": {
+      "post": {
+        "operationId": "SkillLibraryController_select",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectSkillPackageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageBody"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the exact active SKILL.md for one explicitly selected task role.",
         "tags": [
           "skills"
         ]
@@ -65981,6 +66110,44 @@
           "taskRoles",
           "idempotencyKey",
           "digest"
+        ]
+      },
+      "SelectSkillPackageDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "taskRole": {
+            "type": "string",
+            "enum": [
+              "documentation",
+              "handoff-backend",
+              "handoff-frontend",
+              "handoff-ui"
+            ]
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "taskRole"
         ]
       },
       "ConfirmSkillInstallationDto": {
@@ -96873,6 +97040,15 @@
             "type": "string",
             "nullable": true
           },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileDescriptor"
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/SkillProvenance"
+          },
           "versions": {
             "type": "array",
             "items": {
@@ -97038,6 +97214,9 @@
             "items": {
               "$ref": "#/components/schemas/SkillInstallationSummary"
             }
+          },
+          "nextOffset": {
+            "type": "number"
           }
         },
         "required": [
@@ -97084,6 +97263,34 @@
           "method",
           "headers",
           "expiresAt"
+        ]
+      },
+      "SkillPackageBody": {
+        "type": "object",
+        "properties": {
+          "activeVersionId": {
+            "type": "string"
+          },
+          "activatedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "taskRole": {
+            "$ref": "#/components/schemas/SkillTaskRole"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "activatedAt",
+          "activeVersionId",
+          "installationId",
+          "taskRole",
+          "text"
         ]
       },
       "SkillPackageReviewResponse": {

@@ -30658,6 +30658,15 @@
         "type": "string",
         "nullable": true
       },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillFileDescriptor"
+        }
+      },
+      "provenance": {
+        "$ref": "#/components/schemas/SkillProvenance"
+      },
       "versions": {
         "type": "array",
         "items": {
@@ -30823,6 +30832,9 @@
         "items": {
           "$ref": "#/components/schemas/SkillInstallationSummary"
         }
+      },
+      "nextOffset": {
+        "type": "number"
       }
     },
     "required": [
@@ -30869,6 +30881,34 @@
       "method",
       "headers",
       "expiresAt"
+    ]
+  },
+  "SkillPackageBody": {
+    "type": "object",
+    "properties": {
+      "activeVersionId": {
+        "type": "string"
+      },
+      "activatedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "taskRole": {
+        "$ref": "#/components/schemas/SkillTaskRole"
+      },
+      "installationId": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "activatedAt",
+      "activeVersionId",
+      "installationId",
+      "taskRole",
+      "text"
     ]
   },
   "SkillPackageReviewResponse": {

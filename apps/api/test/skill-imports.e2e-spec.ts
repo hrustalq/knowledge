@@ -11,6 +11,7 @@ import { answer, offlineProvider } from './skill-review.fixtures.js';
 import * as transport from '../src/common/safe-fetch.js';
 import { AuditService } from '../src/auth/audit.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { SkillPackageResolver } from '../src/skill-packages/skill-package-resolver.service.js';
 import { SkillBuiltInCatalog } from '../src/skill-packages/skill-built-in-catalog.service.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { SkillPreviewProcessor } from '../src/skill-packages/skill-preview.processor.js';
@@ -338,7 +339,7 @@ describe('manual skill imports (e2e, #1908)', () => {
     if (res.status !== code) throw new Error(`${res.status} (wanted ${code}): ${JSON.stringify(res.body)}`);
   };
 
-  async function person(role: 'admin' | 'editor' | 'viewer', label: string): Promise<Person> {
+  async function person(role: 'admin' | 'editor' | 'viewer' | 'guest', label: string): Promise<Person> {
     const user = await prisma.user.create({
       data: {
         email: `skill-imports-${label}-${nonce}@example.test`,
@@ -1449,6 +1450,10 @@ describe('manual skill imports (e2e, #1908)', () => {
       http().get(library + '/' + id).set(as(actor)).query({ workspaceId, view });
     const preview = (actor: Person, version: string, index = 0) =>
       http().get(`/v1/skills/versions/${version}/files/${index}`).set(as(actor)).query({ workspaceId });
+    const selectPackage = (actor: Person, live: SkillInstallationSummary, extra = {}) =>
+      http().post(library + '/' + live.installationId + '/select').set(as(actor)).send({
+        workspaceId, activeVersionId: live.activeVersionId, activatedAt: live.activatedAt, taskRole: 'documentation', ...extra,
+      });
     const confirm = (actor: Person, candidate: StagedSkillImportResponse, overrides: object = {}) =>
       http().post(library + '/' + candidate.installationId + '/confirm').set(as(actor)).send({
         workspaceId, target: { kind: 'workspace' }, versionId: candidate.versionId, digest: candidate.digest,
@@ -1486,7 +1491,24 @@ describe('manual skill imports (e2e, #1908)', () => {
         const taskRoles = ['documentation', 'handoff-backend'];
         const result = await confirm(manager, staged, { target, taskRoles: ['handoff-backend', ...taskRoles] }).expect(ok(201));
         expect(result.body).toMatchObject({ taskRoles, activeVersionId: versionId, activeDigest: digest, enabled: true });
+        const reads = storage.counts.gets;
         expect((await detail(manager, installationId).expect(200)).body).toEqual(result.body);
+        const bound = { projectId: restrictedProjectId };
+        expect((await list(manager).query(bound).expect(200)).text).toContain(installationId);
+        expect((await list(manager).query({ projectId }).expect(200)).text).not.toContain(installationId);
+        await selectPackage(manager, result.body, { projectId }).expect(404);
+        await selectPackage(other, result.body, bound).expect(404);
+        await selectPackage(manager, result.body, { taskRole: 'handoff-ui' }).expect(409);
+        await selectPackage(manager, result.body, { taskRole: undefined }).expect(400);
+        await selectPackage(manager, result.body, { activatedAt: undefined }).expect(400);
+        const pinned = await person('admin', 'resolver-pinned');
+        await prisma.apiKey.updateMany({ where: { userId: pinned.id }, data: { projectIds: [projectId] } });
+        expect((await list(pinned).query(bound).expect(200)).body.installations).toEqual([]);
+        await selectPackage(pinned, result.body).expect(404);
+        expect(storage.counts.gets).toBe(reads);
+        const loaded = await selectPackage(manager, result.body, bound).expect(ok(201));
+        expect(loaded.body.text).toBe(skillMdText);
+        expect(storage.counts.gets).toBe(reads + 1);
         const managed = await detail(manager, installationId, 'management').expect(200);
         expect(managed.body.history).toMatchObject([{ actorId: manager.id, versionId, taskRoles }]);
         expect(managed.body.taskRoles).toEqual(taskRoles);
@@ -1526,6 +1548,16 @@ describe('manual skill imports (e2e, #1908)', () => {
       const confirmed = await confirm(other, candidate, { target }).expect(ok(201));
       expect(confirmed.body).toMatchObject({ taskRoles: ['documentation'], target: { ...target, workspaceId, ownerId: other.id } });
       expect((await list(other).expect(200)).body.installations).toContainEqual(confirmed.body);
+      const reads = storage.counts.gets;
+      const principal = await app.get(TokenAuthService).resolve(other.key);
+      const resolver = app.get(SkillPackageResolver);
+      const shared = { principal, workspaceId, audience: { kind: 'workspace' } } as const;
+      expect((await resolver.discover(shared)).installations.map(s => s.installationId)).not.toContain(installationId);
+      await expect(resolver.load(shared, installationId, { ...confirmed.body, taskRole: 'documentation' }))
+        .rejects.toMatchObject({ status: 404 });
+      await selectPackage(admin, confirmed.body).expect(404);
+      expect(storage.counts.gets).toBe(reads);
+      expect((await selectPackage(other, confirmed.body).expect(201)).body.text).toContain('Private instructions.');
       await detail(admin, installationId).expect(404);
       expect((await list(admin).expect(200)).text).not.toContain(installationId);
     });
@@ -1563,8 +1595,11 @@ describe('manual skill imports (e2e, #1908)', () => {
       await prisma.skillReviewAttempt.update({
         where: { id: (await attempt(second.row.activeVersionId!)).id }, data: { policyVersion: 'obsolete' },
       });
+      const reads = storage.counts.gets;
       await detail(other, id).expect(404);
+      await selectPackage(other, updates.find(r => r.status === 201)!.body).expect(404);
       expect((await list(other).expect(200)).text).not.toContain(id);
+      expect(storage.counts.gets).toBe(reads);
     });
 
     it('refuses mismatched, incomplete and stale selections including admin requests, rolling back a failed audit', async () => {
@@ -1645,11 +1680,51 @@ describe('manual skill imports (e2e, #1908)', () => {
       return app.get(SkillBuiltInCatalog).forWorkspace(principal, { workspaceId: id });
     }
 
+    it('checks page-only guests as well as members on every document audience load', async () => {
+      const guest = await person('guest', 'page-only');
+      const target = { kind: 'project', projectId };
+      const project = await stage('project-audience', admin, 'Project notes.', target);
+      await worker().process((await attempt(project.versionId)).id);
+      const projectLive = (await confirm(admin, project, { target }).expect(201)).body;
+      const workspace = await reviewed('workspace-audience', 'Member notes.');
+      const workspaceLive = (await confirm(admin, workspace).expect(201)).body;
+      const documentId = randomUUID();
+      const principal = await app.get(TokenAuthService).resolve(admin.key);
+      const resolver = app.get(SkillPackageResolver);
+      const reply = { principal, workspaceId, projectId, audience: { kind: 'document', documentId } } as const;
+      const ids = async () => (await resolver.discover(reply)).installations.map(s => s.installationId);
+      const load = (entry: SkillInstallationSummary) => resolver.load(reply, entry.installationId, {
+        activeVersionId: entry.activeVersionId!, activatedAt: entry.activatedAt, taskRole: 'documentation',
+      });
+      const grant = { workspaceId, subjectType: 'user', subjectId: guest.id, level: 'view' };
+      await prisma.document.create({ data: { id: documentId, workspaceId, projectId, title: 'Reply', path: '/' + documentId + '/' } });
+      try {
+        const reads = storage.counts.gets;
+        expect(await ids()).toEqual(expect.arrayContaining([project.installationId, workspace.installationId]));
+        await prisma.accessGrant.create({ data: { ...grant, resourceType: 'document', resourceId: documentId } });
+        expect((await resolver.discover(reply)).installations.map(s => s.target.kind)).toEqual(['built-in']);
+        await expect(load(projectLive)).rejects.toMatchObject({ status: 404 });
+        await expect(load(workspaceLive)).rejects.toMatchObject({ status: 404 });
+        await prisma.accessGrant.create({ data: { ...grant, resourceType: 'project', resourceId: projectId } });
+        expect(await ids()).toContain(project.installationId);
+        await expect(load(workspaceLive)).rejects.toMatchObject({ status: 404 });
+        expect(storage.counts.gets).toBe(reads);
+        expect((await load(projectLive)).text).toContain('Project notes.');
+        await preview(guest, project.versionId).expect(403);
+      } finally {
+        await prisma.accessGrant.deleteMany({ where: { workspaceId, subjectId: guest.id } });
+        await prisma.document.delete({ where: { id: documentId } });
+      }
+    });
+
     it('shares release assets across workspaces and rechecks guest membership without tenant copies', async () => {
       const writer = await person('viewer', 'catalog-reader');
       const second = await prisma.workspace.create({ data: { name: 'Guest catalog ' + nonce } });
       try {
         await prisma.workspaceMember.create({ data: { workspaceId: second.id, userId: writer.id, role: 'guest' } });
+        const query = { workspaceId: second.id };
+        const libraryForGuest = () => http().get(library).set(as(writer)).query(query);
+        await libraryForGuest().expect(403);
         expect(await (await catalogFor(writer, second.id)).list()).toEqual([]); // pinned key
         await prisma.apiKey.updateMany({ where: { userId: writer.id }, data: { workspaceId: null } });
         const member = await catalogFor(writer);
@@ -1658,10 +1733,22 @@ describe('manual skill imports (e2e, #1908)', () => {
         const [entry] = await member.list();
         expect(await guest.list()).toEqual([entry]);
         const { installationId, activeVersionId: versionId } = entry;
+        expect((await libraryForGuest().expect(ok(200))).body.installations).toMatchObject([{ installationId }]);
+        expect((await http().get(library + '/' + installationId).set(as(writer)).query(query).expect(200)).body).toEqual(entry);
+        const file = (version: string) => http().get('/v1/skills/versions/' + version + '/files/0').set(as(writer)).query(query);
+        expect((await file(versionId).expect(ok(200))).body).toMatchObject({ file: entry.files[0], truncated: false });
+        await file(randomUUID()).expect(403);
+        await selectPackage(writer, entry, { ...query, taskRole: 'handoff-backend' }).expect(409);
+        await selectPackage(writer, entry, { ...query, activeVersionId: randomUUID() }).expect(409);
+        const loaded = await selectPackage(writer, entry, query).expect(ok(201));
+        expect(loaded.body.text).toBe(Buffer.from(await member.readFile(installationId, versionId, 'SKILL.md')).toString());
         for (const { path } of entry.files) {
           expect(await guest.readFile(installationId, versionId, path)).toEqual(await member.readFile(installationId, versionId, path));
         }
         await prisma.workspaceMember.deleteMany({ where: { workspaceId: second.id } });
+        await libraryForGuest().expect(403);
+        await file(versionId).expect(403);
+        await selectPackage(writer, entry, query).expect(403);
         expect(await guest.list()).toEqual([]);
         await expect(guest.readFile(installationId, versionId, 'SKILL.md')).rejects.toThrow(SkillStorageMissingError);
         expect(storage.counts).toEqual(counts);
@@ -1687,6 +1774,8 @@ describe('manual skill imports (e2e, #1908)', () => {
         disable: {}, roles: { confirmed: true, taskRoles }, remove: {},
       };
       for (const actor of [other, admin, platform]) {
+        await detail(actor, installationId, 'management').expect(404);
+        expect((await list(actor, 'management').expect(200)).text).not.toContain(installationId);
         for (const [route, body] of Object.entries(actions)) {
           await action(live, route, body, actor).expect(ok(404));
         }
@@ -1739,6 +1828,24 @@ describe('manual skill imports (e2e, #1908)', () => {
           versions: [{ reviewPassed: false, provenance: { source: 'manual' } }],
         });
         await detail(admin, candidate.installationId, 'management').expect(404);
+        await worker().process((await attempt(candidate.versionId)).id);
+        const installed = (await confirm(actor, candidate, { target, taskRoles }).expect(ok(201))).body;
+        const reads = storage.counts.gets;
+        const all = (await list(actor).expect(200)).body.installations as SkillInstallationSummary[];
+        const named = all.filter(item => item.name === name).map(item => item.installationId);
+        expect(named).toContain(installationId);
+        expect(named).toContain(installed.installationId);
+        expect(named).not.toContain(legacy.id);
+        const filtered = await list(actor).query({ taskRole: 'handoff-ui' }).expect(200);
+        expect(filtered.text).toContain(installed.installationId);
+        expect(filtered.text).not.toContain(installationId);
+        await list(actor).query({ taskRole: 'all' }).expect(400);
+        await list(actor).query({ offset: '-1' }).expect(400);
+        const next = await list(actor).query({ offset: '1' }).expect(200);
+        expect(next.body.installations).toEqual(all.slice(1));
+        await selectPackage(actor, installed).expect(409);
+        await selectPackage(actor, live, { taskRole: 'handoff-ui' }).expect(409);
+        expect(storage.counts.gets).toBe(reads);
         for (const id of [legacy.id, candidate.installationId]) {
           await expect(catalog.readFile(id, versionId, 'SKILL.md')).rejects.toThrow(SkillStorageMissingError);
         }
@@ -1774,6 +1881,14 @@ describe('manual skill imports (e2e, #1908)', () => {
       const restored = (await action(second, 'rollback', selection(a)).expect(ok(201))).body;
       expect(restored).toMatchObject({ activeVersionId: a.versionId, taskRoles: assignment });
       expect(restored.activatedAt > second.activatedAt).toBe(true);
+      const reads = storage.counts.gets;
+      const role = { taskRole: 'handoff-ui' };
+      await selectPackage(other, first).expect(409);
+      await selectPackage(other, roles, role).expect(409);
+      await selectPackage(other, second, role).expect(409);
+      await selectPackage(other, restored).expect(409);
+      expect(storage.counts.gets).toBe(reads);
+      expect((await selectPackage(other, restored, role).expect(201)).body.text).toBe(textPackage(name, 'First.'));
       await confirm(admin, c, guard(roles)).expect(409);
       await confirm(admin, b, guard(restored)).expect(409);
       await action(roles, 'disable').expect(409);
@@ -1873,6 +1988,9 @@ describe('manual skill imports (e2e, #1908)', () => {
       await retry(pending.versionId).expect(409);
       const disabled = (await detail(admin, id, 'management').expect(200)).body;
       expect(disabled.enabled).toBe(false);
+      const reads = storage.counts.gets;
+      await selectPackage(other, live).expect(404);
+      expect(storage.counts.gets).toBe(reads);
       await action(disabled, 'enable', selection(pending)).expect(409);
       await action(live, 'remove').expect(409);
       const audit = vi.spyOn(app.get(AuditService), 'recordRequired').mockRejectedValueOnce(new Error('offline'));
@@ -1895,6 +2013,7 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(fresh.versionId).not.toBe(a.versionId);
       await confirm(admin, fresh).expect(201);
       await action(disabled, 'enable', selection(a)).expect(404);
+      await selectPackage(other, live).expect(404);
       await preview(admin, a.versionId).expect(404);
       await detail(admin, id, 'management').expect(404);
     });

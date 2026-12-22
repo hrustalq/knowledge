@@ -6,7 +6,7 @@ import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
 import {
   ChangeSkillRolesDto, ConfirmSkillInstallationDto, FinalizeSkillImportDto, SkillDiffQueryDto,
-  SkillInstallationGuardDto, SkillLibraryQueryDto, SkillVersionSelectionDto,
+  SelectSkillPackageDto, SkillInstallationGuardDto, SkillLibraryListQueryDto, SkillLibraryQueryDto, SkillVersionSelectionDto,
 } from './skill-imports.dto.js';
 import { SkillLibraryService } from './skill-library.service.js';
 
@@ -19,7 +19,7 @@ export class SkillLibraryController {
   @Access('viewer', 'query', { guests: true })
   @Returns('SkillLibraryResponse')
   @ApiOperation({ summary: 'List eligible active skills or installations the caller can inspect.' })
-  list(@Query() dto: SkillLibraryQueryDto, @CurrentPrincipal() principal: Principal) {
+  list(@Query() dto: SkillLibraryListQueryDto, @CurrentPrincipal() principal: Principal) {
     return this.library.list(principal, dto);
   }
 
@@ -35,8 +35,20 @@ export class SkillLibraryController {
     return this.library.detail(principal, id, dto);
   }
 
+  @Post('installations/:installationId/select')
+  @Access('viewer', 'body', { guests: true })
+  @Returns('SkillPackageBody')
+  @ApiOperation({ summary: 'Read the exact active SKILL.md for one explicitly selected task role.' })
+  select(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Body() dto: SelectSkillPackageDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.select(principal, id, dto);
+  }
+
   @Get('versions/:versionId/files/:index')
-  @Access('viewer', 'query')
+  @Access('viewer', 'query', { guests: true })
   @Returns('SkillFilePreview')
   @ApiOperation({ summary: 'Inspect a verified file by zero-based inventory index as bounded text or passive metadata.' })
   preview(

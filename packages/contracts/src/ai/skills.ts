@@ -574,9 +574,27 @@ export interface SkillInstallationSummary {
 
 export interface SkillLibraryResponse {
   installations: SkillInstallationSummary[];
+  /** Active view only. Omitted when all eligible results have been returned. */
+  nextOffset?: number;
+}
+
+export interface SkillPackageSelection {
+  activeVersionId: string;
+  /** Exact stamp from discovery. Only release packages use null. */
+  activatedAt: string | null;
+  taskRole: SkillTaskRole;
+}
+
+export interface SkillPackageBody extends SkillPackageSelection {
+  installationId: string;
+  /** Exact SKILL.md as untrusted UTF-8 text. */
+  text: string;
 }
 
 export interface SkillInstallationDetail extends SkillInstallationSummary {
+  /** Read-only release inventory. Stored candidate files stay in the management view. */
+  files?: SkillFileDescriptor[];
+  provenance?: SkillProvenance;
   /** Only the management view includes candidate metadata and the activation history. */
   versions?: {
     versionId: string;

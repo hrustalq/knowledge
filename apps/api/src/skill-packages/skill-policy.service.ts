@@ -165,6 +165,16 @@ export class SkillPolicyService {
     }
   }
 
+  async memberScope(principal: Principal, workspaceId: string): Promise<AccessScope | null> {
+    try {
+      await this.access.requireRole(principal, workspaceId, 'viewer', false, { allowGuest: true });
+      return await this.permissions.scopeFor(principal, workspaceId);
+    } catch (error) {
+      if (error instanceof ForbiddenException || error instanceof NotFoundException) return null;
+      throw error;
+    }
+  }
+
   /**
    * The storage facts behind a decision: the workspace gate first (viewer with
    * guest support, so key pins, the tombstone, sign-in policy and membership
@@ -179,14 +189,7 @@ export class SkillPolicyService {
     target: SkillTarget,
     context: SkillPolicyContext,
   ): Promise<Pick<SkillPolicyFacts, 'scope' | 'project'>> {
-    let scope: AccessScope | null;
-    try {
-      await this.access.requireRole(principal, context.workspaceId, 'viewer', false, { allowGuest: true });
-      scope = await this.permissions.scopeFor(principal, context.workspaceId);
-    } catch (error) {
-      if (!(error instanceof ForbiddenException) && !(error instanceof NotFoundException)) throw error;
-      scope = null;
-    }
+    const scope = await this.memberScope(principal, context.workspaceId);
     let project: SkillPolicyFacts['project'] = null;
     if (target.kind === 'project') {
       project = await this.prisma.project.findUnique({

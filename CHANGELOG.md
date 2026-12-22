@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Members can browse active and bundled skills by project or task role,
+  preview bundled files and select an exact version by installation ID.
+  Refresh the library after a role change, upgrade or rollback. (#1919)
+
 - The API and worker now include a read-only `release-notes` skill for
   documentation, with a checklist and Markdown template shared across
   workspaces. Workspace imports with the same name still require review

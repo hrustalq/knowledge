@@ -10,20 +10,23 @@ import {
 } from '@knowledge/contracts/ai/skills';
 import { escapeHtml } from '@knowledge/editor-schema/nodes';
 import { newAccessContext, runInAccessContext } from '../auth/access-context.js';
+import { AccessService } from '../auth/access.service.js';
 import { TokenAuthService } from '../auth/token-auth.service.js';
 import { AuditService } from '../auth/audit.service.js';
 import type { Principal } from '../auth/principal.js';
 import { withSubjectLock } from '../common/subject-lock.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { SkillDiffQueryDto, SkillLibraryQueryDto } from './skill-imports.dto.js';
+import { SkillBuiltInCatalog } from './skill-built-in-catalog.service.js';
+import { SkillPackageResolver, type SkillPackageContext } from './skill-package-resolver.service.js';
+import type { SelectSkillPackageDto, SkillDiffQueryDto, SkillLibraryListQueryDto, SkillLibraryQueryDto } from './skill-imports.dto.js';
 import { canonicalPrincipal, invalidRequest, invalidTaskRoles, manageRequired, serverTarget, skillDisplayLabel } from './skill-imports.service.js';
 import { installationNotFound, SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
 import {
   detectRasterMagic, hasBinaryTextControls, SKILL_PREFLIGHT_POLICY_VERSION as policyVersion,
 } from './skill-preflight.js';
 import { hasPassingReview, MAX_REQUESTS, MAX_REVIEW_RUNS, originalReviewActor, outstandingReview, planSkillReview } from './skill-review.js';
-import { normalizeSkillTaskRoles } from './skill-roles.js';
+import { matchSkillRole, normalizeSkillTaskRoles } from './skill-roles.js';
 import { SKILL_STAGING_CLEANUP_PENDING } from './skill-staging.sweeper.js';
 import { readSkillManifest } from './skill-storage.js';
 import { SkillStorageService } from './skill-storage.service.js';
@@ -78,6 +81,11 @@ function snapshot({ id, activeVersionId, activatedAt, enabled }: SkillInstallati
   return { id, activeVersionId, activatedAt, enabled };
 }
 
+// Library responses go only to the authenticated reader. Run callers must supply their own audience.
+function privateContext(principal: Principal, { workspaceId, projectId }: SkillLibraryQueryDto): SkillPackageContext {
+  return { principal, workspaceId, projectId, audience: { kind: 'private' } };
+}
+
 @Injectable()
 export class SkillLibraryService {
   constructor(
@@ -86,6 +94,9 @@ export class SkillLibraryService {
     private readonly tokens: TokenAuthService,
     private readonly audit: AuditService,
     private readonly storage: SkillStorageService,
+    private readonly resolver: SkillPackageResolver,
+    private readonly catalog: SkillBuiltInCatalog,
+    private readonly access: AccessService,
   ) {}
 
   private guarded<T>(
@@ -265,16 +276,18 @@ export class SkillLibraryService {
     return summary({ ...row, ...transition }, target, digest);
   }
 
-  async list(principal: Principal, query: SkillLibraryQueryDto): Promise<SkillLibraryResponse> {
+  async list(principal: Principal, query: SkillLibraryListQueryDto): Promise<SkillLibraryResponse> {
+    if (query.view !== 'management') {
+      return this.resolver.discover(privateContext(principal, query), query, Number(query.offset ?? 0));
+    }
     const caller = canonicalPrincipal(principal);
     const workspaceId = query.workspaceId.toLowerCase();
-    const management = query.view === 'management';
     const rows = await this.prisma.skillInstallation.findMany({
       where: {
         workspaceId, OR: [{ ownerId: null }, { ownerId: caller.userId }],
-        ...(!management && { enabled: true, activeVersionId: { not: null } }),
+        ...(query.projectId && { AND: [{ OR: [{ projectId: null }, { projectId: query.projectId.toLowerCase() }] }] }),
       },
-      include: { activeVersion: { select: { id: true, digest: true, manifest: true, reviewAttempts } } },
+      include: { activeVersion: { select: { digest: true } } },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
     const installations: SkillInstallationSummary[] = [];
@@ -284,35 +297,34 @@ export class SkillLibraryService {
       if (!target) continue;
       const key = row.projectId ?? row.targetKind;
       if (!decisions.has(key)) {
-        const action = management ? 'inspect-candidate' : 'discover';
-        decisions.set(key, (await this.policy.decide(caller, action, target, { workspaceId })).allowed);
+        decisions.set(key, (await this.policy.decide(caller, 'inspect-candidate', target, { workspaceId })).allowed);
       }
       if (!decisions.get(key)) continue;
-      const live = row.activeVersion;
-      if (!management && (!live || !hasPassingReview(live, currentAttempt(live)))) continue;
-      installations.push(summary(row, target, live?.digest ?? null));
+      if (query.taskRole && !matchSkillRole({ assigned: row.taskRoles, taskRole: query.taskRole }).eligible) continue;
+      installations.push(summary(row, target, row.activeVersion?.digest ?? null));
     }
     return { installations };
   }
 
+  select(principal: Principal, id: string, input: SelectSkillPackageDto) {
+    return this.resolver.load(privateContext(principal, input), id, input);
+  }
+
   async detail(principal: Principal, id: string, query: SkillLibraryQueryDto): Promise<SkillInstallationDetail> {
-    const management = query.view === 'management';
+    if (query.view !== 'management') return this.resolver.detail(privateContext(principal, query), id, query);
     const row = await this.policy.requireInstallation(canonicalPrincipal(principal),
-      management ? 'inspect-candidate' : 'discover', id, { workspaceId: query.workspaceId.toLowerCase() });
+      'inspect-candidate', id, { workspaceId: query.workspaceId.toLowerCase() });
     const target = targetOfInstallation(row);
     if (!target || target.kind === 'built-in') throw installationNotFound();
-    if (!management && (!row.enabled || !row.activeVersionId)) throw installationNotFound();
+    if (query.projectId && row.projectId && query.projectId.toLowerCase() !== row.projectId) throw installationNotFound();
+    if (query.taskRole && !matchSkillRole({ assigned: row.taskRoles, taskRole: query.taskRole }).eligible) throw installationNotFound();
     const versions = await this.prisma.skillPackageVersion.findMany({
-      where: { installationId: row.id, ...(!management && { id: row.activeVersionId! }) },
+      where: { installationId: row.id },
       select: { id: true, digest: true, createdAt: true, manifest: true, provenance: true, reviewAttempts },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     const live = versions.find(v => v.id === row.activeVersionId);
     const result = summary(row, target, live?.digest ?? null);
-    if (!management) {
-      if (!live || !hasPassingReview(live, currentAttempt(live))) throw installationNotFound();
-      return result;
-    }
     const events = await this.prisma.skillActivationEvent.findMany({
       where: { installationId: row.id }, orderBy: { createdAt: 'desc' },
     });
@@ -372,16 +384,27 @@ export class SkillLibraryService {
   }
 
   async preview(principal: Principal, workspaceId: string, versionId: string, index: number): Promise<SkillFilePreview> {
-    const version = await this.policy.requireVersion(canonicalPrincipal(principal), 'inspect-candidate', versionId, {
-      workspaceId: workspaceId.toLowerCase(),
-    });
+    const actor = canonicalPrincipal(principal);
+    const context = { workspaceId: workspaceId.toLowerCase(), shared: false };
+    const catalog = this.catalog.forWorkspace(actor, context);
+    const bundled = (await catalog.list()).find(entry => entry.activeVersionId === versionId.toLowerCase());
+    if (bundled) {
+      const file = bundled.files[index];
+      if (!file) throw new NotFoundException(t('error.skill.import.fileUnavailable'));
+      return this.filePreview(bundled.installationId, bundled.activeVersionId, file, catalog);
+    }
+    // Only bundled previews admit guests. Keep both stored inspection gates.
+    await this.access.requireRole(actor, context.workspaceId, 'viewer');
+    const version = await this.policy.requireVersion(actor, 'inspect-candidate', versionId, context);
     const descriptor = readSkillManifest(version.manifest)[index];
     if (!descriptor) throw new NotFoundException(t('error.skill.import.fileUnavailable'));
     return this.filePreview(version.installationId, version.id, descriptor);
   }
 
-  private async filePreview(installationId: string, versionId: string, descriptor: SkillFileDescriptor): Promise<SkillFilePreview> {
-    const bytes = await this.readFile(installationId, versionId, descriptor.path);
+  private async filePreview(
+    installationId: string, versionId: string, descriptor: SkillFileDescriptor, reader: Pick<SkillStorageService, 'readFile'> = this.storage,
+  ): Promise<SkillFilePreview> {
+    const bytes = await this.readFile(installationId, versionId, descriptor.path, reader);
     const file = displayFile(descriptor);
     const binary = { file, text: null, truncated: false };
     if (detectRasterMagic(bytes)) return binary;
@@ -412,8 +435,8 @@ export class SkillLibraryService {
     return { complete: true, passiveImages: plan.passiveImages, planned: plan.planned, reviewed: plan.planned };
   }
 
-  private readFile(installationId: string, versionId: string, path: string) {
-    return this.storage.readFile(installationId, versionId, path).catch(() => {
+  private readFile(installationId: string, versionId: string, path: string, reader: Pick<SkillStorageService, 'readFile'> = this.storage) {
+    return reader.readFile(installationId, versionId, path).catch(() => {
       throw new ConflictException(t('error.skill.import.fileUnavailable'));
     });
   }

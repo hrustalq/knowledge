@@ -10150,6 +10150,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/skills/installations/{installationId}/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the exact active SKILL.md for one explicitly selected task role. */
+        post: operations["SkillLibraryController_select"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/skills/versions/{versionId}/files/{index}": {
         parameters: {
             query?: never;
@@ -14304,6 +14321,21 @@ export interface components {
              * @description Required to deliberately stage changed content for an existing installation.
              */
             updateInstallationId?: string;
+        };
+        SelectSkillPackageDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            projectId?: string;
+            /** Format: uuid */
+            activeVersionId: string;
+            /**
+             * Format: date-time
+             * @description Exact library stamp, null for built-ins.
+             */
+            activatedAt: string | null;
+            /** @enum {string} */
+            taskRole: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
         };
         ConfirmSkillInstallationDto: {
             /** Format: uuid */
@@ -21447,6 +21479,8 @@ export interface components {
             activeVersionId: string | null;
             activeDigest: string | null;
             activatedAt: string | null;
+            files?: components["schemas"]["SkillFileDescriptor"][];
+            provenance?: components["schemas"]["SkillProvenance"];
             versions?: {
                 versionId: string;
                 digest: string;
@@ -21481,6 +21515,7 @@ export interface components {
         SkillLearningMode: "off" | "propose" | "auto";
         SkillLibraryResponse: {
             installations: components["schemas"]["SkillInstallationSummary"][];
+            nextOffset?: number;
         };
         /** @enum {string} */
         SkillManualImportForm: "text" | "file" | "folder" | "zip";
@@ -21493,6 +21528,13 @@ export interface components {
                 [key: string]: string;
             };
             expiresAt: string;
+        };
+        SkillPackageBody: {
+            activeVersionId: string;
+            activatedAt: string | null;
+            taskRole: components["schemas"]["SkillTaskRole"];
+            installationId: string;
+            text: string;
         };
         SkillPackageReviewResponse: {
             versionId: string;
@@ -56251,8 +56293,12 @@ export interface operations {
         parameters: {
             query: {
                 workspaceId: string;
+                projectId?: string;
+                taskRole?: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
                 /** @description Defaults to active, eligible installations. */
                 view?: "active" | "management";
+                /** @description Active view only. Pass nextOffset for the next 100 eligible results. Built-ins appear first. */
+                offset?: string;
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
@@ -56295,6 +56341,8 @@ export interface operations {
         parameters: {
             query: {
                 workspaceId: string;
+                projectId?: string;
+                taskRole?: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
                 /** @description Defaults to active, eligible installations. */
                 view?: "active" | "management";
             };
@@ -56315,6 +56363,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillInstallationDetail"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillLibraryController_select: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                installationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectSkillPackageDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPackageBody"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

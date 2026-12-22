@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Query, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, type ExecutionContext, Get, Query, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
@@ -20,7 +20,19 @@ import {
   ReserveManualSkillImportDto,
 } from './skill-imports.dto.js';
 import { SkillPreviewService } from './skill-preview.service.js';
-import { SkillImportsService } from './skill-imports.service.js';
+import { invalidRequest, SkillImportsService } from './skill-imports.service.js';
+
+// Reject release claims before the global validation whitelist drops undeclared keys
+// (including on finalize and stage, which accept no client-supplied source or target).
+class UserSkillImportGuard {
+  canActivate(context: ExecutionContext) {
+    const { body } = context.switchToHttp().getRequest<Request>();
+    if (body?.source === 'bundled' || body?.provenance !== undefined || body?.target?.kind === 'built-in') {
+      throw invalidRequest('release-managed');
+    }
+    return true;
+  }
+}
 
 /**
  * Skill imports. `@Access('viewer', 'body')`
@@ -31,6 +43,7 @@ import { SkillImportsService } from './skill-imports.service.js';
  */
 @ApiTags('skills')
 @Controller('v1/skills/imports')
+@UseGuards(UserSkillImportGuard)
 export class SkillImportsController {
   constructor(
     private readonly imports: SkillImportsService,

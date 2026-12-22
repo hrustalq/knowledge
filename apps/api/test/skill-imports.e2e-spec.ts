@@ -10,6 +10,8 @@ import { SkillReviewProducer } from '../src/skill-packages/skill-review.producer
 import { answer, offlineProvider } from './skill-review.fixtures.js';
 import * as transport from '../src/common/safe-fetch.js';
 import { AuditService } from '../src/auth/audit.service.js';
+import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { SkillBuiltInCatalog } from '../src/skill-packages/skill-built-in-catalog.service.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { SkillPreviewProcessor } from '../src/skill-packages/skill-preview.processor.js';
 import { SkillPreviewService } from '../src/skill-packages/skill-preview.service.js';
@@ -42,7 +44,7 @@ import {
   skillTreeDigest,
   validateSkillTree,
 } from '../src/skill-packages/skill-tree.js';
-import { skillObjectKey, skillStagingPrefix, skillVersionPrefix } from '../src/skill-packages/skill-storage.js';
+import { skillObjectKey, skillStagingPrefix, skillVersionPrefix, SkillStorageMissingError } from '../src/skill-packages/skill-storage.js';
 
 /**
  * #1908 end-to-end acceptance: manual skill text, file, folder and ZIP imports
@@ -1637,6 +1639,115 @@ describe('manual skill imports (e2e, #1908)', () => {
       await worker().process((await attempt(staged.versionId)).id);
       return staged;
     }
+
+    async function catalogFor(actor: Person, id = workspaceId) {
+      const principal = await app.get(TokenAuthService).resolve(actor.key);
+      return app.get(SkillBuiltInCatalog).forWorkspace(principal, { workspaceId: id });
+    }
+
+    it('shares release assets across workspaces and rechecks guest membership without tenant copies', async () => {
+      const writer = await person('viewer', 'catalog-reader');
+      const second = await prisma.workspace.create({ data: { name: 'Guest catalog ' + nonce } });
+      try {
+        await prisma.workspaceMember.create({ data: { workspaceId: second.id, userId: writer.id, role: 'guest' } });
+        expect(await (await catalogFor(writer, second.id)).list()).toEqual([]); // pinned key
+        await prisma.apiKey.updateMany({ where: { userId: writer.id }, data: { workspaceId: null } });
+        const member = await catalogFor(writer);
+        const guest = await catalogFor(writer, second.id);
+        const counts = { ...storage.counts };
+        const [entry] = await member.list();
+        expect(await guest.list()).toEqual([entry]);
+        const { installationId, activeVersionId: versionId } = entry;
+        for (const { path } of entry.files) {
+          expect(await guest.readFile(installationId, versionId, path)).toEqual(await member.readFile(installationId, versionId, path));
+        }
+        await prisma.workspaceMember.deleteMany({ where: { workspaceId: second.id } });
+        expect(await guest.list()).toEqual([]);
+        await expect(guest.readFile(installationId, versionId, 'SKILL.md')).rejects.toThrow(SkillStorageMissingError);
+        expect(storage.counts).toEqual(counts);
+        expect(await prisma.skillInstallation.count({ where: { id: installationId } })).toBe(0);
+        expect(await prisma.skillPackageVersion.count({ where: { id: versionId } })).toBe(0);
+      } finally {
+        await prisma.workspaceMember.deleteMany({ where: { workspaceId: second.id } });
+        await prisma.workspace.delete({ where: { id: second.id } });
+      }
+    });
+
+    it('refuses catalog lifecycle, candidate and import claims for members and both levels of admin', async () => {
+      const platform = await person('viewer', 'catalog-platform');
+      await prisma.user.update({ where: { id: platform.id }, data: { isAdmin: true } });
+      expect((await app.get(TokenAuthService).resolve(platform.key)).isAdmin).toBe(true);
+      const catalog = await catalogFor(admin);
+      const [live] = await catalog.list();
+      const { installationId, activeVersionId: versionId, activeDigest: digest } = live;
+      const taskRoles = ['handoff-ui'];
+      const select = { versionId, digest };
+      const actions = {
+        confirm: { ...select, taskRoles }, rollback: select, enable: select,
+        disable: {}, roles: { confirmed: true, taskRoles }, remove: {},
+      };
+      for (const actor of [other, admin, platform]) {
+        for (const [route, body] of Object.entries(actions)) {
+          await action(live, route, body, actor).expect(ok(404));
+        }
+        await http().get(library + '/' + installationId + '/diff').set(as(actor))
+          .query({ workspaceId, fromVersionId: versionId, toVersionId: versionId }).expect(ok(404));
+        await retry(versionId, actor).expect(ok(404));
+        const remote = { workspaceId, target: { kind: 'personal' }, taskRoles, source: 'github', locator: REPO_SLUG };
+        for (const claim of [{ target: live.target }, { source: 'bundled' }, { provenance: live.provenance }]) {
+          await http().post('/v1/skills/imports/manual').set(as(actor))
+            .send(reserveTextBody({ target: remote.target, ...claim })).expect(ok(400));
+          await http().post('/v1/skills/imports/preview').set(as(actor)).send({ ...remote, ...claim }).expect(ok(400));
+        }
+      }
+      expect(await prisma.skillReviewAttempt.count({ where: { versionId } })).toBe(0);
+      expect(await prisma.skillActivationEvent.count({ where: { installationId } })).toBe(0);
+      expect(await catalog.list()).toEqual([live]);
+    });
+
+    it('keeps a same-name legacy skill and even a byte-identical manual import separate from the release', async () => {
+      const actor = await person('viewer', 'catalog-owner');
+      const catalog = await catalogFor(actor);
+      const [live] = await catalog.list();
+      const { installationId, activeVersionId: versionId, name } = live;
+      const legacy = await prisma.aiSkill.create({ data: { workspaceId, name, description: 'Legacy', instructions: 'Legacy' } });
+      try {
+        const target = { kind: 'personal' };
+        const taskRoles = ['handoff-ui'];
+        const job = await reserve(actor, {
+          workspaceId, target, taskRoles, form: 'folder', files: live.files.map(file => ({ path: file.path, sizeBytes: file.size })),
+        });
+        for (const upload of job.uploads) await putTarget(upload, await catalog.readFile(installationId, versionId, upload.path));
+        const post = (op: string, body = {}) => http().post('/v1/skills/imports/' + job.importId + '/' + op)
+          .set(as(actor)).send({ workspaceId, ...body });
+        await post('finalize', { updateInstallationId: installationId }).expect(ok(409));
+        await post('preview').expect(ok(201));
+        const input = { taskRoles, digest: live.activeDigest, idempotencyKey: randomUUID() };
+        await post('stage', { ...input, provenance: live.provenance }).expect(ok(400));
+        await post('stage', { ...input, updateInstallationId: installationId }).expect(ok(409));
+        const { body } = await post('stage', input).expect(ok(201));
+        const candidate = { ...body, digest: body.preview.digest };
+        expect(candidate.digest).toBe(live.activeDigest);
+        expect(new Set([installationId, candidate.installationId, legacy.id]).size).toBe(3);
+        expect(candidate.versionId).not.toBe(versionId);
+        expect(await attempt(candidate.versionId)).toMatchObject({ status: 'pending', actorId: actor.id });
+        await confirm(actor, candidate, { target, taskRoles }).expect(ok(409));
+        await detail(actor, candidate.installationId).expect(404);
+        const managed = await detail(actor, candidate.installationId, 'management').expect(200);
+        expect(managed.body).toMatchObject({
+          name, taskRoles, enabled: false, activeVersionId: null, target: { kind: 'personal' },
+          versions: [{ reviewPassed: false, provenance: { source: 'manual' } }],
+        });
+        await detail(admin, candidate.installationId, 'management').expect(404);
+        for (const id of [legacy.id, candidate.installationId]) {
+          await expect(catalog.readFile(id, versionId, 'SKILL.md')).rejects.toThrow(SkillStorageMissingError);
+        }
+        await expect(catalog.readFile(installationId, candidate.versionId, 'SKILL.md')).rejects.toThrow(SkillStorageMissingError);
+        expect(await catalog.list()).toEqual([live]);
+      } finally {
+        await prisma.aiSkill.delete({ where: { id: legacy.id } });
+      }
+    });
 
     it('preserves current roles on upgrades and rollback and refuses replay after a pointer cycle', async () => {
       const name = 'role-cycle';

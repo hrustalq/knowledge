@@ -165,6 +165,7 @@ export class SkillStorageService {
     bytesByPath: ReadonlyMap<string, Uint8Array>;
     attach?: (tx: Prisma.TransactionClient, version: SkillPackageVersionMetadata, created: boolean) => Promise<void>;
   }): Promise<SkillPackageVersionMetadata> {
+    if (input.provenance.source === 'bundled') throw new SkillStorageTargetError();
     if (!skillStorageSegment(input.workspaceId) || !skillStorageSegment(input.installationId)) {
       throw new SkillStorageTargetError();
     }

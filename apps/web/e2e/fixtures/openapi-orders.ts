@@ -16,6 +16,7 @@ function ordersSpec(withGet: boolean) {
   const get = {
     tags: ['Orders', 'Fulfillment'],
     summary: 'Look up a purchase',
+    description: 'Returns the order and its line items.',
     parameters: [{ name: 'expand', in: 'query', schema: { type: 'string' }, example: 'lines' }],
     responses: {
       200: ok,

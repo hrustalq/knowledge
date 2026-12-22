@@ -2,9 +2,8 @@
 /**
  * A spec's operations as its table of contents (#78): the body of the
  * Operations widget in the page rail, and — below `lg`, where the rail falls
- * under the content — a disclosure above the operations. A row scrolls to its
- * operation's card; OpenAPI follows the revision's selection,
- * while the AsyncAPI channel index follows the content's scroll-spy.
+ * under the content — a disclosure above the operations. OpenAPI follows the
+ * revision's selection. AsyncAPI follows the channel in view.
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -23,7 +22,7 @@ const activeKey = computed(() => props.state.active.value)
 const tagLabel = (tag: string | null) =>
   tag ?? t(props.state.spec.value?.kind === 'asyncapi' ? 'apiRef.untaggedChannels' : 'apiRef.untagged')
 const activeOp = computed(() => openApi.value
-  ? props.state.selection.value.operation
+  ? props.state.selected.value
   : props.state.operations.value.find((o) => operationRowKey(o) === activeKey.value))
 
 function go(o: ApiOperationInfo, event: Event) {

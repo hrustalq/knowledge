@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test'
 import { getOrderKey, patchOrderKey, seedOrders } from './fixtures/openapi-orders'
 
-// All six cases read the same immutable revisions in isolated browser contexts.
+function gate() {
+  let release!: () => void
+  const promise = new Promise<void>(resolve => { release = resolve })
+  return { promise, release }
+}
+
+// All cases read the same immutable revisions in isolated browser contexts.
 let fixture: Awaited<ReturnType<typeof seedOrders>>
 test.beforeAll(async ({ request }) => {
   fixture = await seedOrders(request)
@@ -11,6 +17,89 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
   const ru = locale === 'ru'
   test.beforeEach(async ({ context, baseURL }) => {
     await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+  })
+
+  test('mount only the requested detail and isolate late links across methods and revisions', async ({ page }) => {
+    const { documentId, removedRevisionId } = fixture
+    const keys: string[] = []
+    const delayed = gate()
+    const finished = gate()
+    await page.route('**/entities/*/neighbors?*', async route => {
+      const url = new URL(route.request().url())
+      const key = decodeURIComponent(url.pathname.split('/').at(-2)!)
+      keys.push(key)
+      const title = ['Late GET', 'PATCH guide', 'Revised guide'][keys.length - 1]
+      if (key === getOrderKey) await delayed.promise
+      const edge = { entityKey: key, relationType: 'IMPLEMENTS', extractor: 'frontmatter' }
+      await route.fulfill({ json: { edges: [
+        { ...edge, documentId, documentTitle: 'Spec itself' },
+        { ...edge, documentId: 'guide', documentTitle: title },
+      ] } })
+      if (key === getOrderKey) finished.release()
+    })
+
+    await page.goto(`/documents/${documentId}?tab=revisions&op=${encodeURIComponent(getOrderKey)}`)
+    const detail = page.locator('[data-op]')
+    await expect(detail).toHaveCount(1, { timeout: 30_000 })
+    await expect(detail).toHaveAttribute('data-op', getOrderKey)
+    await expect(detail.getByRole('heading', { name: /GET.*\/orders.*Look up a purchase/i })).toBeVisible()
+    await expect(detail).toContainText('Returns the order and its line items.')
+    await expect(detail.getByRole('status')).toContainText(ru ? 'Ищем страницы' : 'Looking for pages')
+    const overview = page.locator('header').filter({ hasText: 'Manage purchases and line items.' })
+    await expect(overview).toContainText('OpenAPI 3.1.0')
+    await expect(overview.getByText('https://orders.example.test', { exact: true })).toBeVisible()
+    await expect(overview.getByText(ru ? '303 операции' : '303 operations', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: ru ? 'Развернуть все' : 'Expand all' })).toHaveCount(0)
+    expect(keys).toEqual([getOrderKey])
+
+    const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
+    await rail.getByRole('button', { name: /^PATCH\s*\/orders/i }).click()
+    await expect(detail).toHaveAttribute('data-op', patchOrderKey)
+    await expect(detail.getByRole('link', { name: 'PATCH guide' })).toBeVisible()
+    delayed.release()
+    await finished.promise
+    await expect(detail).not.toContainText('Late GET')
+    await expect(detail).not.toContainText('Spec itself')
+    await page.locator(`a[href*="revision=${removedRevisionId}"]:visible`).click()
+    await expect(detail.getByRole('link', { name: 'Revised guide' })).toBeVisible()
+    await expect(detail).not.toContainText('PATCH guide')
+    await expect(detail).toHaveAttribute('data-op', patchOrderKey)
+    expect(keys).toEqual([getOrderKey, patchOrderKey, patchOrderKey])
+  })
+
+  test('distinguish loading, indexed empty and failed indexing without requesting links', async ({ page }) => {
+    const { documentId, revisionId } = fixture
+    const pending = gate()
+    const links: string[] = []
+    page.on('request', req => { if (req.url().includes('/neighbors?')) links.push(req.url()) })
+    let revisionStatus = 'indexed'
+    await page.route(`**/api-specs/${documentId}/operations?*`, async route => {
+      await pending.promise
+      await route.fulfill({ json: { documentId, revisionId, revisionStatus, operations: [] } })
+    })
+    await page.goto(`/documents/${documentId}`)
+    const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
+    await expect(rail).toContainText(ru ? 'Загрузка…' : 'Loading…', { timeout: 20_000 })
+    pending.release()
+    await expect(rail).toContainText(ru ? 'В спецификации нет операций.' : 'This spec defines no operations.')
+    await expect(page.locator('[data-op]')).toHaveCount(0)
+    revisionStatus = 'failed'
+    await page.reload()
+    await expect(page.getByRole('alert').filter({ hasText: ru ? 'Ошибка индексации' : 'Indexing failed' })).toBeVisible()
+    await expect(page.locator('[data-op]')).toHaveCount(0)
+    expect(links).toEqual([])
+  })
+
+  test('retry a failed linked-page read without losing the operation', async ({ page }) => {
+    await page.route('**/entities/*/neighbors?*', route => route.fulfill({ json: { edges: [] } }))
+    await page.route('**/entities/*/neighbors?*', route => route.fulfill({ status: 403, json: {} }), { times: 1 })
+    await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
+    const detail = page.locator('[data-op]')
+    const error = detail.getByRole('alert')
+    await expect(error).toContainText(ru ? 'Не удалось загрузить связанные страницы.' : 'Could not load linked pages.', { timeout: 20_000 })
+    await error.getByRole('button').click()
+    await expect(detail).toContainText(`target: "${getOrderKey}"`)
+    await expect(error).toHaveCount(0)
   })
 
   test('restore encoded row links and same-path selections through history', async ({ page }) => {
@@ -67,7 +156,7 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await expect(get).toHaveCount(0)
     await expect(patch).toHaveCount(0)
     await expect(missing).toBeVisible({ timeout: 12_000 })
-    await expect(get).toHaveCount(0)
+    await expect(page.locator('[data-op]')).toHaveCount(0)
     await expect(page).toHaveURL(url => url.searchParams.get('op') === getOrderKey)
     await missing.getByRole('button', { name: ru ? /^Открыть / : /^Open / }).click()
     await expect(missing).toHaveCount(0)
@@ -86,7 +175,7 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await expect(page).toHaveURL(url => url.searchParams.get('op') === patchOrderKey && url.searchParams.get('revision') === removedRevisionId)
     await page.getByRole('link', { name: ru ? 'К последней ревизии' : 'Back to head' }).click()
     await expect(page).toHaveURL(url => url.searchParams.get('op') === patchOrderKey && !url.searchParams.has('revision'))
-    await expect(get).toHaveCount(1)
+    await expect(get).toHaveCount(0)
     await expect(patch).toHaveAttribute('data-state', 'open')
   })
 

@@ -932,8 +932,8 @@ const specRevision = computed(() => {
   if (!openApi.value || asOfParam.value || viewingBranch.value) return viewingRevision.value
   return viewingRevision.value ?? detail.value?.revision.revisionId ?? null
 })
-// The reference is lazy. Its cards must be mounted before a cached link
-// can open and scroll, and its loading state must agree with SSR.
+// Wait for the lazy reference to mount so loading agrees with SSR and a
+// cached selection has a scroll target.
 const referenceView = useTemplateRef('referenceView')
 const specReady = computed(() => openApi.value ? !!referenceView.value && !!specRevision.value : isSpec.value)
 const apiRef = useApiReference(documentId, specRevision, specReady)

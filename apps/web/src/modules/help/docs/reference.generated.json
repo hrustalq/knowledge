@@ -6774,7 +6774,67 @@
       "method": "POST",
       "path": "/v1/skills/installations/{installationId}/confirm",
       "tag": "skills",
-      "summary": "Activate a reviewed version with explicit task roles if the expected active pointer still matches.",
+      "summary": "Confirm a reviewed install or upgrade against the current activation stamp. Upgrades retain existing roles.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/installations/{installationId}/diff",
+      "tag": "skills",
+      "summary": "Compare two stored versions by path, digest and executable mode with bounded text.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/disable",
+      "tag": "skills",
+      "summary": "Disable this installation and cancel outstanding reviews.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/enable",
+      "tag": "skills",
+      "summary": "Re-enable the current version after checking its review.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/remove",
+      "tag": "skills",
+      "summary": "Remove this installation and its version history. The audit trail is retained.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/roles",
+      "tag": "skills",
+      "summary": "Confirm a new task role assignment without changing the version.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/rollback",
+      "tag": "skills",
+      "summary": "Restore an exact previously activated version or request current review.",
       "role": "viewer",
       "source": "body",
       "public": false,

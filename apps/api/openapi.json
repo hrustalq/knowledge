@@ -285,6 +285,12 @@
                 "ai.skill.imported",
                 "ai.skill.install.confirmed",
                 "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -577,6 +583,12 @@
                 "ai.skill.imported",
                 "ai.skill.install.confirmed",
                 "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -853,6 +865,12 @@
                 "ai.skill.imported",
                 "ai.skill.install.confirmed",
                 "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -1136,6 +1154,12 @@
                 "ai.skill.imported",
                 "ai.skill.install.confirmed",
                 "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -54111,7 +54135,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FinalizeSkillImportDto"
+                "$ref": "#/components/schemas/FinalizeManualSkillImportDto"
               }
             }
           }
@@ -54975,7 +54999,477 @@
             }
           }
         },
-        "summary": "Activate a reviewed version with explicit task roles if the expected active pointer still matches.",
+        "summary": "Confirm a reviewed install or upgrade against the current activation stamp. Upgrades retain existing roles.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/diff": {
+      "get": {
+        "operationId": "SkillLibraryController_diff",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromVersionId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toVersionId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Zero-based offset into the changed paths.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionDiff"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Compare two stored versions by path, digest and executable mode with bounded text.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/rollback": {
+      "post": {
+        "operationId": "SkillLibraryController_rollback",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillVersionSelectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Restore an exact previously activated version or request current review.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/enable": {
+      "post": {
+        "operationId": "SkillLibraryController_enable",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillVersionSelectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Re-enable the current version after checking its review.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/disable": {
+      "post": {
+        "operationId": "SkillLibraryController_disable",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillInstallationGuardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Disable this installation and cancel outstanding reviews.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/roles": {
+      "post": {
+        "operationId": "SkillLibraryController_roles",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSkillRolesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm a new task role assignment without changing the version.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/remove": {
+      "post": {
+        "operationId": "SkillLibraryController_remove",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillInstallationGuardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationRemoval"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove this installation and its version history. The audit trail is retained.",
         "tags": [
           "skills"
         ]
@@ -65355,12 +65849,17 @@
           "form"
         ]
       },
-      "FinalizeSkillImportDto": {
+      "FinalizeManualSkillImportDto": {
         "type": "object",
         "properties": {
           "workspaceId": {
             "type": "string",
             "format": "uuid"
+          },
+          "updateInstallationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required to deliberately stage changed content for an existing installation."
           }
         },
         "required": [
@@ -65417,6 +65916,18 @@
           "taskRoles",
           "source",
           "locator"
+        ]
+      },
+      "FinalizeSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "workspaceId"
         ]
       },
       "SelectSkillImportDto": {
@@ -65484,12 +65995,17 @@
             "additionalProperties": true,
             "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
           },
-          "taskRoles": {
-            "description": "Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
           },
           "versionId": {
             "type": "string",
@@ -65499,20 +66015,140 @@
             "type": "string",
             "description": "Exact reviewed tree digest."
           },
-          "expectedActiveVersionId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "description": "Send null for a first install."
+          "taskRoles": {
+            "description": "Assign on first install. Upgrades preserve current roles.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "workspaceId",
           "target",
-          "taskRoles",
+          "expectedActiveVersionId",
+          "expectedActivatedAt",
           "versionId",
           "digest",
-          "expectedActiveVersionId"
+          "taskRoles"
+        ]
+      },
+      "SkillVersionSelectionDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
+          },
+          "versionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "description": "Exact reviewed tree digest."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "expectedActiveVersionId",
+          "expectedActivatedAt",
+          "versionId",
+          "digest"
+        ]
+      },
+      "SkillInstallationGuardDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "expectedActiveVersionId",
+          "expectedActivatedAt"
+        ]
+      },
+      "ChangeSkillRolesDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Explicitly confirm this role change."
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "expectedActiveVersionId",
+          "expectedActivatedAt",
+          "confirmed",
+          "taskRoles"
         ]
       },
       "ApiErrorResponse": {
@@ -96330,6 +96966,17 @@
           "taskRoles"
         ]
       },
+      "SkillInstallationRemoval": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "installationId"
+        ]
+      },
       "SkillInstallationSummary": {
         "type": "object",
         "properties": {
@@ -97113,6 +97760,68 @@
           "failed",
           "unknown",
           "corrections"
+        ]
+      },
+      "SkillVersionDiff": {
+        "type": "object",
+        "properties": {
+          "fromVersionId": {
+            "type": "string"
+          },
+          "toVersionId": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "removed",
+                    "changed"
+                  ]
+                },
+                "before": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillFilePreview"
+                    }
+                  ],
+                  "nullable": true
+                },
+                "after": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillFilePreview"
+                    }
+                  ],
+                  "nullable": true
+                }
+              },
+              "required": [
+                "path",
+                "status",
+                "before",
+                "after"
+              ]
+            }
+          },
+          "nextOffset": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "fromVersionId",
+          "toVersionId",
+          "changes",
+          "nextOffset"
         ]
       },
       "SourceCheckFailure": {

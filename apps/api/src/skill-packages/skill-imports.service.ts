@@ -36,6 +36,7 @@ import {
   SKILL_MANUAL_IMPORT_TTL_SECONDS,
   SKILL_MANUAL_TEXT_MAX_BYTES,
   validateSkillTargetInput,
+  type FinalizeSkillImportRequest,
   type ReserveManualSkillImportResponse,
   type SkillFileDescriptor,
   type SkillProvenance,
@@ -56,8 +57,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { pathCarriesCredentialShape, REDACTED_PATH_LABEL, SKILL_PREFLIGHT_POLICY_VERSION } from './skill-preflight.js';
 import { parseSkillManifest } from './skill-manifest.js';
-import { SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
-import { MAX_REVIEW_RUNS, outstandingReview, reviewEvidence } from './skill-review.js';
+import { SkillPolicyService, targetOfInstallation, versionNotFound } from './skill-policy.service.js';
+import { MAX_REVIEW_RUNS, originalReviewActor, outstandingReview, reviewEvidence } from './skill-review.js';
 import { normalizeSkillTaskRoles } from './skill-roles.js';
 import { SkillStorageService, type SkillPackageVersionMetadata } from './skill-storage.service.js';
 import { isSkillManifestPath, skillObjectKey, skillStagingPrefix, SkillStorageTargetError } from './skill-storage.js';
@@ -498,7 +499,7 @@ export class SkillImportsService {
     const row = await this.prisma.skillReviewAttempt.findUnique({
       where: { versionId_digest_policyVersion: target },
     });
-    if (!row) throw new NotFoundException('Skill package version not found');
+    if (!row) throw versionNotFound();
     // Only the worker writes these reports. Legacy findings have no trusted
     // preflight envelope and are never returned.
     const evidence = row.actorId ? reviewEvidence.safeParse(row).data : undefined;
@@ -690,7 +691,7 @@ export class SkillImportsService {
   async finalizeManualImport(
     principal: Principal,
     importId: string,
-    input: { workspaceId: string },
+    input: FinalizeSkillImportRequest,
   ): Promise<StagedSkillImportResponse> {
     const workspaceId = isPlainRecord(input) ? input.workspaceId : undefined;
     if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId)) throw invalidRequest('workspaceId-invalid');
@@ -718,16 +719,18 @@ export class SkillImportsService {
     const expiresAt = job.expiresAt;
     if (expiresAt === null || expiresAt.getTime() <= Date.now()) throw reservationExpired();
 
+    const updateInstallationId = input.updateInstallationId?.toLowerCase();
     if (job.previewState) throw previewConflict();
     if (job.status === 'staged') {
       if (job.installationId === null || job.stagedVersionId === null) throw notPending(job.status);
+      if (updateInstallationId && updateInstallationId !== job.installationId) throw previewConflict();
       return this.stagedHandle(job.id, snapshot, job.installationId, job.stagedVersionId, expiresAt);
     }
     if (job.status !== 'pending-upload') throw notPending(job.status);
 
     const pkg = await this.readManualPackage(job);
     return this.persist(caller, target, job.id, expiresAt, {
-      taskRoles: pkg.taskRoles, name: pkg.skill.virtualRoot, files: pkg.manifest.files, bytesByPath: pkg.bytesByPath,
+      taskRoles: pkg.taskRoles, updateInstallationId, name: pkg.skill.virtualRoot, files: pkg.manifest.files, bytesByPath: pkg.bytesByPath,
     });
   }
 
@@ -758,10 +761,11 @@ export class SkillImportsService {
 
   async persist(
     caller: Principal, target: ManualTarget, importId: string, expiresAt: Date,
-    pkg: { taskRoles: SkillTaskRole[]; name: string; files: SkillFileDescriptor[]; bytesByPath: ReadonlyMap<string, Uint8Array> },
+    pkg: { updateInstallationId?: string; taskRoles: SkillTaskRole[]; name: string; files: SkillFileDescriptor[]; bytesByPath: ReadonlyMap<string, Uint8Array> },
     claim?: PreviewClaim,
   ): Promise<StagedSkillImportResponse> {
     const { taskRoles, name, files, bytesByPath } = pkg;
+    const updateInstallationId = claim?.updateInstallationId ?? pkg.updateInstallationId;
     let installation: { id: string; name: string; created: boolean } | null = null;
     let storedVersion: SkillPackageVersionMetadata | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -771,13 +775,14 @@ export class SkillImportsService {
         // bounded retry: a P2002 whose creator was already reclaimed leaves
         // nothing to recover from, and storeVersion can see the installation
         // vanish between the check and its transaction (#1908).
-        installation = await this.resolveInstallation(caller, target, name, taskRoles);
+        installation = await this.resolveInstallation(caller, target, name, taskRoles, updateInstallationId);
         storedVersion = await this.stageVersionAndClaim(
           importId,
           target,
           installation.id,
           files,
           bytesByPath,
+          updateInstallationId,
           claim,
         );
         break;
@@ -826,6 +831,7 @@ export class SkillImportsService {
     installationId: string,
     manifest: readonly SkillFileDescriptor[],
     bytesByPath: ReadonlyMap<string, Uint8Array>,
+    updateInstallationId?: string,
     claim?: PreviewClaim,
   ): Promise<SkillPackageVersionMetadata> {
     const { workspaceId } = target;
@@ -836,7 +842,7 @@ export class SkillImportsService {
       manifest,
       provenance: claim?.provenance ?? { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
       bytesByPath,
-      attach: async (tx, version) => {
+      attach: async (tx, version, created) => {
         const [current] = await tx.$queryRaw<Array<{ status: string; expiresAt: Date | null; previewState: string | null; createdBy: string | null }>>`
           SELECT "status", "expires_at" AS "expiresAt", "preview_state" AS "previewState", "created_by" AS "createdBy"
           FROM "skill_import_jobs"
@@ -853,6 +859,14 @@ export class SkillImportsService {
           throw new SkillImportClaimLost();
         }
         if ((current.previewState ?? null) !== (claim ? 'ready' : null)) throw previewConflict();
+        const installation = await tx.skillInstallation.findUnique({
+          where: { id: installationId }, select: { activeVersionId: true },
+        });
+        if (!installation) throw new SkillStorageTargetError();
+        const unchanged = installation.activeVersionId === version.id;
+        if (installation.activeVersionId && !unchanged && !updateInstallationId) {
+          throw previewConflict();
+        }
         if (claim) {
           // The installation lock in storeVersion serializes first installs,
           // including different digests racing for the same target and name.
@@ -878,8 +892,7 @@ export class SkillImportsService {
           const other = await tx.skillPackageVersion.findFirst({
             where: { installationId, id: { not: version.id } }, select: { id: true },
           });
-          if (claim.updateInstallationId && claim.updateInstallationId !== installationId) throw previewConflict();
-          if (!claim.updateInstallationId && (other || !sameSource)) throw previewConflict();
+          if (!updateInstallationId && ((!unchanged && other) || !sameSource)) throw previewConflict();
         }
         const claimed = await tx.skillImportJob.updateMany({
           where: { id: importId, status: 'pending-upload', expiresAt: { not: null, gt: new Date() } },
@@ -889,9 +902,18 @@ export class SkillImportsService {
           },
         });
         if (claimed.count !== 1) throw new SkillImportClaimLost();
+        // Attaching an identical live tree must not supersede another pending candidate.
+        if (unchanged) {
+          attached = version;
+          return;
+        }
         const review = { versionId: version.id, digest: version.digest, policyVersion: SKILL_PREFLIGHT_POLICY_VERSION };
+        const actorId = created ? current.createdBy : await originalReviewActor(tx, version.id, version.digest, {
+          importId, actorId: current.createdBy,
+        });
+        if (!actorId) throw previewConflict();
         const inserted = await tx.skillReviewAttempt.createMany({
-          data: [{ ...review, actorId: current.createdBy, status: 'pending' }],
+          data: [{ ...review, actorId, status: 'pending' }],
           skipDuplicates: true,
         });
         // The installation lock serializes replacements. Keep the due time so
@@ -1036,15 +1058,17 @@ export class SkillImportsService {
     target: ManualTarget,
     name: string,
     taskRoles: readonly SkillTaskRole[],
+    updateInstallationId?: string,
   ): Promise<{ id: string; name: string; created: boolean }> {
     const scope = {
       workspaceId: target.workspaceId,
       projectId: target.kind === 'project' ? target.projectId : null,
       ownerId: target.kind === 'personal' ? target.ownerId : null,
     };
-    const where = { targetKind: target.kind, ...scope, name };
+    const where = { targetKind: target.kind, ...scope, name, ...(updateInstallationId && { id: updateInstallationId }) };
     const existing = await this.prisma.skillInstallation.findFirst({ where, select: { id: true, name: true } });
     if (existing !== null) return { ...existing, created: false };
+    if (updateInstallationId) throw previewConflict();
 
     try {
       const created = await this.prisma.skillInstallation.create({

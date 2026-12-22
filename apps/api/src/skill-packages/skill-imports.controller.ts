@@ -15,6 +15,7 @@ import {
   PreviewSkillImportDto,
   SelectSkillImportDto,
   StageSkillImportDto,
+  FinalizeManualSkillImportDto,
   FinalizeSkillImportDto,
   ReserveManualSkillImportDto,
 } from './skill-imports.dto.js';
@@ -72,7 +73,7 @@ export class SkillImportsController {
   })
   finalize(
     @Param('importId', ParseUUIDPipe) importId: string,
-    @Body() dto: FinalizeSkillImportDto,
+    @Body() dto: FinalizeManualSkillImportDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<StagedSkillImportResponse> {
     return this.imports.finalizeManualImport(principal, importId, { ...dto });

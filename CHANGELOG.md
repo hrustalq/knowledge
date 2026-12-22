@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Breaking
 
+- Skill installation confirmation now checks the activation timestamp. Manual
+  replacements must identify the installation they update. (#1917)
+  **Migration:** Send `expectedActivatedAt` from the library alongside
+  `expectedActiveVersionId`. Send both as null for a first install. Pass
+  `updateInstallationId` when finalizing changed files for a live installation.
+
 - `POST /v1/ai/agents/{key}/run` rejects empty page selections and selections
   that include archived, unlisted or restricted pages. (#1860)
   **Migration:** Omit `documentIds` for a workspace run. For a page run, send
@@ -30,6 +36,11 @@ in the pull request that introduces them — see
   `runIndex` for actions. Only model and tool outcomes have a non-null `ok`.
 
 ### Added
+
+- Skill managers and personal owners can compare files across versions,
+  roll back a reviewed version, disable, re-enable or remove an installation,
+  and confirm role changes without uploading files again. Upgrades and
+  rollbacks preserve the current roles. (#1917)
 
 - Skill managers and personal owners can inspect staged files and confirm a
   reviewed version with explicit task roles. The skill library shows consumers

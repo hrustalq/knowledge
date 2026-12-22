@@ -102,7 +102,8 @@ export class SkillReviewProcessor extends WorkerHost {
         throw new Error('Skill review lease renewal failed');
       }
     }));
-    const result = await this.reviewer.review(id, actorId).finally(() => heartbeat.stop());
+    const stillOwned = async () => !!await attempts.findFirst({ where: owned(), select: { id: true } });
+    const result = await this.reviewer.review(id, actorId, stillOwned).finally(() => heartbeat.stop());
     if (!result || result.attemptId !== id || result.versionId !== versionId || result.digest !== digest ||
         result.installationId !== installationId || result.workspaceId !== workspaceId || result.projectId !== projectId ||
         result.policyVersion !== SKILL_PREFLIGHT_POLICY_VERSION ||

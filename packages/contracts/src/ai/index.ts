@@ -9,6 +9,7 @@ import type {
   ScopedSetting,
   SourceVerificationState,
 } from '@knowledge/contracts/core';
+import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import type { RelationInput } from '@knowledge/contracts/documents';
 import type { AiActionId } from '@knowledge/contracts/content';
 import type { ApiBreakingChangePolicy, ApiDriftSpec } from '@knowledge/contracts/api';
@@ -570,6 +571,7 @@ export interface PostAssistantMessageRequest {
   reasoning?: boolean;
   /** Active project for skills when no page grounds the turn. */
   skillProjectId?: string;
+  taskRole?: SkillTaskRole;
   skillIds?: string[];
   content: string;
   /** Overrides the thread's default grounding document for this turn. */
@@ -2394,6 +2396,8 @@ export interface AiAgentSummary {
   instructions: string;
   tools: string[];
   skillIds: string[];
+  /** Live assignments for visible installation pins. */
+  packagePins?: { installationId: string; taskRoles: SkillTaskRole[] }[];
   memoryPolicy: AgentMemoryPolicy;
   /** The model pinned to this agent; null falls through to the purpose route. */
   modelId: string | null;

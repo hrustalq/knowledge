@@ -1194,6 +1194,8 @@ model AssistantThread {
   /// The methodology level this thread works at (#1121): a level key of the
   /// grounding page's project methodology. Null = no level, the prompt as before.
   level       String?
+  /// Personal package history cannot acquire new readers, even after a rewind or fork.
+  privatePackage Boolean @default(false) @map("private_package")
   /// The first turn that carried private input: the asker's personal memory, a
   /// draft or an attachment (#1169). Later answers can repeat it, so from then
   /// on no turn in the thread is copied to a project memory bank.
@@ -5888,6 +5890,8 @@ model SkillPackageVersion {
   digest         String
   /// SkillFileDescriptor[] (sorted) — jsonb array.
   manifest       Json
+  /// Bounded SKILL.md discovery metadata. Missing on versions imported before #1921.
+  invocation     Json?
   /// SkillProvenance — jsonb object.
   provenance     Json
   /// Manifest path → `{ key, versionId }`; jsonb object, server-private.

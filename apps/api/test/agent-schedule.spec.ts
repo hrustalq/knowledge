@@ -473,7 +473,7 @@ describe('AgentScheduleSweeper — stale runs are reset by a guarded statement (
 describe('AiAgentsService.update — schedule validation', async () => {
   const { AiAgentsService } = await import('../src/ai/ai-agents.service.js');
   const { vi } = await import('vitest');
-  const OWNER = '00000000-0000-4000-8000-000000000001';
+  const OWNER = { userId: '00000000-0000-4000-8000-000000000001' };
 
   function serviceWith(existing: Record<string, unknown> | null) {
     const writes: Record<string, unknown>[] = [];
@@ -534,7 +534,7 @@ describe('AiAgentsService.update — schedule validation', async () => {
   });
 
   it('switching an enabled interval to weekly without weekdays is refused, not saved silent', async () => {
-    const { service } = serviceWith({ scheduleEnabled: true, scheduleMinutes: 60, scheduleOwner: OWNER });
+    const { service } = serviceWith({ scheduleEnabled: true, scheduleMinutes: 60, scheduleOwner: OWNER.userId });
     await expect(
       service.update(ws, 'reviewer', { workspaceId: ws, scheduleKind: 'weekly', scheduleTime: '09:00' }, OWNER),
     ).rejects.toThrow('agentScheduleNeedsWeekdays');
@@ -555,14 +555,14 @@ describe('AiAgentsService.update — schedule validation', async () => {
       },
       OWNER,
     );
-    expect(writes[0]).toMatchObject({ scheduleWeekdays: [1, 5], scheduleOwner: OWNER });
+    expect(writes[0]).toMatchObject({ scheduleWeekdays: [1, 5], scheduleOwner: OWNER.userId });
     expect(writes[0].scheduleChangedAt).toBeInstanceOf(Date);
     expect(summary).toMatchObject({ scheduleKind: 'weekly', scheduleWeekdays: [1, 5], scheduleTimezone: 'Europe/Moscow' });
     expect(summary.nextRunAt).not.toBeNull();
   });
 
   it('an edit that does not touch the schedule leaves scheduleChangedAt alone', async () => {
-    const { service, writes } = serviceWith({ scheduleEnabled: true, scheduleMinutes: 60, scheduleOwner: OWNER });
+    const { service, writes } = serviceWith({ scheduleEnabled: true, scheduleMinutes: 60, scheduleOwner: OWNER.userId });
     await service.update(ws, 'reviewer', { workspaceId: ws, scheduleNote: 'focus on onboarding' }, OWNER);
     expect(writes[0]).not.toHaveProperty('scheduleChangedAt');
   });

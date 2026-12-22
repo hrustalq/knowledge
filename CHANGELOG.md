@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Admins can pin the same workspace or built-in installation on multiple
+  agents. Assistant messages accept a per-turn `taskRole` and use the current
+  eligible version of each selected package. Personal packages keep the
+  conversation private. (#1920, #1921)
+
 - Members can browse active and bundled skills by project or task role,
   preview bundled files and select an exact version by installation ID.
   Refresh the library after a role change, upgrade or rollback. (#1919)
@@ -134,6 +139,12 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Apply the additive assistant package migration before restarting the API
+  and worker. Older versions without invocation metadata require a pick or
+  pin. Previous images can run with both columns in place, but cannot
+  enforce the sharing guard on conversations that used private packages.
+  Keep sharing disabled for those conversations during rollback. (#1921)
 
 - Apply the additive skill review migration before restarting the API and
   worker. Existing staged packages enter review only when linked imports

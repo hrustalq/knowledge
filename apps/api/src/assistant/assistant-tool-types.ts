@@ -1,3 +1,4 @@
+import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { ASSISTANT_CODE_TOOL_NAMES, ASSISTANT_TASK_READ_TOOL_NAMES, ASSISTANT_TASK_TOOL_NAMES } from '@knowledge/contracts';
 import type { AnalyticsChannel, AssistantChatMode, AssistantPrompt, AssistantSource, AssistantViewBlock } from '@knowledge/contracts';
 import type { ActiveFlow, DecisionDraft } from './flow-chain.js';
@@ -35,6 +36,9 @@ export type InspectedConflicts = Map<number, Array<{ documentId: string; sourceH
 export interface AssistantToolContext {
   /** Only heads whose complete conflict text was returned during this chat turn. */
   inspectedConflicts?: InspectedConflicts;
+  taskRole?: SkillTaskRole;
+  /** Bound by the server to the turn roster, audience and remaining budget. */
+  loadPackage?: (installationId: string) => Promise<string | undefined>;
   principal: Principal;
   workspaceId: string;
   /**

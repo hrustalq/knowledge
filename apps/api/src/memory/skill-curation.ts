@@ -26,7 +26,7 @@ export async function skillUsage(db: PrismaService, skill: LiveSkill, now: Date)
         CROSS JOIN LATERAL jsonb_array_elements(m.skill_signals->'skills') s
         LEFT JOIN answer_feedback af ON af.message_id = m.id AND af.created_by = t.created_by
           AND af.workspace_id = t.workspace_id AND af.kind = 'vote'
-       WHERE t.workspace_id = ${workspaceId}::uuid AND s->>'id' = ${id}
+       WHERE t.workspace_id = ${workspaceId}::uuid AND NOT t.private_package AND s->>'id' = ${id}
          AND m.skill_signals @> ${JSON.stringify({ skills: [{ id }] })}::jsonb
       UNION ALL
       SELECT (s->>'version')::timestamptz, r.created_at,

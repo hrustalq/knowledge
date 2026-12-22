@@ -1,9 +1,14 @@
 import type { AssistantToolCall, SkillLearningMode } from '@knowledge/contracts';
+import type { SkillPackageBody } from '@knowledge/contracts/ai/skills';
 import type { AiSkill } from '@prisma/client';
 import type { Principal } from '../auth/principal.js';
 
-/** forTurn already bounded and filtered these. The upstream SHA may name a pending import. */
-export function appliedSkills(skills: Pick<AiSkill, 'id' | 'updatedAt' | 'projectId'>[]) {
+type AppliedSkill =
+  | { id: string; version: string; projectId: string | null }
+  | (Omit<SkillPackageBody, 'text'> & { projectId: string | null });
+
+/** Only applied instructions count. A legacy version is the live update time, never the pending SHA. */
+export function appliedSkills(skills: Pick<AiSkill, 'id' | 'updatedAt' | 'projectId'>[]): AppliedSkill[] {
   return skills.map(({ id, updatedAt, projectId }) => ({ id, version: updatedAt.toISOString(), projectId }));
 }
 

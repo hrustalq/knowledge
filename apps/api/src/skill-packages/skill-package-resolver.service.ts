@@ -23,8 +23,17 @@ export interface SkillPackageContext {
   principal: Principal;
   workspaceId: string;
   projectId?: string | null;
-  /** Only a response to the principal alone is private. Runs supply their actual destination. */
+  /** A private library browse may span projects. A turn never does. */
+  turn?: boolean;
+  /** Only a response to the principal alone is private. */
   audience: Audience | { kind: 'private' } | null;
+}
+
+function invocationOf(value: Prisma.JsonValue): SkillInstallationDetail['invocation'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { description, explicitOnly, trigger } = value;
+  if (typeof description !== 'string' || description.length > 1024 || typeof explicitOnly !== 'boolean') return undefined;
+  return { description, explicitOnly, ...(typeof trigger === 'string' && trigger.length <= 100 && { trigger }) };
 }
 
 const PAGE_SIZE = 50;
@@ -48,9 +57,14 @@ export class SkillPackageResolver {
   }
 
   async detail(context: SkillPackageContext, id: string, request: SkillRoleRequest = {}): Promise<SkillInstallationDetail> {
-    const [entry] = await this.resolve(context, request, id.toLowerCase());
+    const entry = await this.find(context, id, request);
     if (!entry) throw installationNotFound();
     return entry;
+  }
+
+  async find(context: SkillPackageContext, id: string, request: SkillRoleRequest = {}) {
+    const [entry] = await this.resolve(context, request, id.toLowerCase());
+    return entry ?? null;
   }
 
   async load(context: SkillPackageContext, id: string, pin: SkillPackageSelection): Promise<SkillPackageBody> {
@@ -139,7 +153,7 @@ export class SkillPackageResolver {
     if (!shared) targets.push({ targetKind: 'personal', ownerId: actor.userId });
     if (!guestReaders.length) {
       targets.push({ targetKind: 'workspace' });
-      if (projectId || !shared) targets.push({ targetKind: 'project', projectId });
+      if (projectId || (!shared && !context.turn)) targets.push({ targetKind: 'project', projectId });
     } else {
       if (!projectId) return results;
       const admitted = await this.permissions.whoCanOpen({ type: 'project', id: projectId }, guestReaders);
@@ -155,7 +169,7 @@ export class SkillPackageResolver {
           OR: targets,
         },
         include: { activeVersion: { select: {
-          id: true, digest: true, manifest: true, reviewAttempts: { where: { policyVersion } },
+          id: true, digest: true, manifest: true, invocation: true, reviewAttempts: { where: { policyVersion } },
         } } },
         orderBy: [{ name: 'asc' }, { id: 'asc' }], take: PAGE_SIZE,
         ...(after && { cursor: { id: after }, skip: 1 }),
@@ -179,6 +193,7 @@ export class SkillPackageResolver {
         const taskRoles = skillRoleOptions(row.taskRoles);
         if (!taskRoles || !onPage(taskRoles)) continue;
         results.push({
+          ...(context.turn && { invocation: invocationOf(live.invocation) }),
           installationId: row.id, name: row.name, target, taskRoles, enabled: true,
           activeVersionId: live.id, activeDigest: live.digest, activatedAt: row.activatedAt.toISOString(),
         });

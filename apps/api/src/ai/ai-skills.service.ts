@@ -19,7 +19,7 @@ import { t } from '../i18n/t.js';
 
 type SkillContext = { scope: AccessScope; projectId?: string | null; privateTurn?: boolean };
 
-type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers' | 'source' | 'blueprintId'> & { ownerId?: string };
+export type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers' | 'source' | 'blueprintId'> & { ownerId?: string };
 
 function personalSummary(row: PersonalSkill): AiSkillSummary {
   return {
@@ -34,7 +34,19 @@ function personalSummary(row: PersonalSkill): AiSkillSummary {
 
 /** Skills merged into one turn, and the total instruction budget they share. */
 const MAX_SKILLS_PER_TURN = 3;
-const MAX_SKILL_CHARS = AI_SKILL_INSTRUCTIONS_MAX;
+export class SkillBudget {
+  private count = 0;
+  private remaining = AI_SKILL_INSTRUCTIONS_MAX;
+
+  get full() { return this.count >= MAX_SKILLS_PER_TURN || this.remaining <= 0; }
+
+  take(text: string) {
+    if (this.full || text.length > this.remaining) return false;
+    this.remaining -= text.length;
+    this.count++;
+    return true;
+  }
+}
 
 export interface UpsertStyleguideInput {
   /** Null = the workspace's styleguide. */
@@ -337,12 +349,10 @@ export class AiSkillsService {
     const triggered = enabled.filter((s) => !picked.has(s.id) && matchesTrigger(s, haystack));
 
     const chosen: TurnSkill[] = [];
-    let chars = 0;
+    const budget = new SkillBudget();
     for (const skill of [...explicit, ...triggered]) {
-      if (chosen.length >= MAX_SKILLS_PER_TURN) break;
-      if (chars + skill.instructions.length > MAX_SKILL_CHARS) continue;
-      chars += skill.instructions.length;
-      chosen.push(skill);
+      if (budget.full) break;
+      if (budget.take(skill.instructions)) chosen.push(skill);
     }
     return chosen;
   }
@@ -381,7 +391,7 @@ export class AiSkillsService {
  * The boundary test is `\p{L}\p{N}`, not `[a-z0-9]`: under the ASCII class a
  * Cyrillic neighbour read as a boundary, so «релиз» fired inside «релизный».
  */
-function matchesTrigger(skill: TurnSkill, haystack: string): boolean {
+export function matchesTrigger(skill: Pick<TurnSkill, 'triggers'>, haystack: string): boolean {
   for (const trigger of readTriggers(skill.triggers)) {
     const t = trigger.toLowerCase();
     if (!t) continue;

@@ -1680,6 +1680,172 @@ describe('manual skill imports (e2e, #1908)', () => {
       return app.get(SkillBuiltInCatalog).forWorkspace(principal, { workspaceId: id });
     }
 
+    it('rejects foreign pins and reads automatic invocation only from the active version', async () => {
+      const shared = await reviewed('auto-procedure', 'Build steps.\nmetadata:\n  trigger: build procedure');
+      const live = (await confirm(admin, shared).expect(ok(201))).body;
+      const principal = await app.get(TokenAuthService).resolve(admin.key);
+      const resolver = app.get(SkillPackageResolver);
+      const context = { principal, workspaceId, audience: { kind: 'private' }, turn: true } as const;
+      const first = await resolver.detail(context, shared.installationId);
+      expect(first.invocation).toEqual({ trigger: 'build procedure', description: 'Build steps.', explicitOnly: false });
+      const replacement = await reviewed('auto-procedure', 'New steps.\ndisable-model-invocation: true', shared.installationId);
+      await confirm(admin, replacement, guard(live)).expect(ok(201));
+      const reads = storage.counts.gets;
+      expect((await resolver.detail(context, shared.installationId)).invocation).toEqual({ description: 'New steps.', explicitOnly: true });
+      await expect(resolver.load(context, shared.installationId, { ...live, taskRole: 'documentation' })).rejects.toMatchObject({ status: 409 });
+
+      const second = await prisma.workspace.create({ data: { name: 'Other tenant ' + nonce } });
+      const actor = await person('admin', 'foreign-admin');
+      try {
+        await prisma.workspaceMember.create({ data: { workspaceId: second.id, userId: actor.id, role: 'admin' } });
+        await prisma.apiKey.updateMany({ where: { userId: actor.id }, data: { workspaceId: second.id } });
+        const denied = await http().patch('/v1/ai/agents/researcher').set(as(actor))
+          .send({ workspaceId: second.id, skillIds: [shared.installationId] }).expect(ok(400));
+        expect(denied.text).not.toContain(shared.installationId);
+        expect(storage.counts.gets).toBe(reads);
+      } finally {
+        await prisma.apiKey.deleteMany({ where: { userId: actor.id } });
+        await prisma.workspaceMember.deleteMany({ where: { workspaceId: second.id } });
+        await prisma.workspace.delete({ where: { id: second.id } });
+      }
+    });
+
+    it('shares installation pins and resolves fresh matching versions on real turns (#1920, #1921)', async () => {
+      const { AiConfigService } = await import('../src/ai/ai-config.service.js');
+      const { AssistantClient } = await import('../src/assistant/assistant.client.js');
+      const { AssistantThreadsService } = await import('../src/assistant/assistant-threads.service.js');
+      const { MemoryRuntimeService } = await import('../src/memory/memory-runtime.service.js');
+      const { AgentRegistryService } = await import('../src/agents/agent-registry.service.js');
+      const registry = app.get(AgentRegistryService);
+      const config = app.get(AiConfigService);
+      const threads = app.get(AssistantThreadsService);
+      const legacy = await prisma.aiSkill.create({ data: { workspaceId, name: 'house-rule', description: '', instructions: 'Legacy text' } });
+      const thread = await prisma.assistantThread.create({ data: { workspaceId, createdBy: admin.id, title: 'Test' } });
+      const path = '/v1/ai/agents';
+      const create = (key: string, skillIds: string[], actor = admin) => http().post(path).set(as(actor))
+        .send({ workspaceId, key, skillIds, name: key, description: '', instructions: 'Assist.' });
+      const patch = (key: string, data: object) => http().patch(path + '/' + key).set(as(admin)).send({ workspaceId, ...data });
+      const send = (agentKey: string, taskRole?: string, skillIds?: string[], extra = {}) =>
+        http().post('/v1/assistant/threads/' + thread.id + '/messages').set(as(admin))
+          .send({ content: 'Please help', agentKey, taskRole, skillIds, ...extra });
+      const docs = await reviewed('shared-guide', 'Guide one.');
+      const id = docs.installationId;
+      const backend = await reviewed('service-guide', 'Backend steps.');
+      const [builtin] = await (await catalogFor(admin)).list();
+      const keys = ['guide-one', 'guide-two'];
+      const mocks = [
+        vi.spyOn(config, 'resolveFor').mockResolvedValue({
+          enabled: true, model: 'offline', capabilities: [], contextLimit: 100_000, webAccess: { effective: 'off' },
+        } as never),
+        vi.spyOn(threads, 'refineTitle').mockResolvedValue(undefined),
+        vi.spyOn(app.get(MemoryRuntimeService), 'ground').mockResolvedValue(undefined),
+      ];
+      const retain = vi.spyOn(app.get(MemoryRuntimeService), 'remember').mockResolvedValue(undefined);
+      const provider = vi.spyOn(app.get(AssistantClient), 'runWithTools').mockResolvedValue({ content: 'OK', trace: [] } as never);
+      const prompt = () => JSON.stringify(provider.mock.calls.at(-1)![1]);
+      try {
+        await create(keys[0], [id]).expect(ok(400));
+        await create(keys[0], [legacy.id], editor).expect(403);
+        const live = (await confirm(admin, docs).expect(201)).body;
+        const service = (await confirm(admin, backend, { taskRoles: ['handoff-backend'] }).expect(201)).body;
+        const ids = [id, legacy.id, backend.installationId, builtin.installationId];
+        const reads = storage.counts.gets;
+        for (const key of keys) {
+          const agent = (await create(key, [...ids, id.toUpperCase()]).expect(ok(201))).body;
+          expect(agent.skillIds).toEqual(ids);
+          expect(agent.packagePins).toEqual([
+            { installationId: id, taskRoles: ['documentation'] },
+            { installationId: backend.installationId, taskRoles: ['handoff-backend'] },
+            { installationId: builtin.installationId, taskRoles: ['documentation'] },
+          ]);
+          expect((await registry.resolve(workspaceId, key)).skillIds).toEqual(ids);
+        }
+        await patch(keys[0], { skillIds: Array(11).fill(id) }).expect(400);
+        await send(keys[0], 'documentation', Array(6).fill(id)).expect(400);
+        await send(keys[0], 'all').expect(400);
+        await send(keys[0], 'handoff-backend', [id]).expect(ok(400));
+        await send(keys[0], undefined, [id]).expect(400);
+        expect(await prisma.assistantMessage.count({ where: { threadId: thread.id } })).toBe(0);
+        expect(storage.counts.gets).toBe(reads);
+        const turn = await send(keys[0], 'documentation', [id, id]).expect(ok(201));
+        expect(prompt()).toContain('Guide one.');
+        expect(prompt()).toContain('Legacy text');
+        expect(prompt()).not.toContain('Backend steps.');
+        const reply = await prisma.assistantMessage.findUniqueOrThrow({ where: { id: turn.body.assistantMessage.id } });
+        expect(reply.skillSignals).toMatchObject({ skills: [
+          { installationId: id, activeVersionId: docs.versionId, activatedAt: live.activatedAt, taskRole: 'documentation' },
+          { id: legacy.id, version: legacy.updatedAt.toISOString() },
+          { installationId: builtin.installationId, activeVersionId: builtin.activeVersionId, activatedAt: null },
+        ] });
+        await send(keys[0], 'handoff-backend').expect(ok(201));
+        expect(prompt()).toContain('Backend steps.');
+        expect(prompt()).not.toContain('Guide one.');
+        expect(retain.mock.calls.at(-1)![0].signals?.skills).toMatchObject([
+          { id: legacy.id }, { installationId: service.installationId, activatedAt: service.activatedAt },
+        ]);
+        const update = await reviewed('shared-guide', 'Guide two.', id);
+        const upgraded = (await confirm(admin, update, guard(live)).expect(201)).body;
+        for (const key of keys) {
+          await send(key, 'documentation').expect(ok(201));
+          expect(prompt()).toContain('Guide two.');
+          expect(prompt()).not.toContain('Guide one.');
+        }
+        const disabled = (await action(upgraded, 'disable').expect(201)).body;
+        await patch(keys[0], { skillIds: [id] }).expect(400);
+        for (const key of keys) {
+          await send(key, 'documentation').expect(ok(201));
+          expect(prompt()).not.toContain('Guide two.');
+        }
+        await action(disabled, 'remove').expect(201);
+        expect(JSON.stringify((await patch(keys[0], { name: 'Still editable' }).expect(ok(200))).body)).not.toContain(id);
+        expect(JSON.stringify((await http().get(path).set(as(admin)).query({ workspaceId }).expect(ok(200))).body)).not.toContain(id);
+        const target = { kind: 'personal' };
+        const own = await stage('personal-guide', admin, 'For the owner.', target);
+        await worker().process((await attempt(own.versionId)).id);
+        await confirm(admin, own, { target }).expect(ok(201));
+        const project = { kind: 'project', projectId };
+        const local = await stage('project-guide', admin, 'Scoped.', project);
+        await worker().process((await attempt(local.versionId)).id);
+        await confirm(admin, local, { target: project }).expect(201);
+        const deniedReads = storage.counts.gets;
+        await patch(keys[0], { skillIds: [local.installationId] }).expect(400);
+        await patch(keys[0], { skillIds: [own.installationId] }).expect(400);
+        await send(keys[0], 'documentation', [local.installationId]).expect(400);
+        await send(keys[0], 'documentation', [local.installationId], { skillProjectId: restrictedProjectId }).expect(400);
+        await threads.shareThread(thread.id, editor.id, 'cowork');
+        await send(keys[0], 'documentation', [own.installationId]).expect(400);
+        await threads.shareThread(thread.id, editor.id, null);
+        expect(storage.counts.gets).toBe(deniedReads);
+        await send(keys[0], 'documentation', [local.installationId], { skillProjectId: projectId }).expect(ok(201));
+        expect(prompt()).toContain('Scoped.');
+        expect(retain.mock.calls.at(-1)![0].projectId).toBeNull();
+        retain.mockClear();
+        for (const key of keys) {
+          await send(key, 'documentation', [own.installationId]).expect(ok(201));
+          expect(prompt()).toContain('For the owner.');
+        }
+        const followUp = (await send(keys[1]).expect(ok(201))).body.assistantMessage;
+        expect(prompt()).not.toContain('For the owner.');
+        await http().put('/v1/assistant/messages/' + followUp.id + '/feedback').set(as(admin)).send({ rating: 'up' }).expect(403);
+        expect(await prisma.answerFeedback.count({ where: { messageId: followUp.id } })).toBe(0);
+        const fork = await threads.forkThread(thread.id);
+        try {
+          await expect(threads.shareThread(fork.thread.id.toUpperCase(), editor.id, 'cowork')).rejects.toMatchObject({ status: 409 });
+        } finally {
+          await threads.deleteThread(fork.thread.id);
+        }
+        expect(retain).not.toHaveBeenCalled();
+        expect(await threads.getThreadOrThrow(thread.id)).toMatchObject({ privatePackage: true, privateContextAt: expect.any(Date) });
+        await expect(threads.shareThread(thread.id, editor.id, 'cowork')).rejects.toMatchObject({ status: 409 });
+      } finally {
+        for (const mock of [...mocks, provider, retain]) mock.mockRestore();
+        await threads.deleteThread(thread.id);
+        await prisma.aiAgent.deleteMany({ where: { workspaceId, key: { in: keys } } });
+        registry.invalidate(workspaceId);
+        await prisma.aiSkill.delete({ where: { id: legacy.id } });
+      }
+    }, 60_000);
+
     it('checks page-only guests as well as members on every document audience load', async () => {
       const guest = await person('guest', 'page-only');
       const target = { kind: 'project', projectId };

@@ -562,6 +562,8 @@ export interface ConfirmSkillInstallationRequest extends SkillVersionSelection {
 }
 
 export interface SkillInstallationSummary {
+  /** Derived at import from this exact version. Absence disables automatic invocation. */
+  invocation?: { description: string; explicitOnly: boolean; trigger?: string };
   installationId: string;
   name: string;
   target: SkillTarget;

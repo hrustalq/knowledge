@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma, type AgentRun, type AgentRunStep as StoredStep, type AiAgent } from '@prisma/client';
 import {
   ACTIVE_RUNS_PAGE,
+  UUID_RE,
   AGENT_RUN_STAGES,
   AGENT_RUN_STEP_KINDS,
   ASSISTANT_TOOL_NAMES,
@@ -30,6 +31,8 @@ import {
   RUNNABLE_AGENTS,
 } from '@knowledge/contracts';
 import { definedProperties } from '@knowledge/utils/defined-properties';
+import { AiSkillsService } from './ai-skills.service.js';
+import { SkillPackageResolver } from '../skill-packages/skill-package-resolver.service.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { LISTED_PAGE } from '../common/listed-page.js';
 import { visibilityWhere, WORKSPACE_AUDIENCE } from '../permissions/access-scope.js';
@@ -91,15 +94,19 @@ export class AiAgentsService {
     private readonly registry: AgentRegistryService,
     private readonly plugins: AiPluginsService,
     private readonly models: AiModelsService,
+    private readonly packages: SkillPackageResolver,
+    private readonly skills: AiSkillsService,
+    private readonly permissions: PermissionService,
   ) {}
 
-  async list(workspaceId: string): Promise<AiAgentSummary[]> {
+  async list(workspaceId: string, principal: Principal): Promise<AiAgentSummary[]> {
     const [resolved, rows] = await Promise.all([
       this.registry.list(workspaceId),
       this.prisma.aiAgent.findMany({ where: { workspaceId } }),
     ]);
     const byKey = new Map(rows.map((row) => [row.key, row]));
-    return resolved.map((agent) => toSummary(agent, byKey.get(agent.key) ?? null));
+    const visible = await this.pins(workspaceId, resolved.flatMap(agent => agent.skillIds), principal);
+    return resolved.map(agent => toSummary(agent, byKey.get(agent.key) ?? null, visible));
   }
 
   /** Use execution's resolved roster and local plugin selection. No probes or test runs. */
@@ -146,7 +153,8 @@ export class AiAgentsService {
    * called, which is what keeps an untouched workspace inheriting every future
    * improvement to a shipped prompt.
    */
-  async update(workspaceId: string, key: string, dto: UpdateAiAgentDto, userId?: string): Promise<AiAgentSummary> {
+  async update(workspaceId: string, key: string, dto: UpdateAiAgentDto, principal: Principal): Promise<AiAgentSummary> {
+    const userId = principal?.userId;
     const isBuiltIn = (BUILT_IN_AGENT_KEYS as readonly string[]).includes(key);
     const existing = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key } } });
     if (!isBuiltIn && !existing) throw new NotFoundException(t('error.ai.agentNotFound', { key }));
@@ -156,7 +164,7 @@ export class AiAgentsService {
       throw new BadRequestException(t('error.ai.agentFromMethodology', { key }));
     }
 
-    await this.validate(workspaceId, dto.tools ?? undefined, dto.skillIds ?? undefined, dto.modelId ?? undefined);
+    const skillIds = await this.validate(workspaceId, principal, dto.tools ?? undefined, dto.skillIds ?? undefined, dto.modelId ?? undefined);
 
     // Turning a schedule on names its owner: unattended runs execute as this
     // person and are capped by their role. There is no ambient identity to fall
@@ -170,7 +178,7 @@ export class AiAgentsService {
       description: dto.description,
       instructions: dto.instructions,
       tools: dto.tools ?? undefined,
-      skillIds: dto.skillIds ?? undefined,
+      skillIds: dto.skillIds === null ? Prisma.DbNull : skillIds,
       memoryPolicy: memoryPolicyInput(dto.memoryPolicy, existing?.memoryPolicy),
       modelId: dto.modelId,
       temperature: dto.temperature,
@@ -205,7 +213,7 @@ export class AiAgentsService {
       update: written,
     });
     this.registry.invalidate(workspaceId);
-    return this.get(workspaceId, key);
+    return this.get(workspaceId, key, principal);
   }
 
   /**
@@ -213,17 +221,18 @@ export class AiAgentsService {
    * default. For a custom agent there is no default to fall back to, so this
    * would delete it outright — use remove() for that, deliberately.
    */
-  async reset(workspaceId: string, key: string): Promise<AiAgentSummary> {
+  async reset(workspaceId: string, key: string, principal: Principal): Promise<AiAgentSummary> {
     if (!(BUILT_IN_AGENT_KEYS as readonly string[]).includes(key)) {
       throw new BadRequestException(t('error.ai.agentNotBuiltIn', { key }));
     }
     await this.prisma.aiAgent.deleteMany({ where: { workspaceId, key } });
     this.registry.invalidate(workspaceId);
-    return this.get(workspaceId, key);
+    return this.get(workspaceId, key, principal);
   }
 
   /** `minTier` is not on the route's DTO: only a copy of a methodology's agent carries one (#1314). */
-  async create(workspaceId: string, dto: CreateAiAgentDto & { minTier?: ModelTier | null }, userId?: string): Promise<AiAgentSummary> {
+  async create(workspaceId: string, dto: CreateAiAgentDto & { minTier?: ModelTier | null }, principal: Principal): Promise<AiAgentSummary> {
+    const userId = principal?.userId;
     const key = dto.key.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9-]{1,59}$/.test(key)) {
       throw new BadRequestException(t('error.ai.agentKeyInvalid'));
@@ -238,7 +247,7 @@ export class AiAgentsService {
     const clash = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key } } });
     if (clash) throw new BadRequestException(t('error.ai.agentNameTaken', { key }));
 
-    await this.validate(workspaceId, dto.tools, dto.skillIds, dto.modelId ?? undefined);
+    const skillIds = await this.validate(workspaceId, principal, dto.tools, dto.skillIds, dto.modelId ?? undefined);
     await this.prisma.aiAgent.create({
       data: {
         workspaceId,
@@ -248,7 +257,7 @@ export class AiAgentsService {
         description: dto.description,
         instructions: dto.instructions,
         tools: dto.tools ?? [],
-        skillIds: dto.skillIds ?? [],
+        skillIds: skillIds ?? [],
         memoryPolicy: dto.memoryPolicy ? resolveAgentMemoryPolicy(dto.memoryPolicy) as unknown as Prisma.InputJsonValue : undefined,
         modelId: dto.modelId ?? null,
         minTier: dto.minTier ?? null,
@@ -256,7 +265,7 @@ export class AiAgentsService {
       },
     });
     this.registry.invalidate(workspaceId);
-    return this.get(workspaceId, key);
+    return this.get(workspaceId, key, principal);
   }
 
   async remove(workspaceId: string, key: string): Promise<void> {
@@ -272,12 +281,12 @@ export class AiAgentsService {
     this.registry.invalidate(workspaceId);
   }
 
-  async get(workspaceId: string, key: string): Promise<AiAgentSummary> {
+  async get(workspaceId: string, key: string, principal: Principal): Promise<AiAgentSummary> {
     const [agent, row] = await Promise.all([
       this.registry.resolve(workspaceId, key),
       this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key } } }),
     ]);
-    return toSummary(agent, row);
+    return toSummary(agent, row, await this.pins(workspaceId, agent.skillIds ?? [], principal));
   }
 
   /**
@@ -314,10 +323,11 @@ export class AiAgentsService {
    */
   private async validate(
     workspaceId: string,
+    principal: Principal,
     tools?: string[],
     skillIds?: string[],
     modelId?: string | null,
-  ): Promise<void> {
+  ) {
     if (tools?.length) {
       const pluginTools = await this.plugins.toolsFor(workspaceId);
       const known = new Set<string>([
@@ -327,11 +337,39 @@ export class AiAgentsService {
       const unknown = tools.filter((name) => !known.has(name));
       if (unknown.length) throw new BadRequestException(t('error.ai.agentUnknownTools', { tools: unknown.join(', ') }));
     }
-    if (skillIds?.length) {
-      const found = await this.prisma.aiSkill.count({ where: { workspaceId, kind: 'skill', id: { in: skillIds } } });
-      if (found !== new Set(skillIds).size) throw new BadRequestException(t('error.ai.agentUnknownSkill'));
-    }
     if (modelId) await this.models.assertInWorkspace(workspaceId, [modelId]);
+    if (!skillIds) return undefined;
+    const ids = [...new Set(skillIds.map(id => id.toLowerCase()))];
+    const visible = await this.pins(workspaceId, ids, principal);
+    if (visible.size !== ids.length) throw new BadRequestException(t('error.ai.agentUnknownSkill'));
+    return ids;
+  }
+
+  // Configuration is workspace-wide. Recheck cached IDs against the reader on every response.
+  private async pins(workspaceId: string, raw: string[], principal: Principal) {
+    const visible = new Map<string, PackagePin | null>();
+    const ids = [...new Set(raw.map(id => id.toLowerCase()).filter(id => UUID_RE.test(id)))];
+    if (!ids.length) return visible;
+    const legacy = await this.prisma.aiSkill.findMany({
+      where: { workspaceId, kind: 'skill', id: { in: ids }, enabled: true, curation: { not: 'archived' } },
+      select: { id: true, projectId: true },
+    });
+    const keyProjects = principal.apiKey?.projectIds;
+    const projects = legacy.flatMap(row => row.projectId ? [row.projectId] : []);
+    const allowed = projects.length ? await this.skills.visibleProjects(await this.permissions.scopeFor(principal, workspaceId), projects) : null;
+    for (const { id, projectId } of legacy) {
+      if (projectId && (!allowed?.has(projectId) || (keyProjects?.length && !keyProjects.includes(projectId)))) continue;
+      visible.set(id, null);
+    }
+    const context = { principal, workspaceId, audience: WORKSPACE_AUDIENCE };
+    for (const id of ids) {
+      if (visible.has(id)) continue;
+      const entry = await this.packages.find(context, id);
+      if (entry && (entry.target.kind === 'built-in' || entry.target.kind === 'workspace')) {
+        visible.set(id, { installationId: id, taskRoles: entry.taskRoles });
+      }
+    }
+    return visible;
   }
 }
 
@@ -353,7 +391,10 @@ function scheduleWeekdaysInput(value: UpdateAiAgentDto['scheduleWeekdays']) {
 /** What an admin may change on a methodology's agent: its switch and its model pin. */
 const METHODOLOGY_AGENT_FIELDS = new Set(['enabled', 'modelId']);
 
-function toSummary(agent: ResolvedAgent, row: AiAgent | null): AiAgentSummary {
+type PackagePin = NonNullable<AiAgentSummary['packagePins']>[number];
+
+function toSummary(agent: ResolvedAgent, row: AiAgent | null, visible: Map<string, PackagePin | null>): AiAgentSummary {
+  const skillIds = [...new Set((agent.skillIds ?? []).map(id => id.toLowerCase()))].filter(id => visible.has(id));
   return {
     id: row?.id ?? null,
     key: agent.key,
@@ -364,7 +405,8 @@ function toSummary(agent: ResolvedAgent, row: AiAgent | null): AiAgentSummary {
     description: agent.description,
     instructions: agent.instructions,
     tools: agent.tools,
-    skillIds: agent.skillIds,
+    skillIds,
+    packagePins: skillIds.flatMap(id => visible.get(id) ?? []),
     memoryPolicy: agent.memoryPolicy,
     modelId: row?.modelId ?? null,
     model: agent.config.model,

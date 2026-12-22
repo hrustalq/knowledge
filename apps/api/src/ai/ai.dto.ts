@@ -1086,7 +1086,7 @@ export class UpdateAiAgentDto {
   @IsString({ each: true })
   tools?: string[] | null;
 
-  @ApiPropertyOptional({ type: [String], nullable: true, description: 'Skills always attached to this agent.' })
+  @ApiPropertyOptional({ type: [String], nullable: true, description: 'Legacy skill IDs and shared package installation IDs. Package roles are checked per turn.' })
   @IsOptional()
   @NULLABLE<UpdateAiAgentDto>('skillIds')
   @IsArray()

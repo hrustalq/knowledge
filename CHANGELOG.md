@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- OpenAPI operations group request parameters by location and show which
+  authentication options apply, including when a request needs no credentials.
+  Choose a body format to inspect its schema and declared examples. (#1995)
+
 - Share the selected OpenAPI operation by copying the page URL. Reload,
   Back and Forward restore your selection. If another revision omits the
   operation, the reader offers one available in that revision. (#1993)

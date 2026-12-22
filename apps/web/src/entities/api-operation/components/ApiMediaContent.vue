@@ -5,12 +5,10 @@
  * media type. Several media types share one strip, with the type picked beside
  * it.
  *
- * The example is the spec's own when it gives one. Otherwise it is built from
- * the schema by the contracts generator — the same one the code samples use —
- * and says so, so nobody mistakes a value made up from a type for one the
- * author wrote.
+ * Requests show only declared examples. Other bodies label the fallback
+ * generated from the schema by the same helper as the code samples.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { exampleForSchema } from '@knowledge/contracts'
 import { schemaTree, typeLabel, type ContentView } from '@/entities/api-operation/model/api-spec'
@@ -19,20 +17,24 @@ import ApiCode, { type ApiCodeLang } from './ApiCode.vue'
 import ApiSchema from './ApiSchema.vue'
 import ApiTabs from './ApiTabs.vue'
 
-const props = defineProps<{ document: Record<string, unknown>; contents: ContentView[] }>()
+const props = defineProps<{ document: Record<string, unknown>; contents: ContentView[]; request?: boolean }>()
 const { t } = useI18n()
 
 const mediaType = ref(props.contents[0]?.mediaType ?? '')
 const current = computed(() => props.contents.find((c) => c.mediaType === mediaType.value) ?? props.contents[0] ?? null)
 const tree = computed(() => (current.value ? schemaTree(props.document, current.value.schema) : []))
 
+const selectedExample = ref(0)
+watch(mediaType, () => { selectedExample.value = 0 })
 const example = computed(() => {
   const c = current.value
   if (!c) return null
-  const own = c.example !== undefined
-  const value = own ? c.example : exampleForSchema(props.document, c.schema)
-  if (value === null || value === undefined) return null
-  return { own, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }
+  const own = c.examples[selectedExample.value]
+  if (!own && props.request) return null
+  const value = own ? own.value : exampleForSchema(props.document, c.schema)
+  if (!own && value == null) return null
+  const text = typeof value === 'string' && value !== '' ? value : JSON.stringify(value, null, 2)
+  return { own, text }
 })
 const lang = computed<ApiCodeLang | null>(() => {
   const m = current.value?.mediaType ?? ''
@@ -44,7 +46,7 @@ const lang = computed<ApiCodeLang | null>(() => {
 const tabs = computed(() =>
   [
     example.value && { id: 'example', label: t('apiRef.tab.example') },
-    tree.value.length > 0 && { id: 'schema', label: t('apiRef.tab.schema') },
+    (tree.value.length > 0 || (props.request && current.value?.schema !== undefined)) && { id: 'schema', label: t('apiRef.tab.schema') },
   ].filter((x): x is { id: string; label: string } => !!x),
 )
 const tab = ref<string>('example')
@@ -62,7 +64,7 @@ const strip = ref<InstanceType<typeof ApiTabs> | null>(null)
         :tabs="tabs"
         :label="t('apiRef.tab.label')"
         size="sm"
-        class="min-w-0 flex-1"
+        class="min-w-0 flex-auto"
         @update:model-value="(v) => (tab = v)"
       />
       <Select v-if="contents.length > 1" v-model="mediaType">
@@ -71,15 +73,21 @@ const strip = ref<InstanceType<typeof ApiTabs> | null>(null)
           <SelectItem v-for="c in contents" :key="c.mediaType" :value="c.mediaType" class="font-mono text-xs">{{ c.mediaType }}</SelectItem>
         </SelectContent>
       </Select>
-      <code v-else-if="shown !== 'example'" class="pb-1.5 font-mono text-xs text-muted-foreground">{{ current.mediaType }}</code>
+      <code v-else-if="shown !== 'example'" class="wrap-anywhere pb-1.5 font-mono text-xs text-muted-foreground">{{ current.mediaType }}</code>
     </div>
 
     <div v-if="shown === 'example' && example" :id="strip?.panelId('example')" role="tabpanel" :aria-labelledby="strip?.tabId('example')" class="kn-fade-swap space-y-1.5">
+      <Select v-if="current.examples.length > 1" v-model="selectedExample">
+        <SelectTrigger class="h-7 w-auto max-w-full text-xs" :aria-label="t('apiRef.tab.example')"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem v-for="(item, i) in current.examples" :key="i" :value="i">{{ item.name }}</SelectItem>
+        </SelectContent>
+      </Select>
       <ApiCode :code="example.text" :lang="lang" :caption="current.mediaType" max-height="20rem" />
       <p v-if="!example.own" class="text-xs text-muted-foreground">{{ t('apiRef.generatedExample') }}</p>
     </div>
     <div v-else-if="shown === 'schema'" :id="strip?.panelId('schema')" role="tabpanel" :aria-labelledby="strip?.tabId('schema')" class="kn-fade-swap">
-      <ApiSchema :document="document" :nodes="tree" :type="typeLabel(document, current.schema)" />
+      <ApiSchema :key="current.mediaType" :document="document" :nodes="tree" :type="typeLabel(document, current.schema)" />
     </div>
     <p v-else class="text-sm text-muted-foreground">{{ t('apiRef.noSchema') }}</p>
   </div>

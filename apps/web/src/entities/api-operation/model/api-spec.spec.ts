@@ -107,7 +107,43 @@ describe('api-spec reading', () => {
       ['200', 'ok'],
       ['404', 'No such user'],
     ])
-    expect(v.security).toEqual(['bearer'])
+    expect(v.security).toEqual([['bearer']])
+  })
+
+  it('keeps alternatives, scopes and anonymous access distinct from absent security', () => {
+    const read = (get: object) => operationView({ get }, op({ pointer: '/get' }))!
+    expect(read({}).security).toBeNull()
+    expect(read({ security: [] }).security).toEqual([])
+    expect(read({ security: [{ oauth: ['read'], key: [] }, {}] }).security).toEqual([['oauth (read)', 'key'], []])
+  })
+
+  it('overrides only matching locations, distinguishes examples from defaults and protects API key fields', () => {
+    const view = operationView({
+      components: { securitySchemes: { key: { type: 'apiKey', in: 'header', name: 'X-Key' } } },
+      parameters: [{ name: 'x-key', in: 'query', example: 'old' }, { name: 'x-key', in: 'header', example: 'demo' }],
+      get: { parameters: [
+        { name: 'x-key', in: 'query', schema: { examples: [false] } },
+        { name: 'limit', in: 'query', schema: { default: 5, enum: [5, 10] } },
+      ] },
+    }, op({ pointer: '/get' }))!
+    expect(view.parameters).toMatchObject([
+      { in: 'header', example: 'demo', credential: true },
+      { in: 'query', example: 'false', credential: false },
+      { name: 'limit', example: null },
+    ])
+  })
+
+  it('stops at recursive array items and skips cyclic or external example references', () => {
+    const ref = { $ref: '#/loop' }
+    const spec = {
+      loop: { type: 'array', items: ref }, cycle: { $ref: '#/cycle' },
+      get: { requestBody: { content: { 'application/json': { examples: {
+        first: { $ref: '#/cycle' }, external: { externalValue: 'https://example.test' }, last: { value: null },
+      } } } } },
+    }
+    const tree = schemaTree(spec, { properties: { loop: { type: 'array', items: ref } } })
+    expect(tree[0].children).toEqual([])
+    expect(operationView(spec, op({ pointer: '/get' }))?.requestBody?.contents[0].examples).toEqual([{ name: 'last', value: null }])
   })
 
   it('builds a schema tree that marks recursion instead of following it', () => {

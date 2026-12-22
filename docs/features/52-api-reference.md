@@ -30,7 +30,12 @@ declares.
 - **A reference reader.** `/documents/:id` on a spec renders `ApiReferenceView`
   in place of the page canvas. OpenAPI shows the overview and servers above
   a single operation with its parameters, bodies, responses, schema trees
-  and examples. Only that operation loads linked pages. Changing the operation
+  and examples. Path, query, header and cookie parameters appear in separate
+  groups. An operation can override a path parameter by name and location.
+  Authentication lists alternatives and scopes, including anonymous access
+  when an operation clears inherited security. Request bodies show declared
+  examples by media type. Selecting an example leaves the Try draft alone.
+  Only that operation loads linked pages. Changing the operation
   or revision replaces the detail and keeps late results out of the new view.
   AsyncAPI keeps expandable channel cards grouped by tag, with their messages.
   The **Operations** widget indexes both formats. For OpenAPI, `?op=<entityKey>`

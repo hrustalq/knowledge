@@ -19,6 +19,83 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
   })
 
+  test('show the selected request, declared examples and effective authentication', async ({ page }) => {
+    await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
+    const detail = page.locator('[data-op]')
+    const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
+    const path = detail.getByRole('table', { name: ru ? 'Параметры пути' : 'Path parameters' })
+    const query = detail.getByRole('table', { name: ru ? 'Параметры запроса' : 'Query parameters' })
+    const headers = detail.getByRole('table', { name: ru ? 'Заголовки запроса' : 'Request headers' })
+    const body = detail.locator('section').filter({ has: page.getByRole('heading', { name: ru ? /Тело запроса/ : /Request body/ }) })
+    const required = ru ? '* обязательный' : '* required'
+    await expect(path).toContainText('Order identifier.', { timeout: 30_000 })
+    for (const text of ['id', required, 'string', 'ord-42']) await expect(path).toContainText(text)
+    for (const text of ['expand', 'Include related records.', 'lines', ru ? 'Необязательно' : 'Optional']) await expect(query).toContainText(text)
+    await expect(headers).toContainText('X-Trace')
+    await expect(headers).toContainText('<b>trace</b>')
+    await expect(headers.locator('b')).toHaveCount(0)
+    await expect(body).toHaveCount(0)
+    await expect(detail.getByText('bearer', { exact: true })).toBeVisible()
+
+    await rail.getByRole('button', { name: /^PATCH\s*\/orders/i }).click()
+    await expect(detail).toHaveAttribute('data-op', patchOrderKey)
+    await expect(path).toContainText('ord-42')
+    await expect(query).toHaveCount(0)
+    await expect(headers).toHaveCount(0)
+    await expect(body).toContainText(required)
+    await expect(body).toContainText('Changes to apply.')
+    await expect(body.locator('pre')).toContainText('<img')
+    await expect(body.locator('img')).toHaveCount(0)
+    const example = ru ? 'Пример' : 'Example'
+    await body.getByRole('combobox', { name: example }).click()
+    await page.getByRole('option', { name: 'Minimal' }).click()
+    await expect(body.locator('pre')).toContainText('ord-17')
+    await body.getByRole('tab', { name: ru ? 'Схема' : 'Schema' }).click()
+    await body.getByRole('button', { name: 'lines' }).click()
+    await expect(body.getByText('quantity', { exact: true })).toBeVisible()
+    await body.getByRole('button', { name: 'previous' }).click()
+    await expect(body.getByRole('button', { name: 'previous' })).toHaveCount(2)
+    await body.getByRole('combobox', { name: ru ? 'Тип содержимого тела' : 'Body content type' }).click()
+    await page.getByRole('option', { name: 'text/plain' }).click()
+    await expect(body.getByText('string', { exact: true })).toBeVisible()
+    await expect(body.getByText('quantity', { exact: true })).toHaveCount(0)
+    await body.getByRole('tab', { name: example }).click()
+    await expect(body.locator('pre')).toHaveText('Packed')
+
+    await rail.getByRole('searchbox').fill('/health')
+    await rail.getByRole('button', { name: /GET\s*\/health/i }).click()
+    await expect(detail.getByText(ru ? 'Не требуется' : 'Not required', { exact: true })).toBeVisible()
+    await expect(detail).not.toContainText('bearer')
+    await expect(path).toHaveCount(0)
+    await expect(body).toHaveCount(0)
+  })
+
+  test('keep credential examples out of Try fields even when authentication is optional', async ({ page }) => {
+    await page.route(`**/api-specs/${fixture.documentId}?*`, async route => {
+      const response = await route.fetch()
+      const json = await response.json()
+      json.document.components.securitySchemes.key = { type: 'apiKey', in: 'query', name: 'authKey' }
+      const get = json.document.paths['/orders/{id}'].get
+      get.security = [{ bearer: [], key: [] }, {}]
+      get.parameters.push(
+        { name: 'authKey', in: 'query', required: true, example: 'demo-key', schema: { type: 'string' } },
+        { name: 'Authorization', in: 'header', required: true, example: 'demo-header', schema: { type: 'string' } },
+      )
+      await route.fulfill({ response, json })
+    })
+    await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
+    const detail = page.locator('[data-op]')
+    await expect(detail).toContainText(ru ? 'Необязательно (bearer и key)' : 'Optional (bearer and key)', { timeout: 30_000 })
+    await detail.getByRole('button', { name: ru ? 'Попробовать' : 'Try it' }).click()
+    await expect(detail.getByLabel(/authKey/)).toHaveValue('')
+    await detail.getByRole('tab', { name: ru ? 'Заголовки' : 'Headers' }).click()
+    await expect(detail.getByLabel(/Authorization/)).toHaveValue('')
+    await detail.getByRole('tab', { name: ru ? 'Авторизация' : 'Auth' }).click()
+    const credentials = detail.locator('input[type="password"]')
+    await expect(credentials).toHaveCount(2)
+    for (const field of await credentials.all()) await expect(field).toHaveValue('')
+  })
+
   test('mount only the requested detail and isolate late links across methods and revisions', async ({ page }) => {
     const { documentId, removedRevisionId } = fixture
     const keys: string[] = []

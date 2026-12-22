@@ -55,7 +55,7 @@ import { SKILL_TREE_MAX_FILE_BYTES, skillTreeDigest } from './skill-tree.js';
 /** The fixed label emitted in place of a manifest path that carries a credential shape. */
 export const REDACTED_PATH_LABEL = 'redacted';
 
-/** The policy version written into every report; later policy revisions bump it. */
+/** Shared staging, review and confirmation revision. Bump for preflight, prompt or model-policy changes. */
 export const SKILL_PREFLIGHT_POLICY_VERSION = 'skill-preflight/1';
 
 /** One entry's coverage verdict: a clean file, warnings only, a hard block, or incomplete coverage. */
@@ -811,7 +811,7 @@ function hasOpaqueMagic(bytes: Uint8Array): boolean {
 }
 
 /** The raster image type the bytes actually carry, or null when the magic is not an allowlisted raster. */
-function detectRasterMagic(bytes: Uint8Array): string | null {
+export function detectRasterMagic(bytes: Uint8Array): string | null {
   if (startsWithBytes(bytes, PNG_MAGIC)) return 'image/png';
   if (startsWithBytes(bytes, JPEG_MAGIC)) return 'image/jpeg';
   if (startsWithBytes(bytes, GIF87A_MAGIC) || startsWithBytes(bytes, GIF89A_MAGIC)) return 'image/gif';

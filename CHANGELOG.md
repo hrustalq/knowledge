@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Imported skill packages can now be checked with a workspace reviewer pin or
+  review route that supports JSON. Incomplete reviews cannot pass. Usage appears
+  under `skill-package-review` for the actor who staged the attempt. (#1914)
+
 - Skill managers can preview GitHub, skills.sh, Skills Hub and manual packages,
   inspect files, scripts and compatibility warnings, then stage the selected
   digest and task roles for review. Staging leaves the live version unchanged.

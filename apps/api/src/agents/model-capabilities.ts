@@ -53,14 +53,18 @@ export function readCapabilityOverride(value: unknown): AgentCapability[] | null
 }
 
 /** What this model can do: the admin's declaration if there is one, else the table. */
-export function capabilitiesFor(model: string, override?: unknown): Set<AgentCapability> {
+export function capabilitiesFor(
+  model: string,
+  override?: unknown,
+  unknownModel: readonly AgentCapability[] = UNKNOWN_MODEL_CAPABILITIES,
+): Set<AgentCapability> {
   const declared = readCapabilityOverride(override);
   if (declared) return new Set(declared);
   const id = (model || '').toLowerCase();
   for (const rule of RULES) {
     if (rule.match.some((needle) => id.includes(needle))) return new Set(rule.capabilities);
   }
-  return new Set(UNKNOWN_MODEL_CAPABILITIES);
+  return new Set(unknownModel);
 }
 
 /** Which of `required` this model does not provide. Empty means it is usable. */

@@ -1449,6 +1449,13 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
 
     targetErrors.push(await rejectsWith(() => service.storeVersion({
       workspaceId,
+      installationId,
+      manifest: v1.manifest,
+      provenance: { source: 'bundled', revision: 'catalog-1', locator: null, root: null, fetchedAt: null },
+      bytesByPath: v1.bytesByPath,
+    }), SkillStorageTargetError));
+    targetErrors.push(await rejectsWith(() => service.storeVersion({
+      workspaceId,
       installationId: builtInId,
       manifest: v1.manifest,
       provenance: PROVENANCE,

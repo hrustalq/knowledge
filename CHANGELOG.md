@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The API and worker now include a read-only `release-notes` skill for
+  documentation, with a checklist and Markdown template shared across
+  workspaces. Workspace imports with the same name still require review
+  and confirmation. (#1918)
+
 - Skill managers and personal owners can compare files across versions,
   roll back a reviewed version, disable, re-enable or remove an installation,
   and confirm role changes without uploading files again. Upgrades and

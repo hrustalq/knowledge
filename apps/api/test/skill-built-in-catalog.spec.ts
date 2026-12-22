@@ -59,6 +59,7 @@ describe('release-owned skill catalog (#1918)', () => {
       installationId, activeVersionId: versionId, activeDigest: digest, name: 'release-notes',
       target: { kind: 'built-in' }, taskRoles: ['documentation'], enabled: true, activatedAt: null,
       provenance: { source: 'bundled', revision: 'catalog-1', locator: null, root: null, fetchedAt: null },
+      invocation: { description: expect.any(String), explicitOnly: false, trigger: 'release notes' },
       files: expect.any(Array),
     });
     const original = structuredClone(entry);
@@ -85,6 +86,9 @@ describe('release-owned skill catalog (#1918)', () => {
     const parsed = parseSkillManifest({ rootName: entry.name, bytes: await readFile('SKILL.md') });
     if (!parsed.ok) throw new Error(parsed.reason);
     expect(parsed.manifest.metadata.name).toBe(entry.name);
+    expect(entry.invocation).toMatchObject({
+      description: parsed.manifest.metadata.description, explicitOnly: parsed.manifest.explicitOnly,
+    });
     for (const path of ['references/checklist.md', 'templates/release-notes.md']) {
       expect(parsed.manifest.body).toContain(`](${path})`);
     }

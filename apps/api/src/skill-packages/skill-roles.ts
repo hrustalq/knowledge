@@ -10,9 +10,7 @@
 // confers access: the caller supplies its scope fact as `inScope`, and this
 // module only reports `{ eligible, role, reason }`.
 //
-// Nothing here is wired into a chat turn: AiSkillsService.forTurn and the
-// generated stacks stay untouched; package installations use this matcher
-// beside them.
+// Package discovery and the final turn load both require this exact match.
 // ---------------------------------------------------------------------------
 import { isSkillTaskRole, SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 

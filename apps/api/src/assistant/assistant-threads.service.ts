@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { withSubjectLock } from '../common/subject-lock.js';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
   AnswerCitation,
   AnswerConfidence,
@@ -123,6 +124,17 @@ export class AssistantThreadsService {
     };
   }
 
+  // Serialize the first private read against a concurrent grant. A fork inherits both guards.
+  async markPrivatePackage(threadId: string, ownerId: string) {
+    await withSubjectLock(this.prisma, `assistant-share:${threadId.toLowerCase()}`, async () => {
+      const thread = await this.getThreadOrThrow(threadId);
+      if (thread.createdBy !== ownerId || thread.shares.length) throw new ConflictException(t('error.assistant.privatePackage'));
+      await this.prisma.assistantThread.update({
+        where: { id: threadId }, data: { privatePackage: true, privateContextAt: thread.privateContextAt ?? new Date() },
+      });
+    });
+  }
+
   async shareThread(threadId: string, userId: string, mode: AssistantShareMode | null): Promise<UpdateAssistantThreadResponse> {
     const thread = await this.getThreadOrThrow(threadId);
     const { workspaceId, createdBy } = thread;
@@ -136,10 +148,13 @@ export class AssistantThreadsService {
       if (!member || !canReceiveAssistantChat(createdBy, { ...member, disabled: !!member.user.disabledAt })) {
         throw new BadRequestException(t('error.assistant.invalidShareMember'));
       }
-      await this.prisma.assistantThreadShare.upsert({
-        where: { threadId_userId: { threadId, userId } },
-        create: { threadId, userId, mode },
-        update: { mode },
+      await withSubjectLock(this.prisma, `assistant-share:${threadId.toLowerCase()}`, async () => {
+        if ((await this.getThreadOrThrow(threadId)).privatePackage) throw new ConflictException(t('error.assistant.privatePackage'));
+        await this.prisma.assistantThreadShare.upsert({
+          where: { threadId_userId: { threadId, userId } },
+          create: { threadId, userId, mode },
+          update: { mode },
+        });
       });
     }
     await this.notifyParticipants(thread, [userId, createdBy]);
@@ -204,10 +219,10 @@ export class AssistantThreadsService {
     return this.prisma.$transaction(async (tx) => {
       const source = await tx.assistantThread.findUnique({ where: { id: threadId } });
       if (!source) throw new NotFoundException(t('error.assistant.threadNotFound', { id: threadId }));
-      const { workspaceId, createdBy, documentId, modelId, level, privateContextAt } = source;
+      const { workspaceId, createdBy, documentId, modelId, level, privatePackage, privateContextAt } = source;
       const thread = await tx.assistantThread.create({
         data: {
-          workspaceId, createdBy, documentId, modelId, level, privateContextAt,
+          workspaceId, createdBy, documentId, modelId, level, privatePackage, privateContextAt,
           titleOrigin: 'fork',
           title: source.title ? t('assistant.forkTitle', { title: source.title }).slice(0, 300) : null,
         },

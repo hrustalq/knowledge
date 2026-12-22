@@ -1,3 +1,4 @@
+import { SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -400,6 +401,11 @@ export class PostAssistantMessageDto {
   @ArrayMaxSize(5, { message: vmsg('arrayMaxSize') })
   @IsUUID(undefined, { each: true })
   skillIds?: string[];
+
+  @ApiPropertyOptional({ enum: SKILL_TASK_ROLES, description: 'Required to apply installed packages on this turn.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(SKILL_TASK_ROLES)
+  taskRole?: SkillTaskRole;
 
   @ApiPropertyOptional({ format: 'uuid', description: 'Active project for skills when no page grounds this turn' })
   @IsOptional()

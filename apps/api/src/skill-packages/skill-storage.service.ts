@@ -18,6 +18,7 @@ import type { SkillFileDescriptor, SkillProvenance } from '@knowledge/contracts/
 import { lockSubject } from '../common/subject-lock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { parseSkillManifest } from './skill-manifest.js';
 import { skillTreeDigest } from './skill-tree.js';
 import {
   isSkillFileDescriptor,
@@ -38,6 +39,16 @@ import {
   type SkillObjectPointer,
 } from './skill-storage.js';
 
+// Derive once from the verified root file. Preview jobs and their expiry are irrelevant at runtime.
+function invocationMetadata(bytes?: Uint8Array) {
+  if (!bytes) return undefined;
+  const parsed = parseSkillManifest({ bytes, rootName: null });
+  if (!parsed.ok) return undefined;
+  const { explicitOnly, metadata } = parsed.manifest;
+  const trigger = metadata.metadata.trigger?.trim();
+  return { description: metadata.description, explicitOnly, ...(trigger && trigger.length <= 100 && { trigger }) };
+}
+
 /** Whether a storage client error means the object or object version is absent. */
 function isMissingObjectError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
@@ -47,7 +58,7 @@ function isMissingObjectError(error: unknown): boolean {
 }
 
 /** One stored version's metadata as callers see it: never the private `object_pointers` map. */
-export type SkillPackageVersionMetadata = Omit<SkillPackageVersion, 'objectPointers'>;
+export type SkillPackageVersionMetadata = Omit<SkillPackageVersion, 'objectPointers' | 'invocation'>;
 
 /** The public projection columns — `object_pointers` is deliberately never selected. */
 const VERSION_METADATA_SELECT = {
@@ -263,6 +274,7 @@ export class SkillStorageService {
               id: versionId,
               installationId: input.installationId,
               digest,
+              invocation: invocationMetadata(source.get('SKILL.md')),
               manifest: sorted as unknown as Prisma.InputJsonValue,
               provenance: input.provenance as unknown as Prisma.InputJsonValue,
               objectPointers: { entries: pointers } as unknown as Prisma.InputJsonValue,

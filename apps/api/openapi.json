@@ -58922,6 +58922,16 @@
               "format": "uuid"
             }
           },
+          "taskRole": {
+            "type": "string",
+            "enum": [
+              "documentation",
+              "handoff-backend",
+              "handoff-frontend",
+              "handoff-ui"
+            ],
+            "description": "Required to apply installed packages on this turn."
+          },
           "skillProjectId": {
             "type": "string",
             "format": "uuid",
@@ -60105,7 +60115,7 @@
           },
           "skillIds": {
             "nullable": true,
-            "description": "Skills always attached to this agent.",
+            "description": "Legacy skill IDs and shared package installation IDs. Package roles are checked per turn.",
             "type": "array",
             "items": {
               "type": "string"
@@ -69186,6 +69196,27 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "packagePins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "installationId": {
+                  "type": "string"
+                },
+                "taskRoles": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SkillTaskRole"
+                  }
+                }
+              },
+              "required": [
+                "installationId",
+                "taskRoles"
+              ]
             }
           },
           "memoryPolicy": {
@@ -97010,6 +97041,24 @@
       "SkillInstallationDetail": {
         "type": "object",
         "properties": {
+          "invocation": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "explicitOnly": {
+                "type": "boolean"
+              },
+              "trigger": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "description",
+              "explicitOnly"
+            ]
+          },
           "installationId": {
             "type": "string"
           },
@@ -97156,6 +97205,24 @@
       "SkillInstallationSummary": {
         "type": "object",
         "properties": {
+          "invocation": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "explicitOnly": {
+                "type": "boolean"
+              },
+              "trigger": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "description",
+              "explicitOnly"
+            ]
+          },
           "installationId": {
             "type": "string"
           },

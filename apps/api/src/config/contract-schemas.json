@@ -2806,6 +2806,27 @@
           "type": "string"
         }
       },
+      "packagePins": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "installationId": {
+              "type": "string"
+            },
+            "taskRoles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SkillTaskRole"
+              }
+            }
+          },
+          "required": [
+            "installationId",
+            "taskRoles"
+          ]
+        }
+      },
       "memoryPolicy": {
         "$ref": "#/components/schemas/AgentMemoryPolicy"
       },
@@ -30628,6 +30649,24 @@
   "SkillInstallationDetail": {
     "type": "object",
     "properties": {
+      "invocation": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "explicitOnly": {
+            "type": "boolean"
+          },
+          "trigger": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "explicitOnly"
+        ]
+      },
       "installationId": {
         "type": "string"
       },
@@ -30774,6 +30813,24 @@
   "SkillInstallationSummary": {
     "type": "object",
     "properties": {
+      "invocation": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "explicitOnly": {
+            "type": "boolean"
+          },
+          "trigger": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "explicitOnly"
+        ]
+      },
       "installationId": {
         "type": "string"
       },

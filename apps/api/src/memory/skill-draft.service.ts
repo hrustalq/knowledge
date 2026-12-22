@@ -70,7 +70,7 @@ function unsafe(text: string) {
 /** Only an explicit reference establishes relevance. Never take the nearest or first skill on a tie. */
 function targetFor(skills: Skill[], signals: SessionSignals, evidence: Evidence[]) {
   const named = (skill: Skill) => evidence.some(unit => contains(unit.text, skill.name));
-  const applied = skills.filter(skill => signals.skills.some(s => s.id === skill.id && s.projectId === skill.projectId));
+  const applied = skills.filter(skill => signals.skills.some(s => 'id' in s && s.id === skill.id && s.projectId === skill.projectId));
   // A correction can quote a used instruction without naming the skill.
   const relevant = applied.filter(skill => named(skill) || skill.instructions.split(/\r?\n/).some(line =>
     line.trim().length >= 12 && evidence.some(unit => unit.text.includes(line.trim()))));

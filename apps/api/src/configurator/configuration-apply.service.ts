@@ -149,7 +149,7 @@ export class ConfigurationApplyService {
           workspaceId,
           spec.agentKey,
           update,
-          actor,
+          principal,
         );
         this.afterCommit(workspaceId, actor, 'ai.agent.updated', agent.id ?? undefined, { key: agent.key, ...via });
         return agent.id ?? spec.agentKey;
@@ -229,7 +229,7 @@ export class ConfigurationApplyService {
         const agent = await this.agents.create(
           workspaceId,
           { workspaceId, key: a.key, name: a.name, description: a.description ?? '', instructions: a.instructions, tools: a.tools ?? [], minTier: a.minTier ?? null },
-          actor,
+          principal,
         );
         this.afterCommit(workspaceId, actor, 'ai.agent.created', agent.id ?? undefined, { key: agent.key, name: agent.name, ...via });
         return agent.id ?? agent.key;

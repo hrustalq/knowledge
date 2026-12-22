@@ -11501,6 +11501,11 @@ export interface components {
             /** @description Skills (docs/features/12) explicitly applied to this turn; enabled skills also join on trigger match */
             skillIds?: string[];
             /**
+             * @description Required to apply installed packages on this turn.
+             * @enum {string}
+             */
+            taskRole?: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
+            /**
              * Format: uuid
              * @description Active project for skills when no page grounds this turn
              */
@@ -11982,7 +11987,7 @@ export interface components {
             instructions?: string | null;
             /** @description Tool names this agent may call. */
             tools?: string[] | null;
-            /** @description Skills always attached to this agent. */
+            /** @description Legacy skill IDs and shared package installation IDs. Package roles are checked per turn. */
             skillIds?: string[] | null;
             /** @description Retention policy. Null restores all. */
             memoryPolicy?: components["schemas"]["AgentMemoryPolicyDto"] | null;
@@ -15099,6 +15104,10 @@ export interface components {
             instructions: string;
             tools: string[];
             skillIds: string[];
+            packagePins?: {
+                installationId: string;
+                taskRoles: components["schemas"]["SkillTaskRole"][];
+            }[];
             memoryPolicy: components["schemas"]["AgentMemoryPolicy"];
             modelId: string | null;
             model: string;
@@ -21471,6 +21480,11 @@ export interface components {
             versionId: string | null;
         };
         SkillInstallationDetail: {
+            invocation?: {
+                description: string;
+                explicitOnly: boolean;
+                trigger?: string;
+            };
             installationId: string;
             name: string;
             target: components["schemas"]["SkillTarget"];
@@ -21502,6 +21516,11 @@ export interface components {
             installationId: string;
         };
         SkillInstallationSummary: {
+            invocation?: {
+                description: string;
+                explicitOnly: boolean;
+                trigger?: string;
+            };
             installationId: string;
             name: string;
             target: components["schemas"]["SkillTarget"];

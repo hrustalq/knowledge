@@ -33,6 +33,10 @@ if (!roles.ok) throw new Error(roles.reason);
 const catalog: BuiltInSkill[] = [{
   installationId: '30d3afe6-c928-4d43-a25e-f8776b0b7a89',
   name: 'release-notes',
+  invocation: {
+    description: 'Draft release notes from a confirmed set of changes, with upgrade steps and checks for affected readers.',
+    explicitOnly: false, trigger: 'release notes',
+  },
   target: { kind: 'built-in' },
   taskRoles: roles.taskRoles,
   enabled: true,

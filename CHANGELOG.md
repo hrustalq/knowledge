@@ -77,6 +77,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Skills Hub imports check files named in commands and embedded HTML, skip
+  generated output files and enforce the same deadline after automatic or
+  manual folder selection. (#1911, #1962)
+
 - Agent Skills preflight now follows JavaScript request options across scopes
   and reassignments and detects missing Python inputs in chained assignments,
   parameter defaults, inline blocks and grouped paths. (#1913)

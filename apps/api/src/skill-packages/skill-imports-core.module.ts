@@ -15,6 +15,6 @@ import { SkillStorageService } from './skill-storage.service.js';
 @Module({
   imports: [PrismaModule, StorageModule, PermissionsCoreModule, AuthCoreModule, AgentCoreModule, AiCoreModule, AssistantClientModule],
   providers: [SkillPolicyService, SkillStorageService, SkillImportsService, SkillPreviewService, SkillPackageReviewerService],
-  exports: [SkillImportsService, SkillPreviewService, SkillPackageReviewerService],
+  exports: [SkillPolicyService, SkillImportsService, SkillPreviewService, SkillPackageReviewerService],
 })
 export class SkillImportsCoreModule {}

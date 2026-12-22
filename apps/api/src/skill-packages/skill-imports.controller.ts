@@ -3,6 +3,7 @@ import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
   SkillImportStatusResponse,
+  SkillPackageReviewResponse,
   ReserveManualSkillImportResponse,
   StagedSkillImportResponse,
 } from '@knowledge/contracts/ai/skills';
@@ -134,5 +135,35 @@ export class SkillImportsController {
     @CurrentPrincipal() principal: Principal,
   ): Promise<SkillImportStatusResponse> {
     return this.previews.status(principal, importId, dto);
+  }
+}
+
+@ApiTags('skills')
+@Controller('v1/skills/versions/:versionId/review')
+export class SkillReviewsController {
+  constructor(private readonly imports: SkillImportsService) {}
+
+  @Get()
+  @Returns('SkillPackageReviewResponse')
+  @Access('viewer', 'query')
+  @ApiOperation({ summary: 'Inspect the current policy review of an immutable skill package version.' })
+  status(
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Query() dto: FinalizeSkillImportDto,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<SkillPackageReviewResponse> {
+    return this.imports.packageReview(principal, dto.workspaceId, versionId, 'status');
+  }
+
+  @Post('retry')
+  @Returns('SkillPackageReviewResponse')
+  @Access('viewer', 'body')
+  @ApiOperation({ summary: 'Queue a transiently failed review within its existing backoff and run limit.' })
+  retry(
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() dto: FinalizeSkillImportDto,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<SkillPackageReviewResponse> {
+    return this.imports.packageReview(principal, dto.workspaceId, versionId, 'retry');
   }
 }

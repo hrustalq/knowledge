@@ -4,13 +4,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { StorageService } from '../storage/storage.service.js';
 import { SkillImportsCoreModule } from './skill-imports-core.module.js';
-import { SkillImportsController } from './skill-imports.controller.js';
+import { SkillImportsController, SkillReviewsController } from './skill-imports.controller.js';
 import { SkillStagingSweeper } from './skill-staging.sweeper.js';
 
 @Module({
   imports: [PrismaModule, StorageModule, SkillImportsCoreModule],
   exports: [SkillImportsCoreModule],
-  controllers: [SkillImportsController],
+  controllers: [SkillImportsController, SkillReviewsController],
   providers: [
     {
       provide: SkillStagingSweeper,

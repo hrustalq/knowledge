@@ -1,3 +1,4 @@
+import OpenAI from 'openai';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { emitBacktest } from '@knowledge/observability';
@@ -5,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentRegistryService } from '../src/agents/agent-registry.service.js';
 import { AiConfigService } from '../src/ai/ai-config.service.js';
 import { AiModelsService } from '../src/ai/ai-models.service.js';
-import { AssistantClient } from '../src/assistant/assistant.client.js';
+import { answer, evidence, offlineProvider } from './skill-review.fixtures.js';
 import { SkillPackageReviewerService } from '../src/skill-packages/skill-package-reviewer.service.js';
 import { SKILL_PREFLIGHT_POLICY_VERSION } from '../src/skill-packages/skill-preflight.js';
 import { validateSkillTree } from '../src/skill-packages/skill-tree.js';
@@ -22,19 +23,6 @@ const fixture = Object.fromEntries(readdirSync(root, { recursive: true, withFile
     const file = join(entry.parentPath, entry.name);
     return [file.slice(root.length + 1), readFileSync(file)];
   }));
-
-type Evidence = { manifestIndex: number; start: number; end: number; path: string; text: string };
-type Request = { messages: { role: string; content: string }[]; model: string };
-
-function evidence(request: Request): Evidence[] {
-  return JSON.parse(request.messages[1].content.split('\n')[2]);
-}
-
-function answer(request: Request, overrides: object = {}, finish = 'stop') {
-  const covered = evidence(request).map(({ manifestIndex, start, end }) => ({ manifestIndex, start, end }));
-  const content = JSON.stringify({ verdict: 'pass', covered, findings: [], ...overrides });
-  return { choices: [{ finish_reason: finish, message: { content } }] };
-}
 
 // Exercise real routing, isolation, completion checks, billing and telemetry against an offline SDK.
 function setup(files: Record<string, string | Buffer> = { 'SKILL.md': marker }) {
@@ -72,10 +60,7 @@ function setup(files: Record<string, string | Buffer> = { 'SKILL.md': marker }) 
   const usage = { record: vi.fn(), assertWithinBudget: vi.fn() };
   const readFile = vi.fn(async (_installation: string, _version: string, path: string) =>
     entries.find(entry => entry.path === path)!.bytes);
-  const client = new AssistantClient(usage as never);
-  const create = vi.fn(async (request: Request) => answer(request));
-  const warn = vi.fn();
-  Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }), logger: { warn } });
+  const { client, create, warn } = offlineProvider(usage);
   const service = new SkillPackageReviewerService(db as never, { readFile } as never, agents, config, usage as never, client);
   return {
     run: () => service.review(attempt.id, actor), attempt, settings, reviewer, model, db,
@@ -134,7 +119,7 @@ describe('workspace skill package review', () => {
       if (mode === 'unknown capabilities') f.model.capabilities = null;
       if (mode === 'missing') f.db.aiAgent.findMany.mockRejectedValueOnce(new Error('missing'));
       if (mode === 'budget') f.assertWithinBudget.mockRejectedValueOnce(new Error('denied'));
-      expect((await f.run())?.status).toBe('inconclusive');
+      expect(await f.run()).toMatchObject({ status: 'inconclusive', transient: false });
       expect(f.create).not.toHaveBeenCalled();
     });
 
@@ -247,6 +232,16 @@ describe('workspace skill package review', () => {
     expect(result?.coverage.reviewed).toHaveLength(1);
     expect(result?.coverage.planned).toHaveLength(2);
     expect(f.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 402, 403, 408, 429, 503, undefined])('classifies upstream failure %s without propagating it', async status => {
+    const f = setup();
+    f.create.mockRejectedValueOnce(OpenAI.APIError.generate(status, undefined, marker, new Headers()));
+    const result = await f.run();
+    expect(result).toMatchObject({
+      status: 'inconclusive', transient: status === undefined || [408, 429, 503].includes(status),
+    });
+    expect(JSON.stringify([result, f.warn.mock.calls, f.record.mock.calls])).not.toContain(marker);
   });
 
   it('disables retries and keeps upstream echoes and candidate bytes out of logs, usage and telemetry', async () => {

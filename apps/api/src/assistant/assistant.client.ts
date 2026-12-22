@@ -29,6 +29,9 @@ import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability'
 import { providerFetch } from '../ai/provider-endpoint.js';
 import { providerHeaders } from '../ai/provider-headers.js';
 
+/** Safe to propagate across the package review boundary. Never attach the SDK error. */
+export class TransientSkillReviewError extends Error {}
+
 /**
  * Everything one upstream call needs to know beyond its messages: which
  * provider config to use (feature 12 resolves it per workspace, so it is no
@@ -941,6 +944,11 @@ export class AssistantClient {
         ok: false,
         error: errorText(failure),
       });
+      if (ctx.operation === 'skill-package-review' && err instanceof OpenAI.APIError &&
+          (err instanceof OpenAI.APIConnectionError || err.status === 408 || err.status === 429 ||
+            (err.status !== undefined && err.status >= 500))) {
+        throw new TransientSkillReviewError(message);
+      }
       throw this.upstreamError(failure);
     }
   }

@@ -237,8 +237,13 @@ class FakePrisma {
     hook?.(id);
     const current = this.jobs.get(id);
     if (current === undefined) return [] as unknown as T;
-    return [{ id: current.id, status: current.status, expiresAt: current.expiresAt }] as unknown as T;
+    return [{ id: current.id, status: current.status, expiresAt: current.expiresAt, createdBy: current.createdBy }] as unknown as T;
   }
+
+  readonly skillReviewAttempt = {
+    createMany: vi.fn().mockResolvedValue({ count: 1 }),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+  };
 
   readonly skillImportJob = {
     create: async ({ data }: { data: Partial<JobRow> }): Promise<JobRow> => {

@@ -83,6 +83,7 @@ const changed = computed(() => {
   }
   return out
 })
+defineExpose({ dirty: computed(() => DECISION_SITES.some(invalid) || Object.keys(changed.value).length > 0) })
 const canSave = computed(() => !DECISION_SITES.some(invalid) && Object.keys(changed.value).length > 0)
 
 async function saveThresholds() {

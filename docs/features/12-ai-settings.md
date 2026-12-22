@@ -22,6 +22,21 @@ workspace admins manage shared settings. Members can read the skills and
 proposals visible to them. Owners with edit access can review and restore
 their own personal skills.
 
+## Editing configuration (#2085)
+
+Providers, Behavior, Relation extraction, Quality audit and Budgets each
+have a tab. **Save changes** saves edited fields across tabs. Provider
+dialogs and routing save independently. Switching tabs keeps the draft.
+Leaving the page with unsaved edits asks for confirmation.
+
+In **Edit default provider**, **Fetch models and prices** uses the saved
+connection until you edit it. Search by model name or code. When the
+provider lists both input and output prices, the dialog shows them and
+saves those rates with the model. Otherwise you can enter prices manually.
+A failed lookup still allows manual model entry. **Replace key** and
+**Clear** are explicit actions. Changing the endpoint removes its stored
+key unless you supply a new one.
+
 ## Configuration health (#1862)
 
 Workspace admins open `/settings/ai/health`. On entry and refresh the panel
@@ -67,7 +82,7 @@ also create a first model and route chat, review and extraction to it in one tra
 shape — `name`, `limit.context` / `limit.output`, `cost.text.input.price`,
 `cost.text.output.price`, `cost.text.input.cache.read`, per 1M tokens in USD — and
 leaves out whatever an upstream did not send rather than guessing. The add-provider
-dialog's **Fetch models** asks the connection the admin is typing, before it is saved:
+dialog's **Fetch models and prices** asks the connection the admin is typing, before it is saved:
 `POST /v1/ai/models/discover` takes `provider`, `baseUrl` and `apiKey` in place of
 `providerId`, dials that one request through the same URL guard and `safeFetch` a save
 does, and stores nothing — the typed key is write-only, never returned or logged.

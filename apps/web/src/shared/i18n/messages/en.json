@@ -2975,6 +2975,7 @@
     "allowAgentMode": "Allow Agent mode",
     "saveChanges": "Save changes",
     "defaultPerUser": "Default per user",
+    "discardSettings": "Discard unsaved AI settings?",
     "unsavedChanges": "Unsaved changes",
     "setInEnvironment": "set in the environment",
     "notConfigured": "not configured",
@@ -3863,6 +3864,9 @@
     "providerDialog": {
       "defaultTitle": "Edit default provider",
       "defaultDesc": "Runs any work not routed at another provider. Empty fields inherit the server's ASSISTANT_* environment values.",
+      "replaceKey": "Replace key",
+      "endpointChange": "Changing the endpoint removes the stored key on save. Enter a key for the new endpoint.",
+      "fetchPrices": "Fetch models and prices",
       "modelId": "model id",
       "fetchRefused": "This provider did not return a model list — enter the model code by hand.",
       "makeDefault": "Use for all work",

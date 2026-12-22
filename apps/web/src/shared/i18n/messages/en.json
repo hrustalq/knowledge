@@ -7786,6 +7786,9 @@
     }
   },
   "apiRef": {
+    "search": "Search operations",
+    "current": "Current operation",
+    "noMatches": "No matching operations. Try another method, path, tag or summary.",
     "nav": "Operations",
     "untagged": "Other operations",
     "untaggedChannels": "Channels",
@@ -7793,6 +7796,7 @@
     "servers": "Servers",
     "indexing": "Indexing this revision — operations appear when it finishes.",
     "empty": "This spec defines no operations.",
+    "openOperation": "Open {method} {path}",
     "missing": "This operation is not in the spec revision being shown.",
     "deprecated": "Deprecated",
     "operationId": "Operation ID",
@@ -7801,6 +7805,8 @@
     "params": "Parameters",
     "body": "Request body",
     "responses": "Responses",
+    "responseStatus": "Response status",
+    "responseMedia": "Response media type",
     "messages": "Messages",
     "message": "Message {n}",
     "payload": "Payload",
@@ -7821,6 +7827,7 @@
     "linked": {
       "title": "Linked pages",
       "loading": "Looking for pages that link this operation…",
+      "failed": "Could not load linked pages.",
       "empty": "No page links this operation yet. Link it from a page with Link API operation in the page settings, or an API block’s Link to spec — or name its key in frontmatter:",
       "copyKey": "Copy key",
       "copied": "Copied",
@@ -7831,15 +7838,24 @@
       "schema": "Schema",
       "label": "Body view"
     },
+    "noExample": "No example provided",
+    "noBody": "No response body",
     "generatedExample": "Built from the schema — the spec gives no example.",
     "noSchema": "The spec describes no schema for this body.",
     "col": {
       "name": "Name",
-      "description": "Description",
-      "code": "Code"
+      "description": "Description"
     },
     "requiredMark": "* required",
     "exampleLabel": "Example:",
+    "path": "Path parameters",
+    "query": "Query parameters",
+    "header": "Request headers",
+    "cookie": "Cookies",
+    "noAuth": "Not required",
+    "and": "and",
+    "or": "or",
+    "optional": "Optional",
     "needsAuth": "Needs credentials: {schemes}",
     "noDescription": "No description",
     "expandAll": "Expand all",
@@ -8053,7 +8069,6 @@
       "noValues": "This suite needs no values.",
       "secret": "secret",
       "input": "input",
-      "fromTryIt": "from Try it",
       "emptyNote": "A credential left empty is not sent; any other empty value fails the step that needs it.",
       "start": "Start run",
       "again": "Run again",
@@ -8120,7 +8135,7 @@
       "apiKey": "API key",
       "username": "Username",
       "password": "Password",
-      "kept": "Kept in this browser tab only — never saved, never put in a code sample.",
+      "kept": "Credentials clear when you switch operations or revisions. Code samples omit them.",
       "forget": "Forget credentials"
     },
     "send": "Send request",

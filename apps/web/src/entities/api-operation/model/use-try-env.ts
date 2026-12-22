@@ -1,5 +1,5 @@
-import { reactive, watch } from 'vue'
-import { onForgetSignedIn, TRY_ENV_PREFIX } from '@/shared/utils/signed-in-storage'
+import { onScopeDispose, reactive } from 'vue'
+import { forgetLegacyTryStorage, onForgetSignedIn } from '@/shared/utils/signed-in-storage'
 
 /** One operation's console values — what the code samples print and the console sends. */
 export interface TryDraft {
@@ -13,14 +13,7 @@ export interface TryDraft {
 /** How a request leaves: from this browser, or through the workspace's proxy. */
 export type TryVia = 'browser' | 'proxy'
 
-/**
- * The try-it values one spec shares across its operations (#78): the server,
- * the route, and the credentials. Typed once, used by every card — a token
- * belongs to the API, not to one endpoint.
- *
- * Kept in `sessionStorage` and nowhere else: never sent to our API except
- * inside a proxied request, never in a sample, gone when the tab closes.
- */
+/** Owned by the selected operation panel, keyed by revision and operation row. */
 export interface TryEnv {
   serverUrl: string | null
   via: TryVia
@@ -28,55 +21,28 @@ export interface TryEnv {
   apiKey: string
   basicUser: string
   basicPassword: string
+  /** Credentials the spec declares as ordinary parameters. */
+  headers: Record<string, string>
+  query: Record<string, string>
 }
 
-const KEY = (documentId: string) => `${TRY_ENV_PREFIX}${documentId}`
-const envs = new Map<string, TryEnv>()
-// Sign-out forgets the storage keys; this forgets the copies held here (#1142).
-onForgetSignedIn(() => envs.clear())
+const emptyCredentials = () => ({ token: '', apiKey: '', basicUser: '', basicPassword: '', headers: {}, query: {} })
 
-function blank(): TryEnv {
-  return { serverUrl: null, via: 'browser', token: '', apiKey: '', basicUser: '', basicPassword: '' }
-}
-
-function load(documentId: string): TryEnv {
-  try {
-    const raw = sessionStorage.getItem(KEY(documentId))
-    return raw ? { ...blank(), ...(JSON.parse(raw) as Partial<TryEnv>) } : blank()
-  } catch {
-    return blank()
-  }
-}
-
-export function useTryEnv(documentId: string): TryEnv {
-  // A module-level map on the server would be shared by every SSR request,
-  // so the server gets a throwaway: the console only ever runs client-side.
-  if (import.meta.env.SSR) return reactive(blank())
-  let env = envs.get(documentId)
-  if (!env) {
-    env = reactive(load(documentId))
-    envs.set(documentId, env)
-    watch(
-      env,
-      (value) => {
-        try {
-          sessionStorage.setItem(KEY(documentId), JSON.stringify(value))
-        } catch {
-          // Storage refused (private mode, quota): the values live for this page only.
-        }
-      },
-      { deep: true },
-    )
+export function useTryEnv(): TryEnv {
+  const env = reactive<TryEnv>({ serverUrl: null, via: 'browser', ...emptyCredentials() })
+  if (!import.meta.env.SSR) {
+    forgetLegacyTryStorage()
+    const unsubscribe = onForgetSignedIn(() => forgetCredentials(env))
+    onScopeDispose(() => {
+      unsubscribe()
+      forgetCredentials(env)
+    })
   }
   return env
 }
 
-/** Every credential the env holds forgotten, here and in storage. */
 export function forgetCredentials(env: TryEnv): void {
-  env.token = ''
-  env.apiKey = ''
-  env.basicUser = ''
-  env.basicPassword = ''
+  Object.assign(env, emptyCredentials())
 }
 
 /** The placeholder slots `@knowledge/contracts` samples name, filled from the env. */

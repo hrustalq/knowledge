@@ -29,7 +29,7 @@ export function useOperation(workspaceId: MaybeRefOrGetter<string>, entityKey: M
   return { operation, missing, isPending: query.isPending, isError: query.isError }
 }
 
-/** The spec page, scrolled to the operation (`?op=` is an opening instruction). */
+/** The spec page with this operation selected. */
 export function operationHref(op: { documentId: string; entityKey: string }): string {
   return `/documents/${op.documentId}?op=${encodeURIComponent(op.entityKey)}`
 }

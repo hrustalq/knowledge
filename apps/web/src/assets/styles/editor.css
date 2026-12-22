@@ -405,11 +405,13 @@
   min-height: 3.25rem;
   padding: 0.6rem 0.9rem 0.6rem 0.75rem;
   border: 0;
-  cursor: pointer;
   text-align: start;
+}
+button.kn-op-head {
+  cursor: pointer;
   transition: background-color 150ms ease-out;
 }
-.kn-op-head:hover { background: color-mix(in oklab, var(--kn-accent) 15%, var(--card)); }
+button.kn-op-head:hover { background: color-mix(in oklab, var(--kn-accent) 15%, var(--card)); }
 .kn-op-head:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .kn-op[data-state='open'] > h3 > .kn-op-head { border-bottom: 1px solid color-mix(in oklab, var(--kn-accent) 30%, var(--border)); }
 

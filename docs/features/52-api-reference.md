@@ -28,10 +28,43 @@ declares.
   (or `channel:…`) for each. Search, BM25 and the assistant read the spec
   through a markdown projection, with no code of their own.
 - **A reference reader.** `/documents/:id` on a spec renders `ApiReferenceView`
-  instead of the page canvas: one Swagger-style card per operation, grouped by
-  tag, with parameters, bodies, responses or messages, schemas as a field tree,
-  examples, and the pages that link the operation. An **Operations** card in
-  the rail indexes them. `?op=<entityKey>` lands on one operation.
+  in place of the page canvas. OpenAPI shows the overview and servers above
+  a single operation with its parameters, bodies, responses, schema trees
+  and examples. Path, query, header and cookie parameters appear in separate
+  groups. An operation can override a path parameter by name and location.
+  Authentication lists alternatives and scopes, including anonymous access
+  when an operation clears inherited security. Request bodies show declared
+  examples by media type. Selecting an example leaves the Try draft alone.
+  Select a response status and media type to compare the schema with the
+  declared example. The reader distinguishes a missing example from a
+  response without a body. Changing status resets the media type.
+  Only the selected operation loads linked pages. Changing the operation
+  or revision replaces the detail and keeps late results out of the new view.
+  AsyncAPI keeps expandable channel cards grouped by tag, with their messages.
+  The **Operations** widget indexes both formats. For OpenAPI, `?op=<entityKey>`
+  opens an operation. Choosing one in the index updates the URL and keeps the revision.
+  Reload, Back and Forward restore the selection. Older links with the method
+  appended to the key still work. If a revision drops the operation, the
+  reader waits for indexing, then offers the first available operation and
+  keeps the original link until you choose another.
+  When the rail sits below the document or is hidden, **Operations** opens
+  the OpenAPI list in a drawer above the selected request. Dismiss it to keep
+  reading, or choose a request to jump to its heading. Search and tag choices
+  survive resizing. Reopening the drawer brings the current row into view.
+  With the keyboard, use **Search operations** before the detail to jump
+  to the open rail. In the drawer, Tab stays inside and Escape returns to
+  **Operations**. Choosing a request or navigating Back or Forward focuses
+  its heading. Shift+Tab from there returns to the search shortcut or the
+  drawer button. Use the arrow keys to change response status. If a revision
+  removes the request, focus moves to the notice and Tab reaches the offered
+  replacement when one is available.
+  Search by method, path, summary or any tag.
+  Results stay under the first tag, with untagged operations last. A filter
+  or collapsed group that hides the selection leaves a shortcut to it above
+  the list. Clearing the filter restores the previous folds and scroll position.
+  **No matching operations** applies only to the filter. While a revision
+  indexes, the reader waits for its operation list. An indexed spec with
+  no operations and a revision that failed indexing have separate messages.
 - **Code samples and try-it.** Every HTTP operation shows cURL, JavaScript
   `fetch`, Python `requests` and Go `net/http`. A Postman-style console sends
   the request from the browser, or through an opt-in proxy that is off by
@@ -195,7 +228,12 @@ proxy (`ApiTryService`) checks, in order:
 8. The audit row: method, host and path template. Never headers or bodies.
 
 It needs the editor role and is not an MCP tool: an agent must not be able to
-fire arbitrary HTTP through us. Credentials stay in the tab's `sessionStorage`.
+fire arbitrary HTTP through us. Only **Send request** starts a request.
+The selected operation holds its draft and credentials in memory. Selecting
+a different operation or revision discards them and the response, even on
+back or forward navigation. Leaving the console cancels the client wait for
+a pending request. A request that reached its server may still take effect.
+Opening a request panel or signing out clears legacy `kn_try:` session keys.
 
 **Linking writes an ordinary relation.** The picker adds an `IMPLEMENTS` row
 with the canonical key. A linked API block carries `data-kn-op`;
@@ -440,13 +478,12 @@ step in another spec is checked against that spec. It shares try-it's per-user
 rate limit; a 429 holds the row for `retryAfter` and sends again, so a long
 suite finishes. Revoking the capability mid-run fails the next proxied step.
 
-**Values never leave the run.** The form asks for what the plan lists: secrets
-and credential slots (a slot starts from that spec's Try-it value, read and
-never written back) and inputs (starting at the fixture's default). They live
-in the component for one run and are sent only in the requests using them.
-Each spec's requests go to the server picked in its Try-it console; the suite's
-own spec has a server select in the run form. Results — expected vs actual
-status, outcome, duration, captures with secret-like names masked
+**Values never leave the run.** The form asks for the values in the plan.
+Secrets and credential slots start blank. Inputs start at the fixture's default.
+The runner never reads Try-it credentials. Values live in the run form and
+are sent only in the requests using them. Its server selector applies to the
+suite's own spec. Steps in other specs keep their planned servers. Results
+— expected vs actual status, outcome, duration, captures with secret-like names masked
 (`isSecretName`) — are never stored.
 
 ### The QA view (#483, phase 4)
@@ -591,14 +628,15 @@ Only `knowledge_generate_test_suite` and `knowledge_set_test_fixtures` are in
 `WRITE_TOOLS`, and there is no try-it tool: an agent runs a plan with its own
 client, so no request an agent writes is sent through us.
 
-Web: `components/api-reference/` (`ApiReferenceView`, `ApiOperationDetail`,
+Web: `entities/api-operation/components/` (`ApiReferenceView`, `ApiOperationIndex`,
+`OpenApiOperationList`, `ApiOperationDetail`, `ApiOperationLinks`, `ApiRequestPanel`,
 `ApiSchemaTree`, `ApiCodeSamples`, `ApiTryConsole`, `ApiChangesPanel`,
 `ApiDriftCheck`, `ApiTestSuite` with `use-test-suite.ts`, `ApiSuiteSetup` with `use-suite-fixtures.ts` and the runner `ApiTestRun`, `ApiOperationPicker`, `ApiOperationEmbed`, and the shared
 `ApiTabs`, `ApiCode`, `ApiTone`, `ApiMediaContent`), `modules/api-reference/pages/ApiSpecEditorPage.vue`
 (`/create/spec`, `/documents/:id/spec`), `modules/api-reference/pages/ApiSettingsPage.vue`
 (`/settings/api`), `modules/api-reference/pages/QaPage.vue` (`/qa`), and the **API changes** tab on `MergeRequestDetailPage`,
 shown only when the merge request is on a spec. In the graph view, `op:` and
-`channel:` entities are squares that open their card in the spec.
+`channel:` entities are squares that open their operation or channel in the spec.
 
 ## Operations
 
@@ -659,6 +697,42 @@ shown only when the merge request is on a spec. In the graph view, `op:` and
   5 MB.
 
 ## Verification
+
+### Interactive reader (#1863, #2000)
+
+Run against the local API, ingestion worker, web app and storage with Chrome
+installed. Use `AUTH_MODE=none` on a development stack. From the repository root,
+list the cases and run both languages together.
+
+```sh
+bun run --filter @knowledge/web test:e2e openapi-reader.spec.ts --list
+bun run --filter @knowledge/web test:e2e openapi-reader.spec.ts
+```
+
+`apps/web/e2e/fixtures/openapi-orders.ts` creates the documents through the API
+without using file import. The saved link
+`/documents/<documentId>?op=op%3Aorders%3Aget-%2Forders%2F%7B%7D` opens
+`GET /orders/{id}`. Its path example is `ord-42`. Expand `lines` beside the
+200 JSON example to see `quantity`, then choose 404 to see **No example provided**.
+The `without-get` branch retains PATCH on the same path.
+
+On 2026-12-22, Playwright listed and passed 36 cases in Chrome, 18 in English
+and 18 in Russian, with stub embeddings and optional full-text indexing off.
+The run covered desktop keyboard navigation and a 390 px touch viewport.
+Both languages produced the same counts.
+
+- The 303-operation head mounts one `[data-op]` detail. Opening GET, switching
+  to PATCH and viewing PATCH on the 302-operation revision make three linked-page
+  reads, one per selection. A late GET result never replaces the PATCH links.
+- Navigation sends zero Try requests. The explicit-send case intercepts three
+  browser attempts and two proxy attempts, including delayed results. Switching
+  operations clears credentials and responses. All four copied samples use
+  placeholders for credentials.
+- The REST table at `/settings/docs/api-reference` retains its public, viewer
+  and editor labels when filtering by tag and method. The AsyncAPI fixture
+  keeps both channel cards, their messages and the channel index.
+
+### Other checks
 
 - Specs: `api-spec-parse.spec.ts` (3.0, 3.1, Swagger 2, AsyncAPI 2.6 and 3.0,
   remote `$ref` refused without a fetch, limits, key folding, projection,

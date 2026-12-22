@@ -5,10 +5,8 @@
  * console sends — less the credentials, which a sample never carries.
  *
  * The console mounts only when asked for, and opens above the samples in
- * place (Collapse), the way Swagger's "Try it out" turns a card live. A spec
- * of 300 operations renders 300 samples, not 300 forms, and the server render
- * never contains a field. The draft lives here, so closing the console and
- * opening it again finds the values where they were left.
+ * place (Collapse). The draft survives closing and reopening the console
+ * while the same operation and revision stay selected.
  */
 import { computed, reactive, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -36,7 +34,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const uid = useId()
 
-const env = useTryEnv(props.operation.documentId)
+const env = useTryEnv()
 const servers = computed(() => apiServerOptions(props.document))
 const serverUrl = computed(() => servers.value.find((s) => s.url === env.serverUrl)?.url ?? servers.value[0]?.url ?? null)
 
@@ -45,7 +43,7 @@ function initialDraft(): TryDraft {
   const pick = (where: string, all: boolean) =>
     Object.fromEntries(
       props.view.parameters
-        .filter((p) => p.in === where && (all || p.required))
+        .filter((p) => p.in === where && (all || p.required) && !p.credential)
         .map((p) => [p.name, p.example ?? '']),
     )
   const sample = sampleRequestFor(props.document, props.operation)
@@ -61,16 +59,24 @@ const example = initialDraft()
 const draft = reactive<TryDraft>({ ...example, path: { ...example.path }, query: { ...example.query }, headers: { ...example.headers } })
 
 const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim() !== ''))
-const inputs = computed<SampleInputs>(() => ({
-  serverUrl: serverUrl.value,
-  path: filled(draft.path),
-  query: filled(draft.query),
-  headers: filled(draft.headers),
-  body: draft.body,
-  contentType: draft.contentType,
-}))
-const request = computed(() => sampleRequestFor(props.document, props.operation, inputs.value))
-const samples = computed(() => codeSamplesFor(props.document, props.operation, inputs.value))
+// A required credential parameter would otherwise fall back to its example.
+// Only the send path receives the values entered in the console.
+const placeholders = (where: string) => Object.fromEntries(
+  props.view.parameters.filter(p => p.in === where && p.credential && p.required).map(p => [p.name, '<credential>']),
+)
+const masked = { query: placeholders('query'), headers: placeholders('header') }
+function inputs(credentials: Pick<TryDraft, 'query' | 'headers'>): SampleInputs {
+  return {
+    serverUrl: serverUrl.value,
+    path: filled(draft.path),
+    query: filled({ ...draft.query, ...credentials.query }),
+    headers: filled({ ...draft.headers, ...credentials.headers }),
+    body: draft.body,
+    contentType: draft.contentType,
+  }
+}
+const request = computed(() => sampleRequestFor(props.document, props.operation, inputs(env)))
+const samples = computed(() => codeSamplesFor(props.document, props.operation, inputs(masked)))
 
 const open = ref(false)
 </script>

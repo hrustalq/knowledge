@@ -1,3 +1,8 @@
+import * as transport from '../src/common/safe-fetch.js';
+import { AccessService } from '../src/auth/access.service.js';
+import { SkillPreviewProcessor } from '../src/skill-packages/skill-preview.processor.js';
+import { SkillPreviewService } from '../src/skill-packages/skill-preview.service.js';
+import { addVersion, syntheticSkill, createApi, multiSkillRepo, listingFixtureRoute, MULTI_SLUG, REPO_SLUG } from './skill-skills-hub.fixtures.js';
 import type { INestApplication, Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ConfigService } from '@nestjs/config';
@@ -7,7 +12,7 @@ import { join, relative } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { zipSync } from 'fflate';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SKILL_MANUAL_IMPORT_TTL_SECONDS } from '@knowledge/contracts/ai/skills';
 import type {
   ReserveManualSkillImportResponse,
@@ -1400,5 +1405,164 @@ describe('manual skill imports (e2e, #1908)', () => {
         stagingRecheckCount: 1,
       });
     }
+  });
+
+  describe('preview and stage (#1912)', () => {
+    const base = '/v1/skills/imports';
+    const post = (path: string, extra = {}, actor = admin) =>
+      http().post(base + '/' + path).set(as(actor)).send({ workspaceId, ...extra });
+    const status = (id: string, actor = admin) => http().get(base + '/' + id).set(as(actor)).query({ workspaceId });
+    const remote = { target: { kind: 'personal' }, taskRoles: ['documentation'], source: 'github', locator: REPO_SLUG };
+    function processJob(id: string, name = 'queued') {
+      const worker = new SkillPreviewProcessor(prisma, app.get(SkillPreviewService), app.get(AccessService), storage as unknown as StorageService);
+      return worker.process({ name, data: { id } });
+    }
+
+    it.each([
+      ['github', 'https://github.com/acme/skills?token=hidden'],
+      ['skills-sh', 'https://skills.sh/acme/skills/release-notes'],
+      ['skills-hub', MULTI_SLUG],
+    ])('runs %s on the worker, returns only metadata and stages the pinned bytes', async (source, locator) => {
+      expect(() => app.get(SkillPreviewProcessor)).toThrow();
+      const { repo, built } = multiSkillRepo();
+      const api = createApi({ repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+      const fetch = vi.spyOn(transport, 'safeFetch').mockImplementation(api.fetchImpl);
+      try {
+        const actor = await person('editor', source);
+        const first = await post('preview', { ...remote, source, locator }, actor).expect(ok(201));
+        const id = first.body.importId;
+        expect(first.body.status).toBe('queued');
+        expect(first.text).not.toContain('hidden');
+        expect(fetch).not.toHaveBeenCalled();
+        await status(id, admin).expect(404);
+        await processJob(id);
+        if (source === 'github') {
+          const offered = (await status(id, actor).expect(ok(200))).body;
+          expect(offered.choices).toContainEqual({ name: 'release-notes', root: 'skills/a', revision: built.commitSha, repository: REPO_SLUG });
+          await post(id + '/select', { root: 'forged' }, actor).expect(409);
+          await post(id + '/select', { root: 'skills/a' }, actor).expect(ok(201));
+          repo.refs.clear();
+          await processJob(id, 'selected');
+        }
+        const { body, text } = await status(id, actor).expect(ok(200));
+        expect(body).toMatchObject({
+          status: 'ready', taskRoles: ['documentation'],
+          preview: { digest: V1_DIGEST, scripts: ['scripts/format.py'], provenance: { source, revision: built.commitSha, root: 'skills/a' } },
+        });
+        expect(text).not.toMatch(/bucket-v|objectPointers|companionPaths|allowedTools|---\\nname:/);
+        expect(body.preview.sizeBytes).toBe(fixture.reduce((n, file) => n + file.sizeBytes, 0));
+        expect(body.preview.files).toEqual(expectedV1);
+        const calls = fetch.mock.calls.length;
+        await processJob(id);
+        await storage.putObjectBytesVersioned(skillObjectKey(skillStagingPrefix(workspaceId, id), 'SKILL.md'), utf8('changed'), 'text/plain');
+        const args = { digest: V1_DIGEST, idempotencyKey: randomUUID(), taskRoles: ['handoff-ui'] };
+        const stage = () => post(id + '/stage', args, actor).expect(ok(201));
+        const [a, b] = await Promise.all([stage(), stage()]);
+        expect(a.body).toEqual(b.body);
+        expect(a.body).toMatchObject({ status: 'staged', taskRoles: ['handoff-ui'] });
+        expect((await status(id, actor)).body).toEqual(a.body);
+        const { installationId, versionId } = a.body;
+        expect(await prisma.skillReviewAttempt.findMany({ where: { versionId } })).toMatchObject([{ digest: V1_DIGEST, status: 'pending' }]);
+        expect(await prisma.skillInstallation.findUnique({ where: { id: installationId } })).toMatchObject({
+          enabled: false, activeVersionId: null, ownerId: actor.id, taskRoles: ['handoff-ui'],
+        });
+        expect(fetch.mock.calls.length).toBe(calls);
+        await post(id + '/stage', { ...args, taskRoles: ['documentation'] }, actor).expect(409);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+
+    it('does not silently fork a GitHub installation when the same folder changes name', async () => {
+      const actor = await person('editor', 'renamed');
+      const { repo } = multiSkillRepo();
+      const fetch = vi.spyOn(transport, 'safeFetch').mockImplementation(createApi({ repo }).fetchImpl);
+      const stage = async (locator: string, code: number) => {
+        const { importId } = (await post('preview', { ...remote, locator }, actor).expect(ok(201))).body;
+        await processJob(importId);
+        await post(importId + '/select', { root: 'skills/a' }, actor).expect(ok(201));
+        await processJob(importId, 'selected');
+        const { preview } = (await status(importId, actor).expect(ok(200))).body;
+        await post(importId + '/stage', { taskRoles: remote.taskRoles, digest: preview.digest, idempotencyKey: randomUUID() }, actor).expect(ok(code));
+      };
+      try {
+        await stage(REPO_SLUG, 201);
+        const renamed = addVersion(repo, [{ path: 'skills/a/SKILL.md', bytes: syntheticSkill('renamed') }], 'renamed');
+        repo.refs.set('main', renamed.commitSha);
+        await stage('https://github.com/acme/skills/tree/main/skills/a', 409);
+        expect(await prisma.skillInstallation.count({ where: { ownerId: actor.id } })).toBe(1);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+
+    it('requires an explicit update for changed bytes and preserves live roles and version', async () => {
+      const preview = async (note: string) => {
+        const { importId } = await reserve(admin, reserveTextBody({ text: textPackage('preview-test', note) }));
+        const response = await post(importId + '/preview').expect(ok(201));
+        return { importId, digest: response.body.preview.digest };
+      };
+      const a = await preview('first');
+      const args = { digest: a.digest, idempotencyKey: randomUUID(), taskRoles: ['documentation'] };
+      await post(a.importId + '/finalize').expect(409);
+      await post(a.importId + '/stage', { ...args, taskRoles: [] }).expect(400);
+      await post(a.importId + '/stage', { ...args, digest: '0'.repeat(64) }).expect(409);
+      const first = (await post(a.importId + '/stage', args).expect(ok(201))).body;
+      await prisma.skillInstallation.update({ where: { id: first.installationId }, data: {
+        activeVersionId: first.versionId, activatedAt: new Date(), enabled: true,
+      } });
+      const b = await preview('second');
+      const changed = { ...args, digest: b.digest, taskRoles: ['handoff-ui'] };
+      await post(b.importId + '/stage', { ...changed, idempotencyKey: randomUUID() }).expect(409);
+      const update = { ...changed, updateInstallationId: first.installationId };
+      await post(b.importId + '/stage', update).expect(409);
+      expect(await prisma.skillPackageVersion.count({ where: { installationId: first.installationId } })).toBe(1);
+      const staged = await post(b.importId + '/stage', { ...update, idempotencyKey: randomUUID() }).expect(ok(201));
+      expect(staged.body.versionId).not.toBe(first.versionId);
+      expect(await prisma.skillInstallation.findUnique({ where: { id: first.installationId } })).toMatchObject({
+        activeVersionId: first.versionId, taskRoles: ['documentation'], enabled: true,
+      });
+    });
+
+    it('rejects replacements of a manual upload after preview', async () => {
+      const { importId, uploads } = await reserve(admin, {
+        workspaceId, target: remote.target, taskRoles: remote.taskRoles, form: 'file',
+        files: [{ path: 'SKILL.md', sizeBytes: skillMdBytes.length }],
+      });
+      await putTarget(uploads[0], skillMdBytes);
+      const { body } = await post(importId + '/preview').expect(ok(201));
+      expect(body.preview.digest).toBe(SKILL_MD_DIGEST);
+      await putTarget(uploads[0], utf8(skillMdText.replace('release-notes', 'release-other')));
+      await post(importId + '/stage', { digest: SKILL_MD_DIGEST, taskRoles: remote.taskRoles, idempotencyKey: randomUUID() }).expect(409);
+      expect(await prisma.skillImportJob.findUnique({ where: { id: importId } })).toMatchObject({ stagedVersionId: null });
+    });
+
+    it('checks original authority, expiry and quotas and sanitizes upstream failure', async () => {
+      const actor = await person('admin', 'demoted-preview');
+      const body = { ...remote, target: { kind: 'workspace' } };
+      const fetch = vi.spyOn(transport, 'safeFetch').mockRejectedValue(new Error('private upstream details'));
+      try {
+        await post('preview', body, other).expect(403);
+        const id = (await post('preview', body, actor).expect(ok(201))).body.importId;
+        await prisma.workspaceMember.update({ where: { workspaceId_userId: { workspaceId, userId: actor.id } }, data: { role: 'editor' } });
+        await processJob(id);
+        await status(id, actor).expect(403);
+        expect(fetch).not.toHaveBeenCalled();
+        const expired = (await post('preview', remote).expect(ok(201))).body.importId;
+        await prisma.skillImportJob.update({ where: { id: expired }, data: { expiresAt: new Date(0), previewState: 'choices' } });
+        await post(expired + '/select', { root: '' }).expect(410);
+        await processJob(expired);
+        expect(fetch).not.toHaveBeenCalled();
+        const requests = await Promise.all(Array.from({ length: 9 }, () => post('preview', remote, other)));
+        expect(requests.map(r => r.status).sort()).toEqual([...Array(8).fill(201), 429]);
+        const pending = requests.find(r => r.status === 201)!.body.importId;
+        await processJob(pending);
+        const failed = await status(pending, other).expect(ok(200));
+        expect(failed.body).toMatchObject({ status: 'failed', errorCode: 'source-unavailable' });
+        expect(failed.text).not.toContain('private upstream details');
+      } finally {
+        fetch.mockRestore();
+      }
+    });
   });
 });

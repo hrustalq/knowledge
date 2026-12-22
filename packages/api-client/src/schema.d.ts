@@ -9997,6 +9997,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/skills/imports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a remote skill preview for this target and installer. */
+        post: operations["SkillImportsController_reservePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/imports/{importId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect a manual upload before staging. */
+        post: operations["SkillImportsController_manualPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/imports/{importId}/select": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch one offered folder at its pinned revision. */
+        post: operations["SkillImportsController_selectPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/imports/{importId}/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage the previewed digest and explicit roles for review without activation. */
+        post: operations["SkillImportsController_stagePreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the original installer’s choices, preview or staging result. */
+        get: operations["SkillImportsController_statusPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13962,6 +14047,50 @@ export interface components {
         FinalizeSkillImportDto: {
             /** Format: uuid */
             workspaceId: string;
+        };
+        PreviewSkillImportDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** @description Install scope the installer picked: `{ kind: "workspace" }`, `{ kind: "project", projectId }` or `{ kind: "personal" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused. */
+            target: {
+                [key: string]: unknown;
+            };
+            /** @description Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui. */
+            taskRoles: string[];
+            /** @enum {string} */
+            source: "github" | "skills-sh" | "skills-hub";
+            /** @description GitHub repository or URL, skills.sh listing or owner/repo with skill, or Skills Hub listing or slug. */
+            locator: string;
+            /** @description Named skill for a skills.sh owner/repo. */
+            skill?: string;
+            /** @description GitHub ref. */
+            ref?: string;
+            /** @description GitHub package directory. */
+            path?: string;
+        };
+        SelectSkillImportDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** @description Exact root from choices, including the empty string for the repository root. */
+            root: string;
+        };
+        StageSkillImportDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** @description Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui. */
+            taskRoles: string[];
+            /**
+             * Format: uuid
+             * @description Unique per actor. Reuse for retries of this exact selection.
+             */
+            idempotencyKey: string;
+            /** @description Tree digest returned by preview. */
+            digest: string;
+            /**
+             * Format: uuid
+             * @description Required to deliberately stage changed content for an existing installation.
+             */
+            updateInstallationId?: string;
         };
         ApiErrorResponse: {
             /**
@@ -20953,6 +21082,16 @@ export interface components {
         };
         /** @enum {string} */
         SkillCuration: "active" | "stale" | "regression" | "overlap" | "pinned" | "archived";
+        SkillFileDescriptor: {
+            path: string;
+            kind: components["schemas"]["SkillFileKind"];
+            size: number;
+            sha256: string;
+            mediaType: string;
+            executable: boolean;
+        };
+        /** @enum {string} */
+        SkillFileKind: "skill-md" | "license" | "reference" | "template" | "asset" | "script" | "agent-config" | "other";
         SkillHistoryResponse: {
             canCurate: boolean;
             curation: components["schemas"]["SkillCuration"];
@@ -20962,6 +21101,39 @@ export interface components {
             currentRevision: string;
             canRollback: boolean;
             revisions: components["schemas"]["SkillRevisionSummary"][];
+        };
+        SkillImportChoice: {
+            name: string;
+            repository: string;
+            revision: string;
+            root: string;
+        };
+        SkillImportPreview: {
+            name: string;
+            provenance: components["schemas"]["SkillProvenance"];
+            repository: string | null;
+            advertisedVersion: string | null;
+            digest: string;
+            sizeBytes: number;
+            license: string | null;
+            compatibility: string | null;
+            warnings: string[];
+            files: components["schemas"]["SkillFileDescriptor"][];
+            scripts: string[];
+        };
+        SkillImportStatusResponse: {
+            importId: string;
+            source: components["schemas"]["SkillSourceKind"];
+            locator: string | null;
+            /** @enum {string} */
+            status: "queued" | "choices" | "selected" | "ready" | "failed" | "staged";
+            taskRoles: components["schemas"]["SkillTaskRole"][];
+            expiresAt: string;
+            choices: components["schemas"]["SkillImportChoice"][];
+            preview: components["schemas"]["SkillImportPreview"] | null;
+            errorCode: string | null;
+            installationId: string | null;
+            versionId: string | null;
         };
         /** @enum {string} */
         SkillLearningMode: "off" | "propose" | "auto";
@@ -21007,6 +21179,13 @@ export interface components {
             decidedAt: string | null;
             skillId: string | null;
         };
+        SkillProvenance: {
+            source: components["schemas"]["SkillSourceKind"];
+            locator: string | null;
+            revision: string | null;
+            root: string | null;
+            fetchedAt: string | null;
+        };
         SkillRevisionSummary: {
             usage: components["schemas"]["SkillUsage"];
             id: string;
@@ -21019,6 +21198,8 @@ export interface components {
             proposalId: string | null;
             restoredFrom: string | null;
         };
+        /** @enum {string} */
+        SkillSourceKind: "github" | "skills-sh" | "skills-hub" | "manual" | "bundled";
         SkillStackResponse: {
             version: number;
             dir: string;
@@ -55301,6 +55482,232 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StagedSkillImportResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillImportsController_reservePreview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewSkillImportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillImportStatusResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillImportsController_manualPreview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinalizeSkillImportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillImportStatusResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillImportsController_selectPreview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectSkillImportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillImportStatusResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillImportsController_stagePreview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageSkillImportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillImportStatusResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillImportsController_statusPreview: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillImportStatusResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

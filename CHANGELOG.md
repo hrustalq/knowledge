@@ -31,6 +31,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Skill managers can preview GitHub, skills.sh, Skills Hub and manual packages,
+  inspect files, scripts and compatibility warnings, then stage the selected
+  digest and task roles for review. Staging leaves the live version unchanged.
+  (#1912)
+
 - Define the portable Agent Skills package contract — installation targets,
   provenance, file descriptors, review statuses, task roles and error codes —
   with a shared release-notes fixture. (#1901)
@@ -97,6 +102,10 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Apply the additive skill import preview migration before restarting the API
+  and worker. The worker picks up queued fetches from PostgreSQL after a Redis
+  outage. Previous images can run with the new nullable columns in place. (#1912)
 
 - Apply the additive agent step migration before starting new workers. Old
   images can still write rows without attempt and call IDs. Rollback needs

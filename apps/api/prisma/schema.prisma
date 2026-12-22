@@ -5948,6 +5948,10 @@ model SkillImportJob {
   stagingRecheckCount Int @default(0) @map("staging_recheck_count")
   /// Manual-upload reservation snapshot: form, normalized taskRoles, declared files. Null for other sources.
   manualImport    Json?     @map("manual_import")
+  /// Durable fetch outbox and private source selection / pinned preview (#1912).
+  previewState    String?   @map("preview_state")
+  preview         Json?
+  stageKey        String?   @map("stage_key") @db.Uuid
   /// No FK (house policy).
   createdBy       String?   @map("created_by") @db.Uuid
   expiresAt       DateTime? @map("expires_at") @db.Timestamptz
@@ -5961,6 +5965,8 @@ model SkillImportJob {
   @@index([status, expiresAt])
   // PostgreSQL truncated the original 64-byte index name to 63 bytes.
   @@index([status, errorCode, stagingRecheckAfter, id], map: "skill_import_jobs_status_error_code_staging_recheck_after_id_id")
+  @@unique([createdBy, stageKey], map: "skill_import_jobs_actor_key")
+  @@index([previewState, expiresAt], map: "skill_import_jobs_preview_due")
   @@map("skill_import_jobs")
 }
 

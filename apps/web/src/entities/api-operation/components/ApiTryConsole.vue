@@ -13,7 +13,7 @@
  *    exists only when the workspace's mode (clamped by the deployment) is not
  *    `off`, and for an editor; otherwise the segment says why it is missing.
  *
- * Credentials live in `sessionStorage` per spec (use-try-env) and nowhere else.
+ * Credentials live only in the current operation panel (use-try-env).
  *
  * Laid out the way Postman taught everyone to read a request: one bar with the
  * method, the URL as it will go out and Send; under it the request by part —
@@ -22,7 +22,7 @@
  * the bar's lower edge in the method's hue; when the answer lands, the edge
  * takes the status's hue and the response unfolds under it.
  */
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
@@ -40,7 +40,7 @@ import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { formatBytes, formatNumber } from '@/shared/utils/format'
-import { methodTone, pathSegments, statusTone, type OperationView } from '@/entities/api-operation/model/api-spec'
+import { methodTone, pathSegments, statusTone, type OperationView, type ParameterView } from '@/entities/api-operation/model/api-spec'
 import { usePermission } from '@/stores/permissions'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
@@ -93,20 +93,26 @@ function choose(next: TryVia) {
 
 // ---- What is sent -------------------------------------------------------------
 
-const bucket = (where: 'path' | 'query' | 'header') => (where === 'header' ? props.draft.headers : props.draft[where])
+function bucket(p: ParameterView) {
+  if (p.in === 'path') return props.draft.path
+  const values = p.credential ? props.env : props.draft
+  return p.in === 'header' ? values.headers : values.query
+}
 const schemes = computed(() => operationAuth(props.document, props.operation))
 const bodyTypes = computed(() => props.view.requestBody?.contents.map((c) => c.mediaType) ?? [])
 
 const missing = computed(() =>
-  props.view.parameters.filter((p) => p.required && p.in !== 'cookie' && !(bucket(p.in as 'path')?.[p.name] ?? '').trim()).map((p) => p.name),
+  props.view.parameters.filter((p) => p.required && p.in !== 'cookie' && !(bucket(p)[p.name] ?? '').trim()).map((p) => p.name),
 )
-const resolved = computed(() => resolveSampleRequest(props.request, credentialSlots(props.env)))
 const unsendable = computed(() => {
   if (!absolute(props.request.url)) return t('apiTry.relativeServer')
   if (missing.value.length) return t('apiTry.missing', { names: missing.value.join(', ') })
   return null
 })
-const hasCredentials = computed(() => !!(props.env.token || props.env.apiKey || props.env.basicUser || props.env.basicPassword))
+const hasCredentials = computed(() => {
+  const { token, apiKey, basicUser, basicPassword, query, headers } = props.env
+  return [token, apiKey, basicUser, basicPassword, ...Object.values(query), ...Object.values(headers)].some(Boolean)
+})
 
 /** The URL as it will go out, in parts: a filled `{param}` shows its value, an empty one its name. */
 const urlParts = computed(() => {
@@ -128,7 +134,7 @@ const urlParts = computed(() => {
 
 const paramRows = computed(() => props.view.parameters.filter((p) => p.in === 'path' || p.in === 'query'))
 const headerRows = computed(() => props.view.parameters.filter((p) => p.in === 'header'))
-const filledIn = (rows: typeof paramRows.value) => rows.filter((p) => (bucket(p.in as 'path')[p.name] ?? '').trim() !== '').length
+const filledIn = (rows: typeof paramRows.value) => rows.filter((p) => (bucket(p)[p.name] ?? '').trim() !== '').length
 const parts = computed(() => {
   const out: ApiTab[] = []
   if (paramRows.value.length) out.push({ id: 'params', label: t('apiTry.req.params'), count: paramRows.value.length })
@@ -150,6 +156,7 @@ const where = (loc: string) => t(`apiLink.in.${loc}`)
 
 // ---- Sending ------------------------------------------------------------------
 
+type ResolvedRequest = ReturnType<typeof resolveSampleRequest>
 interface Result extends Omit<ApiTryResponse, 'droppedHeaders'> {
   via: TryVia
   droppedHeaders: string[]
@@ -163,6 +170,8 @@ const BROWSER_TIMEOUT_MS = 30_000
 const BROWSER_MAX_CHARS = 1_000_000
 
 const landed = ref(0)
+const lifetime = new AbortController()
+onBeforeUnmount(() => lifetime.abort())
 
 async function send() {
   if (sending.value) return
@@ -178,10 +187,11 @@ async function send() {
   }
   sending.value = true
   failure.value = null
-  const r = resolved.value
+  const route = via.value
+  const r = resolveSampleRequest(props.request, credentialSlots(props.env))
   const body = r.method === 'GET' || r.method === 'HEAD' ? null : r.body
   try {
-    result.value = via.value === 'proxy' ? await viaProxy(r, body) : await viaBrowser(r, body)
+    result.value = route === 'proxy' ? await viaProxy(r, body) : await viaBrowser(r, body)
     tab.value = 'body'
     landed.value++
   } catch (e) {
@@ -189,7 +199,7 @@ async function send() {
     // A CORS refusal and a dead host are the same TypeError to a page; the
     // proxy cannot tell them apart either, so the hint names both.
     failure.value =
-      via.value === 'browser' && e instanceof TypeError
+      route === 'browser' && e instanceof TypeError
         ? { kind: 'cors', message: t('apiTry.corsHint', { host: hostOf(r.url) }) }
         : { kind: 'error', message: errorMessage(e, t) }
     landed.value++
@@ -198,14 +208,14 @@ async function send() {
   }
 }
 
-async function viaBrowser(r: typeof resolved.value, body: string | null): Promise<Result> {
+async function viaBrowser(r: ResolvedRequest, body: string | null): Promise<Result> {
   const started = performance.now()
   const res = await fetch(r.url, {
     method: r.method,
     headers: r.headers.map((h) => [h.name, h.value] as [string, string]),
     body,
     credentials: 'omit',
-    signal: AbortSignal.timeout(BROWSER_TIMEOUT_MS),
+    signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(BROWSER_TIMEOUT_MS)]),
   })
   const text = await res.text()
   return {
@@ -222,9 +232,10 @@ async function viaBrowser(r: typeof resolved.value, body: string | null): Promis
   }
 }
 
-async function viaProxy(r: typeof resolved.value, body: string | null): Promise<Result> {
+async function viaProxy(r: ResolvedRequest, body: string | null): Promise<Result> {
   const res = await api.post('/v1/api-specs/{id}/try', {
     path: { id: props.operation.documentId },
+    signal: lifetime.signal,
     body: {
       revisionId: props.operation.revisionId,
       entityKey: props.operation.entityKey,
@@ -276,7 +287,7 @@ const shownBody = computed(() => {
     <!-- The request bar: method, the URL as it will go out, Send. -->
     <form class="kn-try-bar" :data-sending="sending || undefined" :data-landed="resultTone ?? undefined" :style="resultTone ? { '--kn-result': `var(--kn-panel-${resultTone})` } : undefined" @submit.prevent="send">
       <ApiTone :tone="methodTone(view.method)" variant="solid" class="ml-1.5">{{ view.method }}</ApiTone>
-      <div class="kn-try-url" :title="resolved.url">
+      <div class="kn-try-url" :title="request.url">
         <Select v-if="servers.length > 1" :model-value="serverUrl ?? undefined" @update:model-value="(v) => (env.serverUrl = String(v))">
           <SelectTrigger :id="`${uid}-server`" class="kn-try-server h-7 max-w-[45%] min-w-0 gap-1 border-0 bg-transparent px-1.5 font-mono text-sm shadow-none" :aria-label="t('apiTry.server')">
             <SelectValue />
@@ -351,9 +362,9 @@ const shownBody = computed(() => {
             </label>
             <div role="cell" class="kn-try-value">
               <Select
-                v-if="p.enumValues.length"
-                :model-value="bucket(p.in as 'path')[p.name] ?? ''"
-                @update:model-value="(v) => (bucket(p.in as 'path')[p.name] = String(v))"
+                v-if="!p.credential && p.enumValues.length"
+                :model-value="bucket(p)[p.name] ?? ''"
+                @update:model-value="(v) => (bucket(p)[p.name] = String(v))"
               >
                 <SelectTrigger :id="`${uid}-${p.in}-${p.name}`" class="kn-try-input h-9 w-full font-mono" :aria-invalid="isMissing(p.name) || undefined"><SelectValue :placeholder="t('apiTry.choose')" /></SelectTrigger>
                 <SelectContent>
@@ -363,7 +374,8 @@ const shownBody = computed(() => {
               <Input
                 v-else
                 :id="`${uid}-${p.in}-${p.name}`"
-                v-model="bucket(p.in as 'path')[p.name]"
+                v-model="bucket(p)[p.name]"
+                :type="p.credential ? 'password' : 'text'"
                 class="kn-try-input h-9 font-mono"
                 :placeholder="p.credential ? p.type : p.example ?? p.type"
                 :aria-required="p.required || undefined"
@@ -439,7 +451,7 @@ const shownBody = computed(() => {
         </div>
         <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p class="text-ui leading-relaxed text-muted-foreground">{{ t('apiTry.auth.kept') }}</p>
-          <button v-if="hasCredentials" type="button" class="kn-try-link" @click="forgetCredentials(env)">{{ t('apiTry.auth.forget') }}</button>
+          <button v-if="hasCredentials" type="button" class="kn-try-link min-h-11 sm:min-h-7" @click="forgetCredentials(env)">{{ t('apiTry.auth.forget') }}</button>
         </div>
       </div>
     </div>

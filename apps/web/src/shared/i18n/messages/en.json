@@ -8067,7 +8067,6 @@
       "noValues": "This suite needs no values.",
       "secret": "secret",
       "input": "input",
-      "fromTryIt": "from Try it",
       "emptyNote": "A credential left empty is not sent; any other empty value fails the step that needs it.",
       "start": "Start run",
       "again": "Run again",
@@ -8134,7 +8133,7 @@
       "apiKey": "API key",
       "username": "Username",
       "password": "Password",
-      "kept": "Kept in this browser tab only — never saved, never put in a code sample.",
+      "kept": "Credentials clear when you switch operations or revisions. Code samples omit them.",
       "forget": "Forget credentials"
     },
     "send": "Send request",

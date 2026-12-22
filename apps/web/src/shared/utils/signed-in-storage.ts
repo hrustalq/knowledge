@@ -14,8 +14,8 @@ export const WORKING_COPY_PREFIX = 'kn:unstaged:v1:'
 export const PROJECT_WIZARD_KEY = 'kn_project_wizard'
 export const WORKFLOW_WIZARD_KEY = 'kn_wf_wizard'
 
-/** Try-it values per spec page, third-party credentials included, in sessionStorage (entities/api-operation). */
-export const TRY_ENV_PREFIX = 'kn_try:'
+/** Older clients stored per-spec credentials here. Never read or rewrite them. */
+const TRY_ENV_PREFIX = 'kn_try:'
 
 /**
  * Pages opened on this device, most recent first (the ⌘P quick navigator's
@@ -28,15 +28,20 @@ const LOCAL_KEYS = new Set([CONNECTOR_SETUP_KEY, PROJECT_WIZARD_KEY, WORKFLOW_WI
 const forgetters = new Set<() => void>()
 
 /** Run `forget` at sign-out: what a module holds in memory for the signed-in person. */
-export function onForgetSignedIn(forget: () => void): void {
+export function onForgetSignedIn(forget: () => void): () => void {
   forgetters.add(forget)
+  return () => forgetters.delete(forget)
 }
 
 /** Remove every signed-in key. Storage that is missing or throws leaves nothing to forget. */
 export function forgetSignedInStorage(): void {
   removeWhere(() => globalThis.localStorage, (key) => LOCAL_KEYS.has(key) || key.startsWith(WORKING_COPY_PREFIX))
-  removeWhere(() => globalThis.sessionStorage, (key) => key.startsWith(TRY_ENV_PREFIX))
+  forgetLegacyTryStorage()
   for (const forget of forgetters) forget()
+}
+
+export function forgetLegacyTryStorage(): void {
+  removeWhere(() => globalThis.sessionStorage, (key) => key.startsWith(TRY_ENV_PREFIX))
 }
 
 function removeWhere(storageOf: () => Storage | undefined, doomed: (key: string) => boolean): void {

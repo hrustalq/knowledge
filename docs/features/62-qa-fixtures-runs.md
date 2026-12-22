@@ -111,9 +111,9 @@ Settled with the user, phase by phase (each posted on #483):
   fixture edit is a cache miss until Generate; there is no auto-regenerate.
 - **Per-case fixtures run just before their case**; their captures shadow the
   suite's for that case and their teardown runs right after it.
-- **The browser runner**: a 429 waits out the limit and resumes; credential
-  slots prefill from Try it (read only); each spec's requests go to the server
-  picked in its Try-it console.
+- **The browser runner** waits out a 429 and resumes. Credential slots start
+  blank and stay separate from Try it. The selected server applies to the
+  suite's spec. Calls in other specs use the servers in the plan.
 - **`/qa`**: two tabs plus Environments; **Outdated** is its own state; the
   sidebar link is always shown.
 - **The server runner**: credentials from per-workspace test environments

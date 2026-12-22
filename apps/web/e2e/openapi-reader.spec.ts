@@ -1,10 +1,19 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { getOrderKey, patchOrderKey, seedOrders } from './fixtures/openapi-orders'
 
 function gate() {
   let release!: () => void
   const promise = new Promise<void>(resolve => { release = resolve })
   return { promise, release }
+}
+
+async function blockSends(page: Page) {
+  const sends: string[] = []
+  await page.route(/orders\.example\.test|\/api-specs\/[^/]+\/try(?:\?|$)/, route => {
+    sends.push(route.request().url())
+    return route.abort()
+  })
+  return sends
 }
 
 // All cases read the same immutable revisions in isolated browser contexts.
@@ -72,11 +81,7 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
 
   test('compare the selected response schema and declared example without sending a request', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
-    const sends: string[] = []
-    await page.route(/orders\.example\.test|\/api-specs\/[^/]+\/try(?:\?|$)/, route => {
-      sends.push(route.request().url())
-      return route.abort()
-    })
+    const sends = await blockSends(page)
     await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
     const responses = page.getByRole('region', { name: ru ? 'Ответы' : 'Responses', exact: true })
     const code = responses.locator('pre')
@@ -147,7 +152,18 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     expect(sends).toEqual([])
   })
 
-  test('keep credential examples out of Try fields even when authentication is optional', async ({ page }) => {
+  test('keep credentials out of all four samples and copied text even when authentication is optional', async ({ page }) => {
+    const sends = await blockSends(page)
+    await page.route('**/workspaces/*/api-settings', route => route.fulfill({
+      json: { tryProxy: { effective: 'off' }, testRunner: { effective: 'off' } },
+    }))
+    await page.addInitScript(() => {
+      let copied = ''
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async (value: string) => { copied = value },
+        readText: async () => copied,
+      } })
+    })
     await page.route(`**/api-specs/${fixture.documentId}?*`, async route => {
       const response = await route.fetch()
       const json = await response.json()
@@ -164,13 +180,181 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     const detail = page.locator('[data-op]')
     await expect(detail).toContainText(ru ? 'Необязательно (bearer и key)' : 'Optional (bearer and key)', { timeout: 30_000 })
     await detail.getByRole('button', { name: ru ? 'Попробовать' : 'Try it' }).click()
+    await expect(detail.locator('.kn-try').getByRole('radio', { name: ru ? 'Прокси' : 'Proxy' })).toBeDisabled()
+    const sample = detail.locator('.kn-code:has(.kn-code-copy)')
+    await expect(sample).not.toContainText(/demo-key|demo-header/)
     await expect(detail.getByLabel(/authKey/)).toHaveValue('')
+    await detail.getByLabel(/authKey/).fill('query-marker')
     await detail.getByRole('tab', { name: ru ? 'Заголовки' : 'Headers' }).click()
     await expect(detail.getByLabel(/Authorization/)).toHaveValue('')
+    await detail.getByLabel(/Authorization/).fill('header-marker')
     await detail.getByRole('tab', { name: ru ? 'Авторизация' : 'Auth' }).click()
     const credentials = detail.locator('input[type="password"]')
     await expect(credentials).toHaveCount(2)
+    for (const field of await credentials.all()) {
+      await expect(field).toHaveValue('')
+      await field.fill('auth-marker')
+    }
+    for (const name of ['cURL', 'JavaScript', 'Python', 'Go']) {
+      await detail.getByRole('tab', { name, exact: true }).click()
+      await expect(sample.locator('pre')).toHaveAttribute('aria-label', name)
+      const source = await sample.locator('pre').innerText()
+      expect(source).toContain('/orders/ord-42')
+      expect(source).toContain('TOKEN')
+      expect(source).not.toMatch(/marker|demo-key|demo-header/)
+      await sample.getByRole('button').click()
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(source)
+    }
+    await detail.getByRole('button', { name: ru ? 'Забыть учётные данные' : 'Forget credentials' }).click()
     for (const field of await credentials.all()) await expect(field).toHaveValue('')
+    await detail.locator('.kn-try [data-tab=headers]').click()
+    await expect(detail.getByLabel(/Authorization/)).toHaveValue('')
+    await detail.locator('.kn-try [data-tab=params]').click()
+    await expect(detail.getByLabel(/authKey/)).toHaveValue('')
+    expect(sends).toEqual([])
+  })
+
+  test('isolate explicit browser and proxy sends across history and revisions', async ({ page }) => {
+    const { documentId, revisionId, removedRevisionId } = fixture
+    const browser = gate()
+    const proxy = gate()
+    const browserFinished = gate()
+    const proxyFinished = gate()
+    const direct: Array<Record<string, string>> = []
+    const proxied: unknown[] = []
+    await page.route('**/workspaces/*/api-settings', route => route.fulfill({
+      json: { tryProxy: { effective: 'allowlist' }, testRunner: { effective: 'off' } },
+    }))
+    await page.route('https://orders.example.test/**', async route => {
+      direct.push(route.request().headers())
+      if (direct.length === 1) await browser.promise
+      if (direct.length === 2) return route.abort()
+      await route.fulfill({ json: { result: 'browser-result' } })
+      browserFinished.release()
+    })
+    await page.route(`**/api-specs/${documentId}/try`, async route => {
+      proxied.push(route.request().postDataJSON())
+      const body = proxied.length === 1 ? 'late-proxy' : 'fresh-proxy'
+      if (proxied.length === 1) await proxy.promise
+      await route.fulfill({ json: {
+        status: 200, statusText: 'OK', headers: [], body, encoding: 'utf8',
+        bytes: body.length, truncated: false, durationMs: 1, droppedHeaders: [],
+      } })
+      proxyFinished.release()
+    })
+    await page.goto(`/documents/${documentId}?tab=revisions&op=${encodeURIComponent(getOrderKey)}`)
+    const detail = page.locator('[data-op]')
+    const panel = detail.locator('.kn-try')
+    const send = panel.getByRole('button', { name: ru ? 'Отправить запрос' : 'Send request' })
+    const viaProxy = panel.getByRole('radio', { name: ru ? 'Прокси' : 'Proxy' })
+    const token = panel.getByLabel(ru ? 'Bearer-токен' : 'Bearer token')
+    const open = async (key: string) => {
+      await expect(detail).toHaveAttribute('data-op', key, { timeout: 30_000 })
+      await detail.getByRole('button', { name: ru ? 'Попробовать' : 'Try it' }).click()
+      await expect(send).toBeVisible()
+      await expect(panel.locator('.kn-try-idle')).toBeVisible()
+      await expect(viaProxy).not.toBeChecked()
+      await panel.getByRole('tab', { name: ru ? 'Авторизация' : 'Auth' }).click()
+      await expect(token).toHaveValue('')
+    }
+    await open(getOrderKey)
+    await token.fill('browser-marker')
+    await panel.getByRole('tab', { name: ru ? 'Заголовки' : 'Headers' }).click()
+    await panel.getByLabel(/X-Trace/).fill('header-marker')
+    expect([direct, proxied]).toEqual([[], []])
+    await send.click()
+    await expect.poll(() => direct).toEqual([expect.objectContaining({ authorization: 'Bearer browser-marker', 'x-trace': 'header-marker' })])
+
+    const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
+    await rail.getByRole('button', { name: /^PATCH\s*\/orders/i }).click()
+    await open(patchOrderKey)
+    browser.release()
+    await browserFinished.promise
+    await expect(detail).not.toContainText('browser-result')
+    await token.fill('proxy-marker')
+    await panel.getByRole('tab', { name: ru ? 'Тело' : 'Body' }).click()
+    await panel.locator('textarea').fill('body-marker')
+    await viaProxy.click()
+    await expect(viaProxy).toBeChecked()
+    expect(proxied).toHaveLength(0)
+    await send.click()
+    await expect.poll(() => proxied).toEqual([expect.objectContaining({
+      revisionId, entityKey: patchOrderKey, method: 'PATCH', body: 'body-marker',
+      headers: expect.arrayContaining([{ name: 'Authorization', value: 'Bearer proxy-marker' }]),
+    })])
+    expect(JSON.stringify(proxied)).not.toMatch(/browser-marker|header-marker/)
+
+    await page.goBack()
+    await open(getOrderKey)
+    proxy.release()
+    await proxyFinished.promise
+    await panel.getByRole('tab', { name: ru ? 'Заголовки' : 'Headers' }).click()
+    await expect(panel.getByLabel(/X-Trace/)).toHaveValue('')
+    await expect(detail).not.toContainText('late-proxy')
+    expect(direct).toHaveLength(1)
+    await send.click()
+    await expect(panel.getByRole('alert')).toBeVisible()
+    expect(direct[1]).not.toHaveProperty('authorization')
+    expect(direct[1]).not.toHaveProperty('x-trace')
+
+    await page.goForward()
+    await open(patchOrderKey)
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    await token.fill('revision-marker')
+    await panel.getByRole('tab', { name: ru ? 'Тело' : 'Body' }).click()
+    await expect(panel.locator('textarea')).not.toHaveValue('body-marker')
+    await panel.locator('textarea').fill('revision-body')
+    await viaProxy.click()
+    await send.click()
+    await expect(panel).toContainText('fresh-proxy')
+    expect(JSON.stringify(proxied[1])).not.toContain('proxy-marker')
+    await page.locator(`a[href*="revision=${removedRevisionId}"]:visible`).click()
+    await open(patchOrderKey)
+    await expect(detail).not.toContainText('fresh-proxy')
+    await expect(detail).not.toContainText('revision-body')
+    await send.click()
+    await expect(panel).toContainText('browser-result')
+    expect(direct).toHaveLength(3)
+    expect(direct[2]).not.toHaveProperty('authorization')
+    expect(proxied).toHaveLength(2)
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('marker')
+  })
+
+  test('keep suite credentials separate from Try it', async ({ page }) => {
+    const { documentId, revisionId } = fixture
+    const server = 'https://orders.example.test'
+    const tokens: Array<string | undefined> = []
+    await page.route(`${server}/**`, route => {
+      tokens.push(route.request().headers().authorization)
+      return route.fulfill({ json: {} })
+    })
+    await page.route(`**/api-specs/${documentId}/test-suite?*`, route => route.fulfill({
+      json: { revisionId, generatedAt: '2026-01-01T00:00:00Z', cases: [] },
+    }))
+    await page.route(`**/api-specs/${documentId}/test-run-plan?*`, route => route.fulfill({ json: {
+      documentId, entityKey: getOrderKey, title: 'Orders', setup: [], teardown: [], secrets: ['TOKEN'], inputs: {},
+      cases: [{
+        id: 'one', name: 'Read order', kind: 'positive', expect: '200', setup: [], teardown: [], captures: [],
+        target: { documentId, revisionId, entityKey: getOrderKey, server },
+        request: { method: 'GET', url: `${server}/orders/ord-42`, headers: [{ name: 'Authorization', value: 'Bearer {{TOKEN}}' }], body: null },
+      }],
+    } }))
+    await page.goto(`/documents/${documentId}?op=${encodeURIComponent(getOrderKey)}`)
+    const detail = page.locator('[data-op]')
+    await detail.getByRole('button', { name: ru ? 'Попробовать' : 'Try it' }).click({ timeout: 30_000 })
+    await detail.getByRole('tab', { name: ru ? 'Авторизация' : 'Auth' }).click()
+    const token = detail.locator('.kn-try input[type=password]')
+    await token.fill('try-marker')
+    await detail.getByRole('button', { name: ru ? 'Запустить набор' : 'Run suite' }).click()
+    const run = detail.locator('.kn-run')
+    const secret = run.getByLabel(/TOKEN/)
+    await expect(secret).toHaveValue('')
+    await secret.fill('suite-marker')
+    expect(tokens).toEqual([])
+    await run.getByRole('button', { name: ru ? 'Запустить' : 'Start run', exact: true }).click()
+    await expect(run.locator('[data-outcome="pass"]')).toBeVisible()
+    expect(tokens).toEqual(['Bearer suite-marker'])
+    await expect(token).toHaveValue('try-marker')
   })
 
   test('mount only the requested detail and isolate late links across methods and revisions', async ({ page }) => {

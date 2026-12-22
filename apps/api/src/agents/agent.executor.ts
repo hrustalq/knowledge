@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AgentRun } from '@prisma/client';
-import { AGENT_RUN_MAX_DOCUMENTS } from '@knowledge/contracts';
+import { isSkillTaskRole } from '@knowledge/contracts/ai/skills';
+import { AGENT_RUN_MAX_DOCUMENTS, type AgentRunInput } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { withAgentRun } from '../ai/agent-run-context.js';
 import { projectOfRun, subjectPagesOfRun } from '../ai/run-project.js';
@@ -55,7 +56,11 @@ export class AgentExecutor extends AgentServices {
       { agentKey: agent.key, agentRunId: run.id, projectId, log },
       async () => {
         try {
-          if (projectId) this.ledgerOf(run).project = { projectId, principal };
+          const { taskRole } = (run.input ?? {}) as AgentRunInput;
+          this.ledgerOf(run).context = {
+            projectId, principal, workspaceId: run.workspaceId, audience: WORKSPACE_AUDIENCE, turn: true,
+            taskRole: isSkillTaskRole(taskRole) ? taskRole : undefined,
+          };
           const brief = runBrief(run.input);
           const memory = this.memory;
           if (memory)

@@ -576,8 +576,10 @@ export class AgentRunsService {
           createdBy: principal.userId,
           locale: principal.locale,
           input:
-            input.note || connectorId || documentIds
+            input.note || connectorId || documentIds || input.taskRole || principal.apiKey
               ? {
+                  ...(input.taskRole && { taskRole: input.taskRole }),
+                  ...(principal.apiKey && { apiKeyId: principal.apiKey.id }),
                   ...(input.note ? { note: input.note } : {}),
                   ...(connectorId ? { connectorId } : {}),
                   ...(documentIds ? { documentIds } : {}),

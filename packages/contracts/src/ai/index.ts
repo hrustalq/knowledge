@@ -1998,6 +1998,10 @@ export function isTriggerableAgent(key: string): boolean {
  * `issueId` the report it judges (docs/features/38).
  */
 export interface AgentRunInput {
+  /** Explicit selection for shared packages. Absent for legacy runs. */
+  taskRole?: SkillTaskRole;
+  /** Internal reference for reauthorizing a queued run. Never a bearer token. */
+  apiKeyId?: string;
   note?: string;
   connectorId?: string;
   /**

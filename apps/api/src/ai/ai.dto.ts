@@ -1,3 +1,4 @@
+import { SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
@@ -1284,6 +1285,11 @@ export class RouteAgentDto {
 
 /** Start a background run of an agent, as the calling user. */
 export class StartAgentRunDto {
+  @ApiPropertyOptional({ enum: SKILL_TASK_ROLES, description: 'Required to apply shared skill packages on this run.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(SKILL_TASK_ROLES)
+  taskRole?: SkillTaskRole;
+
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   workspaceId!: string;

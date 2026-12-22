@@ -67,7 +67,7 @@ import { AiConfigService } from '../ai/ai-config.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { SkillPackageResolver } from '../skill-packages/skill-package-resolver.service.js';
-import { selectTurnSkills } from './turn-skills.js';
+import { selectTurnSkills } from '../ai/turn-skills.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AiPluginsService } from '../ai/ai-plugins.service.js';

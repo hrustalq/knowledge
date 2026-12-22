@@ -67,7 +67,7 @@ export class SkillPackageResolver {
     return entry ?? null;
   }
 
-  async load(context: SkillPackageContext, id: string, pin: SkillPackageSelection): Promise<SkillPackageBody> {
+  async verify(context: SkillPackageContext, id: string, pin: SkillPackageSelection) {
     const entry = await this.detail(context, id);
     const { installationId, activeVersionId, activatedAt, taskRoles } = entry;
     if (!activeVersionId || activeVersionId !== pin.activeVersionId?.toLowerCase() || activatedAt !== pin.activatedAt) {
@@ -78,9 +78,14 @@ export class SkillPackageResolver {
       throw new ConflictException({ statusCode: 409, reason: match.reason, message: t('error.skill.import.roleMismatch') });
     }
 
+    return { installationId, activeVersionId, activatedAt, taskRole: match.role, target: entry.target };
+  }
+
+  async load(context: SkillPackageContext, id: string, pin: SkillPackageSelection): Promise<SkillPackageBody> {
+    const { installationId, activeVersionId, activatedAt, taskRole, target } = await this.verify(context, id, pin);
     // Both stores verify the raw, root-relative manifest path and exact version.
     let reader: Pick<SkillStorageService, 'readFile'> = this.storage;
-    if (entry.target.kind === 'built-in') {
+    if (target.kind === 'built-in') {
       reader = this.catalog.forWorkspace(canonicalPrincipal(context.principal), {
         workspaceId: context.workspaceId.toLowerCase(), shared: context.audience?.kind !== 'private',
       });
@@ -88,7 +93,7 @@ export class SkillPackageResolver {
     const bytes = await reader.readFile(installationId, activeVersionId, 'SKILL.md').catch(() => {
       throw new ConflictException(t('error.skill.import.fileUnavailable'));
     });
-    return { installationId, activeVersionId, activatedAt, taskRole: match.role, text: Buffer.from(bytes).toString('utf8') };
+    return { installationId, activeVersionId, activatedAt, taskRole, text: Buffer.from(bytes).toString('utf8') };
   }
 
   private resolve(context: SkillPackageContext, request: SkillRoleRequest, id?: string, offset = 0) {

@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { SkillInstallationSummary, SkillTaskRole } from '@knowledge/contracts/ai/skills';
-import { matchesTrigger, SkillBudget, type TurnSkill } from '../ai/ai-skills.service.js';
+import { matchesTrigger, SkillBudget, type TurnSkill } from './ai-skills.service.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { t } from '../i18n/t.js';
 import { appliedSkills } from '../memory/session-evidence.js';
@@ -15,7 +15,8 @@ export async function selectTurnSkills(input: {
   picks: string[];
   pins: string[];
   message: string;
-  markPrivate: () => Promise<void>;
+  /** Only interactive turns can seal a thread or offer late loads. */
+  markPrivate?: () => Promise<void>;
 }) {
   const { resolver, context, taskRole, legacy, picks, pins, markPrivate } = input;
   const selected = new Set(picks.map(id => id.toLowerCase()));
@@ -60,6 +61,7 @@ export async function selectTurnSkills(input: {
     // Private project instructions must not travel to a wider audience via history.
     if (target.kind === 'personal' || (target.kind === 'project' && context.audience?.kind === 'private' &&
         !await resolver.find({ ...context, audience: { kind: 'workspace' } }, installationId, { taskRole }))) {
+      if (!markPrivate) return;
       await markPrivate();
     }
     const body = await resolver.load(context, installationId, { activeVersionId, activatedAt, taskRole });
@@ -79,7 +81,7 @@ export async function selectTurnSkills(input: {
   }
 
   // No personal metadata on an ordinary turn. A later owner-only load must first seal the thread.
-  const offered = roster.filter(entry => !attempted.has(entry.installationId)).slice(0, 12);
+  const offered = !markPrivate ? [] : roster.filter(entry => !attempted.has(entry.installationId)).slice(0, 12);
   const publicRoster = offered.filter(entry => entry.target.kind !== 'personal' &&
     (entry.target.kind !== 'project' || context.audience?.kind !== 'private'))
     .map(({ installationId, name, invocation }) => ({ installationId, name, description: invocation?.description.slice(0, 160) }));

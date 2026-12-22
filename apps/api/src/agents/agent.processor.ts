@@ -1,8 +1,9 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
-import type { AgentRun } from '@prisma/client';
-import type { Locale } from '@knowledge/contracts';
+import { Prisma, type AgentRun } from '@prisma/client';
+import { TokenAuthService } from '../auth/token-auth.service.js';
+import type { AgentRunInput, Locale } from '@knowledge/contracts';
 import { errorText } from '@knowledge/utils/error-text';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessService } from '../auth/access.service.js';
@@ -49,6 +50,7 @@ export class AgentProcessor extends WorkerHost {
     private readonly usage: AiUsageService,
     private readonly events: EventsPublisher,
     private readonly producer: AgentProducer,
+    private readonly tokens: TokenAuthService,
   ) {
     super();
   }
@@ -92,7 +94,10 @@ export class AgentProcessor extends WorkerHost {
     const take = async () => {
       const claimed = await transitionRun(this.prisma, row, 'claimed', {
         where: { status: 'pending' },
-        data: { status: 'running', startedAt: new Date(), model: null, promptHash: null, stage: null, progress: 0, warnings: [] },
+        data: {
+          status: 'running', startedAt: new Date(), model: null, promptHash: null, appliedSkills: Prisma.DbNull,
+          stage: null, progress: 0, warnings: [],
+        },
       });
       return claimed.count === 1;
     };
@@ -245,13 +250,16 @@ export class AgentProcessor extends WorkerHost {
         // The run's owner as a real principal, including the dev/MCP stub
         // accommodation. Shared with the workflow processor, which needs the
         // identical rule (docs/features/20).
-        const principal = await this.access.principalFor(
+        const owner = await this.access.principalFor(
           row.createdBy,
           asLocale(row.locale) as Locale,
         );
 
+        const { apiKeyId } = (row.input ?? {}) as AgentRunInput;
+        const principal = apiKeyId === undefined ? owner : await this.tokens.runPrincipal(owner, apiKeyId);
+
         // Exactly the check an HTTP request makes, with the owner's own role.
-        await this.access.requireRole(principal, row.workspaceId, 'viewer');
+        await this.access.requireRole(principal, row.workspaceId, principal.apiKey ? 'editor' : 'viewer');
 
         // Budgets are checked here too, not only at enqueue: an unattended run
         // can sit in the queue long enough for the month's quota to go.

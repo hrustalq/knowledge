@@ -629,6 +629,12 @@ describe('page-scoped runs (AgentRunInput.documentIds)', async () => {
     expect(created).toHaveLength(0);
   });
 
+  it('keeps a role as the sole input on a keyless run', async () => {
+    const { service, created, principal } = serviceFor('reviewer');
+    await service.start(ws, 'reviewer', principal as never, { taskRole: 'documentation' });
+    expect(created[0]?.input).toEqual({ taskRole: 'documentation' });
+  });
+
   it('a run without pages stores no input, as before', async () => {
     const { service, created, principal } = serviceFor('reviewer');
     await service.start(ws, 'reviewer', principal as never, {}).catch(() => undefined);

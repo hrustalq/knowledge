@@ -1710,6 +1710,54 @@ describe('manual skill imports (e2e, #1908)', () => {
       }
     });
 
+    it('excludes matching owner and restricted project instructions from workspace runs (#1922)', async () => {
+      const { selectTurnSkills } = await import('../src/ai/turn-skills.js');
+      const principal = await app.get(TokenAuthService).resolve(admin.key);
+      const resolver = app.get(SkillPackageResolver);
+      for (const target of [{ kind: 'personal' }, { kind: 'project', projectId: restrictedProjectId }]) {
+        const trigger = 'write ' + target.kind + ' brief';
+        const candidate = await stage('private-run-' + target.kind, admin, 'Hidden.\nmetadata:\n  trigger: ' + trigger, target);
+        await worker().process((await attempt(candidate.versionId)).id);
+        await confirm(admin, candidate, { target }).expect(ok(201));
+        const context = { principal, workspaceId, projectId: target.projectId, turn: true } as const;
+        const entry = await resolver.detail({ ...context, audience: { kind: 'private' } }, candidate.installationId);
+        expect(entry.invocation?.trigger).toBe(trigger);
+        const reads = storage.counts.gets;
+        const result = await selectTurnSkills({
+          resolver, context: { ...context, audience: { kind: 'workspace' } }, taskRole: 'documentation',
+          message: trigger, picks: [], pins: [], legacy: [],
+        });
+        expect(result).toMatchObject({ blocks: [], evidence: [] });
+        expect(storage.counts.gets).toBe(reads);
+      }
+    });
+
+    it('queues a role-only run and restores the live owner key without exposing it (#1922)', async () => {
+      const actor = await person('editor', 'run-key');
+      await prisma.apiKey.updateMany({ where: { userId: actor.id }, data: { projectIds: [projectId] } });
+      const tokens = app.get(TokenAuthService);
+      const owner = await app.get(AccessService).principalFor(actor.id, 'en');
+      const apiKeyId = (await tokens.resolve(actor.key)).apiKey!.id;
+      const start = (taskRole: string) => http().post('/v1/ai/agents/reviewer/run').set(as(actor))
+        .send({ workspaceId, taskRole });
+      try {
+        await start('all').expect(400);
+        const response = await start('documentation').expect(ok(201));
+        const row = await prisma.agentRun.findUniqueOrThrow({ where: { id: response.body.id } });
+        expect(row.input).toEqual({ taskRole: 'documentation', apiKeyId });
+        expect(response.text).not.toContain(apiKeyId);
+        const principal = await tokens.runPrincipal(owner, apiKeyId);
+        expect(principal.apiKey?.projectIds).toEqual([projectId]);
+        const resolver = app.get(SkillPackageResolver);
+        const context = { principal, workspaceId, projectId: restrictedProjectId, audience: { kind: 'workspace' }, turn: true } as const;
+        expect(await resolver.discover(context, { taskRole: 'documentation' })).toEqual({ installations: [] });
+        await prisma.apiKey.update({ where: { id: apiKeyId }, data: { revokedAt: new Date() } });
+        await expect(tokens.runPrincipal(owner, apiKeyId)).rejects.toMatchObject({ status: 401 });
+      } finally {
+        await prisma.agentRun.deleteMany({ where: { workspaceId, createdBy: actor.id } });
+      }
+    });
+
     it('shares installation pins and resolves fresh matching versions on real turns (#1920, #1921)', async () => {
       const { AiConfigService } = await import('../src/ai/ai-config.service.js');
       const { AssistantClient } = await import('../src/assistant/assistant.client.js');

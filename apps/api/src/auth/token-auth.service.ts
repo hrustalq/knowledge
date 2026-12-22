@@ -157,6 +157,17 @@ export class TokenAuthService {
     };
   }
 
+  /** A queued REST run carries only the key ID. Rebuild its limits from the live owner-bound row. */
+  async runPrincipal(owner: Principal, id: string): Promise<Principal> {
+    const row = await this.prisma.apiKey.findUnique({ where: { id, userId: owner.userId }, include: { user: true } });
+    const now = new Date();
+    if (!row || row.revokedAt || (row.expiresAt && row.expiresAt <= now) ||
+        row.oauthClientId || row.purpose === 'install' || row.toolsets) {
+      throw new UnauthorizedException(t('error.auth.unknownApiKey'));
+    }
+    return { ...this.keyPrincipal(row, now), locale: owner.locale };
+  }
+
   private async resolveApiKey(key: string): Promise<Principal> {
     const row = await this.prisma.apiKey.findUnique({
       where: { keyHash: hashToken(key) },

@@ -203,7 +203,10 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await expect(overview).toContainText('OpenAPI 3.1.0')
     await expect(overview.getByText('https://orders.example.test', { exact: true })).toBeVisible()
     await expect(overview.getByText(ru ? '303 операции' : '303 operations', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: ru ? 'Развернуть все' : 'Expand all' })).toHaveCount(0)
+    // Only the visible schema can expand all fields. There is no operation-wide toggle.
+    const expandAll = ru ? 'Развернуть все' : 'Expand all'
+    await expect(page.getByRole('button', { name: expandAll })).toHaveCount(1)
+    await expect(detail.getByRole('region', { name: ru ? 'Ответы' : 'Responses' }).getByRole('button', { name: expandAll })).toBeVisible()
     expect(keys).toEqual([getOrderKey])
 
     const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })

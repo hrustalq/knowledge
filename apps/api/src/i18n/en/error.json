@@ -152,6 +152,7 @@
     "discussionsReadOnly": "Merge request {id} is {status} — discussions are read-only once it leaves open",
     "concurrentChange": "Merge request {id} changed state concurrently — reload and retry",
     "isDraft": "Merge request {id} is a draft — mark it ready before merging",
+    "titleChanged": "Page {documentId} was renamed or moved since this proposal. Review its current title and propose the change again.",
     "pushDiffers": "This merge commit does not land what merging the merge request in the web would. Push the change to the merge request's branch, then merge.",
     "needsApprovals": "Merge request {id} has {approvals} of {required} required approvals (the author's own approval does not count)",
     "nothingToMerge": "Nothing to merge — the source head is already an ancestor of the target head",

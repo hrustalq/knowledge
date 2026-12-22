@@ -925,6 +925,7 @@ export type I18nTranslations = {
             "discussionsReadOnly": string;
             "concurrentChange": string;
             "isDraft": string;
+            "titleChanged": string;
             "pushDiffers": string;
             "needsApprovals": string;
             "nothingToMerge": string;

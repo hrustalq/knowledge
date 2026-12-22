@@ -19241,6 +19241,10 @@ export interface components {
         MergeRequestPage: {
             documentId: string;
             title: string;
+            titleChange?: {
+                from: string;
+                to: string;
+            };
             compare: components["schemas"]["CompareResponse"];
         };
         MergeRequestPermissions: {

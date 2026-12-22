@@ -23233,6 +23233,21 @@
       "title": {
         "type": "string"
       },
+      "titleChange": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
       "compare": {
         "$ref": "#/components/schemas/CompareResponse"
       }

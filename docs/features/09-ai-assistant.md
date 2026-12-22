@@ -129,17 +129,32 @@ option off.
 ## Proposing changes in Assistant Chat
 
 In Agent mode, an editor can ask for one merge request covering related edits
-to existing pages. The author calls `propose_update` with a `title`, an optional
-`description` and a `pages` array of 1–20 `{ documentId, markdown }` entries.
-Each entry supplies the full replacement body. A single page can still use
-top-level `documentId` and `markdown` instead of `pages`.
+to existing pages. In `propose_update`, `title` names the merge request and
+`description` explains it. Each of the 1–20 entries in `pages` takes a
+`documentId` and one or both of the following fields.
 
-The tool checks edit access on every page. All pages must be distinct and share
-a project and default branch. Each body keeps its own frontmatter. The branches,
-revisions and one merge request commit together. If a body in a multi-page
-proposal is unchanged, the tool identifies that page and asks the agent to
-retry with only the changed pages. Separate calls open separate requests,
-and the live pages stay unchanged until merge.
+- `documentTitle` proposes a new name in the page tree, search and breadcrumbs.
+  Omit `markdown` to preserve the entire source, including YAML comments.
+- `markdown` supplies the full replacement body. A bare body keeps the page's
+  frontmatter. Omit `documentTitle` to keep the current name.
+
+A single page can use these fields at the top level. The tool checks edit
+access on every page. All pages must be distinct and share a project and
+default branch. If a batch includes an unchanged page, the tool identifies it
+so the agent can retry with only the changed pages.
+
+The **Changes** tab shows the old and proposed title for each visible page.
+A rename has its own source revision even when the body is identical.
+The live title and body change together on merge. If someone renames a page
+in the meantime, the merge stops. Check the current name and propose the
+change again. Merge requests with title changes must be merged through the
+app or API because a Git commit only records the file path.
+
+**Page headings** follow the same convention for assistant-created pages,
+including rendered templates, and proposed Markdown bodies. The page title
+is H1. The assistant removes matching opening headings and starts sections
+at H2, keeping sibling sections together and nesting one level at a time.
+Code blocks and quoted examples keep their original text.
 
 ## Reviewing a merge request
 

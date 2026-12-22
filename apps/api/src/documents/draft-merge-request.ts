@@ -15,6 +15,8 @@ interface DraftPage {
   documentId: string;
   /** The COMPLETE new file — frontmatter included. Callers compose it; nothing here puts it back. */
   markdown: string;
+  contentType?: string;
+  titleChange?: { from: string; to: string };
   /** When the caller composed from a live revision, refuse a fork from a newer head. */
   expectedHeadRevisionId?: string;
 }
@@ -63,7 +65,9 @@ export async function openDraftMergeRequest(deps: DraftMergeRequestDeps, input: 
   return deps.prisma.withTransaction(
     async () => {
       const pages = [input, ...(input.additionalPages ?? [])];
+      const proposedTitles: Record<string, { from: string; to: string }> = {};
       for (const page of pages) {
+        if (page.titleChange) proposedTitles[page.documentId] = page.titleChange;
         await deps.documents.createBranch(page.documentId, { name: input.branch });
         const revision = await deps.documents.writeRevision(
           page.documentId,
@@ -71,7 +75,9 @@ export async function openDraftMergeRequest(deps: DraftMergeRequestDeps, input: 
             text: page.markdown,
             branch: input.branch,
             message: input.title,
-            contentType: 'text/markdown',
+            contentType: page.contentType ?? 'text/markdown',
+            // A title-only edit still needs a source head of its own for review and merge gates.
+            dedupe: !page.titleChange,
             expectedHeadRevisionId: page.expectedHeadRevisionId,
           },
           internalWrite('proposal'),
@@ -86,7 +92,11 @@ export async function openDraftMergeRequest(deps: DraftMergeRequestDeps, input: 
         input.documentId,
         { sourceBranch: input.branch, title: input.title, description: input.description.slice(0, 4_000) || undefined },
         input.userId,
-        { provenance: input.provenance, captureId: input.captureId },
+        {
+          provenance: input.provenance,
+          captureId: input.captureId,
+          proposedTitles: Object.keys(proposedTitles).length ? proposedTitles : undefined,
+        },
       );
       // A page moving to another project after preflight would leave its
       // revision on a different branch. Roll back instead of proposing a subset.

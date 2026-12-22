@@ -31,6 +31,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Ask the assistant to rename one or more pages in a merge request, with
+  or without body edits. Review the old and proposed names in **Changes**. (#2078)
+
 - Pin generated platform skills with `knowledge skills lock --harness codex`.
   Preview and apply the reviewed files with `knowledge install --lock skill-lock.json --skills project`.
   The CLI checks the live server and leaves hooks and MCP settings alone. (#1865)
@@ -73,6 +76,9 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Assistant-authored Markdown no longer repeats the page title as its
+  opening heading. Sections start at H2 and nested headings no longer skip levels. (#2078)
+
 - People who sign up without a workspace can now create one, set their
   preferences and start a first project. Those joining an existing team
   can check access after a platform admin adds them. (#2011)
@@ -85,6 +91,11 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Apply the additive `20271220140000_merge_request_page_titles` migration
+  before deploying. Upgrade all API and Git instances before opening title
+  proposals. The previous image can run against the new schema, but it
+  ignores proposed titles. Pause merges of these requests during rollback. (#2078)
 
 - Apply the additive agent step migration before starting new workers. Old
   images can still write rows without attempt and call IDs. Rollback needs

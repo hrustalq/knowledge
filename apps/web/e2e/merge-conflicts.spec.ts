@@ -122,3 +122,30 @@ test('a stale write refreshes only the page with a changed revision', async ({ p
   await expect(dialog.getByRole('textbox')).toHaveValue('')
   await expect(dialog.getByRole('button', { name: 'Update branch' })).toBeDisabled()
 })
+
+test('a title-only proposal displays both page names even with an empty body diff', async ({ page }) => {
+  const request = { ...mr, pageCount: 1, provenance: 'agent' }
+  const compare = { summary: { additions: 0, deletions: 0 }, hunks: [], to: { revisionId: 'source' } }
+  const titleChange = { from: 'Scenario 1 — Setup', to: 'Setup-' + 'x'.repeat(90) }
+  await page.route('**/v1/merge-requests/**', route => {
+    const op = new URL(route.request().url()).pathname.split('/').pop()
+    const reply = (json: unknown) => route.fulfill({ json })
+    if (op === 'threads') return reply({ threads: [] })
+    if (op === 'impact' || op === 'conflicts') return reply({ pages: [], hiddenPages: 0, behind: 0 })
+    if (op === 'api-changes') return reply({ applicable: false })
+    if (op === 'checks') return reply({ checks: [], policy: { effective: 'off' } })
+    if (op === 'diff') return reply({
+      mergeRequest: request, compare, hiddenPages: 0,
+      pages: [{ documentId: 'guide', title: titleChange.from, titleChange, compare }],
+    })
+    return reply({ mergeRequest: request, permissions: {} })
+  })
+  await page.goto('/merge-requests/42?tab=changes')
+  const section = page.locator('#mr-page-guide')
+  await expect(section.locator('del')).toHaveText(titleChange.from)
+  await expect(section.locator('ins')).toHaveText(titleChange.to)
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(() => section.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientWidth <= window.innerWidth)).toBe(true)
+  }
+})

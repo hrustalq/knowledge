@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- In the OpenAPI reader, jump to operation search with the keyboard and
+  return with Shift+Tab from a request heading. Back and Forward focus the
+  restored request. If a revision drops it, focus moves to the notice. (#1999)
+
 - Open **Operations** in a drawer on smaller screens or when the page rail
   is hidden. The OpenAPI reader keeps your search, tag choices and selected
   request when you resize the window or rotate your phone. (#1998)

@@ -7804,6 +7804,8 @@
     "params": "Parameters",
     "body": "Request body",
     "responses": "Responses",
+    "responseStatus": "Response status",
+    "responseMedia": "Response media type",
     "messages": "Messages",
     "message": "Message {n}",
     "payload": "Payload",
@@ -7841,8 +7843,7 @@
     "noSchema": "The spec describes no schema for this body.",
     "col": {
       "name": "Name",
-      "description": "Description",
-      "code": "Code"
+      "description": "Description"
     },
     "requiredMark": "* required",
     "exampleLabel": "Example:",

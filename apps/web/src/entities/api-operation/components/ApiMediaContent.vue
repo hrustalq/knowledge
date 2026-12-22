@@ -60,7 +60,7 @@ const strip = ref<InstanceType<typeof ApiTabs> | null>(null)
         @update:model-value="(v) => (tab = v)"
       />
       <Select v-if="contents.length > 1" v-model="mediaType">
-        <SelectTrigger class="h-7 w-auto max-w-full pointer-coarse:min-h-11 font-mono text-xs" :aria-label="t('apiTry.contentType')"><SelectValue /></SelectTrigger>
+        <SelectTrigger class="h-7 w-auto max-w-full pointer-coarse:min-h-11 font-mono text-xs" :aria-label="kind === 'response' ? t('apiRef.responseMedia') : t('apiTry.contentType')"><SelectValue /></SelectTrigger>
         <SelectContent>
           <SelectItem v-for="c in contents" :key="c.mediaType" :value="c.mediaType" class="font-mono text-xs">{{ c.mediaType }}</SelectItem>
         </SelectContent>

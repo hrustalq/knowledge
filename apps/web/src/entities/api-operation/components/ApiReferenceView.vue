@@ -34,7 +34,10 @@ const description = computed(() => (typeof info.value.description === 'string' ?
 const seen = ref(new Set<string>())
 const root = ref<HTMLElement | null>(null)
 const missing = ref<HTMLElement | null>(null)
-watch(missing, el => el?.scrollIntoView({ block: 'nearest' }))
+watch(missing, el => {
+  el?.scrollIntoView({ block: 'nearest' })
+  el?.focus({ preventScroll: true })
+})
 
 watchPostEffect((onCleanup) => {
   if (spec.value?.kind !== 'asyncapi' || !props.state.operations.value.length) return
@@ -67,7 +70,7 @@ watchPostEffect((onCleanup) => {
   <PageState v-if="state.error.value" state="error" :error="state.error.value" />
   <PageState v-else-if="!spec" state="loading" :rows="1" row-class="h-96" />
   <div v-else ref="root" class="space-y-8">
-    <header class="max-w-[46rem] space-y-3 [overflow-wrap:anywhere]">
+    <header class="relative max-w-[46rem] space-y-3 [overflow-wrap:anywhere]">
       <dl class="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-muted-foreground">
         <div class="flex gap-1.5">
           <dt class="sr-only">{{ t('apiRef.format') }}</dt>
@@ -84,9 +87,17 @@ watchPostEffect((onCleanup) => {
         <dt class="text-muted-foreground">{{ t('apiRef.servers') }}</dt>
         <dd v-for="s in servers" :key="s"><code class="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-ui">{{ s }}</code></dd>
       </dl>
+      <button
+        v-if="state.rail.value && !state.feedback.value"
+        type="button"
+        class="sr-only scroll-mt-28 focus:not-sr-only focus:absolute focus:top-full focus:left-0 focus:mt-1 focus:h-6 focus:rounded-md focus:bg-popover focus:px-2 focus:text-sm focus:ring-3 focus:ring-ring focus:outline-hidden"
+        @click="state.rail.value?.querySelector('input')?.focus()"
+      >
+        {{ t('apiRef.search') }}
+      </button>
     </header>
 
-    <div v-if="selection.missingKey" ref="missing" role="status" class="flex scroll-mt-28 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+    <div v-if="selection.missingKey" ref="missing" role="status" tabindex="-1" class="flex scroll-mt-28 flex-wrap items-center gap-x-3 gap-y-1 rounded-md text-sm focus-visible:outline-2 focus-visible:outline-offset-2">
       <p class="min-w-0 [overflow-wrap:anywhere]">
         {{ t('apiRef.missing') }} <code class="text-ui">{{ selection.missingKey }}</code>
       </p>

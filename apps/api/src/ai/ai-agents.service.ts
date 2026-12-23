@@ -29,6 +29,8 @@ import {
   type ModelTier,
   RUNNABLE_AGENTS,
 } from '@knowledge/contracts';
+import { BUILT_IN_AGENT_DEFAULTS } from '../agents/built-in-agents.js';
+import { effortLevels } from './provider-endpoint.js';
 import { definedProperties } from '@knowledge/utils/defined-properties';
 import { PermissionService } from '../permissions/permission.service.js';
 import { LISTED_PAGE } from '../common/listed-page.js';
@@ -70,6 +72,7 @@ const OVERRIDABLE = [
   'skillIds',
   'memoryPolicy',
   'modelId',
+  'effort',
   'temperature',
   'maxToolCalls',
   'timeoutMs',
@@ -173,6 +176,7 @@ export class AiAgentsService {
       skillIds: dto.skillIds ?? undefined,
       memoryPolicy: memoryPolicyInput(dto.memoryPolicy, existing?.memoryPolicy),
       modelId: dto.modelId,
+      effort: dto.effort,
       temperature: dto.temperature,
       maxToolCalls: dto.maxToolCalls,
       timeoutMs: dto.timeoutMs,
@@ -363,10 +367,15 @@ function toSummary(agent: ResolvedAgent, row: AiAgent | null): AiAgentSummary {
     name: agent.name,
     description: agent.description,
     instructions: agent.instructions,
+    availableTools: agent.builtIn && Object.hasOwn(BUILT_IN_AGENT_DEFAULTS, agent.key)
+      ? BUILT_IN_AGENT_DEFAULTS[agent.key as keyof typeof BUILT_IN_AGENT_DEFAULTS].tools
+      : [...ASSISTANT_TOOL_NAMES],
     tools: agent.tools,
     skillIds: agent.skillIds,
     memoryPolicy: agent.memoryPolicy,
     modelId: row?.modelId ?? null,
+    effort: agent.effort,
+    effortLevels: effortLevels(agent.config, agent.config.model),
     model: agent.config.model,
     providerName: agent.config.providerName,
     temperature: agent.config.temperature,
@@ -446,7 +455,10 @@ export class AgentRunsService {
     if (!(await this.runnable(workspaceId)).some((agent) => agent.key === key)) {
       throw new BadRequestException(t('error.ai.agentNotBackground', { key }));
     }
-    const result: AgentRunTargetsResponse = { pages: [], repositories: [] };
+    const agent = await this.registry.resolve(workspaceId, key);
+    const result: AgentRunTargetsResponse = {
+      pages: [], repositories: [], effort: agent.effort, effortLevels: effortLevels(agent.config, agent.config.model),
+    };
     if (isPageScopedAgent(key)) {
       result.pages = await this.prisma.document.findMany({
         where: await this.pageFilter(workspaceId, principal),
@@ -524,6 +536,11 @@ export class AgentRunsService {
 
       const row = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: agentKey } } });
       if (row?.enabled === false) throw new BadRequestException(t('error.ai.agentDisabled', { key: agentKey }));
+      const runInput: Record<string, string | string[]> = {};
+      if (input.effort) runInput.effort = input.effort;
+      if (input.note) runInput.note = input.note;
+      if (connectorId) runInput.connectorId = connectorId;
+      if (documentIds) runInput.documentIds = documentIds;
       return this.prisma.agentRun.create({
         data: {
           workspaceId,
@@ -533,14 +550,7 @@ export class AgentRunsService {
           subjectKey,
           createdBy: principal.userId,
           locale: principal.locale,
-          input:
-            input.note || connectorId || documentIds
-              ? {
-                  ...(input.note ? { note: input.note } : {}),
-                  ...(connectorId ? { connectorId } : {}),
-                  ...(documentIds ? { documentIds } : {}),
-                }
-              : undefined,
+          input: Object.keys(runInput).length ? runInput : undefined,
         },
       });
     });

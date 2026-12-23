@@ -216,7 +216,7 @@ describe('the trace the harness records', () => {
       [{ type: 'function', function: { name: 'web_search', parameters: { type: 'object' } } }],
       execute,
     );
-    expect(execute).toHaveBeenCalledWith('web_search', { query: 'деплой' }, 'c0');
+    expect(execute).toHaveBeenCalledWith('web_search', { query: 'деплой' }, 'c0', 28_000);
     expect(trace).toEqual([
       { tool: 'web_search', arguments: '', ok: true },
       { tool: 'web_fetch', arguments: '', ok: false },

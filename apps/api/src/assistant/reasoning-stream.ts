@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from '@knowledge/contracts';
 import type OpenAI from 'openai';
 import type { ChatCompletionChunk, ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { ResponseInput, ResponseUsage } from 'openai/resources/responses/responses';
@@ -47,7 +48,11 @@ export class ReasoningStream {
   private readonly rounds: ResponseInput[] = [];
   private remaining = 8_000;
 
-  constructor(private readonly summary: (text: string) => void) {}
+  constructor(
+    private readonly summary: (text: string) => void,
+    private readonly effort: ReasoningEffort = 'medium',
+    private readonly outputLimit?: number,
+  ) {}
 
   private input(messages: ChatCompletionMessageParam[]): ResponseInput {
     const input: ResponseInput = [];
@@ -74,8 +79,8 @@ export class ReasoningStream {
     signal?: AbortSignal,
   ): AsyncGenerator<Chunk> {
     const stream = await client.responses.create({
-      model, stream: true, store: false, max_output_tokens: 16_384,
-      reasoning: { effort: 'medium', summary: 'auto' },
+      model, stream: true, store: false, max_output_tokens: this.outputLimit || 16_384,
+      reasoning: { effort: this.effort, summary: 'auto' },
       include: ['reasoning.encrypted_content'],
       input: this.input(messages),
       tools: tools?.map(({ function: fn }) => ({

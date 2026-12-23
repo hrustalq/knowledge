@@ -18,6 +18,7 @@ describe('parseModelList', () => {
         code: 'claude-fable-5',
         name: 'Claude Fable 5',
         contextLimit: 1_000_000,
+        inputLimit: 160_000,
         outputLimit: 128_000,
         pricePromptPerMTok: 10,
         priceCompletionPerMTok: 50,

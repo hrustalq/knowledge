@@ -254,6 +254,7 @@ export function answerSignals(input: {
   toolErrors: number;
   /** The turn's tool budget — used to tell "ran out" from "stopped early". */
   maxToolCalls: number;
+  budgetExhausted?: boolean;
   /** Days after which an unchanged page counts as stale evidence. */
   staleAfterDays: number;
   now?: Date;
@@ -286,7 +287,7 @@ export function answerSignals(input: {
     verifiedSources: pages.filter((s) => s.verification === 'verified').length,
     inferredOnly: pages.length > 0 && pages.every((s) => s.factClass === 'inferred'),
     toolErrors: input.toolErrors,
-    budgetExhausted: input.maxToolCalls > 0 && spent >= input.maxToolCalls,
+    budgetExhausted: input.budgetExhausted ?? (input.maxToolCalls > 0 && spent >= input.maxToolCalls),
   };
 }
 

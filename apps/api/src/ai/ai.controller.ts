@@ -67,7 +67,7 @@ import { ActivityService } from '../activity/activity.service.js';
 import { AiPluginsService } from './ai-plugins.service.js';
 import { AiProvidersService } from './ai-providers.service.js';
 import { AiModelsService, toModelSummary } from './ai-models.service.js';
-import { supportsReasoning } from './provider-endpoint.js';
+import { effortLevels, supportsReasoning } from './provider-endpoint.js';
 import { AiConfigService } from './ai-config.service.js';
 import { AiSettingsService } from './ai-settings.service.js';
 import { AiSkillsService } from './ai-skills.service.js';
@@ -286,8 +286,8 @@ export class AiController {
   @ApiQuery({ name: 'workspaceId', required: true })
   @ApiOperation({ summary: 'Every model of every provider, including those of a provider that is off' })
   async listModels(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<ListAiModelsResponse> {
-    const { provider } = await this.aiConfig.resolve(workspaceId);
-    return { models: (await this.models.roster(workspaceId)).map((row) => toModelSummary(row, provider)) };
+    const base = await this.aiConfig.resolve(workspaceId);
+    return { models: (await this.models.roster(workspaceId)).map((row) => toModelSummary(row, base)) };
   }
 
   @Get('models/choices')
@@ -304,8 +304,10 @@ export class AiController {
     return {
       models: rows.filter((row) => row.inChat).map((row) => ({
         id: row.id, code: row.code, providerName: row.provider?.name ?? null,
+        effortLevels: effortLevels(row.provider ?? base, row.code),
         reasoning: supportsReasoning(row.provider ?? base, row.code),
       })),
+      defaultEffortLevels: chat.enabled ? effortLevels(chat, chat.model) : [],
       defaultReasoning: chat.enabled && supportsReasoning(chat, chat.model),
       defaultModel: chat.enabled ? chat.model : null,
     };
@@ -346,7 +348,7 @@ export class AiController {
     @CurrentPrincipal() principal: Principal,
   ): Promise<AiModelSummary> {
     const row = await this.models.update(id, dto);
-    const { provider } = await this.aiConfig.resolve(row.workspaceId);
+    const base = await this.aiConfig.resolve(row.workspaceId);
     await this.activity.record({
       workspaceId: row.workspaceId,
       actor: principal?.userId,
@@ -354,7 +356,7 @@ export class AiController {
       subjectId: row.providerId ?? undefined,
       metadata: { model: row.code, fields: Object.keys(dto) },
     });
-    return toModelSummary(row, provider);
+    return toModelSummary(row, base);
   }
 
   @Delete('models/:id')
@@ -888,6 +890,7 @@ export class AiController {
     @CurrentPrincipal() principal: Principal,
   ): Promise<AgentRunSummary> {
     return this.runs.start(dto.workspaceId, key, principal, {
+      effort: dto.effort,
       note: dto.note,
       connectorId: dto.connectorId,
       projectId: dto.projectId,

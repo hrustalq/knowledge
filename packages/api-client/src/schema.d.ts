@@ -3378,7 +3378,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Post a chat message — runs the tool harness (read + write tools) and returns the assistant reply; writes always go through create_document (new page) or propose_update (merge request), never directly */
+        /** Post a chat message. In Agent mode editors can create or move pages directly and propose content changes for review. */
         post: operations["AssistantController_postMessage"];
         delete?: never;
         options?: never;
@@ -11131,6 +11131,11 @@ export interface components {
             action: components["schemas"]["A2uiActionBodyDto"];
         };
         PostAssistantMessageDto: {
+            /**
+             * @description Effort for this private streamed reply. Takes precedence over reasoning.
+             * @enum {string}
+             */
+            effort?: "low" | "medium" | "high" | "xhigh" | "max";
             /** @description Request extra reasoning for this streamed private reply on supported models. */
             reasoning?: boolean;
             /** @example Draft a short onboarding page for new hires */
@@ -11184,7 +11189,11 @@ export interface components {
             /** @description Write-only. Omit to keep the stored key; null or "" clears it and falls back to ASSISTANT_API_KEY. */
             apiKey?: string | null;
             temperature?: number | null;
-            maxToolCalls?: number | null;
+            /**
+             * @description Zero disables work tools. Null restores automatic limits.
+             * @enum {number|null}
+             */
+            maxToolCalls?: 0 | null;
             timeoutMs?: number | null;
             /** @description Relations scoring below this are discarded. Null inherits EXTRACTOR_MIN_CONFIDENCE (0.5). */
             extractionMinConfidence?: number | null;
@@ -11556,6 +11565,11 @@ export interface components {
             event: "page.merged" | "page.indexed" | "merge-request.opened" | "connector.synced" | "webhook" | "comment.mention" | "work-item.updated";
         };
         StartAgentRunDto: {
+            /**
+             * @description Override the agent effort for this manual run only.
+             * @enum {string}
+             */
+            effort?: "low" | "medium" | "high" | "xhigh" | "max";
             /** Format: uuid */
             workspaceId: string;
             /** @description Extra instruction seeded into this run only. */
@@ -11633,6 +11647,11 @@ export interface components {
             modelId?: string | null;
         };
         UpdateAiAgentDto: {
+            /**
+             * @description Background effort. Null restores provider defaults.
+             * @enum {string|null}
+             */
+            effort?: "low" | "medium" | "high" | "xhigh" | "max" | null;
             /** Format: uuid */
             workspaceId: string;
             /** @example Reviewer */
@@ -14498,6 +14517,8 @@ export interface components {
             createdAt: string;
         };
         AgentRunTargetsResponse: {
+            effort: components["schemas"]["ReasoningEffort"] | null;
+            effortLevels: components["schemas"]["ReasoningEffort"][];
             pages: {
                 id: string;
                 title: string;
@@ -14570,6 +14591,9 @@ export interface components {
             description: string;
         };
         AiAgentSummary: {
+            availableTools: string[];
+            effort: components["schemas"]["ReasoningEffort"] | null;
+            effortLevels: components["schemas"]["ReasoningEffort"][];
             id: string | null;
             key: string;
             builtIn: boolean;
@@ -14626,6 +14650,9 @@ export interface components {
             name?: string;
             contextLimit?: number;
             outputLimit?: number;
+            inputLimit?: number;
+            maxToolCalls?: number;
+            toolResultLimit?: number;
             pricePromptPerMTok?: number;
             priceCompletionPerMTok?: number;
             priceCachedPerMTok?: number;
@@ -14646,6 +14673,7 @@ export interface components {
             findings: components["schemas"]["AiHealthFinding"][];
         };
         AiModelChoice: {
+            effortLevels: components["schemas"]["ReasoningEffort"][];
             reasoning?: boolean;
             id: string;
             code: string;
@@ -14658,6 +14686,7 @@ export interface components {
             priceCompletionPerMTok: number | null;
             priceCachedPerMTok: number | null;
             priceCurrency: components["schemas"]["CostCurrency"] | null;
+            effortLevels: components["schemas"]["ReasoningEffort"][];
             id: string;
             workspaceId: string;
             providerId: string | null;
@@ -18231,6 +18260,7 @@ export interface components {
             users: components["schemas"]["AiBudgetInfo"][];
         };
         ListAiModelChoicesResponse: {
+            defaultEffortLevels: components["schemas"]["ReasoningEffort"][];
             defaultReasoning?: boolean;
             models: components["schemas"]["AiModelChoice"][];
             defaultModel: string | null;
@@ -20342,6 +20372,8 @@ export interface components {
             runId: string | null;
             existing: boolean;
         };
+        /** @enum {string} */
+        ReasoningEffort: "low" | "medium" | "high" | "xhigh" | "max";
         RegenerateWikiResponse: {
             runId: string;
         };

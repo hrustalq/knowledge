@@ -394,6 +394,16 @@ To run it yourself, ${c.ref('knowledge_get_test_run_plan')} returns the ordered 
 supply its \`secrets\` and \`inputs\`, send each request with your own HTTP client, capture as each step says, and run
 teardown even after a failure. The plan never contains a credential; never write one into a page or a fixture.`,
     });
+  if (c.has('knowledge_move_document'))
+    out.push({
+      toolset: 'authoring',
+      text: `### Reorganize pages
+
+Check the current hierarchy with ${c.ref('knowledge_list_documents')}. For an explicit move, use
+${c.ref('knowledge_move_document')} with the page ID and its new \`parentId\` (null for the root).
+Set \`beforeId\` to insert above a sibling or omit it to append. Each move applies immediately to
+the entire subtree within the same project.`,
+    });
   if (c.has('knowledge_create_document'))
     out.push({
       toolset: 'authoring',

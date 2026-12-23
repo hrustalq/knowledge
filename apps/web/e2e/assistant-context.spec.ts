@@ -27,9 +27,10 @@ test('the Russian composer keeps Send on the toolbar at medium widths', async ({
   await page.setViewportSize({ width: 696, height: 800 })
   await page.route('**/v1/ai/agents/choices**', route => route.fulfill({ json: { agents: [{ key: 'proofreader', name: 'Proofreader' }] } }))
   const model = 'deepseek-v4.1-flash'
-  await page.route('**/v1/ai/models/choices**', route => route.fulfill({ json: { models: [{ id, code: model }], defaultModel: model } }))
+  await page.route('**/v1/ai/models/choices**', route => route.fulfill({ json: { models: [{ id, code: model }], defaultModel: model, defaultEffortLevels: ['low', 'high', 'max'] } }))
   await open(page, measured, 'ru')
   const form = page.locator('form:has(#chat-input)')
+  await expect(form.getByRole('combobox', { name: 'Уровень рассуждений для ответа' })).toBeVisible()
   await expect(form.getByText(model, { exact: true })).toBeVisible()
   await expect(form.getByRole('button', { name: 'Агент: По умолчанию' })).toHaveText('', { useInnerText: true })
   await expect(form.getByRole('button', { name: /Окно контекста/ })).toBeVisible()
@@ -74,7 +75,7 @@ test('the context control reveals ranked sources and whole counts by keyboard an
   for (const text of ['Last completed call', '50,000 tokens used', '50,000 tokens left', 'Model limit — 100,000 tokens']) {
     await expect(panel.getByText(text, { exact: true })).toBeVisible()
   }
-  await expect(panel).toContainText('The count can drop')
+  await expect(panel).toContainText('Full tool results stay in the previous turn')
   await expect(panel.locator('dt')).toHaveText([
     'Documents', 'Tools', 'Web search', 'Chat', 'Instructions', 'Model output', 'Attachments', 'Skills', 'Memory',
   ])

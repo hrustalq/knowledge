@@ -513,8 +513,8 @@ function send() {
             {{ formatNumber(draft.length) }} / {{ formatNumber(ASSISTANT_MESSAGE_MAX_CHARS) }}
           </div>
 
-          <p v-if="assistant.view.reasoning || assistant.view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
-            {{ assistant.view.reasoning ? t('chat.reasonCost') : t('chat.reasonUnavailable') }}
+          <p v-if="assistant.view.effort || assistant.view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
+            {{ assistant.view.effort ? t('chat.reasonCost', { level: t(`chat.effort.${assistant.view.effort}`) }) : t('chat.reasonUnavailable') }}
           </p>
           <!-- Keep the mode, microphone and send controls together as the pane narrows. -->
           <div class="flex flex-col gap-1 px-2 pb-2 @xl:flex-row @xl:items-center">

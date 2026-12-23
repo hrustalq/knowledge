@@ -43,10 +43,10 @@ it('advertises support per connection without exposing the endpoint or credentia
     availableModels: async () => [row, { ...row, id: 'p', provider: proxy }, { ...row, inChat: false }],
   } });
   expect(await controller.listModelChoices('w')).toEqual({
-    defaultModel: config.model, defaultReasoning: false,
+    defaultModel: config.model, defaultReasoning: false, defaultEffortLevels: [],
     models: [
-      { id: 'm', code: row.code, providerName: null, reasoning: true },
-      { id: 'p', code: row.code, providerName: 'Proxy', reasoning: false },
+      { id: 'm', code: row.code, providerName: null, reasoning: true, effortLevels: ['low', 'medium', 'high', 'xhigh'] },
+      { id: 'p', code: row.code, providerName: 'Proxy', reasoning: false, effortLevels: [] },
     ],
   });
 });
@@ -66,7 +66,7 @@ it('keeps summaries, private continuation, tools and billable totals separate ac
   const result = await run();
   expect(hooks.summary.mock.calls).toEqual([['Checking hours']]);
   expect(hooks.delta.mock.calls).toEqual([['Open']]);
-  expect(execute).toHaveBeenCalledExactlyOnceWith('search_knowledge', { q: 1 }, 'c');
+  expect(execute).toHaveBeenCalledExactlyOnceWith('search_knowledge', { q: 1 }, 'c', 28_000);
   expect(result.content).toBe('Open');
   const second = responses.mock.calls[1][0];
   expect(second).toMatchObject({ store: false, stream: true, reasoning: { effort: 'medium', summary: 'auto' } });
@@ -110,6 +110,9 @@ it('fails closed on a broken stream without logging provider text or retrying ch
 
 it.each([
   { name: 'opted in', use: true },
+  { name: 'explicit effort', effort: 'xhigh', use: true },
+  { name: 'unsupported effort', effort: 'max' },
+  { name: 'shared effort', effort: 'high', shared: true },
   { name: 'ordinary', off: true },
   { name: 'shared', shared: true },
   { name: 'gateway', baseUrl: 'https://api.openai.com.example/v1' },
@@ -128,10 +131,34 @@ it.each([
     finishTurn: async (_thread: unknown, _turn: unknown, content: string) => ({ content }),
   });
   const frames: AssistantStreamFrame[] = [];
-  await service.streamMessage('t', { content: 'Question', reasoning: !scenario.off }, DEV_PRINCIPAL, frame => frames.push(frame));
+  await service.streamMessage('t', { content: 'Question', reasoning: !scenario.off, effort: scenario.effort }, DEV_PRINCIPAL, frame => frames.push(frame));
   expect(responses).toHaveBeenCalledTimes(scenario.use ? 1 : 0);
+  if (scenario.use) expect(responses.mock.calls[0][0].reasoning.effort).toBe(scenario.effort ?? 'medium');
+  else expect(chat.mock.calls[0][0]).not.toHaveProperty('reasoning_effort');
   expect(chat).toHaveBeenCalledTimes(scenario.use ? 0 : 1);
   expect(frames.some(f => f.type === 'reasoning-unavailable')).toBe(!scenario.off && !scenario.use);
   expect(frames.some(f => f.type === 'reasoning-summary')).toBe(false);
   expect(frames.at(-1)).toMatchObject({ type: 'done', message: { content: scenario.use ? 'Answer' : 'Ordinary' } });
+});
+
+it('keeps DeepSeek effort and private continuation within one streamed tool loop', async () => {
+  const { client, record, chat, responses, hooks, execute } = setup();
+  const connection = { ...config, provider: 'opencode-go', baseUrl: 'https://opencode.ai/inference/go/openai/v1', model: 'deepseek-v4.1-flash' };
+  const ctx = { config: connection, effort: 'max', locale: 'source', operation: 'chat-stream', userId: 'me' } as AiCallContext;
+  const tool = { type: 'function' as const, function: { name: 'search_knowledge' } };
+  const delta = (value: object) => ({ choices: [{ delta: value }] });
+  chat.mockResolvedValueOnce([
+    delta({ reasoning_content: 'PRIVATE' }),
+    delta({ reasoning_content: '-part', tool_calls: [{ index: 0, id: 'c', function: { name: 'search_knowledge', arguments: '{}' } }] }),
+  ]).mockResolvedValueOnce([delta({ content: 'Answer' })]);
+  const result = await client.runWithToolsStream(ctx, [], [tool], execute, { ...hooks, summary: undefined });
+  expect(responses).not.toHaveBeenCalled();
+  expect(chat.mock.calls.map(([body]) => body.reasoning_effort)).toEqual(['max', 'max']);
+  expect(chat.mock.calls[1][0].messages[0]).toMatchObject({ role: 'assistant', reasoning_content: 'PRIVATE-part' });
+  expect(result.content).toBe('Answer');
+  expect(JSON.stringify([result, record.mock.calls, hooks.delta.mock.calls, hooks.roundEnd.mock.calls])).not.toContain('PRIVATE');
+  chat.mockRejectedValueOnce(new Error('PRIVATE'));
+  await expect(client.runWithToolsStream(ctx, [], [tool], execute, { ...hooks, summary: undefined })).rejects.toThrow();
+  expect(JSON.stringify(record.mock.calls)).not.toContain('PRIVATE');
+  expect(chat.mock.calls[2][0].messages).toEqual([]);
 });

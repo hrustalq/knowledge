@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentRun } from '@prisma/client';
-import type { BuiltInAgentKey } from '@knowledge/contracts';
+import type { BuiltInAgentKey, ReasoningEffort } from '@knowledge/contracts';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { AssistantClient } from '../src/assistant/assistant.client.js';
 import { AgentExecutor } from '../src/agents/agent.executor.js';
@@ -22,12 +22,16 @@ function executorWith(client: object) {
   return new AgentExecutor(...(args as []));
 }
 
-async function runWith(executor: AgentExecutor, log: AgentRunLog, body: (svc: AgentServices) => Promise<void>) {
+async function runWith(executor: AgentExecutor, log: AgentRunLog, body: (svc: AgentServices) => Promise<void>,
+  { effort, override, tools }: { effort?: ReasoningEffort; override?: ReasoningEffort; tools?: string[] } = {}) {
   const key = 'steps-test' as BuiltInAgentKey;
   const runners = AGENT_RUNNERS as Map<string, AgentRunner>;
   runners.set(key, { key, run: async (svc) => (await body(svc), { summary: '', findings: [] }) });
   try {
-    return await executor.run(run, agent, DEV_PRINCIPAL, async () => undefined, log);
+    return await executor.run(
+      override ? { ...run, input: { effort: override } } : run,
+      Object.assign({}, agent, { effort, tools }), DEV_PRINCIPAL, async () => undefined, log,
+    );
   } finally {
     runners.delete(key);
   }
@@ -46,6 +50,40 @@ function processorLog(prisma: object, row = run, events = {}) {
 }
 
 describe('agent run steps', () => {
+  it('uses the saved effort, isolates a manual override and checks each actual model', async () => {
+    const client = new AssistantClient({ record: vi.fn() } as never);
+    const create = vi.fn(async () => ({ choices: [{ message: { role: 'assistant', content: 'Done' } }] }));
+    Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }) });
+    const executor = executorWith(client);
+    const config = { enabled: true, model: 'deepseek-v4.1-flash', provider: 'opencode-go', baseUrl: null, maxToolCalls: 2 };
+    const request = { ...call, config: config as never };
+    for (const override of [undefined, 'low'] as const) {
+      await runWith(executor, logOf(), async svc => {
+        await svc.client.chat(request, []);
+        await svc.client.runWithTools(request, [], [], vi.fn());
+        await svc.client.chat({ ...call, config: { ...config, model: 'other' } as never }, []);
+      }, { effort: 'max', override });
+    }
+    await client.chat(request, []);
+    expect(create.mock.calls.map(([body]) => body.reasoning_effort)).toEqual([
+      'max', 'max', undefined, 'low', 'low', undefined, undefined,
+    ]);
+  });
+
+  it('restricts runner tools to the saved list even when the list is empty', async () => {
+    const runWithTools = vi.fn(async (_call, _messages, _tools) => ({ content: '', trace: [], cancelled: false }));
+    const executor = executorWith({ runWithTools });
+    const definitions = ['read_document', 'search'].map(name => ({
+      type: 'function' as const, function: { name, parameters: {} },
+    }));
+    for (const tools of [['read_document'], []]) {
+      await runWith(executor, logOf(), async svc => {
+        await svc.client.runWithTools(call, [], definitions, vi.fn());
+      }, { tools });
+    }
+    expect(runWithTools.mock.calls.map(args => args[2])).toEqual([[definitions[0]], []]);
+  });
+
   it('logs each model round and each tool call with its arguments and pages', async () => {
     const client = {
       chat: vi.fn(),

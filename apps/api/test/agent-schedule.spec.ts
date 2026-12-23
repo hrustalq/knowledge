@@ -511,6 +511,14 @@ describe('AiAgentsService.update — schedule validation', async () => {
 
   const ws = '11111111-1111-4111-8111-111111111111';
 
+  it('saves and clears effort independently of the schedule', async () => {
+    const { service, writes } = serviceWith(null);
+    await service.update(ws, 'reviewer', { workspaceId: ws, effort: 'high' }, OWNER);
+    await service.update(ws, 'reviewer', { workspaceId: ws, effort: null }, OWNER);
+    expect(writes[0]).toMatchObject({ effort: 'high' });
+    expect(writes[1]).toEqual({ effort: null });
+  });
+
   it('a weekly schedule needs a time and weekdays', async () => {
     const { service } = serviceWith(null);
     await expect(
@@ -601,6 +609,12 @@ describe('page-scoped runs (AgentRunInput.documentIds)', async () => {
     const principal = { userId: '00000000-0000-4000-8000-000000000001', locale: 'en' };
     return { service, created, principal, count, toolScope };
   }
+
+  it('retains a one-run effort override even without a note or pages', async () => {
+    const { service, created, principal } = serviceFor('reviewer');
+    await service.start(ws, 'reviewer', principal as never, { effort: 'low' });
+    expect(created[0]?.input).toEqual({ effort: 'low' });
+  });
 
   it('stores the pages on a reviewer run, deduped', async () => {
     const { service, created, principal } = serviceFor('reviewer');

@@ -42,10 +42,9 @@ import { FlowsService } from '../flows/flows.service.js';
 import type { FlowRun } from '../flows/flows.service.js';
 import {
   CODE_TOOLS,
-  TASK_TOOLS,
   FREE_TOOLS,
   PARALLEL_SAFE_TOOLS,
-  MAX_TOOL_RESULT_CHARS,
+  FALLBACK_TOOL_RESULT_CHARS,
   READ_TOOL_NAMES,
   WEB_TOOLS,
 } from './assistant-tool-types.js';
@@ -144,7 +143,7 @@ export class AssistantToolsService {
     private readonly flows: FlowsService,
   ) {}
 
-  /** @param mode 'ask' (default) hides create_document/propose_update from the model entirely,
+  /** @param mode 'ask' (default) hides all page writes from the model entirely,
    * regardless of the caller's role — a lighter-weight guarantee than the editor-role check in
    * `execute`, which still applies on top of this when mode = 'agent'.
    * @param opts.ui defaults true — set false for callers whose UI can't render an AssistantUiBlock
@@ -184,6 +183,7 @@ export class AssistantToolsService {
       ...this.readTools.definitions({ chat: opts.chat }),
       // Same rule for the repository tools.
       ...this.code.definitions(),
+      ...(opts.tasks ? this.tasks.definitions() : []),
       ...REVIEW_TOOLS,
       {
         type: 'function',
@@ -354,6 +354,26 @@ export class AssistantToolsService {
               query: { type: 'string', description: 'Search query to pre-fill and auto-run (only used when component = search)' },
             },
             required: ['component'],
+          },
+        },
+      },
+      {
+        type: 'function',
+        function: {
+          name: 'move_document',
+          description:
+            'Move a page and its children immediately within its project. Only for explicit user requests. ' +
+            'Use list_document_tree to find IDs. Set parentId to the destination section or null for the project root. ' +
+            'Use beforeId to place it above a sibling, including for a reorder under the same parent. Omit to append.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              documentId: { type: 'string', format: 'uuid' },
+              parentId: { type: ['string', 'null'], format: 'uuid' },
+              beforeId: { type: ['string', 'null'], format: 'uuid' },
+            },
+            required: ['documentId', 'parentId'],
           },
         },
       },
@@ -576,11 +596,7 @@ export class AssistantToolsService {
         : all.filter((t) => !WRITE_TOOLS.has(t.function.name));
     const grounded = opts.web === true ? scoped : scoped.filter((t) => !WEB_TOOLS.has(t.function.name));
     const withCode = opts.code === true ? grounded : grounded.filter((t) => !CODE_TOOLS.has(t.function.name));
-    // Work items (docs/features/32). Opt-in like the two sets above, and note
-    // the ordering: the write half was already removed in Ask mode by `scoped`,
-    // so this filter only decides whether the READ half is on the table.
-    const withTasks = opts.tasks === true ? withCode : withCode.filter((t) => !TASK_TOOLS.has(t.function.name));
-    const withDraft = opts.draft === true ? withTasks : withTasks.filter((t) => !DRAFT_TOOLS.has(t.function.name));
+    const withDraft = opts.draft === true ? withCode : withCode.filter((t) => !DRAFT_TOOLS.has(t.function.name));
     return ui ? withDraft : withDraft.filter((t) => !PANE_ONLY_TOOLS.has(t.function.name));
   }
 
@@ -615,6 +631,8 @@ export class AssistantToolsService {
           return this.requestAgentMode(args, ctx);
         case 'render_component':
           return await this.renderComponent(args, ctx);
+        case 'move_document':
+          return await this.moveDocument(args, ctx);
         case 'create_document':
           return await this.createDocument(args, ctx);
         case 'propose_update':
@@ -744,6 +762,28 @@ export class AssistantToolsService {
     }
   }
 
+  private async moveDocument(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
+    const { documentId, parentId, beforeId } = args;
+    if (typeof documentId !== 'string' || (parentId !== null && typeof parentId !== 'string')
+      || (beforeId != null && typeof beforeId !== 'string')) {
+      return this.fail('Supply documentId and an explicit parentId (null for root).');
+    }
+    const page = await this.requireWorkspaceDocument(documentId, ctx, 'edit');
+    if (typeof page === 'string') return this.fail(page);
+    for (const id of [parentId, beforeId]) {
+      if (id == null) continue;
+      const target = await this.requireWorkspaceDocument(id, ctx, id === parentId ? 'edit' : 'view');
+      if (typeof target === 'string') return this.fail(target);
+      if (target.projectId !== page.projectId) return this.fail('Moves must stay in the same project.');
+    }
+    const scope = await this.permissions.scopeFor(ctx.principal, ctx.workspaceId);
+    await this.documents.moveDocument(documentId, { parentId, beforeId }, scope, ctx.principal.userId);
+    return {
+      ok: true, content: JSON.stringify({ documentId, parentId, beforeId: beforeId ?? null }),
+      sources: [{ documentId, title: page.title }],
+    };
+  }
+
   private async createDocument(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
     const title = String(args.title ?? '').trim().slice(0, 300);
     const templateRef = typeof args.templateRef === 'string' ? args.templateRef.trim() : '';
@@ -849,11 +889,12 @@ export class AssistantToolsService {
     const changes = diff.pages.map(({ documentId, title, titleChange, compare }) => ({ documentId, title, titleChange, ...compare.summary, hunks: compare.hunks }));
     const wrap = (data: object) => wrapUntrusted(JSON.stringify(data), 'read_merge_request', 'document');
     const summary = { number, ...mr, hiddenPages: diff.hiddenPages };
+    const limit = ctx.maxResultChars ?? FALLBACK_TOOL_RESULT_CHARS;
     let content = wrap({ ...summary, conflicts, changes });
-    if (content.length > MAX_TOOL_RESULT_CHARS) {
+    if (content.length > limit) {
       content = wrap({ ...summary, conflicts, note: 'Diff omitted for size. Open the full review for details.' });
     }
-    if (content.length > MAX_TOOL_RESULT_CHARS) {
+    if (content.length > limit) {
       content = wrap({ number, status: mr.status, note: 'Too large for chat. Open the full review to resolve conflicts.' });
     } else if (conflicts.pages.length && !conflicts.hiddenPages) {
       ctx.inspectedConflicts?.set(number, conflicts.pages.map(({ documentId, sourceHeadRevisionId, targetHeadRevisionId }) =>

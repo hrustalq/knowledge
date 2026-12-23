@@ -38,6 +38,19 @@ function configService(opts: { settings?: Record<string, unknown> | null; provid
   return new AiConfigService(config() as never, prisma as never, providers as never, models as never, sourcePolicies as never);
 }
 
+describe('automatic tool budgets', () => {
+  it('ignores a stale positive panel setting and never raises the server ceiling for a provider', async () => {
+    const svc = configService({ settings: { maxToolCalls: 2 }, provider: { provider: 'deepseek', maxToolCalls: 50 } });
+    expect((await svc.resolve(WS)).maxToolCalls).toBe(6);
+    expect((await svc.resolveFor(WS, 'chat', 'm1')).maxToolCalls).toBe(6);
+  });
+
+  it('preserves a workspace opt-out', async () => {
+    const svc = configService({ settings: { maxToolCalls: 0 } });
+    expect((await svc.resolve(WS)).maxToolCalls).toBe(0);
+  });
+});
+
 describe('which key an endpoint gets', () => {
   it('keeps the env key on the env endpoint', async () => {
     const resolved = await configService({}).resolve(WS);

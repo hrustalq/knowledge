@@ -253,9 +253,9 @@ describe('thread navigation', () => {
     const store = useAssistantStore()
     fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two')).mockResolvedValueOnce(page(old, 'reply'))
     await store.openThread(old.id)
-    store.view.reasoning = true
+    store.view.effort = 'high'
     stream.mockImplementationOnce(async ({ body, onFrame }) => {
-      expect(body.reasoning).toBe(true)
+      expect(body.effort).toBe('high')
       onFrame({ type: 'reasoning-summary', text: 'First' })
       onFrame({ type: 'tool-call', phase: 'started', tool: 'search_knowledge' })
       onFrame({ type: 'tool-call', phase: 'finished', tool: 'search_knowledge', ok: true })
@@ -266,14 +266,14 @@ describe('thread navigation', () => {
       onFrame({ type: 'done', message: { ...store.messages[0]!, id: 'reply', content: 'Answer' } })
     })
     await store.sendMessage('test')
-    expect(store.view.reasoning).toBe(false)
+    expect(store.view.effort).toBeNull()
     expect(store.view.summaries.reply).toBe('First\n\nSecond')
     expect(JSON.stringify(store.messages)).not.toContain('First')
     await store.openThread(other.id)
     await store.openThread(old.id)
     expect(store.view.summaries).toEqual({})
     stream.mockImplementationOnce(async ({ body, onFrame }) => {
-      expect(body).not.toHaveProperty('reasoning')
+      expect(body).not.toHaveProperty('effort')
       onFrame({ type: 'reasoning-summary', text: 'Ignored' })
       expect(store.live?.summary).toBeUndefined()
       onFrame({ type: 'done', message: store.messages[0]! })
@@ -288,13 +288,13 @@ describe('thread navigation', () => {
     stream.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
     fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two'))
     await store.openThread(old.id)
-    store.view.reasoning = true
+    store.view.effort = 'high'
     const sendA = store.sendMessage('first')
     const first = stream.mock.calls[0]![0]
     const question = { ...store.messages.at(-1)!, id: 'persisted' }
     await store.openThread(other.id)
     expect(store.sending).toBe(false)
-    store.view.reasoning = true
+    store.view.effort = 'high'
     const sendB = store.sendMessage('second')
     const second = stream.mock.calls[1]![0]
     first.onFrame({ type: 'user-message', message: question, agentKey: 'author' })

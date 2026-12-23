@@ -4,6 +4,8 @@ import {
   ASSISTANT_WRITE_TOOL_NAMES,
   RUNNABLE_AGENTS,
   isModelTier,
+  isReasoningEffort,
+  type ReasoningEffort,
   ownedAgentKey,
   resolveAgentMemoryPolicy,
   type AgentCapability,
@@ -63,6 +65,7 @@ function agentChoice(key: string, base: BuiltInAgentDefault | null, row: AiAgent
 
 /** One agent, fully resolved: code default ⊕ the workspace's override row ⊕ its model. */
 export interface ResolvedAgent {
+  effort: ReasoningEffort | null;
   key: string;
   builtIn: boolean;
   name: string;
@@ -218,7 +221,7 @@ export class AgentRegistryService {
     const tuned: ResolvedAiConfig = {
       ...config,
       temperature: row?.temperature ?? config.temperature,
-      maxToolCalls: row?.maxToolCalls ?? config.maxToolCalls,
+      maxToolCalls: Math.min(config.maxToolCalls, row?.maxToolCalls ?? config.maxToolCalls),
       timeoutMs: row?.timeoutMs ?? config.timeoutMs,
     };
 
@@ -235,6 +238,7 @@ export class AgentRegistryService {
       requires,
       enabled: row?.enabled ?? true,
       config: tuned,
+      effort: isReasoningEffort(row?.effort) ? row.effort : null,
       pinnedModelId: row?.modelId ?? null,
       missing: tuned.enabled ? missingCapabilities(requires, tuned.model, tuned.capabilities) : [],
       blueprintId: row?.blueprintId ?? null,

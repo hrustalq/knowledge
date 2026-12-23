@@ -45,6 +45,8 @@ export interface ResolvedAiConfig {
    */
   privateOk: boolean;
   temperature: number;
+  /** Includes UI-only calls, even when they are free under a task-specific budget. */
+  serverToolLimit: number;
   maxToolCalls: number;
   timeoutMs: number;
   /**
@@ -170,6 +172,7 @@ export class AiConfigService {
       this.config.get('AI_EXTERNAL_ACTIONS_ENABLED', { infer: true }),
     );
 
+    const serverLimit = this.config.get('ASSISTANT_MAX_TOOL_CALLS', { infer: true });
     const config: ResolvedAiConfig = {
       workspaceId,
       enabled: provider !== 'none',
@@ -180,7 +183,10 @@ export class AiConfigService {
       apiKeyUnreadable,
       privateOk: onEnvEndpoint || this.allowPrivate,
       temperature: row?.temperature ?? 0.2,
-      maxToolCalls: row?.maxToolCalls ?? this.config.get('ASSISTANT_MAX_TOOL_CALLS', { infer: true }),
+      serverToolLimit: serverLimit,
+      // A positive number saved by the old panel must not become an invisible cap.
+      // Keep an explicit opt-out effective until the workspace clears it.
+      maxToolCalls: row?.maxToolCalls === 0 ? 0 : serverLimit,
       timeoutMs: row?.timeoutMs ?? this.config.get('ASSISTANT_TIMEOUT_MS', { infer: true }),
       // `??`, not `||`: an explicit 0 confidence is a real setting ("keep
       // everything the model returns") and must not fall through to the env.
@@ -205,7 +211,7 @@ export class AiConfigService {
         model: row?.model ? 'db' : 'env',
         apiKey: dbKey ? 'db' : 'env',
         temperature: row?.temperature != null ? 'db' : 'env',
-        maxToolCalls: row?.maxToolCalls != null ? 'db' : 'env',
+        maxToolCalls: row?.maxToolCalls === 0 ? 'db' : 'env',
         timeoutMs: row?.timeoutMs != null ? 'db' : 'env',
         extractionMinConfidence: row?.extractionMinConfidence != null ? 'db' : 'env',
         extractionMaxChunks: row?.extractionMaxChunks != null ? 'db' : 'env',
@@ -339,7 +345,7 @@ export class AiConfigService {
       apiKeyUnreadable,
       privateOk: sameEndpoint ? base.privateOk : this.allowPrivate,
       temperature: row.temperature ?? base.temperature,
-      maxToolCalls: row.maxToolCalls ?? base.maxToolCalls,
+      maxToolCalls: Math.min(base.maxToolCalls, row.maxToolCalls ?? base.maxToolCalls),
       timeoutMs: row.timeoutMs ?? base.timeoutMs,
       pricePromptPerMTok: null,
       priceCompletionPerMTok: null,

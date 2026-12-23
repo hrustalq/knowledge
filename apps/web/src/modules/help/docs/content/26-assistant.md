@@ -9,9 +9,10 @@ A chat grounded in the workspace. It answers from pages it actually read, and ci
 
 ## The tools it has
 
-Four, and only four: **search the knowledge base**, **read a document**, **explore a
-document's graph**, and **list what a page is connected to**. The loop is bounded by
-`ASSISTANT_MAX_TOOL_CALLS`.
+The assistant can search the knowledge base, read documents and explore the
+page tree and graph. In Agent mode, editors can also move and reorder pages.
+The selected model and the space left in its context window determine how
+much tool output fits. The server caps calls per turn.
 
 Two rules make it safe to point at real content:
 

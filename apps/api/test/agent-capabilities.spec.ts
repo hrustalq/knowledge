@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BUILT_IN_AGENT_KEYS, type BuiltInAgentKey } from '@knowledge/contracts';
+import { AssistantToolsService } from '../src/assistant/assistant.tools.js';
+import { AssistantReadToolsService } from '../src/assistant/assistant-read-tools.service.js';
+import { WorkItemToolsService } from '../src/connectors/work-item-tools.service.js';
+import { CodeResearchService } from '../src/connectors/code-research/code-research.service.js';
+import { ASSISTANT_TOOL_NAMES, ASSISTANT_WRITE_TOOL_NAMES, BUILT_IN_AGENT_KEYS, type BuiltInAgentKey } from '@knowledge/contracts';
 import {
   AGENT_DOCUMENT_CAPABILITIES,
   HANDOFF_TARGETS,
@@ -32,6 +36,33 @@ const capability = (key: BuiltInAgentKey): AgentDocumentCapability => AGENT_DOCU
 const roster = (key: BuiltInAgentKey) => BUILT_IN_AGENT_DEFAULTS[key];
 
 describe('agent document capabilities', () => {
+  it('matches every built-in against the runnable tools for its job', () => {
+    const readTools = Object.create(AssistantReadToolsService.prototype) as AssistantReadToolsService;
+    const code = Object.create(CodeResearchService.prototype) as CodeResearchService;
+    const tasks = Object.create(WorkItemToolsService.prototype) as WorkItemToolsService;
+    const chat = Object.assign(Object.create(AssistantToolsService.prototype), { readTools, code, tasks }) as AssistantToolsService;
+    const names = (tools: ReturnType<typeof chat.definitions>) => tools.map(tool => tool.function.name).sort();
+    const opts = { web: true, tasks: true, code: true, draft: true, chat: true };
+    const ask = names(chat.definitions('ask', opts));
+    const author = names(chat.definitions('agent', opts));
+    expect([...new Set([...ask, ...author])].sort()).toEqual([...ASSISTANT_TOOL_NAMES].sort());
+    expect(ask.filter(name => !author.includes(name))).toEqual(['request_agent_mode']);
+    expect(author.filter(name => !ask.includes(name))).toEqual([...ASSISTANT_WRITE_TOOL_NAMES].sort());
+    const reads = names(readTools.definitions());
+    const repo = [...reads, ...names(code.definitions())].sort();
+    const expected: Partial<Record<BuiltInAgentKey, string[]>> = {
+      author, researcher: ask, archaeologist: repo, sentinel: repo,
+      curator: reads, cartographer: reads, surveyor: reads, digest: reads, scribe: reads, secretary: reads,
+      'note-auditor': ['read_document'], scaffolder: ['list_document_tree', 'search_knowledge'],
+    };
+    for (const key of BUILT_IN_AGENT_KEYS) {
+      const row = roster(key);
+      // The configurator's proposal tools are fixed by its dedicated service.
+      expect([...row.tools].sort(), key).toEqual(expected[key] ?? []);
+      expect(row.requires.includes('tools'), key).toBe(!!expected[key] || key === 'configurator');
+    }
+  });
+
   it(`covers every built-in key and invents none (${BUILT_IN_AGENT_KEYS.length} today)`, () => {
     // A key missing from the map is a typecheck error too; this case is what
     // makes it a failing test rather than a red squiggle somebody suppresses.
@@ -44,7 +75,7 @@ describe('agent document capabilities', () => {
     for (const key of BUILT_IN_AGENT_KEYS) {
       const { document } = capability(key);
       const tools = pageWriteTools(roster(key));
-      if (document === 'create') expect({ key, tools }).toEqual({ key, tools: ['create_document', 'propose_update'] });
+      if (document === 'create') expect({ key, tools }).toEqual({ key, tools: ['create_document', 'propose_update', 'move_document'] });
       else if (document === 'propose') expect({ key, tools }).toEqual({ key, tools: ['propose_update'] });
       else expect({ key, tools }).toEqual({ key, tools: [] });
     }
@@ -87,9 +118,7 @@ describe('agent document capabilities', () => {
   });
 
   it('names its tools on both agents that can take a chat turn', () => {
-    // `scopeToAgent` keeps every tool the mode offers when the list is empty, so
-    // an empty list would hand a chat agent the write tools in Agent mode. The
-    // built-ins with no list are all agents `conversational()` refuses.
+    // Both conversational defaults need explicit read tools to ground answers.
     for (const key of ['researcher', 'author'] as const) {
       expect({ key, named: BUILT_IN_AGENT_DEFAULTS[key].tools.length > 0 }).toEqual({ key, named: true });
     }
@@ -134,6 +163,7 @@ describe('agent document capabilities', () => {
     expect(pageWriteTools({ tools: [...PAGE_WRITE_TOOLS], surfaces: ['interactive'] })).toEqual([
       'create_document',
       'propose_update',
+      'move_document',
     ]);
   });
 

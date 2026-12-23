@@ -93,7 +93,7 @@ describe('assistant read tools', () => {
 describe('assistant write tools', () => {
   function writeTools(level: string) {
     const svc = Object.create(AssistantToolsService.prototype) as AssistantToolsService;
-    const documents = { createBranch: vi.fn() };
+    const documents = { createBranch: vi.fn(), moveDocument: vi.fn() };
     Object.assign(svc, {
       access: { requireRole: vi.fn(async () => undefined) },
       prisma: { document: { findUnique: vi.fn(async () => ({ id: PAGE, workspaceId: WS, title: 'Salaries' })) } },
@@ -103,6 +103,27 @@ describe('assistant write tools', () => {
     });
     return { svc, documents };
   }
+
+  it('checks source, destination and sibling before moving or reordering a subtree', async () => {
+    const { svc, documents } = writeTools('edit');
+    const parentId = '33333333-3333-4333-8333-333333333333';
+    const beforeId = '44444444-4444-4444-8444-444444444444';
+    const args = { documentId: PAGE, parentId, beforeId };
+    expect((await svc.execute('move_document', args, { ...ctx, mode: 'ask' })).ok).toBe(false);
+    expect((await svc.execute('move_document', { documentId: PAGE }, ctx)).ok).toBe(false);
+    expect((await svc.execute('move_document', { ...args, beforeId: 'bad' }, ctx)).ok).toBe(false);
+    const { svc: viewer } = writeTools('view');
+    expect((await viewer.execute('move_document', args, ctx)).ok).toBe(false);
+    const levelFor = vi.fn(async (_scope, { id }) => id === beforeId ? 'none' : 'edit');
+    Object.assign(svc, { permissions: { scopeFor: async () => owner, levelFor } });
+    expect((await svc.execute('move_document', args, ctx)).ok).toBe(false);
+    expect(documents.moveDocument).not.toHaveBeenCalled();
+    levelFor.mockImplementation(async (_scope, { id }) => id === beforeId ? 'view' : 'edit');
+    expect((await svc.execute('move_document', args, ctx)).ok).toBe(true);
+    expect(documents.moveDocument).toHaveBeenCalledWith(PAGE, { parentId, beforeId }, owner, ctx.principal.userId);
+    expect((await svc.execute('move_document', { documentId: PAGE, parentId: null }, ctx)).ok).toBe(true);
+    expect(documents.moveDocument).toHaveBeenLastCalledWith(PAGE, { parentId: null }, owner, ctx.principal.userId);
+  });
 
   it('refuses propose_update on a page the caller can read but not edit', async () => {
     const { svc, documents } = writeTools('view');

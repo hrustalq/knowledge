@@ -438,15 +438,8 @@ export const envSchema = z.object({
   ASSISTANT_BASE_URL: z.string().optional().default(''),
   ASSISTANT_MODEL: z.string().optional().default(''),
   ASSISTANT_API_KEY: z.string().optional().default(''),
-  /**
-   * Tool harness: max tool executions per /v1/assistant/ask request (0 = plain chat).
-   *
-   * Was 6, which a single real question spent on search -> read x2 -> explore ->
-   * list_relations before the harness forced a toolless final round — the model
-   * answered from half the evidence it had asked for. MAX_ROUNDS in
-   * assistant.client.ts scales off this, so raising it here actually buys rounds.
-   */
-  ASSISTANT_MAX_TOOL_CALLS: z.coerce.number().int().min(0).max(64).default(24),
+  /** Server ceiling per turn. The active model and remaining context can reduce it. */
+  ASSISTANT_MAX_TOOL_CALLS: z.coerce.number().int().min(0).max(64).default(64),
   /** Upstream request timeout for the assistant provider. */
   ASSISTANT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   /**

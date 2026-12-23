@@ -2110,6 +2110,7 @@ export const MCP_TOOLSETS = {
   authoring: {
     tools: [
       'knowledge_create_document',
+      'knowledge_move_document',
       'knowledge_create_branch',
       'knowledge_create_revision',
       'knowledge_patch_document',

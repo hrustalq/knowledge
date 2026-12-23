@@ -4,6 +4,7 @@ import { isModelTier, type AiModelSource, type AiModelSummary, type AiProvider, 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { readCapabilityOverride } from '../agents/model-capabilities.js';
 import { t } from '../i18n/t.js';
+import { effortLevels } from './provider-endpoint.js';
 import { ttlCache } from '../common/ttl-cache.js';
 
 /** How long the model roster is reused before PG is consulted again. */
@@ -191,18 +192,19 @@ export function modelAvailable(row: AiModelRow, defaultKind: string): boolean {
   return row.provider ? row.provider.enabled : defaultKind !== 'none';
 }
 
-/** @param defaultKind The default config's provider, which serves its own models. */
-export function toModelSummary(row: AiModelRow, defaultKind: string): AiModelSummary {
+export function toModelSummary(row: AiModelRow, base: { provider: string; baseUrl: string | null }): AiModelSummary {
+  const available = modelAvailable(row, base.provider);
   return {
     id: row.id,
+    effortLevels: available ? effortLevels(row.provider ?? base, row.code) : [],
     workspaceId: row.workspaceId,
     providerId: row.providerId,
     providerName: row.provider?.name ?? null,
     code: row.code,
     source: row.source as AiModelSource,
     inChat: row.inChat,
-    available: modelAvailable(row, defaultKind),
-    kind: (row.provider?.provider ?? defaultKind) as AiProvider,
+    available,
+    kind: (row.provider?.provider ?? base.provider) as AiProvider,
     capabilities: readCapabilityOverride(row.capabilities),
     tier: isModelTier(row.tier) ? row.tier : null,
     contextLimit: row.contextLimit ?? null,

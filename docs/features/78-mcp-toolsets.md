@@ -35,7 +35,7 @@ MCP_TOOLSETS (contracts)        one toolset per tool, an optional section per to
 | Toolset | Section | Holds |
 | --- | --- | --- |
 | `core` | | whoami, search, the page tree and page reads, find similar, feedback, report issue |
-| `authoring` | | pages, branches, revisions, uploads, ingest, templates, flag |
+| `authoring` | | pages, hierarchy and ordering (`knowledge_move_document`), branches, revisions, uploads, ingest, templates, flag |
 | `quality` | | lint a draft, a page's quality score |
 | `review` | | the merge-request tools |
 | `graph` | | relations, impact, paths, the workspace graph, history, release tags, graph query |

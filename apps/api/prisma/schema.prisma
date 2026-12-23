@@ -1724,6 +1724,8 @@ model AiAgent {
   /// other routing columns (house style).
   modelId    String? @map("model_id") @db.Uuid
 
+  /// Background runs only. Null leaves effort to the provider.
+  effort       String?
   temperature  Float?
   maxToolCalls Int?   @map("max_tool_calls")
   timeoutMs    Int?   @map("timeout_ms")

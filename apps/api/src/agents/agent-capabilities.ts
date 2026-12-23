@@ -63,12 +63,12 @@ export interface AgentDocumentCapability {
 }
 
 /**
- * The two tools that publish a page's text. `edit_relations`,
+ * Tools for authoring and placing pages. `edit_relations`,
  * `capture_decision` and `mark_outdated` write too, but they change a relation,
  * a captured decision or a flag — not a page — so the matrix does not read them
  * as authoring.
  */
-export const PAGE_WRITE_TOOLS = ['create_document', 'propose_update'] as const;
+export const PAGE_WRITE_TOOLS = ['create_document', 'propose_update', 'move_document'] as const;
 export type PageWriteTool = (typeof PAGE_WRITE_TOOLS)[number];
 
 /**
@@ -78,11 +78,9 @@ export type PageWriteTool = (typeof PAGE_WRITE_TOOLS)[number];
  * loads no tool that can create a page or open a merge request — feature 17's
  * "the worker generates, the API publishes" is a module boundary, not a rule
  * the executor remembers to apply. On the interactive surface the list narrows
- * what the mode offers (`scopeToAgent`), and both tools are offered only in
+ * what the mode offers (`scopeToAgent`), and these tools are offered only in
  * Agent mode, so a name in the list is the agent's own declaration that it may
- * write. An empty list is read as "names no page write" here: every agent that
- * can take a chat turn names its reads, and the harness's empty-list branch
- * (keep everything the mode offers) is unreachable for a built-in specialist.
+ * write. An empty built-in allowlist grants no tools.
  */
 export function pageWriteTools(agent: {
   readonly tools: readonly string[];
@@ -108,8 +106,7 @@ export const AGENT_DOCUMENT_CAPABILITIES = {
   // already carries the switch — `request_agent_mode` lands the turn on `author`.
   researcher: { document: 'none', surface: 'interactive', handoff: 'author' },
 
-  // The one interactive authoring agent: create_document, plus propose_update for
-  // a page that already exists.
+  // The author can publish new pages, propose edits and rearrange the tree.
   author: { document: 'create', surface: 'interactive', handoff: null },
 
   // Judges a draft and answers in JSON. A page it says should change is the

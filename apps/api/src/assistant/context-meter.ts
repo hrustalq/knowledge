@@ -30,6 +30,9 @@ function measure(messages: ChatCompletionMessageParam[], tools: unknown, parts: 
       sizes.chat += chars;
     }
     if (message.role !== 'assistant' || !message.tool_calls) continue;
+    if ('reasoning_content' in message && typeof message.reasoning_content === 'string') {
+      sizes.tools += message.reasoning_content.length;
+    }
     sizes.tools += JSON.stringify(message.tool_calls).length;
     for (const call of message.tool_calls) {
       if (call.type === 'function') names.set(call.id, call.function.name);
@@ -78,9 +81,13 @@ export class ContextMeter {
   private lastUpdate = 0;
 
   constructor(
-    private readonly config: Pick<ResolvedAiConfig, 'model' | 'contextLimit'>,
+    private config: Pick<ResolvedAiConfig, 'model' | 'contextLimit'>,
     private readonly parts: Grounding,
   ) {}
+
+  setWindow(contextLimit: number): void {
+    this.config = { ...this.config, contextLimit };
+  }
 
   begin(messages: ChatCompletionMessageParam[], tools: unknown): void {
     this.callSequence++;

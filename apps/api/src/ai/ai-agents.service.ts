@@ -579,6 +579,7 @@ export class AgentRunsService {
             input.note || connectorId || documentIds || input.taskRole || principal.apiKey
               ? {
                   ...(input.taskRole && { taskRole: input.taskRole }),
+                  ...(input.taskRole && input.skillScript && { skillScript: input.skillScript }),
                   ...(principal.apiKey && { apiKeyId: principal.apiKey.id }),
                   ...(input.note ? { note: input.note } : {}),
                   ...(connectorId ? { connectorId } : {}),

@@ -59087,6 +59087,29 @@
           }
         }
       },
+      "AgentScriptRequestDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One deliberate invocation. Keep this UUID on all retries and reconnects."
+          },
+          "installationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal entrypoint in the loaded package."
+          }
+        },
+        "required": [
+          "requestId",
+          "installationId",
+          "path"
+        ]
+      },
       "ChatAttachmentDto": {
         "type": "object",
         "properties": {
@@ -59234,6 +59257,14 @@
       "PostAssistantMessageDto": {
         "type": "object",
         "properties": {
+          "skillScript": {
+            "description": "Request a single approved script for this task role.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentScriptRequestDto"
+              }
+            ]
+          },
           "reasoning": {
             "type": "boolean",
             "description": "Request extra reasoning for this streamed private reply on supported models."
@@ -60271,6 +60302,14 @@
       "StartAgentRunDto": {
         "type": "object",
         "properties": {
+          "skillScript": {
+            "description": "Request a single approved script for this task role.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentScriptRequestDto"
+              }
+            ]
+          },
           "taskRole": {
             "type": "string",
             "enum": [

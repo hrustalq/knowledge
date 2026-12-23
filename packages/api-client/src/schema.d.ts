@@ -11494,6 +11494,17 @@ export interface components {
              */
             modelId?: string | null;
         };
+        AgentScriptRequestDto: {
+            /**
+             * Format: uuid
+             * @description One deliberate invocation. Keep this UUID on all retries and reconnects.
+             */
+            requestId: string;
+            /** Format: uuid */
+            installationId: string;
+            /** @description Literal entrypoint in the loaded package. */
+            path: string;
+        };
         ChatAttachmentDto: {
             filename: string;
             content: string;
@@ -11540,6 +11551,8 @@ export interface components {
             action: components["schemas"]["A2uiActionBodyDto"];
         };
         PostAssistantMessageDto: {
+            /** @description Request a single approved script for this task role. */
+            skillScript?: components["schemas"]["AgentScriptRequestDto"];
             /** @description Request extra reasoning for this streamed private reply on supported models. */
             reasoning?: boolean;
             /** @example Draft a short onboarding page for new hires */
@@ -11970,6 +11983,8 @@ export interface components {
             event: "page.merged" | "page.indexed" | "merge-request.opened" | "connector.synced" | "webhook" | "comment.mention" | "work-item.updated";
         };
         StartAgentRunDto: {
+            /** @description Request a single approved script for this task role. */
+            skillScript?: components["schemas"]["AgentScriptRequestDto"];
             /**
              * @description Required to apply shared skill packages on this run.
              * @enum {string}

@@ -412,6 +412,7 @@ export class AssistantClient {
      * where no tools are offered.
      */
     opts?: {
+      scriptTool?: () => ChatCompletionFunctionTool | undefined;
       jsonFinalRound?: boolean;
       /** Stops the loop before its next round or side effect — a background run that was cancelled (#1247). */
       signal?: AbortSignal;
@@ -439,6 +440,7 @@ export class AssistantClient {
       tools,
       execute,
       {
+        scriptTool: opts?.scriptTool,
         jsonFinalRound: opts?.jsonFinalRound,
         signal: opts?.signal,
         onRefused: opts?.onRefused,
@@ -508,6 +510,7 @@ export class AssistantClient {
     tools: ChatCompletionFunctionTool[],
     execute: ToolExecutor,
     on: {
+      scriptTool?: () => ChatCompletionFunctionTool | undefined;
       summary?: (text: string) => void;
       delta: (text: string) => void;
       toolStart: (tool: string, args: string) => Promise<void> | void;
@@ -563,6 +566,7 @@ export class AssistantClient {
         /** The assistant turn to replay; built from `content` + `toolCalls` when absent. */
         assistant?: ChatCompletionMessageParam;
       }>;
+      scriptTool?: () => ChatCompletionFunctionTool | undefined;
       jsonFinalRound?: boolean;
       signal?: AbortSignal;
       onRefused?: (name: string, args: string) => Promise<void>;
@@ -606,7 +610,10 @@ export class AssistantClient {
       // final round offers no tools at all, so a model that would otherwise keep
       // calling has to answer with what it has.
       const finalRound = round$ >= maxRounds - 1;
-      const offered = finalRound ? [] : budgetLeft > 0 ? tools : free;
+      // A successful load in the preceding round may have unlocked one explicit request.
+      const script = loop.scriptTool?.();
+      const available = script ? [...tools, script] : tools;
+      const offered = finalRound ? [] : budgetLeft > 0 ? available : free;
       const round = await loop.complete({
         messages:
           finalRound || budgetLeft <= 0 ? [...convo, LAST_ROUND_NUDGE] : convo,
@@ -856,7 +863,7 @@ export class AssistantClient {
           partial.set(call.index, slot);
           // Some providers send the id only on the first fragment and some not
           // at all; the index is stable within a round either way.
-          if (onToolArgs && call.function?.arguments && slot.name) {
+          if (onToolArgs && call.function?.arguments && slot.name && !SKILL_TOOLS.has(slot.name)) {
             onToolArgs({ ...slot, id: slot.id || `call-${call.index}` });
           }
         }

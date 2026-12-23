@@ -66,9 +66,11 @@ import { supportsReasoning } from '../ai/provider-endpoint.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
+import { capabilitiesFor } from '../agents/model-capabilities.js';
+import { SkillScriptBroker } from '../skill-packages/skill-script-broker.service.js';
 import { SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
 import { SkillPackageResolver } from '../skill-packages/skill-package-resolver.service.js';
-import { selectTurnSkills } from '../ai/turn-skills.js';
+import { SCRIPT_GUIDANCE, selectTurnSkills } from '../ai/turn-skills.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AiPluginsService } from '../ai/ai-plugins.service.js';
@@ -476,6 +478,7 @@ export class AssistantService {
     private readonly learnings: AgentLearningsService,
     private readonly decision: DecisionClient,
     private readonly packageFiles: SkillPackageFilesService,
+    private readonly scriptBroker: SkillScriptBroker,
     @Optional() private readonly memory?: MemoryRuntimeService,
   ) {}
 
@@ -877,6 +880,7 @@ export class AssistantService {
     threadId: string,
     dto: PostAssistantMessageDto,
     principal: Principal,
+    signal?: AbortSignal,
   ): Promise<PostAssistantMessageResponse> {
     const opened = await this.openTurn(threadId, dto, principal);
     if (!opened.enabled) return opened.response;
@@ -906,7 +910,8 @@ export class AssistantService {
         ],
         turn.agent,
       ),
-      (name, args) => this.runTool(name, args, { principal, thread, turn }),
+      (name, args) => this.runTool(name, args, { principal, thread, turn, signal }),
+      { scriptTool: turn.selection?.scriptTool, signal },
     );
 
     const assistantMessage = await this.finishTurn(
@@ -1083,8 +1088,9 @@ export class AssistantService {
         turn.agent,
       ),
       (name, args, callId) =>
-        this.runTool(name, args, { principal, thread, turn, callId, emit }),
+        this.runTool(name, args, { principal, thread, turn, callId, emit, signal }),
       {
+        scriptTool: turn.selection?.scriptTool,
         summary: reasoning ? text => emit({ type: 'reasoning-summary', text }) : undefined,
         delta: (text) => emit({ type: 'delta', text }),
         toolArgs: (call) => {
@@ -1523,6 +1529,7 @@ export class AssistantService {
       turn: PreparedTurn;
       /** Streaming path only: the model's id for this call, and the frame channel. */
       callId?: string;
+      signal?: AbortSignal;
       emit?: (frame: AssistantStreamFrame) => void;
       /** Chat turns only: the bound project, pinned into the tool context. */
       projectId?: string;
@@ -1617,6 +1624,7 @@ export class AssistantService {
       audience: ctx.audience ?? turn.audience,
       taskRole: turn.taskRole,
       skillTool: turn.selection?.execute,
+      skillSignal: ctx.signal,
       ...(ctx.channel ? { channel: ctx.channel } : {}),
       ...(turn.flow ? { flow: turn.flow } : {}),
       ...(turn.level ? { level: turn.level } : {}),
@@ -2109,6 +2117,9 @@ export class AssistantService {
     const skillScope = { scope, projectId: outsideKey ? null : skillProjectId, privateTurn };
     const selection = dto.taskRole || dto.skillIds?.length ? await selectTurnSkills({
       resolver: this.packages, files: this.packageFiles, allowedTools: agent.tools, sealed: thread.privatePackage,
+      ...(dto.skillScript && capabilitiesFor(agent.config.model, agent.config.capabilities).has('tools') && {
+        script: { broker: this.scriptBroker, request: dto.skillScript, agentKey: agent.key },
+      }),
       context: {
         principal, workspaceId: thread.workspaceId, projectId: skillProjectId, turn: true,
         audience: privateTurn ? { kind: 'private' } : audience ?? WORKSPACE_AUDIENCE,
@@ -2122,6 +2133,7 @@ export class AssistantService {
     }) : undefined;
     const skills = selection?.skills ?? await this.skills.forTurn(thread.workspaceId, dto.content, agent.skillIds, skillScope);
     if (selection) grounding.push(...selection.blocks);
+    if (dto.skillScript || dto.taskRole) grounding.push(SCRIPT_GUIDANCE);
     // Private input taints the thread, not only the turn (#1169): a later
     // answer can repeat what this one was told, from the history it is sent.
     const privateInput =

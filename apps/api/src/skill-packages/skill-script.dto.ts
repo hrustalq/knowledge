@@ -1,9 +1,24 @@
 import { ApiProperty, IntersectionType, PickType } from '@nestjs/swagger';
-import { IsBoolean, IsObject, IsString, Matches, ValidateIf } from 'class-validator';
+import { IsBoolean, IsObject, IsUUID, MaxLength, IsString, Matches, ValidateIf } from 'class-validator';
 import { UUID_RE } from '@knowledge/contracts';
 import type { SkillScriptAudience, SkillScriptRecipient } from '@knowledge/contracts/ai/skills';
 import { z } from 'zod';
 import { FinalizeSkillImportDto, SelectSkillPackageDto } from './skill-imports.dto.js';
+
+export class AgentScriptRequestDto {
+  @ApiProperty({ format: 'uuid', description: 'One deliberate invocation. Keep this UUID on all retries and reconnects.' })
+  @IsUUID()
+  requestId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  installationId!: string;
+
+  @ApiProperty({ description: 'Literal entrypoint in the loaded package.' })
+  @IsString()
+  @MaxLength(1024)
+  path!: string;
+}
 
 export class ScriptEditDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Exact policy revision, including null before the first change.' })

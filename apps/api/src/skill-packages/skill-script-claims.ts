@@ -1,6 +1,16 @@
+import { createHash } from 'node:crypto';
 import { withSubjectLock } from '../common/subject-lock.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { activeTransaction } from '../prisma/transaction.js';
+
+// UUIDv8. Namespace the retry key on the server, independently of transport and model call IDs.
+export function scriptId(...parts: string[]) {
+  const bytes = createHash('sha256').update(JSON.stringify(parts)).digest();
+  bytes[6] = (bytes[6] & 15) | 128;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = bytes.toString('hex', 0, 16);
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
 
 interface Reservation {
   workspaceId: string;

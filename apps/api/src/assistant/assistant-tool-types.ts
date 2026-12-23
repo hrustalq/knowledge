@@ -42,7 +42,8 @@ export interface AssistantToolContext {
   inspectedConflicts?: InspectedConflicts;
   taskRole?: SkillTaskRole;
   /** Bound by the server to the turn roster, audience and remaining budget. */
-  skillTool?: (name: string, args: unknown, role?: SkillTaskRole) => Promise<AssistantToolResult>;
+  skillSignal?: AbortSignal;
+  skillTool?: (name: string, args: unknown, role?: SkillTaskRole, signal?: AbortSignal) => Promise<AssistantToolResult>;
   principal: Principal;
   workspaceId: string;
   /**

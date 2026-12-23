@@ -565,8 +565,12 @@ export interface TruncateAssistantThreadResponse {
   context: AssistantThreadContext | null;
 }
 
+/** A person requests one exact entrypoint. Reuse requestId on every retry. */
+export type AgentScriptRequest = { requestId: string; installationId: string; path: string };
+
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
+  skillScript?: AgentScriptRequest;
   /** Opt into extra reasoning for this streamed private reply only. */
   reasoning?: boolean;
   /** Active project for skills when no page grounds the turn. */
@@ -1998,6 +2002,7 @@ export function isTriggerableAgent(key: string): boolean {
  * `issueId` the report it judges (docs/features/38).
  */
 export interface AgentRunInput {
+  skillScript?: AgentScriptRequest;
   /** Explicit selection for shared packages. Absent for legacy runs. */
   taskRole?: SkillTaskRole;
   /** Internal reference for reauthorizing a queued run. Never a bearer token. */
@@ -2236,7 +2241,7 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
 
 
 
-export const ASSISTANT_SKILL_TOOL_NAMES = ['load_skill', 'list_skill_files', 'read_skill_file'] as const;
+export const ASSISTANT_SKILL_TOOL_NAMES = ['load_skill', 'list_skill_files', 'read_skill_file', 'run_skill_script'] as const;
 
 /**
  * The built-in tool vocabulary an agent's allowlist is validated against.

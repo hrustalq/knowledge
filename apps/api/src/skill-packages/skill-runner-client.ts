@@ -53,6 +53,8 @@ interface RunnerPeer {
 export class SkillRunnerClient {
   constructor(private readonly peer: RunnerPeer | null) {}
 
+  get configured() { return this.peer !== null; }
+
   async run(signal: AbortSignal, authorize: (send: (request: SkillScriptRequest) => void) => Promise<void>): Promise<SkillScriptResult | null> {
     if (!this.peer || this.peer.key.length !== 32 || !this.peer.ca.length) return null;
     const { host, port, ca, key } = this.peer;

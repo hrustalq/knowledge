@@ -7,7 +7,7 @@ import { SkillRunnerClient } from './skill-runner-client.js';
 import { SkillScriptBroker } from './skill-script-broker.service.js';
 import { SkillScriptService } from './skill-script.service.js';
 
-// Explicit opt-in by server modules only. The ingestion worker imports package reads without this client.
+// Only the API and agent worker opt in. The shipped client has no runner peer.
 @Module({
   imports: [AuthCoreModule, AuthTokensModule, PrismaModule, SkillImportsCoreModule],
   providers: [SkillScriptService, SkillScriptBroker, { provide: SkillRunnerClient, useValue: new SkillRunnerClient(null) }],

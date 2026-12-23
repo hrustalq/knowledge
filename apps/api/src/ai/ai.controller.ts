@@ -889,6 +889,7 @@ export class AiController {
   ): Promise<AgentRunSummary> {
     return this.runs.start(dto.workspaceId, key, principal, {
       taskRole: dto.taskRole,
+      skillScript: dto.skillScript,
       note: dto.note,
       connectorId: dto.connectorId,
       projectId: dto.projectId,

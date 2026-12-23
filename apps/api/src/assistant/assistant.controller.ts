@@ -228,8 +228,12 @@ export class AssistantController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: PostAssistantMessageDto,
     @CurrentPrincipal() principal: Principal,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<PostAssistantMessageResponse> {
-    return this.assistant.postMessage(id, dto, principal);
+    if (!dto.skillScript) return this.assistant.postMessage(id, dto, principal);
+    const cancel = new AbortController();
+    res.once('close', () => cancel.abort());
+    return this.assistant.postMessage(id, dto, principal, cancel.signal);
   }
 
   /**

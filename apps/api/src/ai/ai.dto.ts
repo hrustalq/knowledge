@@ -1,3 +1,4 @@
+import { AgentScriptRequestDto } from '../skill-packages/skill-script.dto.js';
 import { SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
@@ -9,6 +10,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  IsObject,
   IsString,
   IsUUID,
   Matches,
@@ -1285,6 +1287,13 @@ export class RouteAgentDto {
 
 /** Start a background run of an agent, as the calling user. */
 export class StartAgentRunDto {
+  @ApiPropertyOptional({ type: AgentScriptRequestDto, description: 'Request a single approved script for this task role.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AgentScriptRequestDto)
+  skillScript?: AgentScriptRequestDto;
+
   @ApiPropertyOptional({ enum: SKILL_TASK_ROLES, description: 'Required to apply shared skill packages on this run.' })
   @ValidateIf((_object, value) => value !== undefined)
   @IsIn(SKILL_TASK_ROLES)

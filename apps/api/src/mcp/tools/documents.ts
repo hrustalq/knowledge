@@ -264,6 +264,28 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
   );
 
   server.registerTool(
+    'knowledge_move_document',
+    {
+      description:
+        'Immediately move a page and its subtree within one project. Inspect knowledge_list_documents first. ' +
+        'Set parentId to the destination page or null for root. To reorder, keep parentId and set beforeId ' +
+        'to the sibling to insert above. Omit beforeId to append. Requires editor access.',
+      inputSchema: {
+        documentId: z.string().uuid(),
+        parentId: z.string().uuid().nullable(),
+        beforeId: z.string().uuid().nullish(),
+      },
+    },
+    async ({ documentId, parentId, beforeId }) => {
+      const workspaceId = await guard.doc(documentId, 'editor');
+      if (parentId) await guard.doc(parentId, 'editor');
+      if (beforeId) await guard.doc(beforeId, 'viewer');
+      await svc.documents.moveDocument(documentId, { parentId, beforeId }, await guard.scope(workspaceId), principal.userId);
+      return json({ documentId, parentId, beforeId: beforeId ?? null });
+    },
+  );
+
+  server.registerTool(
     'knowledge_create_document',
     {
       description:

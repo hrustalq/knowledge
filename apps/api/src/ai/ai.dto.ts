@@ -20,6 +20,8 @@ import {
 import { Type } from 'class-transformer';
 import { MAX_DEFINITION_CHARS, MAX_TERM_CHARS } from '../glossary/glossary.dto.js';
 import {
+  REASONING_EFFORTS,
+  type ReasoningEffort,
   MODEL_TIERS,
   AI_PROVIDERS,
   AI_PROVIDER_KINDS,
@@ -116,14 +118,10 @@ export class UpdateAiSettingsDto {
   @Max(2, { message: vmsg('max') })
   temperature?: number | null;
 
-  @ApiPropertyOptional({ type: Number, nullable: true, minimum: 0, maximum: 64 })
+  @ApiPropertyOptional({ type: Number, nullable: true, enum: [0], description: 'Zero disables work tools. Null restores automatic limits.' })
   @IsOptional()
   @NULLABLE<UpdateAiSettingsDto>('maxToolCalls')
-  @IsInt()
-  @Min(0, { message: vmsg('min') })
-  // 64, matching ASSISTANT_MAX_TOOL_CALLS' ceiling in env.ts. At 16 a workspace
-  // could not raise its own override to the value the env default now uses.
-  @Max(64, { message: vmsg('max') })
+  @IsIn([0])
   maxToolCalls?: number | null;
 
   @ApiPropertyOptional({ type: Number, nullable: true, minimum: 1000, maximum: 600_000 })
@@ -1052,6 +1050,12 @@ export class AgentMemoryPolicyDto {
  * precedent).
  */
 export class UpdateAiAgentDto {
+  @ApiPropertyOptional({ type: String, enum: REASONING_EFFORTS, nullable: true, description: 'Background effort. Null restores provider defaults.' })
+  @IsOptional()
+  @NULLABLE<UpdateAiAgentDto>('effort')
+  @IsIn(REASONING_EFFORTS)
+  effort?: ReasoningEffort | null;
+
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   workspaceId!: string;
@@ -1284,6 +1288,11 @@ export class RouteAgentDto {
 
 /** Start a background run of an agent, as the calling user. */
 export class StartAgentRunDto {
+  @ApiPropertyOptional({ enum: REASONING_EFFORTS, description: 'Override the agent effort for this manual run only.' })
+  @IsOptional()
+  @IsIn(REASONING_EFFORTS)
+  effort?: ReasoningEffort;
+
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   workspaceId!: string;

@@ -1145,6 +1145,13 @@ To run it yourself, \`knowledge_get_test_run_plan\` returns the ordered requests
 supply its \`secrets\` and \`inputs\`, send each request with your own HTTP client, capture as each step says, and run
 teardown even after a failure. The plan never contains a credential; never write one into a page or a fixture.
 
+### Reorganize pages
+
+Check the current hierarchy with \`knowledge_list_documents\`. For an explicit move, use
+\`knowledge_move_document\` with the page ID and its new \`parentId\` (null for the root).
+Set \`beforeId\` to insert above a sibling or omit it to append. Each move applies immediately to
+the entire subtree within the same project.
+
 ### Add a new page
 
 1. Pick the project from the table above (or \`knowledge_list_projects\`).
@@ -1311,7 +1318,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`b189004ef184\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`66dd1e76deff\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -1414,6 +1421,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_list_workflows\` | read | List workflow definitions in a workspace: configurable step chains (entity → use-cases → API endpoints + pages) that can be run against a page. |
 | \`knowledge_load_skill\` | read | Load one live procedure immediately before use. |
 | \`knowledge_merge_revision\` | write | Merge an open merge request ("merge-commit" creates a two-parent DAG node, "squash" a single-parent one). |
+| \`knowledge_move_document\` | write | Immediately move a page and its subtree within one project. |
 | \`knowledge_patch_document\` | write | Change some lines of a page instead of rewriting it: a new revision on a branch, like knowledge_create_revision. |
 | \`knowledge_propose_agent_learning\` | write | Propose a learning: a correction for one agent (or every agent), in plain words. |
 | \`knowledge_propose_answer\` | write | Write a useful answer back to the knowledge base — one that took real digging to find — with the pages it stands on. |
@@ -2385,6 +2393,13 @@ To run it yourself, \`knowledge_get_test_run_plan\` returns the ordered requests
 supply its \`secrets\` and \`inputs\`, send each request with your own HTTP client, capture as each step says, and run
 teardown even after a failure. The plan never contains a credential; never write one into a page or a fixture.
 
+### Reorganize pages
+
+Check the current hierarchy with \`knowledge_list_documents\`. For an explicit move, use
+\`knowledge_move_document\` with the page ID and its new \`parentId\` (null for the root).
+Set \`beforeId\` to insert above a sibling or omit it to append. Each move applies immediately to
+the entire subtree within the same project.
+
 ### Add a new page
 
 1. Pick the project from the table above (or \`knowledge_list_projects\`).
@@ -2551,7 +2566,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`435270446e95\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`1b10bee9a347\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2655,6 +2670,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_list_workflows\` | read | List workflow definitions in a workspace: configurable step chains (entity → use-cases → API endpoints + pages) that can be run against a page. |
 | \`knowledge_load_skill\` | read | Load one live procedure immediately before use. |
 | \`knowledge_merge_revision\` | write | Merge an open merge request ("merge-commit" creates a two-parent DAG node, "squash" a single-parent one). |
+| \`knowledge_move_document\` | write | Immediately move a page and its subtree within one project. |
 | \`knowledge_patch_document\` | write | Change some lines of a page instead of rewriting it: a new revision on a branch, like knowledge_create_revision. |
 | \`knowledge_propose_agent_learning\` | write | Propose a learning: a correction for one agent (or every agent), in plain words. |
 | \`knowledge_propose_answer\` | write | Write a useful answer back to the knowledge base — one that took real digging to find — with the pages it stands on. |
@@ -4271,6 +4287,13 @@ exports[`the offered tool set (#822) > a write key 1`] = `
       "annotations": {
         "readOnlyHint": false,
       },
+      "name": "knowledge_move_document",
+      "schema": "f53507fa7bd394bc",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": false,
+      },
       "name": "knowledge_patch_document",
       "schema": "eeccbb58c4c4ad97",
     },
@@ -5040,6 +5063,13 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
       },
       "name": "knowledge_merge_revision",
       "schema": "b9c4a568d24a4bdf",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": false,
+      },
+      "name": "knowledge_move_document",
+      "schema": "f53507fa7bd394bc",
     },
     {
       "annotations": {

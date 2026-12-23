@@ -46,11 +46,11 @@ const READING_TOOLS = new Set(['code_read', 'code_outline']);
 
 export async function runCodeReadingLoop(input: CodeReadingLoopInput): Promise<CodeReadingLoopResult> {
   const readPaths = new Set<string>(input.seen ?? []);
-  const execute: ToolExecutor = (name, args, callId) => {
+  const execute: ToolExecutor = (name, args, callId, maxResultChars) => {
     if (READING_TOOLS.has(name) && typeof args.path === 'string') {
       readPaths.add(args.path.trim().replace(/^\.?\//, ''));
     }
-    return input.execute(name, args, callId);
+    return input.execute(name, args, callId, maxResultChars);
   };
 
   const ceiling = input.maxToolCalls;

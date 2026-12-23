@@ -239,6 +239,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
   const documents = {
     breadcrumbsFor: vi.fn(async () => new Map()),
     createDocument: vi.fn(async () => ({ documentId: 'd' })),
+    moveDocument: vi.fn(),
     getTree: vi.fn(async () => ({ nodes: [] })),
     getContent: vi.fn(async () => ({ revisionId: 'rev-1', markdown: 'Body', frontmatter: {} })),
   };
@@ -1467,6 +1468,24 @@ describe('McpService over a principal', () => {
     });
     expect(denied.isError).toBe(true);
     expect(feedback.voteOverMcp).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves a page as the editor, requiring an explicit destination and access to every reference', async () => {
+    const access = accessWith('editor');
+    access.workspaceOfDocument = vi.fn(async id => id === WS_B ? WS_B : WS_A);
+    const { mcp, documents } = service(access);
+    const principal = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A });
+    const client = await connect(mcp, principal);
+    const name = 'knowledge_move_document';
+    const move = (args: object) => client.callTool({ name, arguments: { documentId: FLOW_PAGE, ...args } });
+    expect((await client.listTools()).tools.find(t => t.name === name)?.annotations?.readOnlyHint).toBe(false);
+    expect((await move({})).isError).toBe(true);
+    expect((await move({ parentId: WS_B })).isError).toBe(true);
+    expect((await move({ parentId: null, beforeId: WS_B })).isError).toBe(true);
+    expect(documents.moveDocument).not.toHaveBeenCalled();
+    expect((await move({ parentId: FLOW_CHILD_A, beforeId: FLOW_CHILD_B })).isError).toBeFalsy();
+    expect(documents.moveDocument).toHaveBeenCalledWith(FLOW_PAGE, { parentId: FLOW_CHILD_A, beforeId: FLOW_CHILD_B },
+      expect.objectContaining({ workspaceId: WS_A }), principal.userId);
   });
 
   it('attributes a write to the caller, not the stub', async () => {

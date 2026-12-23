@@ -707,8 +707,16 @@ for (const width of [1440, 390]) {
       }
       return route.fulfill({ status: 201, json: { id } })
     })
+    await page.route('**/ai/agents/arbiter/targets?*', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ json: { ...await response.json(), effort: 'high', effortLevels: ['low', 'high', 'max'] } })
+    })
     await page.goto(`/documents/${deployment}`)
     const dialog = await chooseAgent(page, 'find conflicts', 'Arbiter')
+    const effort = dialog.getByRole('combobox', { name: 'Effort for this run' })
+    await expect(effort).toContainText('Agent default (High)')
+    await effort.click()
+    await page.getByRole('option', { name: 'Low', exact: true }).click()
     const remove = dialog.getByRole('button', { name: /Deployment guide/ })
     await expect(remove).toBeVisible()
     const note = dialog.getByRole('textbox', { name: /Note/ })
@@ -729,7 +737,7 @@ for (const width of [1440, 390]) {
       button.click()
     })
     await expect(page).toHaveURL(new RegExp(`/agents/runs/${id}$`))
-    expect(requests).toEqual(Array(4).fill({ workspaceId, documentIds: [deployment], note: 'Check release instructions' }))
+    expect(requests).toEqual(Array(4).fill({ workspaceId, documentIds: [deployment], effort: 'low', note: 'Check release instructions' }))
   })
 }
 

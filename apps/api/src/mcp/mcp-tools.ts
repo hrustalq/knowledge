@@ -98,6 +98,7 @@ export const MCP_KNOWN_AT =
  */
 export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'knowledge_create_document',
+  'knowledge_move_document',
   'knowledge_create_branch',
   'knowledge_create_revision',
   'knowledge_patch_document',

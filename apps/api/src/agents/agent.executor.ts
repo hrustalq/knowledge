@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { AgentRun } from '@prisma/client';
-import { AGENT_RUN_MAX_DOCUMENTS } from '@knowledge/contracts';
+import { AGENT_RUN_MAX_DOCUMENTS, type AgentRunInput } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { withAgentRun } from '../ai/agent-run-context.js';
 import { projectOfRun, subjectPagesOfRun } from '../ai/run-project.js';
@@ -51,8 +51,9 @@ export class AgentExecutor extends AgentServices {
     // Every model call below is billed to this run (#305), and the run is
     // stamped with what produced it whether it succeeds or fails.
     const projectId = await this.attribute(run);
+    const effort = (run.input as AgentRunInput | null)?.effort ?? agent.effort;
     return withAgentRun(
-      { agentKey: agent.key, agentRunId: run.id, projectId, log },
+      { agentKey: agent.key, agentRunId: run.id, projectId, log, effort, tools: agent.tools },
       async () => {
         try {
           if (projectId) this.ledgerOf(run).project = { projectId, principal };

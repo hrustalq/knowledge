@@ -75,13 +75,18 @@ that apart from a real one.
 intersected with what the harness already offers for that mode and surface. An
 allowlist that could add a tool would let a settings row widen what the model
 can reach, which is the one thing agent configuration must never do. The
-built-in lists are exactly what the chat offered before this feature, so an
-untouched workspace is unchanged and an admin who unticks a tool actually loses
-it. MCP plugin tools obey the list too (#1105): an agent with a list gets a
-plugin tool only when it names `mcp__<slug>__<tool>`, and a chat-bot turn is
-never offered one. An agent with **no** list keeps every built-in tool its mode
-offers but gets no plugin tool (#1141): a plugin is reached only by an agent
-that names it (the built-in researcher and author name none).
+settings panel lists each built-in’s own tools. An empty built-in list
+disables optional tools, including in the worker’s read and code loops.
+A custom agent with no list inherits the built-in tools of its mode.
+Plugins always require an explicit `mcp__<slug>__<tool>` entry and are
+unavailable in chat-bot turns.
+
+**Background reasoning effort.** In agent settings, choose an effort for
+a background agent or clear it to use the provider default. Manual runs
+can override it for one run from Run now or quick navigation. The worker
+checks the selection against the actual model on each call. Unsupported
+levels fall back to the provider default. Private chat has its own one-reply
+control.
 
 **Skills stay composable.** An agent _references_ skills rather than replacing
 them: `ai_skills` is still picked in the composer and still matched by trigger
@@ -140,7 +145,7 @@ would have blessed whatever it happens to hold.
 | --- | --- | --- | --- | --- |
 | `router` | none | background | — | — |
 | `researcher` | none | interactive | — | `author` |
-| `author` | create | interactive | `create_document`, `propose_update` | — |
+| `author` | create | interactive | `create_document`, `propose_update`, `move_document` | — |
 | `reviewer` | none | interactive | — | `author` |
 | `drafter` | none | interactive | — | `author` |
 | `planner` | none | background | — | — |
@@ -175,7 +180,7 @@ Two rules hold across it, and `apps/api/test/agent-capabilities.spec.ts` checks
 each against the roster rather than against the map alone:
 
 **A page write follows the intent.** `create` means the agent's allowlist names
-`create_document` and `propose_update`; `none` means it names neither. An agent
+`create_document`, `propose_update` and `move_document`. `none` grants no page writes. An agent
 that drafts pages *onto a finding* — `archaeologist`, `sentinel`, `surveyor`,
 `digest`, `harvester`, `scribe`, `secretary` — is `none` as well: the worker
 cannot write (above), so the draft rides on the finding and the API opens the

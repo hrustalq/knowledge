@@ -10,8 +10,9 @@ import type {
   ChatCompletionMessageFunctionToolCall,
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions';
-import type { AssistantToolCall, AiDiscoveredModel, AiUsageOperation } from '@knowledge/contracts';
+import type { ReasoningEffort, AssistantToolCall, AiDiscoveredModel, AiUsageOperation } from '@knowledge/contracts';
 import { estimatePrompt, type ContextMeter } from './context-meter.js';
+import { clipToolResult, resultChars, toolLimits, type ToolLimits } from './tool-budget.js';
 import { ReasoningStream } from './reasoning-stream.js';
 import { parseModelList } from './model-list.js';
 import { errorText } from '@knowledge/utils/error-text';
@@ -22,11 +23,12 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
+import { FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability';
-import { providerFetch } from '../ai/provider-endpoint.js';
+import { currentAgentRun } from '../ai/agent-run-context.js';
+import { deepSeekThinking, effortLevels, providerFetch } from '../ai/provider-endpoint.js';
 import { providerHeaders } from '../ai/provider-headers.js';
 
 /**
@@ -39,6 +41,7 @@ export interface AiCallContext {
   userId: string;
   operation: AiUsageOperation;
   contextMeter?: ContextMeter;
+  effort?: ReasoningEffort;
   threadId?: string;
   /** The project the call is for, when the caller knows it (#927); a run or a thread's page is found without it. */
   projectId?: string | null;
@@ -76,6 +79,14 @@ export function withLocaleDirective(
   );
 }
 
+// Use a fresh catalogue ceiling for this turn without mutating the cached route.
+function withModelWindow(ctx: AiCallContext, model?: AiDiscoveredModel): AiCallContext {
+  const limit = model?.contextLimit;
+  if (!limit || (ctx.config.contextLimit && limit >= ctx.config.contextLimit)) return ctx;
+  ctx.contextMeter?.setWindow(limit);
+  return { ...ctx, config: { ...ctx.config, contextLimit: limit } };
+}
+
 // The model and executor need the original arguments. The live and saved
 // tool traces do not need a copy of a web query or an outbound URL.
 function traceArguments(call: { name: string; arguments: string }): string {
@@ -87,6 +98,7 @@ const CLIENT_CACHE_MAX = 32;
 
 /** More than any admin will read: a limit on what one upstream answer can put in a response. */
 const MODEL_LIST_MAX = 2_000;
+const CATALOGUE_TTL_MS = 10 * 60_000;
 
 /**
  * Harness rounds, derived from the tool budget rather than fixed.
@@ -103,7 +115,7 @@ const MODEL_LIST_MAX = 2_000;
  * termination guarantee absolute, whatever a workspace configures.
  */
 const MIN_ROUNDS = 12;
-const ROUNDS_CEILING = 64;
+const ROUNDS_CEILING = 64 + 8;
 const roundsFor = (budget: number): number =>
   Math.min(ROUNDS_CEILING, Math.max(MIN_ROUNDS, budget + 8));
 
@@ -188,6 +200,13 @@ function estimateFor(
   };
 }
 
+interface ToolLoopResult {
+  content: string;
+  trace: AssistantToolCall[];
+  cancelled: boolean;
+  budgetExhausted?: boolean;
+}
+
 export interface ToolExecutionResult {
   content: string;
   ok?: boolean;
@@ -205,6 +224,7 @@ export type ToolExecutor = (
   name: string,
   args: Record<string, unknown>,
   callId?: string,
+  maxResultChars?: number,
 ) => Promise<ToolExecutionResult>;
 
 /**
@@ -298,6 +318,8 @@ export function upstreamException(
 export class AssistantClient {
   private readonly logger = new Logger(AssistantClient.name);
   private readonly clients = new Map<string, OpenAI>();
+  // Each SDK instance is scoped to the endpoint, credentials and network policy.
+  private readonly catalogues = new WeakMap<OpenAI, { until: number; models: Promise<AiDiscoveredModel[]> }>();
 
   constructor(private readonly usage: AiUsageService) {}
 
@@ -344,10 +366,36 @@ export class AssistantClient {
 
   /** What the endpoint says it serves, sorted, with whatever price it lists (#1760). Throws with the upstream message when it has no list. */
   async listModels(config: ResolvedAiConfig): Promise<AiDiscoveredModel[]> {
-    const page = await this.clientFor(config).models.list();
+    const client = this.clientFor(config);
+    const page = await client.models.list();
     // The SDK's Model type knows only `id`; an aggregator's name, limits and
     // cost ride on the same JSON, so they are read from the raw entry.
-    return parseModelList(page.data).slice(0, MODEL_LIST_MAX);
+    const models = parseModelList(page.data).slice(0, MODEL_LIST_MAX);
+    this.catalogues.set(client, { until: Date.now() + CATALOGUE_TTL_MS, models: Promise.resolve(models) });
+    return models;
+  }
+
+  /** Share one short lookup across simultaneous runs. A missing /models route
+   * cannot block tool use or cause a retry on each round. */
+  private async toolModel(config: ResolvedAiConfig, tools: ChatCompletionFunctionTool[]) {
+    if (!tools.length || !config.enabled || !config.baseUrl) return;
+    const client = this.clientFor(config);
+    let entry = this.catalogues.get(client);
+    if (!entry || entry.until <= Date.now()) {
+      const models = this.listModelsForTools(client, config.timeoutMs);
+      entry = { until: Date.now() + CATALOGUE_TTL_MS, models };
+      this.catalogues.set(client, entry);
+    }
+    return (await entry.models).find(row => row.code === config.model);
+  }
+
+  private async listModelsForTools(client: OpenAI, timeoutMs: number): Promise<AiDiscoveredModel[]> {
+    try {
+      const page = await client.models.list({ timeout: Math.min(timeoutMs, 2_000), maxRetries: 0 });
+      return parseModelList(page.data).slice(0, MODEL_LIST_MAX);
+    } catch {
+      return [];
+    }
   }
 
   /** Single-shot completion (review / suggest). `json` asks for a JSON object response. */
@@ -414,12 +462,7 @@ export class AssistantClient {
       /** After each model round, with what it cost — a background run's step log (#1247). */
       onRound?: (round: { tokens: AiUsageTokens; durationMs: number }) => Promise<void>;
     },
-  ): Promise<{
-    content: string;
-    trace: AssistantToolCall[];
-    usage: AiUsageTokens;
-    cancelled: boolean;
-  }> {
+  ): Promise<ToolLoopResult & { usage: AiUsageTokens }> {
     const usage: AiUsageTokens = {
       promptTokens: 0,
       completionTokens: 0,
@@ -427,12 +470,15 @@ export class AssistantClient {
       estimated: false,
       cachedPromptTokens: 0,
     };
-    const { content, trace, cancelled } = await this.toolLoop(
+    const model = await this.toolModel(ctx.config, tools);
+    ctx = withModelWindow(ctx, model);
+    const result = await this.toolLoop(
       ctx.config.maxToolCalls,
       messages,
       tools,
       execute,
       {
+        limits: toolLimits(ctx.config, model), locale: ctx.locale,
         jsonFinalRound: opts?.jsonFinalRound,
         signal: opts?.signal,
         onRefused: opts?.onRefused,
@@ -478,11 +524,12 @@ export class AssistantClient {
             toolCalls,
             cancelled: false,
             assistant: message,
+            used: tokens.totalTokens,
           };
         },
       },
     );
-    return { content, trace, usage, cancelled };
+    return { ...result, usage };
   }
 
   /**
@@ -521,14 +568,13 @@ export class AssistantClient {
     },
     /** Aborted when the client hangs up — see the controller's Stop handling. */
     signal?: AbortSignal,
-  ): Promise<{
-    content: string;
-    trace: AssistantToolCall[];
-    cancelled: boolean;
-  }> {
-    const reasoning = on.summary ? new ReasoningStream(on.summary) : undefined;
+  ): Promise<ToolLoopResult> {
+    const model = await this.toolModel(ctx.config, tools);
+    ctx = withModelWindow(ctx, model);
+    const reasoning = on.summary ? new ReasoningStream(on.summary, ctx.effort, model?.outputLimit) : undefined;
     return this.toolLoop(ctx.config.maxToolCalls, messages, tools, execute, {
       ...on,
+      limits: toolLimits(ctx.config, model), locale: ctx.locale,
       signal,
       complete: (params) =>
         this.createStream(ctx, params, on.delta, signal, on.toolArgs, reasoning),
@@ -546,6 +592,8 @@ export class AssistantClient {
     tools: ChatCompletionFunctionTool[],
     execute: ToolExecutor,
     loop: {
+      limits?: ToolLimits;
+      locale?: AiCallContext['locale'];
       complete: (params: {
         messages: ChatCompletionMessageParam[];
         tools?: ChatCompletionFunctionTool[];
@@ -554,6 +602,8 @@ export class AssistantClient {
         content: string;
         toolCalls: Array<{ id: string; name: string; arguments: string }>;
         cancelled: boolean;
+        continuation?: string;
+        used?: number;
         /** The assistant turn to replay; built from `content` + `toolCalls` when absent. */
         assistant?: ChatCompletionMessageParam;
       }>;
@@ -564,17 +614,17 @@ export class AssistantClient {
       toolEnd?: (tool: string, ok: boolean) => Promise<void> | void;
       roundEnd?: (text: string) => void;
     },
-  ): Promise<{
-    content: string;
-    trace: AssistantToolCall[];
-    cancelled: boolean;
-  }> {
+  ): Promise<ToolLoopResult> {
     const { signal } = loop;
     const trace: AssistantToolCall[] = [];
     const convo: ChatCompletionMessageParam[] = [...messages];
 
     const free = tools.filter((t) => FREE_TOOLS.has(t.function.name));
-    const maxRounds = roundsFor(maxToolCalls);
+    const { limits = {}, locale = 'source' } = loop;
+    const maxRounds = roundsFor(Math.min(maxToolCalls, limits.calls ?? Infinity));
+    let callsLeft = limits.calls ?? Infinity;
+    let used = 0;
+    let contextFull = false;
     // Prose from the round that asked the user something (#1186): kept as part of
     // the answer, ahead of whatever the closing round says about the form.
     let asked = '';
@@ -599,11 +649,15 @@ export class AssistantClient {
       // Spending the budget is no longer the only way to reach the end: the
       // final round offers no tools at all, so a model that would otherwise keep
       // calling has to answer with what it has.
-      const finalRound = round$ >= maxRounds - 1;
-      const offered = finalRound ? [] : budgetLeft > 0 ? tools : free;
+      const candidates = budgetLeft > 0 ? tools : free;
+      if (limits.input !== undefined && !contextFull) {
+        const estimate = estimatePrompt(withLocaleDirective(convo, locale), candidates);
+        contextFull = Math.max(used, estimate) >= limits.input;
+      }
+      const finalRound = contextFull || callsLeft <= 0 || round$ >= maxRounds - 1;
+      const offered = finalRound ? [] : candidates;
       const round = await loop.complete({
-        messages:
-          finalRound || budgetLeft <= 0 ? [...convo, LAST_ROUND_NUDGE] : convo,
+        messages: round$ > 0 && (finalRound || budgetLeft <= 0) ? [...convo, LAST_ROUND_NUDGE] : convo,
         ...(offered.length > 0 ? { tools: offered } : {}),
         ...(loop.jsonFinalRound && offered.length === 0
           ? { response_format: { type: 'json_object' as const } }
@@ -616,19 +670,20 @@ export class AssistantClient {
           trace,
           cancelled: true,
         };
-      if (round.toolCalls.length === 0)
-        return {
-          content: answer(round.content),
-          trace,
-          cancelled: false,
-        };
+      if (round.toolCalls.length === 0) {
+        const result: ToolLoopResult = { content: answer(round.content), trace, cancelled: false };
+        if (trace.length && (finalRound || budgetLeft <= 0)) result.budgetExhausted = true;
+        return result;
+      }
 
       if (round.toolCalls.some((c) => PROMPT_TOOLS.has(c.name)) && round.content.trim())
         asked = round.content.trim();
       loop.roundEnd?.(round.content);
+      const continuation = round.continuation ? { reasoning_content: round.continuation } : {};
       convo.push(
         round.assistant ?? {
           role: 'assistant',
+          ...continuation,
           ...(round.content ? { content: round.content } : {}),
           tool_calls: round.toolCalls.map((c) => ({
             id: c.id,
@@ -653,15 +708,18 @@ export class AssistantClient {
       // list is built, and a provider may return any name it likes, so this is
       // the one place every caller is held to its own list.
       const offeredNames = new Set(offered.map((t) => t.function.name));
+      // Share the remaining input across the entire batch, including parallel
+      // reads. Account for replayed arguments, locale, schema and the final nudge.
+      const estimate = estimatePrompt(withLocaleDirective([...convo, LAST_ROUND_NUDGE], locale), offered);
+      used = Math.max((round.used ?? 0) + estimatePrompt([LAST_ROUND_NUDGE]), estimate);
+      const chars = resultChars(limits, used, round.toolCalls.length);
+      if (!chars) contextFull = true;
       let spent = 0;
       const planned = round.toolCalls.map((call) => {
         const isOffered = offeredNames.has(call.name);
-        return {
-          call,
-          isOffered,
-          allowed:
-            isOffered && (FREE_TOOLS.has(call.name) || spent++ < budgetLeft),
-        };
+        const allowed = isOffered && !contextFull && callsLeft > 0 && (FREE_TOOLS.has(call.name) || spent++ < budgetLeft);
+        if (allowed) callsLeft--;
+        return { call, isOffered, allowed };
       });
       const results: (ToolExecutionResult | undefined)[] = [];
 
@@ -679,7 +737,7 @@ export class AssistantClient {
         }
         let result: ToolExecutionResult;
         try {
-          result = await execute(call.name, args, call.id);
+          result = await execute(call.name, args, call.id, chars);
         } catch (err) {
           this.logger.warn(
             `Tool ${call.name} failed: ${err instanceof Error ? err.message : err}`,
@@ -726,6 +784,11 @@ export class AssistantClient {
       // Replayed in the order the model asked, whatever order they finished in:
       // this transcript is what the next round reads, and it should not depend
       // on which fetch happened to return first.
+      const replay = (id: string, text: string) => {
+        const content = clipToolResult(text, chars);
+        used += estimateTokens(content);
+        convo.push({ role: 'tool', tool_call_id: id, content });
+      };
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
         if (!allowed) await loop.onRefused?.(call.name, call.arguments);
@@ -736,25 +799,14 @@ export class AssistantClient {
             arguments: traceArguments(call),
             ok: false,
           });
-          convo.push({
-            role: 'tool',
-            tool_call_id: call.id,
-            content: JSON.stringify({
-              error: `Tool ${call.name} is not available here; use only the tools you were given.`,
-            }),
-          });
+          replay(call.id, JSON.stringify({
+            error: `Tool ${call.name} is not available here; use only the tools you were given.`,
+          }));
           continue;
         }
         const result = allowed ? results[at] : undefined;
         if (!result) {
-          convo.push({
-            role: 'tool',
-            tool_call_id: call.id,
-            content: JSON.stringify({
-              error:
-                'Tool budget for this turn is exhausted; answer with what you have.',
-            }),
-          });
+          replay(call.id, JSON.stringify({ error: 'Tool budget for this turn is exhausted; answer with what you have.' }));
           continue;
         }
         trace.push({
@@ -766,11 +818,7 @@ export class AssistantClient {
           // no key, which is what older threads look like too.
           ...(result.label ? { label: result.label } : {}),
         });
-        convo.push({
-          role: 'tool',
-          tool_call_id: call.id,
-          content: result.content.slice(0, MAX_TOOL_RESULT_CHARS),
-        });
+        replay(call.id, result.content);
       }
       if (signal?.aborted) return { content: round.content, trace, cancelled: true };
     }
@@ -793,6 +841,8 @@ export class AssistantClient {
     }) => void,
     reasoning?: ReasoningStream,
   ): Promise<{
+    continuation?: string;
+    used?: number;
     content: string;
     toolCalls: Array<{ id: string; name: string; arguments: string }>;
     cancelled: boolean;
@@ -803,6 +853,13 @@ export class AssistantClient {
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
     let content = '';
+    // DeepSeek requires its private continuation on subsequent tool rounds.
+    // It lives only in this loop, never in the answer, callbacks or saved trace.
+    const deepSeek = ctx.effort && !reasoning;
+    const sampling = deepSeek
+      ? { reasoning_effort: ctx.effort, thinking: { type: 'enabled' } }
+      : { temperature: ctx.config.temperature };
+    let continuation = '';
     let reported: AiUsageTokens | null = null;
     const partial = new Map<
       number,
@@ -814,7 +871,7 @@ export class AssistantClient {
         : await client.chat.completions.create(
             {
               model: ctx.config.model,
-              temperature: ctx.config.temperature,
+              ...sampling,
               stream: true,
               // Feature 12: without this the stream carries no usage block at all
               // and every streamed turn would be invisible to token accounting.
@@ -829,6 +886,9 @@ export class AssistantClient {
         if (chunk.usage) reported = fromUsage(chunk.usage);
         const delta = chunk.choices[0]?.delta;
         if (!delta) continue;
+        if (deepSeek && 'reasoning_content' in delta && typeof delta.reasoning_content === 'string') {
+          continuation += delta.reasoning_content;
+        }
         if (delta.content) {
           content += delta.content;
           ctx.contextMeter?.append(delta.content.length);
@@ -860,7 +920,7 @@ export class AssistantClient {
       // way the tokens were spent upstream, so the call is still recorded.
       const cancelled = signal?.aborted === true;
       // Provider exceptions can quote the original request or private continuation state.
-      const failure = reasoning ? new ServiceUnavailableException(t('error.assistant.upstreamError')) : err;
+      const failure = reasoning || deepSeek ? new ServiceUnavailableException(t('error.assistant.upstreamError')) : err;
       this.bill(
         ctx,
         reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
@@ -872,7 +932,7 @@ export class AssistantClient {
         },
       );
       if (cancelled) return { content, toolCalls: [], cancelled: true };
-      if (reasoning) throw failure;
+      if (reasoning || deepSeek) throw failure;
       throw this.upstreamError(err);
     }
     // Same id fallback the argument stream used, so a preview and its execution agree.
@@ -888,7 +948,7 @@ export class AssistantClient {
         toolCallCount: toolCalls.length,
       },
     );
-    return { content, toolCalls, cancelled: false };
+    return { content, toolCalls, cancelled: false, continuation, used: reported?.totalTokens };
   }
 
   private async create(
@@ -908,13 +968,29 @@ export class AssistantClient {
     const singleAttempt = title || ctx.operation === 'skill-review';
     const options = singleAttempt ? { maxRetries: 0 } : undefined;
     if (title) params.max_tokens = 48;
+    const requested = singleAttempt ? undefined : currentAgentRun()?.effort;
+    const effort = requested && effortLevels(ctx.config, ctx.config.model).includes(requested) ? requested : undefined;
+    const sampling = effort ? { reasoning_effort: effort } : { temperature: ctx.config.temperature };
+    const providerOptions: { thinking?: { type: 'enabled' | 'disabled' } } = {};
+    if (deepSeekThinking(ctx.config, ctx.config.model)) {
+      // A short title's entire output budget can otherwise go to internal reasoning.
+      if (title) providerOptions.thinking = { type: 'disabled' };
+      if (effort) providerOptions.thinking = { type: 'enabled' };
+    }
     try {
       const completion = await client.chat.completions.create({
         model: ctx.config.model,
-        temperature: ctx.config.temperature,
+        ...sampling,
+        ...providerOptions,
         ...params,
         messages,
       }, title ? { ...options, timeout: Math.min(ctx.config.timeoutMs, 5000) } : options);
+      const choice = completion.choices[0];
+      // Count unusable title calls in usage without storing any provider or chat text.
+      let titleError: string | undefined;
+      if (title && (choice?.finish_reason !== 'stop' || !choice.message.content?.trim())) {
+        titleError = choice?.finish_reason === 'length' ? 'Chat title output truncated' : 'Chat title unavailable';
+      }
       this.bill(
         ctx,
         completion.usage
@@ -927,15 +1003,17 @@ export class AssistantClient {
             ),
         startedAt,
         {
-          ok: true,
-          toolCallCount:
-            completion.choices[0]?.message?.tool_calls?.length ?? 0,
+          ok: !titleError,
+          error: titleError,
+          toolCallCount: choice?.message?.tool_calls?.length ?? 0,
         },
       );
       return completion;
     } catch (err) {
       const message = title ? 'Chat title unavailable' : 'Skill review unavailable';
-      const failure = singleAttempt ? new Error(message) : err;
+      let failure = err;
+      if (singleAttempt) failure = new Error(message);
+      if (effort) failure = new Error(t('error.assistant.upstreamError'));
       this.bill(ctx, estimateFor(messages, '', params.tools), startedAt, {
         ok: false,
         error: errorText(failure),

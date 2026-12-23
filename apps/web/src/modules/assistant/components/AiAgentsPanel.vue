@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { EffortPicker } from '@/entities/assistant'
 import { AgentIcon } from '@/entities/person'
 // Agents (docs/features/20): the named actors behind every AI call site. The
 // built-in roster always exists, so this panel never has an empty state — what
@@ -13,11 +14,13 @@ import {
   AGENT_SCHEDULE_KINDS,
   AGENT_SCHEDULE_TICK_MINUTES,
   ASSISTANT_TOOL_NAMES,
+  BACKGROUND_RUN_AGENTS,
   isConnectorScopedAgent,
   isTicketScopedAgent,
   nextScheduledRun,
   type AgentScheduleKind,
   type AiAgentSummary,
+  type ReasoningEffort,
   type AiModelSummary,
   type ListAiAgentsResponse,
   type ListAiModelsResponse,
@@ -94,6 +97,7 @@ const repositories = computed(() =>
 const runOpen = ref(false)
 const runTarget = ref<AiAgentSummary | null>(null)
 const runConnectorId = ref('')
+const runEffort = ref<ReasoningEffort | null>(null)
 
 /**
  * reka-ui reserves the empty string for "nothing selected", so "follow the
@@ -110,6 +114,7 @@ const blank = {
   instructions: '',
   tools: [] as string[],
   modelId: ROUTED,
+  effort: null as ReasoningEffort | null,
   scheduleEnabled: false,
   scheduleKind: 'interval' as AgentScheduleKind,
   scheduleMinutes: null as number | null,
@@ -121,10 +126,14 @@ const blank = {
 const form = ref({ ...blank })
 /** What the agent looked like when the dialog opened, so submit can send only what changed. */
 const snapshot = ref({ ...blank })
+const editEffortLevels = computed(() => {
+  if (form.value.modelId === snapshot.value.modelId) return editing.value?.effortLevels ?? []
+  return models.value.find(model => model.id === form.value.modelId)?.effortLevels ?? []
+})
 
 /** Built-in tools plus anything already set (an MCP tool assigned through the API). */
 const toolChoices = computed(() => [
-  ...new Set<string>([...ASSISTANT_TOOL_NAMES, ...(editing.value?.tools ?? [])]),
+  ...new Set<string>([...(editing.value?.availableTools ?? ASSISTANT_TOOL_NAMES), ...(editing.value?.tools ?? [])]),
 ])
 
 function openNew() {
@@ -143,6 +152,7 @@ function openEdit(agent: AiAgentSummary) {
     instructions: agent.instructions,
     tools: [...agent.tools],
     modelId: agent.modelId ?? ROUTED,
+    effort: agent.effort ?? null,
     scheduleEnabled: agent.scheduleEnabled,
     scheduleKind: agent.scheduleKind,
     scheduleMinutes: agent.scheduleMinutes,
@@ -266,6 +276,7 @@ async function submit() {
         instructions?: string
         tools?: string[]
         modelId?: string | null
+        effort?: ReasoningEffort | null
         scheduleEnabled?: boolean
         scheduleKind?: AgentScheduleKind | null
         scheduleMinutes?: number | null
@@ -279,6 +290,7 @@ async function submit() {
       if (f.instructions !== s.instructions) body.instructions = f.instructions
       if (JSON.stringify([...f.tools].sort()) !== JSON.stringify([...s.tools].sort())) body.tools = f.tools
       if (f.modelId !== s.modelId) body.modelId = f.modelId === ROUTED ? null : f.modelId
+      if (f.effort !== s.effort) body.effort = f.effort
       if (f.scheduleEnabled !== s.scheduleEnabled) body.scheduleEnabled = f.scheduleEnabled
       if (f.scheduleKind !== s.scheduleKind) body.scheduleKind = f.scheduleKind
       if (f.scheduleMinutes !== s.scheduleMinutes) body.scheduleMinutes = f.scheduleMinutes
@@ -312,27 +324,27 @@ async function toggle(agent: AiAgentSummary, enabled: boolean) {
 }
 
 async function runNow(agent: AiAgentSummary) {
-  if (isConnectorScopedAgent(agent.key)) {
-    if (repositories.value.length === 0) {
-      toast.error(t('ai.agents.noRepositories'))
-      return
-    }
-    if (repositories.value.length > 1) {
-      runTarget.value = agent
-      runConnectorId.value = repositories.value[0].id
-      runOpen.value = true
-      return
-    }
-    return start(agent, repositories.value[0].id)
+  const scoped = isConnectorScopedAgent(agent.key)
+  if (scoped && !repositories.value.length) {
+    toast.error(t('ai.agents.noRepositories'))
+    return
+  }
+  runConnectorId.value = scoped ? repositories.value[0]!.id : ''
+  runEffort.value = null
+  if (agent.effortLevels?.length || (scoped && repositories.value.length > 1)) {
+    runTarget.value = agent
+    runOpen.value = true
+    return
   }
   return start(agent)
 }
 
-async function start(agent: AiAgentSummary, connectorId?: string) {
+async function start(agent: AiAgentSummary) {
+  const connectorId = runConnectorId.value
   try {
     const run = await runAgent.mutateAsync({
       path: { key: agent.key },
-      body: { workspaceId, ...(connectorId ? { connectorId } : {}) },
+      body: { workspaceId, effort: runEffort.value ?? undefined, ...(connectorId ? { connectorId } : {}) },
     })
     toast.success(t('ai.agents.runStarted', { name: agent.name }), {
       action: { label: t('ai.runs.openRun'), onClick: () => router.push(`/agents/runs/${run.id}`) },
@@ -502,15 +514,14 @@ async function remove(agent: AiAgentSummary) {
       </AlertDialogContent>
     </AlertDialog>
 
-    <!-- Which repository a connector-scoped run reads (docs/features/31).
-         Opened only when there is a real choice; one repository is implied. -->
+    <!-- Manual choices apply to this run only. -->
     <Dialog v-model:open="runOpen">
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{{ t('ai.agents.pickConnector', { name: runTarget?.name ?? '' }) }}</DialogTitle>
-          <DialogDescription>{{ t('ai.agents.pickConnectorHint') }}</DialogDescription>
+          <DialogTitle>{{ runConnectorId ? t('ai.agents.pickConnector', { name: runTarget?.name ?? '' }) : runTarget?.name }}</DialogTitle>
+          <DialogDescription>{{ runConnectorId ? t('ai.agents.pickConnectorHint') : t('chat.effort.runHint') }}</DialogDescription>
         </DialogHeader>
-        <Select v-model="runConnectorId">
+        <Select v-if="runConnectorId" v-model="runConnectorId">
           <SelectTrigger :aria-label="t('connectors.pickConnector')"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem v-for="r in repositories" :key="r.id" :value="r.id">
@@ -518,11 +529,19 @@ async function remove(agent: AiAgentSummary) {
             </SelectItem>
           </SelectContent>
         </Select>
+        <EffortPicker
+          v-if="runTarget"
+          v-model="runEffort"
+          scope="run"
+          :levels="runTarget.effortLevels ?? []"
+          :inherited="runTarget.effort"
+          :disabled="runAgent.isPending.value"
+        />
         <DialogFooter>
           <Button variant="outline" @click="runOpen = false">{{ t('common.cancel') }}</Button>
           <Button
-            :disabled="!runConnectorId || runAgent.isPending.value"
-            @click="runTarget && start(runTarget, runConnectorId)"
+            :disabled="runAgent.isPending.value"
+            @click="runTarget && start(runTarget)"
           >
             <Play class="size-3.5" /> {{ t('ai.agents.runNow') }}
           </Button>
@@ -557,7 +576,7 @@ async function remove(agent: AiAgentSummary) {
             <Textarea v-model="form.instructions" rows="10" class="font-mono text-xs" />
           </label>
 
-          <div class="space-y-1">
+          <div v-if="toolChoices.length" class="space-y-1">
             <span class="text-muted-foreground text-xs font-medium">{{ t('ai.agents.tools') }}</span>
             <div class="grid gap-1.5 sm:grid-cols-2">
               <label v-for="name in toolChoices" :key="name" class="flex items-center gap-2">
@@ -585,6 +604,13 @@ async function remove(agent: AiAgentSummary) {
               </SelectContent>
             </Select>
           </label>
+
+          <EffortPicker
+            v-if="editing && BACKGROUND_RUN_AGENTS.has(editing.key)"
+            v-model="form.effort"
+            scope="background"
+            :levels="editEffortLevels"
+          />
 
           <!--
             Only for an agent that can actually run unattended. Gating on

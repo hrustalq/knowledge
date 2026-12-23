@@ -191,8 +191,8 @@ describe('what a provider being off hides', () => {
   });
 
   it('reports it on the summary, and never an endpoint or credential', () => {
-    const summary = toModelSummary(rows[1] as never, 'deepseek');
-    expect(summary).toMatchObject({ available: false, kind: 'deepseek', providerName: 'Off' });
+    const summary = toModelSummary(rows[1] as never, { provider: 'deepseek', baseUrl: null });
+    expect(summary).toMatchObject({ effortLevels: [], available: false, kind: 'deepseek', providerName: 'Off' });
     expect(Object.keys(summary)).not.toEqual(expect.arrayContaining(['baseUrl']));
     expect(Object.keys(summary)).not.toEqual(expect.arrayContaining(['apiKey']));
   });

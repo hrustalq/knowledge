@@ -17,11 +17,8 @@ import { pageText, withPageText } from '../common/page-text.js';
 import { TemplatesService } from '../templates/templates.service.js';
 import { CommunitiesService } from '../communities/communities.service.js';
 import { MAX_COMMUNITY_LEVELS } from '../agents/communities.js';
-import { READ_TOOL_NAMES, SEARCH_QUERY_RULE } from './assistant-tool-types.js';
+import { FALLBACK_TOOL_RESULT_CHARS, READ_TOOL_NAMES, SEARCH_QUERY_RULE } from './assistant-tool-types.js';
 import type { AssistantToolContext, AssistantToolResult } from './assistant-tool-types.js';
-
-/** How much of a page one read_document call returns. */
-const MAX_DOC_CHARS = 24_000;
 
 /**
  * Ceiling on one list_document_tree answer.
@@ -535,7 +532,7 @@ export class AssistantReadToolsService {
       tags: tpl.tags,
       relations: tpl.relations,
       ...(tpl.archivedAt ? { archived: true } : {}),
-      body: tpl.body.slice(0, MAX_DOC_CHARS),
+      body: tpl.body.slice(0, ctx.maxResultChars ?? FALLBACK_TOOL_RESULT_CHARS),
     };
     return { content: wrapUntrusted(JSON.stringify(payload), 'get_template', 'template'), ok: true, sources: [] };
   }
@@ -554,15 +551,16 @@ export class AssistantReadToolsService {
       void this.analytics.view(this.callerOf(ctx), documentId, content.revisionId);
       const trails = await this.documents.breadcrumbsFor(scope, [documentId]);
       const source: AssistantAskSource = { documentId, title: doc.title, revisionId: content.revisionId, factClass: 'explicit' };
+      const markdown = content.markdown.slice(0, ctx.maxResultChars ?? FALLBACK_TOOL_RESULT_CHARS);
       return {
         content: withPageText(
           { documentId, ...this.citeOf(ctx, source) },
-          { title: doc.title, breadcrumb: trails.get(documentId) || '(top level)', markdown: content.markdown.slice(0, MAX_DOC_CHARS) },
+          { title: doc.title, breadcrumb: trails.get(documentId) || '(top level)', markdown },
           'read_document',
         ),
         ok: true,
         sources: [source],
-        passages: new Map([[assistantSourceKey(source), content.markdown.slice(0, MAX_DOC_CHARS)]]),
+        passages: new Map([[assistantSourceKey(source), markdown]]),
       };
     } catch {
       return this.fail(`Document "${doc.title}" has no readable content yet (draft or unindexed)`);

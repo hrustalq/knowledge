@@ -54,11 +54,13 @@ const CHAT_PREAMBLE =
   'list_document_tree, list_templates, get_template (read-only), always available.';
 
 const AGENT_CLAUSE =
-  ' You also have create_document, propose_update and resolve_merge_conflicts (write — only usable when the caller has editor ' +
-  'rights) because the user switched this chat to Agent mode.';
+  ' You also have create_document, move_document, propose_update and resolve_merge_conflicts (write — only usable when the caller has editor ' +
+  'rights) because the user switched this chat to Agent mode. For an explicit reorganization request, inspect ' +
+  'list_document_tree first. Move existing pages with move_document instead of recreating them. Each move ' +
+  'takes effect immediately and moves the whole subtree. Check the resulting tree before reporting success.';
 
 const ASK_CLAUSE =
-  ' Write tools (create_document, propose_update and resolve_merge_conflicts) are not available this turn because the chat is in ' +
+  ' Write tools (create_document, move_document, propose_update and resolve_merge_conflicts) are not available this turn because the chat is in ' +
   'Ask mode — if the user wants a page created or changed, call request_agent_mode instead of ' +
   'telling them in prose to go and flip a toggle.';
 
@@ -128,6 +130,7 @@ const CHAT_RULES =
 
 const READ_TOOLS = [
   'search_knowledge',
+  'global_overview',
   'read_document',
   'explore_document_graph',
   'list_relations',

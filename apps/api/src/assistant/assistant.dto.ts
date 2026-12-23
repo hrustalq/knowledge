@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
-import { ASSISTANT_SHARE_MODES, type AssistantShareMode, ASSISTANT_DRAFT_MAX_CHARS, ASSISTANT_MESSAGE_MAX_CHARS, FLOW_KEYS, FLOW_TEXT_MAX_CHARS } from '@knowledge/contracts';
+import { REASONING_EFFORTS, type ReasoningEffort, ASSISTANT_SHARE_MODES, type AssistantShareMode, ASSISTANT_DRAFT_MAX_CHARS, ASSISTANT_MESSAGE_MAX_CHARS, FLOW_KEYS, FLOW_TEXT_MAX_CHARS } from '@knowledge/contracts';
 import type { FlowAnswer, FlowKey } from '@knowledge/contracts';
 import type { A2uiActionMessage } from '@knowledge/a2ui';
 import { vmsg } from '../common/validation.js';
@@ -306,6 +306,11 @@ export class A2uiActionDto implements A2uiActionMessage {
 }
 
 export class PostAssistantMessageDto {
+  @ApiPropertyOptional({ enum: REASONING_EFFORTS, description: 'Effort for this private streamed reply. Takes precedence over reasoning.' })
+  @IsOptional()
+  @IsIn(REASONING_EFFORTS)
+  effort?: ReasoningEffort;
+
   @ApiPropertyOptional({ description: 'Request extra reasoning for this streamed private reply on supported models.' })
   @IsOptional()
   @IsBoolean()

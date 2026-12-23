@@ -36,7 +36,6 @@ const loaded = ref<Form | null>(null)
 function formFrom(s: AiSettingsResponse) {
   return {
     temperature: s.temperature,
-    maxToolCalls: s.maxToolCalls,
     timeoutMs: s.timeoutMs,
     // Left empty unless the workspace actually overrides it, so the placeholder
     // can show what is being inherited and emptying the box means "inherit".
@@ -193,14 +192,10 @@ const externalCeiling = computed(() => settings.value?.externalAiActions.ceiling
           :title="t('ai.behavior')"
           :description="t('ai.behaviorDesc')"
         >
-          <div class="grid gap-4 sm:grid-cols-3 xl:grid-cols-4">
+          <div class="grid gap-4 sm:grid-cols-2">
             <label class="block space-y-1.5">
               <span class="text-muted-foreground text-xs font-medium">{{ t('ai.temperature') }}</span>
               <Input v-model.number="form.temperature" type="number" min="0" max="2" step="any" :disabled="!canManage" />
-            </label>
-            <label class="block space-y-1.5">
-              <span class="text-muted-foreground text-xs font-medium">{{ t('ai.toolBudget') }}</span>
-              <Input v-model.number="form.maxToolCalls" type="number" min="0" max="64" :disabled="!canManage" />
             </label>
             <label class="block space-y-1.5">
               <span class="text-muted-foreground text-xs font-medium">{{ t('ai.timeoutMs') }}</span>

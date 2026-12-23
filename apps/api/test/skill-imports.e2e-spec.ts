@@ -1,3 +1,4 @@
+import { escapeHtml } from '@knowledge/editor-schema/nodes';
 import { crc32 } from 'node:zlib';
 import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -11,10 +12,13 @@ import type { Prisma } from '@prisma/client';
 import { redisConnectionFromUrl } from '../src/ingestion/redis.util.js';
 import { SkillPackageReviewerService } from '../src/skill-packages/skill-package-reviewer.service.js';
 import { SKILL_PREFLIGHT_POLICY_VERSION } from '../src/skill-packages/skill-preflight.js';
+import { SkillRunnerClient } from '../src/skill-packages/skill-runner-client.js';
+import { SkillScriptBroker } from '../src/skill-packages/skill-script-broker.service.js';
+import { SkillScriptService } from '../src/skill-packages/skill-script.service.js';
 import { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
 import { SkillReviewProcessor } from '../src/skill-packages/skill-review.processor.js';
 import { SkillReviewProducer } from '../src/skill-packages/skill-review.producer.js';
-import { copies, eligible, expectMarkers } from './skill-purpose-fixture.js';
+import { copies, eligible, expectMarkers, objective } from './skill-purpose-fixture.js';
 import { answer, offlineProvider } from './skill-review.fixtures.js';
 import * as transport from '../src/common/safe-fetch.js';
 import { AuditService } from '../src/auth/audit.service.js';
@@ -122,9 +126,9 @@ interface FixtureFile {
   executable: boolean;
 }
 
-/** Every file of the v1 fixture with its real bytes and on-disk Unix mode bits. */
-function fixtureFiles(): FixtureFile[] {
-  const root = join(FIXTURE_ROOT, 'v1', FIXTURE_PACKAGE);
+/** Every file of the fixture with its real bytes and on-disk Unix mode bits. */
+function fixtureFiles(version: 'v1' | 'v2' = 'v1'): FixtureFile[] {
+  const root = join(FIXTURE_ROOT, version, FIXTURE_PACKAGE);
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
@@ -349,7 +353,7 @@ describe('manual skill imports (e2e, #1908)', () => {
     if (res.status !== code) throw new Error(`${res.status} (wanted ${code}): ${JSON.stringify(res.body)}`);
   };
 
-  async function person(role: 'admin' | 'editor' | 'viewer' | 'guest', label: string): Promise<Person> {
+  async function person(role: 'admin' | 'editor' | 'viewer' | 'guest', label: string, tenantId = workspaceId): Promise<Person> {
     const user = await prisma.user.create({
       data: {
         email: `skill-imports-${label}-${nonce}@example.test`,
@@ -359,7 +363,7 @@ describe('manual skill imports (e2e, #1908)', () => {
       },
     });
     personIds.push(user.id);
-    await prisma.workspaceMember.create({ data: { workspaceId, userId: user.id, role } });
+    await prisma.workspaceMember.create({ data: { workspaceId: tenantId, userId: user.id, role } });
     const key = `kn_${randomBytes(24).toString('hex')}`;
     await prisma.apiKey.create({
       data: {
@@ -368,7 +372,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         keyHash: createHash('sha256').update(key).digest('hex'),
         prefix: key.slice(0, 11),
         scope: 'write',
-        workspaceId,
+        workspaceId: tenantId,
       },
     });
     return { id: user.id, key };
@@ -1432,42 +1436,43 @@ describe('manual skill imports (e2e, #1908)', () => {
     }
   });
 
+  const attempt = (versionId: string) => prisma.skillReviewAttempt.findFirstOrThrow({ where: { versionId } });
+  function worker(enabled = true) {
+    const usage = { record: vi.fn(), assertWithinBudget: vi.fn() };
+    const provider = offlineProvider(usage);
+    const config = { enabled, workspaceId, modelId: 'pin', model: 'offline', capabilities: ['json'] };
+    const agents = { resolve: async () => ({ config, enabled, pinnedModelId: 'pin', missing: [] }) };
+    const reviewer = new SkillPackageReviewerService(prisma, app.get(SkillStorageService),
+      agents as never, {} as never, usage as never, provider.client);
+    const processor = new SkillReviewProcessor(prisma, reviewer, app.get(AccessService), app.get(SkillPolicyService));
+    return { ...provider, ...usage, process: (id: string) => processor.process({ data: { id } }) };
+  }
+
+  const library = '/v1/skills/installations';
+  const detail = (actor: Person, id: string, view = 'active') =>
+    http().get(library + '/' + id).set(as(actor)).query({ workspaceId, view });
+  const confirm = (actor: Person, candidate: StagedSkillImportResponse, overrides: object = {}) =>
+    http().post(library + '/' + candidate.installationId + '/confirm').set(as(actor)).send({
+      workspaceId, target: { kind: 'workspace' }, versionId: candidate.versionId, digest: candidate.digest,
+      expectedActiveVersionId: null, expectedActivatedAt: null, taskRoles: ['documentation'], ...overrides,
+    });
+
   describe('version-bound package reviews (#1915)', () => {
     const path = (id: string) => `/v1/skills/versions/${id}/review`;
     const status = (id: string, actor = admin) => http().get(path(id)).set(as(actor)).query({ workspaceId });
     const retry = (id: string, actor = admin) => http().post(path(id) + '/retry').set(as(actor)).send({ workspaceId });
-    const attempt = (versionId: string) => prisma.skillReviewAttempt.findFirstOrThrow({ where: { versionId } });
     const due = (id: string) => prisma.skillReviewAttempt.update({ where: { id }, data: { dueAt: new Date(0) } });
     async function stage(name: string, actor = admin, note = 'First candidate.', target: { kind: string; projectId?: string } = { kind: 'workspace' }, updateInstallationId?: string) {
       const job = await reserve(actor, reserveTextBody({ target, text: textPackage(name, note) }));
       return finalize(actor, job.importId, updateInstallationId);
     }
 
-    function worker(enabled = true) {
-      const usage = { record: vi.fn(), assertWithinBudget: vi.fn() };
-      const provider = offlineProvider(usage);
-      const config = { enabled, workspaceId, modelId: 'pin', model: 'offline', capabilities: ['json'] };
-      const agents = { resolve: async () => ({ config, enabled, pinnedModelId: 'pin', missing: [] }) };
-      const reviewer = new SkillPackageReviewerService(prisma, app.get(SkillStorageService),
-        agents as never, {} as never, usage as never, provider.client);
-      const processor = new SkillReviewProcessor(prisma, reviewer, app.get(AccessService), app.get(SkillPolicyService));
-      return { ...provider, ...usage, process: (id: string) => processor.process({ data: { id } }) };
-    }
-
-    const library = '/v1/skills/installations';
     const list = (actor: Person, view = 'active') => http().get(library).set(as(actor)).query({ workspaceId, view });
-    const detail = (actor: Person, id: string, view = 'active') =>
-      http().get(library + '/' + id).set(as(actor)).query({ workspaceId, view });
     const preview = (actor: Person, version: string, index = 0) =>
       http().get(`/v1/skills/versions/${version}/files/${index}`).set(as(actor)).query({ workspaceId });
     const selectPackage = (actor: Person, live: SkillInstallationSummary, extra = {}) =>
       http().post(library + '/' + live.installationId + '/select').set(as(actor)).send({
         workspaceId, activeVersionId: live.activeVersionId, activatedAt: live.activatedAt, taskRole: 'documentation', ...extra,
-      });
-    const confirm = (actor: Person, candidate: StagedSkillImportResponse, overrides: object = {}) =>
-      http().post(library + '/' + candidate.installationId + '/confirm').set(as(actor)).send({
-        workspaceId, target: { kind: 'workspace' }, versionId: candidate.versionId, digest: candidate.digest,
-        expectedActiveVersionId: null, expectedActivatedAt: null, taskRoles: ['documentation'], ...overrides,
       });
     const state = async (id: string) => ({
       row: await prisma.skillInstallation.findUniqueOrThrow({ where: { id } }),
@@ -1552,8 +1557,13 @@ describe('manual skill imports (e2e, #1908)', () => {
         expect((await file(manager).query({ activatedAt }).expect(200)).body)
           .toEqual({ file: expectedV1[image], text: null, truncated: false });
         expect(await state(installationId)).toEqual(confirmed);
-      } finally {
         await prisma.accessGrant.delete({ where: { id: grant.id } });
+        const beforeRevokedRead = storage.counts.gets;
+        await file(manager).query({ activatedAt }).expect(404);
+        await selectPackage(manager, result.body, bound).expect(404);
+        expect(storage.counts.gets).toBe(beforeRevokedRead);
+      } finally {
+        await prisma.accessGrant.deleteMany({ where: { id: grant.id } });
       }
     });
 
@@ -1785,7 +1795,7 @@ describe('manual skill imports (e2e, #1908)', () => {
       }
     });
 
-    it('shares installation pins and resolves fresh matching versions on real turns (#1920, #1921)', async () => {
+    async function offlineTurns(capabilities: string[] = []) {
       const { AiConfigService } = await import('../src/ai/ai-config.service.js');
       const { AssistantClient } = await import('../src/assistant/assistant.client.js');
       const { AssistantThreadsService } = await import('../src/assistant/assistant-threads.service.js');
@@ -1794,6 +1804,24 @@ describe('manual skill imports (e2e, #1908)', () => {
       const registry = app.get(AgentRegistryService);
       const config = app.get(AiConfigService);
       const threads = app.get(AssistantThreadsService);
+      const mocks = [
+        vi.spyOn(config, 'resolveFor').mockResolvedValue({
+          enabled: true, model: 'offline', capabilities, contextLimit: 100_000, webAccess: { effective: 'off' },
+        } as never),
+        vi.spyOn(threads, 'refineTitle').mockResolvedValue(undefined),
+        vi.spyOn(app.get(MemoryRuntimeService), 'ground').mockResolvedValue(undefined),
+      ];
+      const retain = vi.spyOn(app.get(MemoryRuntimeService), 'remember').mockResolvedValue(undefined);
+      const provider = vi.spyOn(app.get(AssistantClient), 'runWithTools').mockResolvedValue({ content: 'OK', trace: [] } as never);
+      function restore() {
+        for (const mock of [...mocks, provider, retain]) mock.mockRestore();
+        registry.invalidate(workspaceId);
+      }
+      return { registry, threads, provider, retain, restore };
+    }
+
+    it('shares installation pins and resolves fresh matching versions on real turns (#1920, #1921)', async () => {
+      const { registry, threads, provider, retain, restore } = await offlineTurns();
       const legacy = await prisma.aiSkill.create({ data: { workspaceId, name: 'house-rule', description: '', instructions: 'Legacy text' } });
       const thread = await prisma.assistantThread.create({ data: { workspaceId, createdBy: admin.id, title: 'Test' } });
       const path = '/v1/ai/agents';
@@ -1808,15 +1836,6 @@ describe('manual skill imports (e2e, #1908)', () => {
       const backend = await reviewed('service-guide', 'Backend steps.');
       const [builtin] = await (await catalogFor(admin)).list();
       const keys = ['guide-one', 'guide-two'];
-      const mocks = [
-        vi.spyOn(config, 'resolveFor').mockResolvedValue({
-          enabled: true, model: 'offline', capabilities: [], contextLimit: 100_000, webAccess: { effective: 'off' },
-        } as never),
-        vi.spyOn(threads, 'refineTitle').mockResolvedValue(undefined),
-        vi.spyOn(app.get(MemoryRuntimeService), 'ground').mockResolvedValue(undefined),
-      ];
-      const retain = vi.spyOn(app.get(MemoryRuntimeService), 'remember').mockResolvedValue(undefined);
-      const provider = vi.spyOn(app.get(AssistantClient), 'runWithTools').mockResolvedValue({ content: 'OK', trace: [] } as never);
       const prompt = () => JSON.stringify(provider.mock.calls.at(-1)![1]);
       try {
         await create(keys[0], [id]).expect(ok(400));
@@ -1889,15 +1908,22 @@ describe('manual skill imports (e2e, #1908)', () => {
         await send(keys[0], 'documentation', [local.installationId], { skillProjectId: restrictedProjectId }).expect(400);
         await threads.shareThread(thread.id, editor.id, 'cowork');
         await send(keys[0], 'documentation', [own.installationId]).expect(400);
-        await threads.shareThread(thread.id, editor.id, null);
         expect(storage.counts.gets).toBe(deniedReads);
+        const shared = await send(keys[0], 'documentation').expect(ok(201));
+        expect(prompt()).toContain('Legacy text');
+        expect(JSON.stringify([prompt(), shared.body, retain.mock.calls])).not.toContain('For the owner.');
+        await threads.shareThread(thread.id, editor.id, null);
         await send(keys[0], 'documentation', [local.installationId], { skillProjectId: projectId }).expect(ok(201));
         expect(prompt()).toContain('Scoped.');
         expect(retain.mock.calls.at(-1)![0].projectId).toBeNull();
         retain.mockClear();
         for (const key of keys) {
-          await send(key, 'documentation', [own.installationId]).expect(ok(201));
+          provider.mockResolvedValueOnce({ content: 'OK', trace: [
+            { tool: 'read_skill_file', ok: true, arguments: 'For the owner.' },
+          ] });
+          const response = await send(key, 'documentation', [own.installationId]).expect(ok(201));
           expect(prompt()).toContain('For the owner.');
+          expect(response.body.assistantMessage.toolCalls).toEqual([{ tool: 'read_skill_file', ok: true, arguments: '' }]);
         }
         const followUp = (await send(keys[1]).expect(ok(201))).body.assistantMessage;
         expect(prompt()).not.toContain('For the owner.');
@@ -1913,10 +1939,9 @@ describe('manual skill imports (e2e, #1908)', () => {
         expect(await threads.getThreadOrThrow(thread.id)).toMatchObject({ privatePackage: true, privateContextAt: expect.any(Date) });
         await expect(threads.shareThread(thread.id, editor.id, 'cowork')).rejects.toMatchObject({ status: 409 });
       } finally {
-        for (const mock of [...mocks, provider, retain]) mock.mockRestore();
+        restore();
         await threads.deleteThread(thread.id);
         await prisma.aiAgent.deleteMany({ where: { workspaceId, key: { in: keys } } });
-        registry.invalidate(workspaceId);
         await prisma.aiSkill.delete({ where: { id: legacy.id } });
       }
     }, 60_000);
@@ -2131,6 +2156,103 @@ describe('manual skill imports (e2e, #1908)', () => {
       } });
       return { ...actor, key };
     }
+
+    it('reuses one reviewed ZIP on two agents and MCP, then isolates a backend brief (#1937)', async () => {
+      const archive = fixtureZip(fixture, true);
+      const job = await reserve(admin, {
+        workspaceId, target: { kind: 'workspace' }, taskRoles: ['documentation'],
+        form: 'zip', files: [{ path: 'package.zip', sizeBytes: archive.length }],
+      });
+      await putTarget(job.uploads[0], archive);
+      const candidate = await finalize(admin, job.importId);
+      const { installationId, versionId } = candidate;
+      await worker().process((await attempt(versionId)).id);
+      const live = (await confirm(admin, candidate).expect(ok(201))).body;
+      const expanded = await detail(admin, installationId).query({ expand: 'files', taskRole: 'documentation', projectId }).expect(ok(200));
+      expect(expanded.body).toMatchObject({ activeDigest: V1_DIGEST, provenance: { source: 'manual' } });
+      expect(expanded.body.files).toEqual(expectedV1);
+      const args = { ...pin(live), projectId };
+      const reader = await anotherKey(editor, [projectId]);
+      const loaded = unpack(await mcp(reader, 'load_skill', args));
+      expect(loaded).toMatchObject({ ...pin(live), activeDigest: V1_DIGEST, instructions: skillMdText });
+      const checklist = 'references/release-checklist.md';
+      const template = 'templates/release-note.md';
+      // Both paths are named in SKILL.md. Exercise relative resolution from the nested file too.
+      const links = [{ from: 'SKILL.md', path: checklist }, { from: checklist, path: '../' + template }];
+      const texts = [checklist, template].map(path => readFileSync(join(FIXTURE_ROOT, 'v1', FIXTURE_PACKAGE, path), 'utf8'));
+      for (const [i, link] of links.entries()) {
+        const read = unpack(await mcp(reader, 'read_skill_file', { ...args, readId: loaded.readId, ...link }));
+        expect(read.text).toContain(texts[i]);
+      }
+
+      const tenant = await prisma.workspace.create({ data: { name: 'Independent tenant ' + nonce } });
+      const { threads, provider, restore } = await offlineTurns(['tools']);
+      const thread = await prisma.assistantThread.create({ data: { workspaceId, createdBy: admin.id, title: 'Release' } });
+      const keys = ['release-author', 'release-editor'];
+      const send = (agentKey: string, taskRole: SkillTaskRole) =>
+        http().post('/v1/assistant/threads/' + thread.id + '/messages').set(as(admin)).send({
+          content: objective, agentKey, taskRole, skillProjectId: projectId,
+          skillIds: taskRole === 'documentation' ? [installationId] : [],
+        }).expect(ok(201));
+      try {
+        const foreign = await person('admin', 'journey-admin', tenant.id);
+        const [builtin] = await (await catalogFor(admin)).list();
+        expect(builtin.installationId).toBe('30d3afe6-c928-4d43-a25e-f8776b0b7a89');
+        for (const [actor, ws] of [[admin, workspaceId], [foreign, tenant.id]] as const) {
+          const scope = { workspaceId: ws };
+          expect((await selectPackage(actor, builtin, scope).expect(ok(201))).body.text).toContain('# Write release notes');
+          await action(builtin, 'disable', scope, actor).expect(404);
+        }
+        const reads = storage.counts.gets;
+        await selectPackage(foreign, live).expect(403);
+        await selectPackage(foreign, live, { workspaceId: tenant.id }).expect(404);
+        expect((await mcp(foreign, 'load_skill', { ...pin(live), workspaceId: tenant.id })).isError).toBe(true);
+        expect(storage.counts.gets).toBe(reads);
+
+        for (const key of keys) {
+          await http().post('/v1/ai/agents').set(as(admin)).send({
+            workspaceId, key, name: key, description: '', instructions: 'Assist.', skillIds: [installationId],
+          }).expect(ok(201));
+          provider.mockImplementationOnce(async (_ctx, messages, tools, execute) => {
+            expect(JSON.stringify(messages)).toContain('Draft a clear, grouped release note');
+            expect(tools.map(t => t.function.name)).toContain('read_skill_file');
+            const parts = [];
+            for (const [i, link] of links.entries()) {
+              const resource = await execute('read_skill_file', { installationId, ...link });
+              expect(resource.ok).toBe(true);
+              expect(resource.content).toContain(texts[i]);
+              parts.push(resource.content);
+            }
+            return { content: parts[1].split('\n').find(line => line === '## Added') + '\n- Project status filter.', trace: [] };
+          });
+          const { assistantMessage } = (await send(key, 'documentation')).body;
+          expect(assistantMessage.content).toContain('## Added\n- Project status filter.');
+          const saved = await prisma.assistantMessage.findUniqueOrThrow({ where: { id: assistantMessage.id } });
+          expect(saved.skillSignals).toMatchObject({ skills: [pin(live)] });
+        }
+        provider.mockResolvedValueOnce({ content: '# Backend handoff\n\n## Verification\nTest status filtering.', trace: [] });
+        const before = storage.counts.gets;
+        const { assistantMessage } = (await send(keys[0], 'handoff-backend')).body;
+        const [, messages, tools] = provider.mock.calls.at(-1)!;
+        const prompt = JSON.stringify(messages);
+        expect(prompt).toContain(objective);
+        expect(prompt).toContain('Server checklist');
+        expect(prompt).toContain('Add server tests');
+        expect(tools).toEqual([]);
+        expect(storage.counts.gets).toBe(before);
+        const saved = await prisma.assistantMessage.findUniqueOrThrow({ where: { id: assistantMessage.id } });
+        expect(saved.content).toContain('Test status filtering');
+        expect(saved.skillSignals).toMatchObject({ skills: [{ taskRole: 'handoff-backend', activatedAt: null }] });
+        expect(JSON.stringify([messages, assistantMessage, saved.skillSignals])).not.toMatch(/release-notes|release-checklist|format\.py|## Added|Project status filter\./);
+      } finally {
+        restore();
+        await threads.deleteThread(thread.id);
+        await prisma.aiAgent.deleteMany({ where: { workspaceId, key: { in: keys } } });
+        await prisma.workspaceMember.deleteMany({ where: { workspaceId: tenant.id } });
+        await prisma.workspace.delete({ where: { id: tenant.id } });
+        await action(live, 'remove').expect(ok(201));
+      }
+    }, 60_000);
 
     describe('purpose separation (#1943)', () => {
       let actor: Person;
@@ -2741,7 +2863,7 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(result.text).not.toMatch(/<a>|<test>|objectPointers|workspaces\/|bucket-v/);
     });
 
-    it('reviews a script-only GitHub update and keeps the live package when upstream disappears', async () => {
+    it('reviews a script-only GitHub update offline, regrants, rolls back and removes (#1937)', async () => {
       const actor = await person('editor', 'upstream');
       const target = { kind: 'personal' };
       const { repo } = multiSkillRepo();
@@ -2771,27 +2893,132 @@ describe('manual skill imports (e2e, #1908)', () => {
         const a = await remoteStage();
         await worker().process((await attempt(a.versionId)).id);
         const live = (await confirm(actor, a, { target }).expect(201)).body;
+        expect(a.digest).toBe(V1_DIGEST);
         const script = 'scripts/format.py';
-        const next = addVersion(repo, fixture.map(file => ({
-          path: 'skills/a/' + file.path, executable: file.executable,
-          bytes: file.path === script ? utf8('print(2)') : file.bytes,
-        })), 'script-only');
+        const tokens = app.get(TokenAuthService);
+        const principal = await tokens.resolve(actor.key);
+        const operator = await tokens.resolve(admin.key);
+        const resolver = app.get(SkillPackageResolver);
+        const policy = app.get(SkillPolicyService);
+        const audit = app.get(AuditService);
+        // Only the test policy double can opt in. There is no peer or guest.
+        const config = { get: (key: string) => key === 'SKILL_SCRIPTS_ENABLED' } as never;
+        const scripts = new SkillScriptService(prisma, config, tokens, app.get(AccessService), policy,
+          resolver, app.get(SkillBuiltInCatalog), app.get(SkillStorageService), audit);
+        const runner = new SkillRunnerClient(null);
+        const dispatch = vi.fn();
+        vi.spyOn(runner, 'run').mockImplementation(async (_signal, authorize) => {
+          await authorize(dispatch);
+          const stream = { bytes: Buffer.alloc(0), truncated: false };
+          return { status: 'exit', exitCode: 0, stdout: stream, stderr: stream };
+        });
+        const broker = new SkillScriptBroker(prisma, resolver, policy, scripts, tokens, runner, audit);
+        const audience = { kind: 'private' } as const;
+        const grantee = { kind: 'mcp', connectionId: principal.apiKey!.id } as const;
+        const invoke = (entry: SkillInstallationSummary, service = broker) => service.invoke({
+          principal, workspaceId, audience, includePersonal: true, invocation: 'explicit', source: { kind: 'mcp' },
+          loaded: pin(entry), taskRole: 'documentation', invocationId: randomUUID(), runId: randomUUID(),
+        }, { path: script }, new AbortController().signal);
+        const id = a.installationId;
+        const scriptPath = (entry: SkillInstallationSummary) => ({
+          workspaceId, path: script, activeVersionId: entry.activeVersionId!, activeDigest: entry.activeDigest!,
+          activatedAt: entry.activatedAt,
+        });
+        const consent = (entry: SkillInstallationSummary) => ({ ...scriptPath(entry), grantee, audience });
+        async function grant(entry: SkillInstallationSummary) {
+          const request = consent(entry);
+          const status = await scripts.status(principal, id, request);
+          expect(status.denial).toBe('entry-disabled');
+          expect(await invoke(entry)).toMatchObject({ status: 'denied' });
+          const enabled = await scripts.edit(principal, id, {
+            ...scriptPath(entry), enabled: true, expectedRevision: status.revision,
+          });
+          expect(await invoke(entry)).toMatchObject({ status: 'denied' });
+          await scripts.edit(principal, id, { ...request, enabled: true, expectedRevision: enabled.revision });
+          expect(await invoke(entry)).toMatchObject({ status: 'exit', exitCode: 0 });
+          expect(dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ digest: entry.activeDigest }));
+        }
+        const file = async (entry: SkillInstallationSummary) => {
+          const args = { ...pin(entry), includePersonal: true };
+          const { readId } = unpack(await mcp(actor, 'load_skill', args));
+          const read = { ...args, readId, path: 'references/release-checklist.md' };
+          expect(unpack(await mcp(actor, 'read_skill_file', read)).text).toContain('# Release checklist');
+          return read;
+        };
+        const originalRead = await file(live);
+        await scripts.configure(operator, { workspaceId, enabled: true, expectedRevision: null });
+        await grant(live);
+        const disabled = new SkillScriptBroker(prisma, resolver, policy, app.get(SkillScriptService), tokens, runner, audit);
+        expect(await app.get(SkillScriptService).capability(operator, workspaceId)).toMatchObject({ reason: 'operator-disabled' });
+        expect(await invoke(live, disabled)).toMatchObject({ status: 'denied' });
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        const next = addVersion(repo, fixtureFiles('v2').map(file => ({ ...file, path: 'skills/a/' + file.path })), 'script-only');
         repo.refs.set('main', next.commitSha);
-        const b = await remoteStage(a.installationId);
+        const b = await remoteStage(id);
         expect(b.versionId).not.toBe(a.versionId);
-        expect(await attempt(b.versionId)).toMatchObject({ status: 'pending', digest: b.digest });
-        const diff = await http().get(library + '/' + a.installationId + '/diff').set(as(actor)).query({
+        const version = await prisma.skillPackageVersion.findUniqueOrThrow({ where: { id: b.versionId } });
+        const expectedV2 = sortedDescriptors(expected.versions.v2.files);
+        expect(version.manifest).toEqual(expectedV2);
+        expect(b.digest).toBe(skillTreeDigest(expectedV2));
+        const review = await attempt(b.versionId);
+        expect(review).toMatchObject({ status: 'pending', digest: b.digest });
+        const diff = await http().get(library + '/' + id + '/diff').set(as(actor)).query({
           workspaceId, fromVersionId: a.versionId, toVersionId: b.versionId,
         }).expect(200);
-        expect(diff.body.changes).toMatchObject([{ path: script, status: 'changed', after: { text: 'print(2)' } }]);
+        expect(diff.body.changes).toMatchObject([{ path: script, status: 'changed',
+          after: { text: escapeHtml(readFileSync(join(FIXTURE_ROOT, 'v2', FIXTURE_PACKAGE, script), 'utf8')) } }]);
         repo.refs.clear();
         const removed = await discover();
         expect((await load(removed).expect(200)).body.status).toBe('failed');
         expect((await detail(actor, a.installationId).expect(200)).body).toEqual(live);
+        const reviewer = worker();
+        reviewer.create.mockRejectedValueOnce(new OpenAI.APIConnectionError({ message: 'offline outage' }));
+        await reviewer.process(review.id);
+        expect(await attempt(b.versionId)).toMatchObject({ status: 'inconclusive', runCount: 1 });
+        const upgrade = () => confirm(actor, b, { target, ...guard(live) });
+        await upgrade().expect(409);
+        expect((await detail(actor, id).expect(200)).body).toEqual(live);
+        expect((await scripts.status(principal, id, consent(live))).granted).toBe(true);
+        await retry(b.versionId, actor).expect(ok(201));
+        await due(review.id);
+        await reviewer.process(review.id);
+        expect(await attempt(b.versionId)).toMatchObject({ status: 'passed', runCount: 2 });
+        expect((await detail(actor, id).expect(200)).body).toEqual(live);
+        const upgraded = (await upgrade().expect(ok(201))).body;
+        expect(upgraded.activeDigest).toBe(b.digest);
+        expect((await mcp(actor, 'read_skill_file', originalRead)).isError).toBe(true);
+        expect(await invoke(live)).toMatchObject({ status: 'denied' });
+        await grant(upgraded);
+        const secondRead = await file(upgraded);
+        const back = (await action(upgraded, 'rollback', { target, ...selection(a) }, actor).expect(ok(201))).body;
+        expect(back).toMatchObject({ activeDigest: V1_DIGEST, activeVersionId: a.versionId });
+        expect(back.activatedAt).not.toBe(live.activatedAt);
+        const restoredRead = await file(back);
+        const reads = storage.counts.gets;
+        for (const stale of [live, upgraded]) {
+          await selectPackage(actor, stale).expect(409);
+          expect((await scripts.status(principal, id, consent(stale))).denial).toBe('stale-selection');
+          expect(await invoke(stale)).toMatchObject({ status: 'denied' });
+        }
+        expect((await scripts.status(principal, id, consent(back))).denial).toBe('entry-disabled');
+        expect(await invoke(back)).toMatchObject({ status: 'denied' });
+        for (const stale of [originalRead, secondRead, { ...originalRead, activatedAt: back.activatedAt }]) {
+          expect((await mcp(actor, 'read_skill_file', stale)).isError).toBe(true);
+        }
+        await action(back, 'remove', { target }, actor).expect(ok(201));
+        await selectPackage(actor, back).expect(404);
+        expect((await mcp(actor, 'read_skill_file', restoredRead)).isError).toBe(true);
+        expect(await invoke(back)).toMatchObject({ status: 'denied' });
+        expect(storage.counts.gets).toBe(reads);
+        expect(dispatch).toHaveBeenCalledTimes(2);
+        expect(runner.run).toHaveBeenCalledTimes(2);
       } finally {
         fetch.mockRestore();
+        await prisma.skillScriptInvocation.deleteMany({ where: { workspaceId } });
+        await prisma.skillScriptEntry.deleteMany({ where: { workspaceId } });
+        await prisma.skillScriptPolicy.deleteMany({ where: { workspaceId } });
       }
-    });
+    }, 60_000);
 
     it('escapes hostile inventory labels and bounds verified text, even before review', async () => {
       const file = 'references/<script>.txt';
@@ -3148,6 +3375,24 @@ describe('manual skill imports (e2e, #1908)', () => {
         });
         expect(fetch.mock.calls.length).toBe(calls);
         await post(id + '/stage', { ...args, taskRoles: ['documentation'] }, actor).expect(409);
+
+        // #1937: even a complete, pinned tree is inert until both gates pass.
+        const candidate = { ...a.body, digest: V1_DIGEST };
+        const target = remote.target;
+        await confirm(actor, candidate, { target }).expect(409);
+        await detail(actor, installationId).expect(404);
+        await worker().process((await attempt(versionId)).id);
+        expect(await attempt(versionId)).toMatchObject({ status: 'passed', digest: V1_DIGEST });
+        await detail(actor, installationId).expect(404);
+        await confirm(admin, candidate, { target }).expect(404);
+        const live = (await confirm(actor, candidate, { target }).expect(ok(201))).body;
+        expect(live).toMatchObject({ activeVersionId: versionId, activeDigest: V1_DIGEST, taskRoles: ['documentation'] });
+        const active = await detail(actor, installationId).query({ expand: 'files', taskRole: 'documentation' }).expect(ok(200));
+        expect(active.body.files).toEqual(expectedV1);
+        expect(active.body.provenance).toMatchObject({ source, revision: built.commitSha, root: 'skills/a' });
+        const reads = storage.counts.gets;
+        await detail(admin, installationId).query({ expand: 'files', taskRole: 'documentation' }).expect(404);
+        expect(storage.counts.gets).toBe(reads);
       } finally {
         fetch.mockRestore();
       }

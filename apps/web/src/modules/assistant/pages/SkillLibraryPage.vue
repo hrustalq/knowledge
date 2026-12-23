@@ -19,7 +19,7 @@ const projects = useProjectsStore()
 const admin = usePermission('workspace:admin')
 const auth = useAuthStore()
 const permissions = usePermissionsStore()
-const managing = ref(false)
+const managing = ref<'' | 'import' | 'manage'>('')
 const project = ref('')
 const scope = ref('')
 const purpose = ref<SkillTaskRole | ''>('')
@@ -64,7 +64,7 @@ watch(() => projects.items, items => {
   if (project.value && !items.some(p => p.projectId === project.value)) project.value = ''
 })
 watch([getWorkspaceId, () => auth.me?.userId, () => permissions.loadedFor, () => permissions.grants, list.isFetching, forbidden], () => {
-  managing.value = false
+  managing.value = ''
   expanded.value = ''
 })
 function retry() {
@@ -81,19 +81,22 @@ function scopeLabel(target: SkillTarget) {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :title="t('skillLibrary.title')" :subtitle="t(managing ? 'skillInstall.open' : 'skillLibrary.subtitle')">
+    <PageHeader :title="t('skillLibrary.title')" :subtitle="t(managing === 'manage' ? 'skillManage.open' : managing ? 'skillInstall.open' : 'skillLibrary.subtitle')">
       <template v-if="!forbidden" #actions>
-        <Button v-if="list.isSuccess.value && !list.isFetching.value" :variant="managing ? 'outline' : 'default'"
-          @click="managing = !managing; expanded = ''">
-          {{ t(managing ? 'skillInstall.back' : 'skillInstall.open') }}
-        </Button>
+        <div v-if="list.isSuccess.value && !list.isFetching.value" class="flex flex-wrap gap-2">
+          <Button v-if="managing" variant="outline" @click="managing = ''; retry()">{{ t('skillInstall.back') }}</Button>
+          <template v-else>
+            <Button variant="outline" @click="managing = 'manage'; expanded = ''">{{ t('skillManage.open') }}</Button>
+            <Button @click="managing = 'import'; expanded = ''">{{ t('skillInstall.open') }}</Button>
+          </template>
+        </div>
         <RouterLink v-if="admin" to="/settings/ai/skills" class="rounded-sm text-ui text-primary hover:underline outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3">
           {{ t('skillLibrary.manage') }}
         </RouterLink>
       </template>
     </PageHeader>
 
-    <SkillManager v-if="managing" @unavailable="refused = true" />
+    <SkillManager v-if="managing" :mode="managing" @unavailable="refused = true" />
     <div v-else class="grid gap-3 text-ui sm:grid-cols-3">
       <label class="min-w-0">{{ t('skillLibrary.project') }}
         <select v-model="project" :class="field">

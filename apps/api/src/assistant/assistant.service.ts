@@ -62,7 +62,7 @@ import {
   ProviderAccountError,
   type AiCallContext,
 } from './assistant.client.js';
-import { supportsReasoning } from '../ai/provider-endpoint.js';
+import { effortLevels, supportsReasoning } from '../ai/provider-endpoint.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
@@ -733,7 +733,7 @@ export class AssistantService {
     const passages = new Map<string, string>();
     notePassage(passages, labels.label(document.id), markdown);
     let toolErrors = 0;
-    const { content, trace } = await this.client.runWithTools(
+    const { content, trace, budgetExhausted } = await this.client.runWithTools(
       call,
       [
         { role: 'system', content: system },
@@ -741,8 +741,9 @@ export class AssistantService {
         { role: 'user', content: `${page}\n\n${dto.question}` },
       ],
       this.tools.definitions('ask', { ui: false }),
-      async (name, args) => {
+      async (name, args, _id, maxResultChars) => {
         const result = await this.tools.execute(name, args, {
+          maxResultChars,
           principal,
           workspaceId: dto.workspaceId,
           cite: (source) => labels.label(source),
@@ -772,6 +773,8 @@ export class AssistantService {
       trace,
       toolErrors,
       call.config.maxToolCalls,
+      [],
+      budgetExhausted,
     );
     // One-shot: nothing is shown until this returns, so the check runs inline (#530).
     const citations =
@@ -820,6 +823,7 @@ export class AssistantService {
     toolErrors: number,
     maxToolCalls: number,
     recentSources: AssistantAskSource[] = [],
+    budgetExhausted?: boolean,
   ) {
     const final = finalizeCitations(content.trim(), labels.known());
     const cited = recentSources.filter(source => source.cite && final.citedLabels.has(source.cite)
@@ -840,6 +844,7 @@ export class AssistantService {
         trace,
         toolErrors,
         maxToolCalls,
+        budgetExhausted,
         staleAfterDays: this.env.get('ANSWER_STALE_SOURCE_DAYS', {
           infer: true,
         }),
@@ -874,7 +879,7 @@ export class AssistantService {
     if (!opened.enabled) return opened.response;
     const { thread, userMessage, turn, call } = opened;
 
-    const { content, trace, cancelled } = await this.client.runWithTools(
+    const { content, trace, cancelled, budgetExhausted } = await this.client.runWithTools(
       { ...call, config: turn.agent.config, operation: 'chat' },
       turn.messages,
       this.scopeToAgent(
@@ -897,7 +902,7 @@ export class AssistantService {
         ],
         turn.agent,
       ),
-      (name, args) => this.runTool(name, args, { principal, thread, turn }),
+      (name, args, _id, maxResultChars) => this.runTool(name, args, { principal, thread, turn, maxResultChars }),
     );
 
     const assistantMessage = await this.finishTurn(
@@ -906,6 +911,7 @@ export class AssistantService {
       content,
       trace,
       principal,
+      budgetExhausted,
     );
     if (!cancelled) this.nameConversation(thread, turn, assistantMessage, principal);
     return { enabled: true, userMessage, assistantMessage };
@@ -962,7 +968,7 @@ export class AssistantService {
         CHAT_BOT_CLAUSE + (projectId ? CHAT_PROJECT_CLAUSE : '');
     }
 
-    const { content, trace } = await this.client.runWithTools(
+    const { content, trace, budgetExhausted } = await this.client.runWithTools(
       { ...call, config: turn.agent.config, operation: 'chat' },
       turn.messages,
       this.scopeToAgent(
@@ -980,8 +986,9 @@ export class AssistantService {
         ],
         turn.agent,
       ),
-      (name, args) =>
+      (name, args, _id, maxResultChars) =>
         this.runTool(name, args, {
+          maxResultChars,
           principal,
           thread,
           turn,
@@ -997,6 +1004,7 @@ export class AssistantService {
       content,
       trace,
       principal,
+      budgetExhausted,
       'chat',
     );
     return { enabled: true, message };
@@ -1039,12 +1047,13 @@ export class AssistantService {
     turn.contextMeter.onUpdate = (context) => emit({ type: 'context', context });
     const previewDraftEdit = this.draftPreviewer(emit, agentOf(turn));
     const { config } = turn.agent;
-    const reasoning = dto.reasoning && !turn.audience && thread.createdBy === principal.userId
-      && supportsReasoning(config, config.model);
-    if (dto.reasoning && !reasoning) emit({ type: 'reasoning-unavailable' });
+    const requested = dto.effort ?? (dto.reasoning ? 'medium' : undefined);
+    const effort = requested && !turn.audience && thread.createdBy === principal.userId
+      && effortLevels(config, config.model).includes(requested) ? requested : undefined;
+    if (requested && !effort) emit({ type: 'reasoning-unavailable' });
 
-    const { content, trace, cancelled } = await this.client.runWithToolsStream(
-      { ...call, config, operation: 'chat-stream' },
+    const { content, trace, cancelled, budgetExhausted } = await this.client.runWithToolsStream(
+      { ...call, config, effort, operation: 'chat-stream' },
       turn.messages,
       this.scopeToAgent(
         [
@@ -1069,10 +1078,10 @@ export class AssistantService {
         ],
         turn.agent,
       ),
-      (name, args, callId) =>
-        this.runTool(name, args, { principal, thread, turn, callId, emit }),
+      (name, args, callId, maxResultChars) =>
+        this.runTool(name, args, { principal, thread, turn, callId, emit, maxResultChars }),
       {
-        summary: reasoning ? text => emit({ type: 'reasoning-summary', text }) : undefined,
+        summary: effort && supportsReasoning(config, config.model) ? text => emit({ type: 'reasoning-summary', text }) : undefined,
         delta: (text) => emit({ type: 'delta', text }),
         toolArgs: (call) => {
           if (call.name === 'edit_draft')
@@ -1129,6 +1138,7 @@ export class AssistantService {
       content,
       trace,
       principal,
+      budgetExhausted,
     );
     emit({ type: 'done', message: assistantMessage, context: turn.contextMeter.current ?? null });
     if (!cancelled && !signal?.aborted) this.nameConversation(thread, turn, assistantMessage, principal);
@@ -1303,6 +1313,7 @@ export class AssistantService {
     content: string,
     trace: AssistantToolCall[],
     principal: Principal,
+    budgetExhausted?: boolean,
     /** Set by a caller that is not the pane; the pane's two surfaces are told apart by the draft. */
     surface?: AnswerSurface,
   ): Promise<AssistantMessageInfo> {
@@ -1316,6 +1327,7 @@ export class AssistantService {
       turn.toolErrors,
       turn.agent.config.maxToolCalls,
       turn.recentSources,
+      budgetExhausted,
     );
     const assistantMessage = await this.threads.appendMessage(
       thread.id,
@@ -1491,6 +1503,7 @@ export class AssistantService {
       principal: Principal;
       thread: AssistantThread;
       turn: PreparedTurn;
+      maxResultChars?: number;
       /** Streaming path only: the model's id for this call, and the frame channel. */
       callId?: string;
       emit?: (frame: AssistantStreamFrame) => void;
@@ -1578,6 +1591,7 @@ export class AssistantService {
       // Pinned by the harness (#1478): the tool sees which agent it runs as,
       // and whether that agent's own allowlist reaches a page write.
       inspectedConflicts: turn.inspectedConflicts,
+      maxResultChars: ctx.maxResultChars,
       agentKey: turn.agent.key,
       agentCanWrite: pageWriteTools(turn.agent).length > 0,
       webCandidates: turn.webCandidates,
@@ -1750,6 +1764,8 @@ export class AssistantService {
     offered: T[],
     agent: ResolvedAgent,
   ): T[] {
+    // Clearing every checkbox on a built-in must never grant the entire mode.
+    if (agent.builtIn && !agent.tools.length) return [];
     return scopeToAgent(offered, agent.tools);
   }
 
@@ -2183,7 +2199,7 @@ export class AssistantService {
     let room = window.room;
     const recentSources: AssistantAskSource[] = [];
     let guidance = '';
-    if (room && !handoff && (!agent.tools.length || agent.tools.includes('read_document'))) {
+    if (room && !handoff && ((!agent.builtIn && !agent.tools.length) || agent.tools.includes('read_document'))) {
       const excluded = new Set(manualDocumentIds);
       if (groundingDocumentId) excluded.add(groundingDocumentId);
       const recent = await recentPages(this.prisma, scope, priorTurns, excluded, room, async id => {

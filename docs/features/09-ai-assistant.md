@@ -40,7 +40,9 @@ switch, `none` by default, zero new hard dependencies:
     redacted request as untrusted text. The answer can quote private sources,
     so it stays out of the prompt along with attachments and tool data.
     The tool-free call is billed as `chat-title`, with a 48-token output cap
-    and a timeout of at most five seconds. The reply never waits for it.
+    and a timeout of at most five seconds. Supported DeepSeek routes disable
+    thinking for this call so the budget goes to the name. The reply never
+    waits for it.
   - The database claims the attempt before the call. A refusal, timeout or
     invalid suggestion leaves the fallback in place without retrying. The
     owner can rename during a reply or clear the field to restore the opening
@@ -96,25 +98,24 @@ instruction }` → `{ enabled, suggestion }` (outline, continuation,
   Suggest appends the model's text below the cursor. Disabled-provider state
   shows a hint about `ASSISTANT_PROVIDER`.
 
-## Extra reasoning for one reply
+## Reasoning effort for one reply
 
-In a private chat, choose **Reason more for this reply** beside the model
-picker before sending. The option resets on send, model change or leaving
-the conversation. It can take longer and use more billable output tokens.
-Open **Reasoning summary** to follow the provider’s progress separately
-from search and other tools. If the provider sends only an answer, the
-section stays hidden.
-
-The first supported connection is `openai-compatible` at
-`https://api.openai.com/v1` with `gpt-5.4` or `gpt-5.4-mini`. The model
-choices endpoint advertises `reasoning` on each choice and
-`defaultReasoning` for the workspace chat route. The server checks the
-actual agent, provider and thread again. A stale selection or shared
+In private chat, use the brain icon beside the model picker to choose an
+effort for the next reply. The selection resets on send, model change or
+leaving the conversation. Higher effort can cost more and take longer.
+The model choices endpoint lists `effortLevels` per choice and
+`defaultEffortLevels` for the workspace chat route. The server checks the
+actual agent, provider and thread again. An unavailable level or a shared
 thread gets ordinary chat and a `reasoning-unavailable` frame.
 
-Only an opted-in `POST /v1/assistant/threads/:id/messages/stream` with
-`reasoning: true` uses OpenAI Responses. It requests medium effort, automatic
-summaries and up to 16,384 output tokens per call with `store: false`.
+- Direct OpenAI GPT-5.4 and GPT-5.4 mini support low, medium, high and
+  extra high. Selecting an effort uses Responses with automatic summaries,
+  the published output limit (16,384 tokens if absent) and `store: false`. Older callers
+  sending `reasoning: true` still request medium.
+- Supported DeepSeek models on their default DeepSeek and OpenCode routes
+  offer low, high and max through Chat Completions. Tool continuation
+  stays in memory for that reply. No reasoning summary is displayed.
+
 [Provider summary parts](../architecture/18-reasoning-summaries.md) arrive
 as separate `reasoning-summary` frames after screening, up to 8,000 characters
 per reply. Encrypted tool continuation stays in memory for that turn. The
@@ -125,6 +126,20 @@ Stop discards it. After completion, leaving the view or reloading drops it.
 Other tabs and readers of a shared chat see only the saved conversation.
 If a request fails, check for completed actions before retrying with the
 option off.
+
+The context meter measures the latest model call. During a task, tool results
+accumulate across rounds. The next reply builds a fresh prompt from recent
+messages and selected page excerpts. Its count can drop sharply while the
+saved conversation stays intact.
+
+## Moving pages in Assistant Chat
+
+In Agent mode an editor can ask the Author to move a page and its subtree.
+`move_document` takes `documentId`, a destination `parentId` (explicitly
+`null` for the project root) and an optional `beforeId` for ordering among
+siblings. Omitting `beforeId` appends the page. A move changes the tree
+immediately. It requires edit access to the page and destination, stays in
+the same project and cannot create a cycle.
 
 ## Proposing changes in Assistant Chat
 
@@ -242,14 +257,24 @@ action as the reply’s bookmark button.
 
 ## Ask harness & access control
 
-`POST /v1/assistant/ask` runs a bounded agentic loop (`ASSISTANT_MAX_TOOL_CALLS`,
-default 24, ceiling 64) with four read-only tools: `search_knowledge` (hybrid
-search + 1 graph hop), `read_document`, `explore_document_graph` and
-`list_relations`. The default was 6, which one real question spent on
-search → read ×2 → explore → list_relations before the harness forced a toolless
-final round, so the model answered from half the evidence it had asked for. The
-round ceiling is derived from the budget rather than fixed, or raising the budget
-would buy nothing.
+Chat and background tool loops read the selected model’s limits from
+`GET /models`. Each connection shares a ten-minute cache. Discovery has a
+two-second timeout and falls back to the known window if unavailable.
+`ASSISTANT_MAX_TOOL_CALLS` caps executions per turn (default and maximum
+64). An explicit provider call count or a smaller workflow budget narrows
+that ceiling. Models reporting no tool support receive no tool definitions.
+
+Before running a batch, the harness compares the provider’s token count
+with its local prompt estimate. It reserves 10% of the window for the
+answer, up to the model’s output limit, and respects a separate input limit.
+Results share the remaining room. A published per-result limit takes
+precedence over the model’s general output limit. The estimate uses four
+characters per token, as the context meter does. Only endpoints with no
+known window or output limit use the old 28,000-character fallback.
+When the budget runs out, the model gets a final round to answer.
+
+Four common read tools are `search_knowledge`, `read_document`,
+`explore_document_graph` and `list_relations`.
 
 The four live in `AssistantReadToolsService`, which `AssistantToolsService`
 delegates to — the same implementations the background agents run, so what the

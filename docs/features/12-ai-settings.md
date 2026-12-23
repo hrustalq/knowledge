@@ -10,7 +10,7 @@ editing `.env` or restarting the server.
 
 | Section           | What it does                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| **Configuration** | Providers and the models each serves, routing, temperature, tool budget, timeout, Agent-mode switch, budgets, per-model prices.  |
+| **Configuration** | Providers and the models each serves, routing, temperature, timeout, Agent-mode switch, budgets, per-model prices.  |
 | **Health**        | Checks enabled agents for blocked model calls, skipped model pins and unavailable plugin tools.                            |
 | **Skills**        | Instruction packs merged into the assistant's system prompt.                                                             |
 | **Plugins**       | External MCP servers whose tools join the assistant's tool harness.                                                      |

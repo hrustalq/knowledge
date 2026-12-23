@@ -13,6 +13,43 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Breaking
+
+- Workspace settings now accept only `null` (automatic) or `0` (disable
+  work tools) for `maxToolCalls`. Existing positive panel values no longer
+  limit runs. Provider, agent and workflow restrictions can still narrow them.
+  **Migration:** Omit `maxToolCalls` from `PATCH /v1/ai/settings` or send
+  `null` to restore automatic limits. Use `0` to disable work tools.
+
+### Added
+
+- Choose reasoning effort for a private chat reply, save a background agent’s
+  default and override it for one manual run on supported models.
+- Move and reorder pages in Agent mode and through the MCP authoring toolset.
+
+### Changed
+
+- Chat and background agents share the remaining context across tool results
+  and follow the selected model’s published limits. The settings panel no
+  longer asks for a call count.
+
+### Fixed
+
+- Reserve DeepSeek’s short chat-title budget for the title itself.
+- Align built-in agent tool lists with their capabilities and enforce saved
+  restrictions in background tool loops.
+
+### Operations
+
+- `ASSISTANT_MAX_TOOL_CALLS` now sets a server ceiling. The default rises
+  from 24 to 64 and can increase spend on long turns. Explicit deployment
+  settings stay in effect.
+- Apply the additive `20271223100000_agent_effort` migration before upgrading
+  the API and worker. Existing agents inherit provider defaults. The nullable
+  column can stay in place if the application is rolled back.
+
 ## [0.76.0] — 2026-12-22
 
 ### Breaking

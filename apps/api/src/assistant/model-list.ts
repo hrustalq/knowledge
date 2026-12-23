@@ -45,8 +45,16 @@ export function parseModelList(data: unknown): AiDiscoveredModel[] {
       num(record(row?.top_provider)?.context_length) ??
       num(row?.max_model_len);
     if (context !== undefined) model.contextLimit = context;
-    const output = num(limit?.output) ?? num(row?.max_output_tokens);
+    const input = num(limit?.input);
+    if (input) model.inputLimit = input;
+    const output = num(limit?.output) ?? num(row?.max_output_tokens) ?? num(record(row?.top_provider)?.max_completion_tokens);
     if (output !== undefined) model.outputLimit = output;
+    const tools = record(record(row?.capabilities)?.tools);
+    const calls = num(limit?.tool_calls) ?? num(row?.max_tool_calls) ?? num(tools?.max_calls);
+    if (tools?.supported === false) model.maxToolCalls = 0;
+    else if (calls !== undefined) model.maxToolCalls = Math.floor(calls);
+    const result = num(limit?.tool_result) ?? num(row?.max_tool_result_tokens);
+    if (result) model.toolResultLimit = result;
 
     const cost = record(record(row?.cost)?.text);
     const prompt = num(record(cost?.input)?.price);

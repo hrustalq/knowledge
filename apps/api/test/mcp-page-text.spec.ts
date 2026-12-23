@@ -105,6 +105,7 @@ const PLAIN: Record<string, string> = {
   knowledge_create_revision: 'ids and status of the caller\'s write',
   knowledge_patch_document: 'ids and status of the caller\'s write',
   knowledge_ingest: 'the queued job',
+  knowledge_move_document: 'only page and placement ids',
   knowledge_create_document: 'ids of the caller\'s new page',
   knowledge_create_note: 'ids and status of the caller\'s own write',
   knowledge_reaudit_note: 'the queued pass’s audit state, the caller’s own stamps',

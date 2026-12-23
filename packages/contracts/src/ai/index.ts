@@ -564,8 +564,17 @@ export interface TruncateAssistantThreadResponse {
   context: AssistantThreadContext | null;
 }
 
+export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+export function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return (REASONING_EFFORTS as readonly unknown[]).includes(value);
+}
+
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
+  /** Overrides the legacy reasoning flag for one private streamed reply. */
+  effort?: ReasoningEffort;
   /** Opt into extra reasoning for this streamed private reply only. */
   reasoning?: boolean;
   /** Active project for skills when no page grounds the turn. */
@@ -1206,6 +1215,7 @@ export type AiModelSource = (typeof AI_MODEL_SOURCES)[number];
 
 /** A model a provider serves, by the code name its API knows it under. */
 export interface AiModelSummary extends Required<ConfiguredPrice> {
+  effortLevels: ReasoningEffort[];
   id: string;
   workspaceId: string;
   /** Null on a model of the default config, which has no provider row. */
@@ -1237,6 +1247,7 @@ export interface ListAiModelsResponse {
 
 /** What a member sees for a thread: a code and whose it is, never endpoints or credentials. */
 export interface AiModelChoice {
+  effortLevels: ReasoningEffort[];
   /** Supports one-turn reasoning summaries on this connection. */
   reasoning?: boolean;
   id: string;
@@ -1246,6 +1257,7 @@ export interface AiModelChoice {
 }
 // GET /v1/ai/models/choices?workspaceId=
 export interface ListAiModelChoicesResponse {
+  defaultEffortLevels: ReasoningEffort[];
   defaultReasoning?: boolean;
   /** "In chat" models of every enabled provider. Empty hides the picker. */
   models: AiModelChoice[];
@@ -1267,6 +1279,12 @@ export interface AiDiscoveredModel {
   contextLimit?: number;
   /** The most tokens one reply may ask for. */
   outputLimit?: number;
+  /** Separate input ceiling, when the provider publishes one. */
+  inputLimit?: number;
+  /** Maximum tool executions. An explicit zero disables tool use. */
+  maxToolCalls?: number;
+  /** Optional per-result token limit, separate from generated output. */
+  toolResultLimit?: number;
   pricePromptPerMTok?: number;
   priceCompletionPerMTok?: number;
   priceCachedPerMTok?: number;
@@ -1979,6 +1997,11 @@ export const RUNNABLE_AGENTS: ReadonlySet<string> = new Set<BuiltInAgentKey>([
   'atlas',
 ]);
 
+/** Includes workers launched by a dedicated entry point, such as a memo or a pull request. */
+export const BACKGROUND_RUN_AGENTS: ReadonlySet<string> = new Set([
+  ...RUNNABLE_AGENTS, ...TICKET_SCOPED_AGENT_KEYS, 'sentinel', 'linter', 'tester', 'secretary', 'note-auditor',
+]);
+
 /**
  * Agents a trigger may start: the runnable ones, plus those whose only input
  * is the event that starts them (#433) — no Run button, no schedule.
@@ -1994,6 +2017,7 @@ export function isTriggerableAgent(key: string): boolean {
  * `issueId` the report it judges (docs/features/38).
  */
 export interface AgentRunInput {
+  effort?: ReasoningEffort;
   note?: string;
   connectorId?: string;
   /**
@@ -2237,6 +2261,9 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
  */
 export const ASSISTANT_TOOL_NAMES = [
   'search_knowledge',
+  'global_overview',
+  'web_search',
+  'web_fetch',
   'read_document',
   'explore_document_graph',
   /** What a page declares in frontmatter, beside what the graph holds (docs/features/28). */
@@ -2256,6 +2283,7 @@ export const ASSISTANT_TOOL_NAMES = [
   'render_component',
   'read_merge_request',
   'create_document',
+  'move_document',
   'propose_update',
   'resolve_merge_conflicts',
   /** Edits the page's frontmatter relations, as a merge request (docs/features/28). */
@@ -2331,6 +2359,7 @@ export const ASSISTANT_TASK_READ_TOOL_NAMES = ['task_list', 'task_read'] as cons
  */
 export const ASSISTANT_WRITE_TOOL_NAMES = [
   'create_document',
+  'move_document',
   'propose_update',
   'resolve_merge_conflicts',
   'edit_relations',
@@ -2376,6 +2405,11 @@ export function resolveAgentMemoryPolicy(value: unknown): AgentMemoryPolicy {
 
 /** Effective configuration of one agent: the code default ⊕ this workspace's override row. */
 export interface AiAgentSummary {
+  /** Tools this agent's harness accepts. Dedicated services can have no editable tools. */
+  availableTools: string[];
+  /** Saved background preference and levels supported by the current route. */
+  effort: ReasoningEffort | null;
+  effortLevels: ReasoningEffort[];
   /** Null until the workspace has actually overridden something. */
   id: string | null;
   key: string;
@@ -3855,6 +3889,8 @@ export interface ListRunnableAgentsResponse {
 }
 
 export interface AgentRunTargetsResponse {
+  effort: ReasoningEffort | null;
+  effortLevels: ReasoningEffort[];
   pages: Array<{ id: string; title: string; projectId: string }>;
   repositories: Array<{ id: string; name: string }>;
 }

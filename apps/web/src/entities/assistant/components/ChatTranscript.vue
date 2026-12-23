@@ -381,7 +381,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   assistant.view.summaries = {}
-  assistant.view.reasoning = false
+  assistant.view.effort = null
   resizeObserver?.disconnect()
   resizeObserver = null
 })

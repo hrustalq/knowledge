@@ -33,6 +33,8 @@ export type InspectedConflicts = Map<number, Array<{ documentId: string; sourceH
  * instruction dead-ends here (context-engineering containment).
  */
 export interface AssistantToolContext {
+  /** Space allocated to this result in the next model prompt. */
+  maxResultChars?: number;
   /** Only heads whose complete conflict text was returned during this chat turn. */
   inspectedConflicts?: InspectedConflicts;
   principal: Principal;
@@ -161,8 +163,8 @@ export const SEARCH_QUERY_RULE =
   'reworded query finds pages that share a stray word instead of the answer. Reword only to replace a ' +
   'reference to earlier in the conversation ("it", "that page") with what it names.';
 
-/** Hard ceiling for a single tool result injected back into the conversation. */
-export const MAX_TOOL_RESULT_CHARS = 28_000;
+/** Fallback for endpoints that publish neither a context nor an output limit. */
+export const FALLBACK_TOOL_RESULT_CHARS = 28_000;
 
 /**
  * Tools that do not count against the turn's tool budget.

@@ -72,13 +72,30 @@ describe('chat titles', () => {
     expect(refineTitle).not.toHaveBeenCalled();
   });
 
-  it('rejects truncated output even when the fragment fits', async () => {
+  it('leaves the short title budget for visible text on DeepSeek via OpenCode Go', async () => {
     const client = new AssistantClient({ record: vi.fn() } as never);
+    const create = vi.fn(async ({ thinking }) => ({ choices: [thinking?.type === 'disabled'
+      ? { finish_reason: 'stop', message: { content: 'Billing changes' } }
+      : { finish_reason: 'length', message: { content: '', reasoning_content: 'private' } }] }));
+    Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }) });
+    const config = { provider: 'opencode-go', baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+      model: 'deepseek-v4.1-flash', timeoutMs: 6000 };
+    const call = { config: config as never, userId: 'user', locale: 'source' as const };
+    expect(await client.chat({ ...call, operation: 'chat-title' }, [])).toBe('Billing changes');
+    await client.chat({ ...call, operation: 'chat' }, []);
+    expect(create.mock.calls[1][0]).not.toHaveProperty('thinking');
+  });
+
+  it('rejects truncated output even when the fragment fits', async () => {
+    const record = vi.fn();
+    const client = new AssistantClient({ record } as never);
     const create = async () => ({ choices: [{ finish_reason: 'length', message: { content: 'Review billing' } }] });
     Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }) });
     expect(await client.chat({
       config: { workspaceId: 'ws', timeoutMs: 2000 } as never, operation: 'chat-title', userId: 'user', locale: 'source',
     }, [])).toBe('');
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ ok: false, error: 'Chat title output truncated' }));
+    expect(JSON.stringify(record.mock.calls)).not.toContain('Review billing');
   });
 
   it('bounds a single tool-free request and masks upstream errors in usage and logs', async () => {

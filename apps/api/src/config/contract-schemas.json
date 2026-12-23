@@ -2439,6 +2439,20 @@
   "AgentRunTargetsResponse": {
     "type": "object",
     "properties": {
+      "effort": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ReasoningEffort"
+          }
+        ],
+        "nullable": true
+      },
+      "effortLevels": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ReasoningEffort"
+        }
+      },
       "pages": {
         "type": "array",
         "items": {
@@ -2481,6 +2495,8 @@
       }
     },
     "required": [
+      "effort",
+      "effortLevels",
       "pages",
       "repositories"
     ]
@@ -2763,6 +2779,26 @@
   "AiAgentSummary": {
     "type": "object",
     "properties": {
+      "availableTools": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "effort": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ReasoningEffort"
+          }
+        ],
+        "nullable": true
+      },
+      "effortLevels": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ReasoningEffort"
+        }
+      },
       "id": {
         "type": "string",
         "nullable": true
@@ -2913,6 +2949,9 @@
       }
     },
     "required": [
+      "availableTools",
+      "effort",
+      "effortLevels",
       "id",
       "key",
       "builtIn",
@@ -3024,6 +3063,15 @@
       "outputLimit": {
         "type": "number"
       },
+      "inputLimit": {
+        "type": "number"
+      },
+      "maxToolCalls": {
+        "type": "number"
+      },
+      "toolResultLimit": {
+        "type": "number"
+      },
       "pricePromptPerMTok": {
         "type": "number"
       },
@@ -3109,6 +3157,12 @@
   "AiModelChoice": {
     "type": "object",
     "properties": {
+      "effortLevels": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ReasoningEffort"
+        }
+      },
       "reasoning": {
         "type": "boolean"
       },
@@ -3124,6 +3178,7 @@
       }
     },
     "required": [
+      "effortLevels",
       "id",
       "code",
       "providerName"
@@ -3158,6 +3213,12 @@
           }
         ],
         "nullable": true
+      },
+      "effortLevels": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ReasoningEffort"
+        }
       },
       "id": {
         "type": "string"
@@ -3217,6 +3278,7 @@
       "capabilities",
       "code",
       "contextLimit",
+      "effortLevels",
       "id",
       "inChat",
       "kind",
@@ -18801,6 +18863,12 @@
   "ListAiModelChoicesResponse": {
     "type": "object",
     "properties": {
+      "defaultEffortLevels": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ReasoningEffort"
+        }
+      },
       "defaultReasoning": {
         "type": "boolean"
       },
@@ -18816,6 +18884,7 @@
       }
     },
     "required": [
+      "defaultEffortLevels",
       "models",
       "defaultModel"
     ]
@@ -27978,6 +28047,16 @@
     "required": [
       "runId",
       "existing"
+    ]
+  },
+  "ReasoningEffort": {
+    "type": "string",
+    "enum": [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
     ]
   },
   "RegenerateWikiResponse": {

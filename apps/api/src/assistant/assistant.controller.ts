@@ -221,8 +221,7 @@ export class AssistantController {
   @Access('viewer', 'assistant-thread', { threadAccess: 'send' })
   @ApiOperation({
     summary:
-      'Post a chat message — runs the tool harness (read + write tools) and returns the assistant reply; ' +
-      'writes always go through create_document (new page) or propose_update (merge request), never directly',
+      'Post a chat message. In Agent mode editors can create or move pages directly and propose content changes for review.',
   })
   postMessage(
     @Param('id', ParseUUIDPipe) id: string,

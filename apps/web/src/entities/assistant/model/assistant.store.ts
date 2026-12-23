@@ -27,6 +27,7 @@ import type {
   CaptureResult,
   ListAssistantThreadsResponse,
   PostAssistantMessageRequest,
+  ReasoningEffort,
 } from '@knowledge/contracts'
 import { stripA2uiBlocks, type A2uiActionMessage } from '@knowledge/a2ui'
 import { assistantSourceKey } from '@knowledge/contracts'
@@ -245,7 +246,7 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
     context: null as AssistantThreadContext | null,
     contextSource: 'thread-response' as 'thread-response' | 'cached-view' | 'final-frame',
     live: null as LiveTurn | null,
-    reasoning: false,
+    effort: null as ReasoningEffort | null,
     reasoningUnavailable: false,
     summaries: {} as Record<string, string>,
     abort: null as AbortController | null,
@@ -430,7 +431,7 @@ export const useAssistantStore = defineStore('assistant', {
     // after hydration (JSON serialization does not preserve shared references).
     leaveView() {
       this.view.read?.abort()
-      this.view.reasoning = false
+      this.view.effort = null
       this.view.summaries = {}
       if (this.view.thread) this.composers[this.view.thread.id] = this.view.composer
     },
@@ -671,7 +672,7 @@ export const useAssistantStore = defineStore('assistant', {
       if (running) running.thread = thread
       const view = running || (this.view.id === thread.id && this.view)
       if (view && (thread.sharedMode || thread.shares?.length)) {
-        view.reasoning = false
+        view.effort = null
         view.summaries = {}
         if (view.live) view.live.summary = undefined
       }
@@ -702,8 +703,8 @@ export const useAssistantStore = defineStore('assistant', {
       view.error = null
       const bridge = this.shared ? null : draftBridge
       const body = composerTurn(view, content, documentId, opts, bridge)
-      if (view.reasoning && !this.shared) body.reasoning = true
-      view.reasoning = false
+      if (view.effort && !this.shared) body.effort = view.effort
+      view.effort = null
       view.reasoningUnavailable = false
       if (!view.thread) {
         view.creating = true
@@ -724,7 +725,7 @@ export const useAssistantStore = defineStore('assistant', {
       }
       const thread = view.thread
       this.running[thread.id] = view
-      view.live = emptyTurn(body.reasoning)
+      view.live = emptyTurn(!!body.effort)
       const placeholder: AssistantMessageInfo = {
         id: `pending-${Date.now()}`,
         threadId: thread.id,

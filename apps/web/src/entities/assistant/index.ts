@@ -1,6 +1,7 @@
 export { default as AnswerFeedback } from './components/AnswerFeedback.vue'
 export { default as ChatPane } from './components/ChatPane.vue'
 export { default as ChatRail } from './components/ChatRail.vue'
+export { default as EffortPicker } from './components/EffortPicker.vue'
 export { default as PromptFields } from './components/PromptFields.vue'
 export { default as SourceChip } from './components/SourceChip.vue'
 export { default as ThreadDialogs } from './components/ThreadDialogs.vue'

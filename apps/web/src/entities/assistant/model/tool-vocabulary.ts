@@ -54,6 +54,12 @@ const TOOLS: Record<string, ToolVocabulary> = {
   // different kind of evidence from one resting on a page.
   search_chat: { icon: MessagesSquare, running: 'tool.search_chat.running', done: 'tool.search_chat.done' },
   render_component: { icon: LayoutTemplate, running: 'tool.render_component.running', done: 'tool.render_component.done' },
+  move_document: {
+    icon: FolderTree,
+    running: 'tool.move_document.running',
+    done: 'tool.move_document.done',
+    failed: 'tool.move_document.failed',
+  },
   create_document: { icon: FilePlus2, running: 'tool.create_document.running', done: 'tool.create_document.done' },
   read_merge_request: { icon: FileText, running: 'tool.read_merge_request.running', done: 'tool.read_merge_request.done' },
   resolve_merge_conflicts: { icon: SquarePen, running: 'tool.resolve_merge_conflicts.running', done: 'tool.resolve_merge_conflicts.done' },

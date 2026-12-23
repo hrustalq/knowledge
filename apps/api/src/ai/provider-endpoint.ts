@@ -1,4 +1,4 @@
-import { PROVIDER_DEFAULTS } from '@knowledge/contracts';
+import { PROVIDER_DEFAULTS, type ReasoningEffort } from '@knowledge/contracts';
 import { safeFetch } from '../common/safe-fetch.js';
 import { assertSafeExternalUrl, type SafeUrlMessageKeys } from '../common/safe-url.js';
 
@@ -7,6 +7,19 @@ export function supportsReasoning(connection: { provider: string; baseUrl: strin
   return connection.provider === 'openai-compatible'
     && endpointOf(connection.provider, connection.baseUrl) === 'https://api.openai.com/v1'
     && (model === 'gpt-5.4' || model === 'gpt-5.4-mini');
+}
+
+// Only verified routes. DeepSeek exposes effort via Chat Completions, never displayable summaries.
+export function effortLevels(connection: { provider: string; baseUrl: string | null }, model: string): ReasoningEffort[] {
+  if (supportsReasoning(connection, model)) return ['low', 'medium', 'high', 'xhigh'];
+  return deepSeekThinking(connection, model) ? ['low', 'high', 'max'] : [];
+}
+
+export function deepSeekThinking(connection: { provider: string; baseUrl: string | null }, model: string): boolean {
+  const { provider, baseUrl } = connection;
+  return (provider === 'deepseek' || provider === 'opencode' || provider === 'opencode-go')
+    && endpointOf(provider, baseUrl) === PROVIDER_DEFAULTS[provider].baseUrl
+    && (model === 'deepseek-v4.1-flash' || model === 'deepseek-flash' || model === 'deepseek-v4-pro');
 }
 
 /**

@@ -20,7 +20,7 @@ async function open(page: Page, language = 'en', agents = [{ key: 'proofreader',
   })
   await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))
   await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents } }))
-  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }], defaultReasoning } }))
+  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }], defaultEffortLevels: defaultReasoning ? ['low', 'medium', 'high', 'xhigh'] : [], defaultReasoning } }))
   await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
   await page.route('**/v1/documents/nav?*', (route) => route.fulfill({ json: { pages: [{ documentId: doc, title: 'Run book', projectId }] } }))
   await page.goto('/assistant?thread=' + id)
@@ -88,9 +88,10 @@ test('combined search, tabs, active row, recency and help keep the draft under k
 test('reasoning is a one-reply choice and the disclosure is local to this view', async ({ page }) => {
   const input = await open(page, 'en', undefined, true)
   await input.press('Escape')
-  const toggle = page.getByRole('button', { name: 'Reason more for this reply' })
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  const picker = page.getByRole('combobox', { name: 'Reasoning effort for this reply' })
+  await picker.press('Enter')
+  await page.getByRole('option', { name: 'High', exact: true }).click()
+  await expect(picker).toHaveAccessibleDescription('High')
   await page.route('**/messages/stream', route => {
     const reply = {
       id: crypto.randomUUID(), threadId: id, role: 'assistant', content: 'Open until five',
@@ -105,9 +106,9 @@ test('reasoning is a one-reply choice and the disclosure is local to this view',
   await input.fill('When do you close?')
   const request = page.waitForRequest('**/messages/stream')
   await input.press('Enter')
-  expect((await request).postDataJSON().reasoning).toBe(true)
+  expect((await request).postDataJSON().effort).toBe('high')
   await expect(page.getByText('Open until five')).toBeVisible()
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(picker).toHaveAccessibleDescription('Model default')
   const summary = page.getByText('Reasoning summary', { exact: true })
   await expect(page.getByText('Checking support hours')).toBeHidden()
   await summary.press('Enter')

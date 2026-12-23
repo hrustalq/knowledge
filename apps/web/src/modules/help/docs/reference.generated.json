@@ -1644,7 +1644,7 @@
       "method": "POST",
       "path": "/v1/assistant/threads/{id}/messages",
       "tag": "assistant",
-      "summary": "Post a chat message — runs the tool harness (read + write tools) and returns the assistant reply; writes always go through create_document (new page) or propose_update (merge request), never directly",
+      "summary": "Post a chat message. In Agent mode editors can create or move pages directly and propose content changes for review.",
       "role": "viewer",
       "source": "assistant-thread",
       "public": false,
@@ -9025,6 +9025,24 @@
         {
           "name": "strategy",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_move_document",
+      "description": "Immediately move a page and its subtree within one project. Inspect knowledge_list_documents first. Set parentId to the destination page or null for root. To reorder, keep parentId and set beforeId to the sibling to insert above. Omit beforeId to append. Requires editor access.",
+      "inputs": [
+        {
+          "name": "documentId",
+          "optional": false
+        },
+        {
+          "name": "parentId",
+          "optional": false
+        },
+        {
+          "name": "beforeId",
+          "optional": false
         }
       ]
     },

@@ -14,6 +14,8 @@ import { useStartAgentRun } from '@/shared/api/agent-runs'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { usePermission } from '@/stores/permissions'
 import { useWorkspacesStore } from '@/stores/workspaces'
+import type { ReasoningEffort } from '@knowledge/contracts'
+import { EffortPicker } from '@/entities/assistant'
 import type { AgentCommand } from './quick-nav'
 
 const props = defineProps<{ agent: AgentCommand; projects: ReadonlyMap<string, string>; currentPage?: string }>()
@@ -32,6 +34,7 @@ const wholeWorkspace = ref(!pageScoped && !repositoryScoped)
 const documentIds = ref<string[]>([])
 const connectorId = ref('')
 const note = ref('')
+const effort = ref<ReasoningEffort | null>(null)
 const pending = ref(false)
 const launch = useStartAgentRun()
 
@@ -72,6 +75,7 @@ async function confirmRun() {
         workspaceId,
         connectorId: repositoryScoped ? connectorId.value : undefined,
         documentIds: pageScoped && !wholeWorkspace.value ? documentIds.value : undefined,
+        effort: effort.value ?? undefined,
         note: note.value.trim() || undefined,
       },
     })
@@ -138,6 +142,13 @@ async function confirmRun() {
           </Select>
         </div>
         <p v-else class="text-sm font-medium">{{ t('nav.quickNav.launch.all') }}</p>
+        <EffortPicker
+          v-model="effort"
+          scope="run"
+          :levels="targets.data.value?.effortLevels ?? []"
+          :inherited="targets.data.value?.effort"
+          :disabled="pending"
+        />
         <label class="grid gap-2 text-sm">
           {{ t('nav.quickNav.launch.note') }}
           <Textarea v-model="note" :disabled="pending" :maxlength="2000" rows="3" />

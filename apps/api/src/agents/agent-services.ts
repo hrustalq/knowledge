@@ -266,7 +266,9 @@ export class AgentServices {
       },
       runWithTools: async (call, messages, tools, execute, opts) => {
         const grounded = await this.withMemoryGrounding(messages);
-        const log = currentAgentRun()?.log;
+        // Both the standard read loop and the archaeologist's code loop pass here.
+        const { log, tools: allowed } = currentAgentRun() ?? {};
+        if (allowed) tools = tools.filter(tool => allowed.includes(tool.function.name));
         if (!log) return assistant.runWithTools(call, grounded, tools, execute, opts);
         if (!(await log.live(call.config.model))) throw new RunStoppedError();
         let round = 0;
@@ -277,13 +279,13 @@ export class AgentServices {
           await log.step({ ...step, kind: 'tool-start' });
           return step;
         };
-        const logged: ToolExecutor = async (name, args, providerId) => {
+        const logged: ToolExecutor = async (name, args, providerId, maxResultChars) => {
           if (!(await log.live())) throw new RunStoppedError();
           const step = { ...await beginTool(name), kind: 'tool' as const, args: JSON.stringify(args) };
           if (log.signal.aborted) throw new RunStoppedError();
           const started = Date.now();
           try {
-            const result = await duringCall(step.callId, () => execute(name, args, providerId));
+            const result = await duringCall(step.callId, () => execute(name, args, providerId, maxResultChars));
             await log.step({
               ...step, output: result.content, ok: result.ok ?? true, sources: pagesOf(result),
               durationMs: Date.now() - started, errorCode: result.ok === false ? toolError(name, args) : undefined,
@@ -529,8 +531,8 @@ export class AgentServices {
 
   /** The read tools as the run's owner, clamped like {@link runScope}. */
   readTool(run: AgentRun, principal: Principal) {
-    return (name: string, args: Record<string, unknown>) =>
-      this.readTools.execute(name, args, this.toolCtx(run, principal));
+    return (name: string, args: Record<string, unknown>, _id?: string, maxResultChars?: number) =>
+      this.readTools.execute(name, args, { ...this.toolCtx(run, principal), maxResultChars });
   }
 
   /**

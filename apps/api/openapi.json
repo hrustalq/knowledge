@@ -18934,7 +18934,7 @@
             }
           }
         },
-        "summary": "Post a chat message — runs the tool harness (read + write tools) and returns the assistant reply; writes always go through create_document (new page) or propose_update (merge request), never directly",
+        "summary": "Post a chat message. In Agent mode editors can create or move pages directly and propose content changes for review.",
         "tags": [
           "assistant"
         ]
@@ -54008,7 +54008,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.75.0",
+    "version": "0.76.0",
     "contact": {}
   },
   "tags": [],
@@ -57263,6 +57263,17 @@
       "PostAssistantMessageDto": {
         "type": "object",
         "properties": {
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "Effort for this private streamed reply. Takes precedence over reasoning."
+          },
           "reasoning": {
             "type": "boolean",
             "description": "Request extra reasoning for this streamed private reply on supported models."
@@ -57399,8 +57410,10 @@
           "maxToolCalls": {
             "type": "number",
             "nullable": true,
-            "minimum": 0,
-            "maximum": 64
+            "enum": [
+              0
+            ],
+            "description": "Zero disables work tools. Null restores automatic limits."
           },
           "timeoutMs": {
             "type": "number",
@@ -58290,6 +58303,17 @@
       "StartAgentRunDto": {
         "type": "object",
         "properties": {
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "description": "Override the agent effort for this manual run only."
+          },
           "workspaceId": {
             "type": "string",
             "format": "uuid"
@@ -58477,6 +58501,18 @@
       "UpdateAiAgentDto": {
         "type": "object",
         "properties": {
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "nullable": true,
+            "description": "Background effort. Null restores provider defaults."
+          },
           "workspaceId": {
             "type": "string",
             "format": "uuid"
@@ -66821,6 +66857,20 @@
       "AgentRunTargetsResponse": {
         "type": "object",
         "properties": {
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasoningEffort"
+              }
+            ],
+            "nullable": true
+          },
+          "effortLevels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            }
+          },
           "pages": {
             "type": "array",
             "items": {
@@ -66863,6 +66913,8 @@
           }
         },
         "required": [
+          "effort",
+          "effortLevels",
           "pages",
           "repositories"
         ]
@@ -67145,6 +67197,26 @@
       "AiAgentSummary": {
         "type": "object",
         "properties": {
+          "availableTools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasoningEffort"
+              }
+            ],
+            "nullable": true
+          },
+          "effortLevels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            }
+          },
           "id": {
             "type": "string",
             "nullable": true
@@ -67295,6 +67367,9 @@
           }
         },
         "required": [
+          "availableTools",
+          "effort",
+          "effortLevels",
           "id",
           "key",
           "builtIn",
@@ -67406,6 +67481,15 @@
           "outputLimit": {
             "type": "number"
           },
+          "inputLimit": {
+            "type": "number"
+          },
+          "maxToolCalls": {
+            "type": "number"
+          },
+          "toolResultLimit": {
+            "type": "number"
+          },
           "pricePromptPerMTok": {
             "type": "number"
           },
@@ -67491,6 +67575,12 @@
       "AiModelChoice": {
         "type": "object",
         "properties": {
+          "effortLevels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            }
+          },
           "reasoning": {
             "type": "boolean"
           },
@@ -67506,6 +67596,7 @@
           }
         },
         "required": [
+          "effortLevels",
           "id",
           "code",
           "providerName"
@@ -67540,6 +67631,12 @@
               }
             ],
             "nullable": true
+          },
+          "effortLevels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            }
           },
           "id": {
             "type": "string"
@@ -67599,6 +67696,7 @@
           "capabilities",
           "code",
           "contextLimit",
+          "effortLevels",
           "id",
           "inChat",
           "kind",
@@ -83183,6 +83281,12 @@
       "ListAiModelChoicesResponse": {
         "type": "object",
         "properties": {
+          "defaultEffortLevels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReasoningEffort"
+            }
+          },
           "defaultReasoning": {
             "type": "boolean"
           },
@@ -83198,6 +83302,7 @@
           }
         },
         "required": [
+          "defaultEffortLevels",
           "models",
           "defaultModel"
         ]
@@ -92360,6 +92465,16 @@
         "required": [
           "runId",
           "existing"
+        ]
+      },
+      "ReasoningEffort": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
         ]
       },
       "RegenerateWikiResponse": {

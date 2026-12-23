@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { ReasoningEffort } from '@knowledge/contracts';
 import type { AgentActivityEvent } from '@knowledge/contracts/observability';
 
 /**
@@ -12,6 +13,8 @@ import type { AgentActivityEvent } from '@knowledge/contracts/observability';
  */
 export interface AgentRunContext {
   agentKey: string;
+  effort?: ReasoningEffort | null;
+  tools?: readonly string[];
   agentRunId: string;
   /** Bound to the current execution, even if another attempt takes the same run ID. */
   log?: AgentRunLog;

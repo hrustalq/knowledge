@@ -819,7 +819,7 @@ function saveEdit() {
           :sources="message.sources"
           :query="question"
         />
-        <Button v-if="message.content" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" aria-live="polite" @click="copy">
+        <Button v-if="message.content" type="button" variant="ghost" size="xs" @click="copy">
           <Check v-if="copied" />
           <Copy v-else />
           {{ copied ? t('common.copied') : t('chat.copyReply') }}

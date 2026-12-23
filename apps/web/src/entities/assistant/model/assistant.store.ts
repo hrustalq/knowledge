@@ -36,6 +36,7 @@ import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
 import { getProjectId, getWorkspaceId } from '@/shared/api/api'
 import { onForgetSignedIn } from '@/shared/utils/signed-in-storage'
 import { assistantMode } from './use-mode'
+import type { ChatReference } from './chat-references'
 import { streamAssistantTurn } from '@/entities/assistant/model/assistant-stream'
 import { useFeedbackStore } from '@/entities/assistant/model/feedback.store'
 import { onKnowledgeEvent } from '@/stores/events'
@@ -200,9 +201,16 @@ function updateLive(live: LiveTurn, frame: AssistantStreamFrame, rawText: string
   return rawText
 }
 
-function emptyTurn(reasoning = false): LiveTurn {
+// Some streams name the resolved agent only in the opening frame.
+function completedReply(message: AssistantMessageInfo, live: LiveTurn | null) {
+  if (message.agentKey || !live?.agentKey || live.agentKey === 'auto') return message
+  return { ...message, agentKey: live.agentKey }
+}
+
+function emptyTurn(body: PostAssistantMessageRequest): LiveTurn {
   return {
-    summary: reasoning ? '' : undefined,
+    agentKey: body.agentKey,
+    summary: body.effort ? '' : undefined,
     phase: 'thinking',
     text: '',
     steps: [],
@@ -220,9 +228,11 @@ function emptyTurn(reasoning = false): LiveTurn {
 function composerState() {
   return {
     agentKey: '',
+    effort: null as ReasoningEffort | null,
     mode: assistantMode.value,
     skillProjectId: getProjectId(),
     draft: '',
+    mentions: [] as ChatReference[],
     attachments: [] as AssistantChatAttachment[],
     appliedDocs: [] as { documentId: string; title: string }[],
     skillIds: [] as string[],
@@ -246,7 +256,6 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
     context: null as AssistantThreadContext | null,
     contextSource: 'thread-response' as 'thread-response' | 'cached-view' | 'final-frame',
     live: null as LiveTurn | null,
-    effort: null as ReasoningEffort | null,
     reasoningUnavailable: false,
     summaries: {} as Record<string, string>,
     abort: null as AbortController | null,
@@ -274,7 +283,8 @@ export const useAssistantStore = defineStore('assistant', {
     rosterRequest: 0,
     rosterError: null as string | null,
     view: conversation(),
-    blankKey: 0,
+    // A new thread gets its id during its first send, without replacing the composer.
+    composerKey: 0,
     composers: {} as Record<string, ReturnType<typeof composerState>>,
     running: {} as Record<string, ReturnType<typeof conversation>>,
     // Before mount (including SSR) the transcript renders six rows in flow.
@@ -335,8 +345,8 @@ export const useAssistantStore = defineStore('assistant', {
     },
     /** This thread's own sent messages, oldest first — the composer walks this backwards on ArrowUp
      * (shell-style recall), so a stale placeholder from a failed send never shows up in the list. */
-    sentHistory(state): string[] {
-      return state.view.messages.filter((m) => m.role === 'user' && !m.id.startsWith('pending-')).map((m) => m.content)
+    sentHistory(state): AssistantMessageInfo[] {
+      return state.view.messages.filter((m) => m.role === 'user' && !m.id.startsWith('pending-'))
     },
   },
   actions: {
@@ -431,7 +441,7 @@ export const useAssistantStore = defineStore('assistant', {
     // after hydration (JSON serialization does not preserve shared references).
     leaveView() {
       this.view.read?.abort()
-      this.view.effort = null
+      this.composerKey++
       this.view.summaries = {}
       if (this.view.thread) this.composers[this.view.thread.id] = this.view.composer
     },
@@ -444,7 +454,6 @@ export const useAssistantStore = defineStore('assistant', {
     startBlank() {
       this.resuming = false
       this.leaveView()
-      this.blankKey++
       this.view = conversation()
       if (this.archived) void this.showArchived(false)
     },
@@ -565,6 +574,7 @@ export const useAssistantStore = defineStore('assistant', {
       if (index >= 0) this.threads.splice(index, 1)
       if (this.activeThread?.id !== threadId) return
       this.view.read?.abort()
+      this.composerKey++
       this.view = conversation()
       const fallback = this.threads[Math.min(index, this.threads.length - 1)]
       if (fallback) await this.openThread(fallback.id)
@@ -608,8 +618,8 @@ export const useAssistantStore = defineStore('assistant', {
      * *question* above it rather than from the reply — re-sending appends a
      * fresh user turn, so leaving the old one would show the question twice.
      *
-     * The re-sent turn carries the chat's current mode and no attachments: a
-     * stored message records neither, so neither can be replayed.
+     * Retry uses the current mode and the saved page and skill IDs.
+     * File attachments aren't stored for replay.
      */
     async resetFrom(
       message: AssistantMessageInfo,
@@ -634,7 +644,9 @@ export const useAssistantStore = defineStore('assistant', {
         return { restored: null }
       }
       await this.rewindTo(question.id)
-      if (this.view === view) await this.sendMessage(question.content, opts.documentId, { mode: opts.mode })
+      if (this.view === view) await this.sendMessage(question.content, opts.documentId, {
+        mode: opts.mode, documentRefs: question.documentRefs, skillIds: question.skillIds,
+      })
       return { restored: null }
     },
 
@@ -642,12 +654,12 @@ export const useAssistantStore = defineStore('assistant', {
     async editMessage(
       messageId: string,
       content: string,
-      opts: { documentId?: string; mode?: AssistantChatMode } = {},
+      { documentId, ...options }: { documentId?: string } & Pick<SendOptions, 'mode' | 'documentRefs' | 'skillIds'> = {},
     ) {
       if (this.sending || !content.trim()) return
       const view = this.view
       await this.rewindTo(messageId)
-      if (this.view === view) await this.sendMessage(content, opts.documentId, { mode: opts.mode })
+      if (this.view === view) await this.sendMessage(content, documentId, options)
     },
 
     // A rename can overtake a stream frame, a roster refresh or an older PATCH.
@@ -672,7 +684,8 @@ export const useAssistantStore = defineStore('assistant', {
       if (running) running.thread = thread
       const view = running || (this.view.id === thread.id && this.view)
       if (view && (thread.sharedMode || thread.shares?.length)) {
-        view.effort = null
+        view.composer.effort = null
+        view.reasoningUnavailable = false
         view.summaries = {}
         if (view.live) view.live.summary = undefined
       }
@@ -703,8 +716,7 @@ export const useAssistantStore = defineStore('assistant', {
       view.error = null
       const bridge = this.shared ? null : draftBridge
       const body = composerTurn(view, content, documentId, opts, bridge)
-      if (view.effort && !this.shared) body.effort = view.effort
-      view.effort = null
+      if (view.composer.effort && !this.shared) body.effort = view.composer.effort
       view.reasoningUnavailable = false
       if (!view.thread) {
         view.creating = true
@@ -725,12 +737,14 @@ export const useAssistantStore = defineStore('assistant', {
       }
       const thread = view.thread
       this.running[thread.id] = view
-      view.live = emptyTurn(!!body.effort)
+      view.live = emptyTurn(body)
       const placeholder: AssistantMessageInfo = {
         id: `pending-${Date.now()}`,
         threadId: thread.id,
         role: 'user',
         content,
+        documentRefs: body.documentRefs,
+        skillIds: body.skillIds,
         toolCalls: [],
         sources: [],
         uiBlocks: [],
@@ -779,7 +793,7 @@ export const useAssistantStore = defineStore('assistant', {
               case 'done': {
                 settled = true
                 if (live?.summary && view === this.view) view.summaries[frame.message.id] = live.summary
-                view.messages.push(frame.message)
+                view.messages.push(completedReply(frame.message, live))
                 if (frame.context !== undefined) {
                   view.context = frame.context
                   view.contextSource = 'final-frame'

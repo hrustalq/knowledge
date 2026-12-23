@@ -161,6 +161,7 @@ test('accepting posts the intent, the target and the offering message, then show
 
   // The reply landed and the offer is now the record of an accepted switch.
   await expect(page.getByText(reply.content)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Agent: Writer', exact: true })).toBeVisible()
   for (const [name, key] of [['Researcher', 'researcher'], ['Writer', 'author']]) {
     const avatar = page.getByRole('img', { name: 'Reply from ' + name })
     await expect(avatar).toBeVisible()

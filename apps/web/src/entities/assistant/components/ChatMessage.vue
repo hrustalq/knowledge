@@ -16,7 +16,8 @@ import { useRouter } from 'vue-router'
 import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, GitFork, Pencil, RotateCcw, X } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantToolCall, AssistantUiBlock } from '@knowledge/contracts'
 import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui'
-import { mergeRequestReferences, assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
+import { userMessageParts, type ChatReference } from '../model/chat-references'
+import { assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { useHydratedMediaQuery } from '@knowledge/ui/use-hydrated'
 import { Popover, PopoverContent, PopoverTrigger } from '@knowledge/ui/popover'
@@ -48,6 +49,7 @@ const { t } = useI18n()
 
 const props = defineProps<{
   message: AssistantMessageInfo
+  references?: ChatReference[]
   /** Streaming text for the in-flight reply; the message body is used when absent. */
   streamingText?: string
   /** Blocks resolved mid-turn, before the persisted message exists. */
@@ -81,15 +83,7 @@ const emit = defineEmits<{
 }>()
 
 const body = computed(() => props.streamingText ?? props.message.content)
-const userText = computed(() => {
-  const parts: { text: string; to?: string }[] = []
-  let start = 0
-  for (const match of mergeRequestReferences(body.value)) {
-    parts.push({ text: body.value.slice(start, match.index) }, { text: match[0], to: `/merge-requests/${match[1]}` })
-    start = match.index! + match[0].length
-  }
-  return [...parts, { text: body.value.slice(start) }]
-})
+const userText = computed(() => userMessageParts(body.value, props.references ?? []))
 const isUser = computed(() => props.message.role === 'user')
 
 // Sentence-level citations (docs/features/38). The rendered answer carries
@@ -562,10 +556,17 @@ function saveEdit() {
       <div
         class="max-w-[min(100%,42rem)] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm whitespace-pre-wrap text-primary-foreground shadow-sm shadow-primary/20"
       >
-        <template v-for="(part, index) in userText" :key="index">
+        <template v-for="(part, index) in userText.parts" :key="index">
           <RouterLink v-if="part.to" :to="part.to" class="font-medium underline underline-offset-2">{{ part.text }}</RouterLink>
+          <span v-else-if="part.kind === 'skill'" class="rounded bg-primary-foreground/15 px-1 font-medium">{{ part.text }}</span>
           <template v-else>{{ part.text }}</template>
         </template>
+        <span v-if="userText.attached.length" class="mt-1.5 flex flex-wrap gap-1 text-xs">
+          <span v-for="(part, index) in userText.attached" :key="index" class="max-w-full rounded-md bg-primary-foreground/15 px-1.5 py-1 wrap-anywhere">
+            <RouterLink v-if="part.to" :to="part.to" class="underline underline-offset-2">{{ part.text }}</RouterLink>
+            <template v-else>{{ part.text }}</template>
+          </span>
+        </span>
       </div>
 
       <div :class="{ invisible: !canAct }" :inert="!canAct" class="kn-msg-actions mt-1 flex items-center gap-0.5">

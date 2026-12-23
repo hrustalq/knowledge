@@ -27,6 +27,8 @@ import {
 import ChatTranscript from './ChatTranscript.vue'
 import ChatComposer, { type ComposerMessage } from './ChatComposer.vue'
 import { threadLabel } from '../model/thread-label'
+import { useChatReferences } from '../model/use-chat-references'
+import { hasMention } from '../model/chat-references'
 
 const { t } = useI18n()
 
@@ -50,6 +52,7 @@ const emit = defineEmits<{
 }>()
 
 const assistant = useAssistantStore()
+const referencesFor = useChatReferences(() => assistant.messages)
 const canContribute = usePermission('workspace:contribute')
 const composerEl = ref<InstanceType<typeof ChatComposer> | null>(null)
 const transcriptEl = ref<InstanceType<typeof ChatTranscript> | null>(null)
@@ -105,6 +108,7 @@ async function handleSurfaceAction(text: string, action: A2uiActionMessage) {
  */
 async function handleModeSwitch(intent: string, agent?: string, messageId?: string) {
   assistant.view.composer.mode = 'agent'
+  if (agent) assistant.view.composer.agentKey = agent
   transcriptEl.value?.scrollToEnd()
   await assistant.sendMessage(intent, props.documentId, {
     agentKey: agent ?? '',
@@ -151,7 +155,7 @@ async function confirmReset() {
     // A user message comes back to the composer: you rewound to just before
     // saying it, which is exactly where it was about to be typed.
     if (restored !== null) {
-      void nextTick(() => composerEl.value?.setDraft(restored))
+      void nextTick(() => composerEl.value?.setDraft(restored, referencesFor(target)))
     } else {
       void nextTick(() => composerEl.value?.focus())
     }
@@ -165,9 +169,14 @@ async function confirmReset() {
 async function handleEdit(payload: { message: AssistantMessageInfo; content: string }) {
   transcriptEl.value?.scrollToEnd()
   try {
+    const refs = referencesFor(payload.message).filter(ref =>
+      !hasMention(payload.message.content, ref) || hasMention(payload.content, ref),
+    )
     await assistant.editMessage(payload.message.id, payload.content, {
       documentId: props.documentId,
       mode: assistant.view.composer.mode,
+      documentRefs: refs.filter(ref => ref.kind === 'page').map(ref => ref.id),
+      skillIds: refs.filter(ref => ref.kind === 'skill').map(ref => ref.id),
     })
   } catch (e) {
     toast.error((e as Error).message)
@@ -241,6 +250,7 @@ function startNewThread() {
       :key="assistant.view.id"
       ref="transcriptEl"
       :messages="assistant.messages"
+      :references-for="referencesFor"
       :live="assistant.live"
       :selected-agent="composerEl?.selectedAgent"
       :loading="assistant.messagesLoading || assistant.resuming"
@@ -270,11 +280,11 @@ function startNewThread() {
     </p>
     <ChatComposer
       v-if="!assistant.readOnly && (!assistant.view.id || assistant.activeThread)"
-      :key="assistant.view.id ?? assistant.blankKey"
+      :key="assistant.composerKey"
       ref="composerEl"
       :sending="assistant.sending"
       :placeholder="placeholder"
-      :history="assistant.sentHistory"
+      :references-for="referencesFor"
       :can-edit="canContribute"
       :document-id="documentId ?? assistant.activeThread?.documentId ?? undefined"
       @send="handleSend"

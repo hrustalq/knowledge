@@ -98,11 +98,13 @@ instruction }` → `{ enabled, suggestion }` (outline, continuation,
   Suggest appends the model's text below the cursor. Disabled-provider state
   shows a hint about `ASSISTANT_PROVIDER`.
 
-## Reasoning effort for one reply
+## Reasoning effort in private chat
 
-In private chat, use the brain icon beside the model picker to choose an
-effort for the next reply. The selection resets on send, model change or
-leaving the conversation. Higher effort can cost more and take longer.
+Use the dial beside the model picker to choose a reasoning effort. The
+selection stays with this chat across follow-ups and thread switches in
+the current tab. Choose **Model default** to clear it. Changing the model,
+sharing the chat or reloading the page also clears it. Higher effort can
+cost more and take longer.
 The model choices endpoint lists `effortLevels` per choice and
 `defaultEffortLevels` for the workspace chat route. The server checks the
 actual agent, provider and thread again. An unavailable level or a shared
@@ -213,8 +215,9 @@ The agent picker searches names, keys and descriptions. Results scroll
 below the search field. In a narrow pane the agent picker and Ask/Agent
 switch show icons only. Voice input sits beside Send. The browser remembers
 the selected agent and mode per person, workspace and thread. Follow-ups,
-prompt replies, retries and edits use that selection. An accepted handoff
-can name another agent for that turn. Unsent drafts and attachments stay
+prompt replies, retries and edits use that selection. Accepting a handoff
+selects the named agent for follow-ups. Auto keeps routing each new turn
+independently. Unsent drafts and attachments stay
 in memory while switching threads and are cleared on a browser reload.
 
 **Apply documents**, `/page`, `@` and `$` search the full workspace title
@@ -224,9 +227,24 @@ also check for exact current titles, case-insensitively. A matching indexed
 page can supply its opening passage when its body missed both search legs.
 Historical searches skip this lookup.
 
-Start a message with `/` to search enabled skills and commands together.
-`@` or `$` opens page references and `#` opens agents. Tabs let you browse
-one list at a time. Recent choices come first until you type a filter.
+Use `@` or `$` to find a page and `/` to find a skill at the start of a
+message or after whitespace. Choosing a result inserts `@Page title` or
+`/Skill name` at the cursor and keeps the text on both sides. The message
+can include up to five distinct pages and five distinct skills. Deleting
+the last mention removes that selection unless it was also picked in the
+toolbar. Typing a name alone doesn't attach anything.
+
+The assistant receives the message text and the selected IDs. The thread
+stores those IDs on the user message. The transcript uses the viewer’s
+page and skill lists to show page links and skill labels. Selections with
+no matching inline text appear below the message. These are the sender’s
+selections, separate from the assistant’s citations. Retrying a reply
+reuses the original selections. Arrow Up recalls inline mentions with
+the text and leaves the current toolbar selections in place. Older
+messages without IDs stay as written.
+
+At the start of a message, `/` also searches commands and `#` opens agents.
+Tabs let you browse one list at a time. Recent choices come first until you type a filter.
 The browser remembers up to 50 keys per user and workspace. It stores no
 drafts or skill text in that history.
 
@@ -241,16 +259,17 @@ open the same keyboard and command reference.
 `/capture` saves the latest reply to the knowledge base through the same
 action as the reply’s bookmark button.
 
-- **A command sets what the pickers set and never reaches the model.** The menu
-  (`ComposerCommandMenu.vue`) only reads the draft and emits; `ChatComposer`
-  applies through the same refs and store actions as the pickers.
+- **Commands run in the composer.** `ComposerCommandMenu.vue` reads the
+  active fragment. `ChatComposer` inserts page and skill mentions or runs
+  the chosen action through the same controls as the pickers.
 - **A command is offered exactly when its control is**: `/agent` to editors,
   `/model` when the model picker shows, `/agent-key` when the mode has
   chat agents, `/skill` when it has enabled skills, `/capture` to editors when the
   latest reply cites a page and is not saved yet.
-- **Plain text stays editable.** `composerState` in `model/slash-commands.ts`
-  leaves prices, Markdown headings, issue numbers and multiline drafts alone.
-  Only a leading symbol opens the menu. Unmatched slash text can still be sent.
+- **Plain text stays editable.** `commandRange` in `model/chat-references.ts`
+  finds the prefix at the caret. `composerState` in `model/slash-commands.ts`
+  leaves prices, Markdown headings and issue numbers alone. Unmatched slash
+  text can still be sent.
 - **Names and descriptions are `CHAT_COMMANDS`** in `@knowledge/contracts/chat`,
   shared with the bots' `/` menu ([47](47-chat-bots.md)): a name both offer
   (`new`, `ask`, `capture`, `help`) is described once.

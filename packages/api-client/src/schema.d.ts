@@ -15566,6 +15566,8 @@ export interface components {
             dropped: number;
         };
         AssistantMessageInfo: {
+            documentRefs?: string[];
+            skillIds?: string[];
             agentKey?: string;
             authorId?: string | null;
             id: string;

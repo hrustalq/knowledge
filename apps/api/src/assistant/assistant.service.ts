@@ -1211,7 +1211,7 @@ export class AssistantService {
       threadId,
       'user',
       dto.content,
-      { authorId: principal.userId, answer: dto.answer },
+      { authorId: principal.userId, answer: dto.answer, documentRefs: dto.documentRefs, skillIds: dto.skillIds },
     );
     await this.threads.autoTitle(thread);
 

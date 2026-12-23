@@ -2236,6 +2236,8 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
 
 
 
+export const ASSISTANT_SKILL_TOOL_NAMES = ['load_skill', 'list_skill_files', 'read_skill_file'] as const;
+
 /**
  * The built-in tool vocabulary an agent's allowlist is validated against.
  * Lives here rather than being derived from AssistantToolsService so the API
@@ -2244,6 +2246,7 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
  * from the workspace's enabled plugins, which are discovered at runtime.
  */
 export const ASSISTANT_TOOL_NAMES = [
+  ...ASSISTANT_SKILL_TOOL_NAMES,
   'search_knowledge',
   'read_document',
   'explore_document_graph',

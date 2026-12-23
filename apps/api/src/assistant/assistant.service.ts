@@ -66,6 +66,7 @@ import { supportsReasoning } from '../ai/provider-endpoint.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
+import { SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
 import { SkillPackageResolver } from '../skill-packages/skill-package-resolver.service.js';
 import { selectTurnSkills } from '../ai/turn-skills.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
@@ -417,7 +418,7 @@ interface PreparedTurn {
   memoryEnabled: boolean;
   skills: ReturnType<typeof appliedSkills>;
   taskRole?: SkillTaskRole;
-  loadPackage?: (installationId: string) => Promise<string | undefined>;
+  selection?: Awaited<ReturnType<typeof selectTurnSkills>>;
   previousReplyId?: string;
   /**
    * Whether this turn's answer goes to the chat pane, which is what can draw an
@@ -474,6 +475,7 @@ export class AssistantService {
     private readonly permissions: PermissionService,
     private readonly learnings: AgentLearningsService,
     private readonly decision: DecisionClient,
+    private readonly packageFiles: SkillPackageFilesService,
     @Optional() private readonly memory?: MemoryRuntimeService,
   ) {}
 
@@ -881,7 +883,7 @@ export class AssistantService {
     const { thread, userMessage, turn, call } = opened;
 
     const { content, trace, cancelled } = await this.client.runWithTools(
-      { ...call, config: turn.agent.config, operation: 'chat' },
+      { ...call, config: turn.agent.config, operation: 'chat', sensitive: !!turn.taskRole || thread.privatePackage },
       turn.messages,
       this.scopeToAgent(
         [
@@ -889,6 +891,7 @@ export class AssistantService {
           // tools, so no caller acquires them by accident. The agent allowlist
           // then intersects on top — a workspace that turns the web on still
           // only gets it in the agents whose list names it.
+          ...(turn.selection?.tools ?? []),
           ...this.tools.definitions(turn.mode, {
             resumeDecision: !!turn.flow?.decisionDraft,
             web: turn.agent.config.webAccess.effective !== 'off',
@@ -971,13 +974,14 @@ export class AssistantService {
     }
 
     const { content, trace } = await this.client.runWithTools(
-      { ...call, config: turn.agent.config, operation: 'chat' },
+      { ...call, config: turn.agent.config, operation: 'chat', sensitive: !!turn.taskRole || thread.privatePackage },
       turn.messages,
       this.scopeToAgent(
         [
           // No MCP plugin tools here (#1105): a chat turn answers whoever is in
           // the chat, and a plugin reaches a system outside this one with
           // arguments the model chose.
+          ...(turn.selection?.tools ?? []),
           ...this.tools.definitions('ask', {
             ui: false,
             web: turn.agent.config.webAccess.effective !== 'off',
@@ -1052,7 +1056,7 @@ export class AssistantService {
     if (dto.reasoning && !reasoning) emit({ type: 'reasoning-unavailable' });
 
     const { content, trace, cancelled } = await this.client.runWithToolsStream(
-      { ...call, config, operation: 'chat-stream' },
+      { ...call, config, operation: 'chat-stream', sensitive: !!turn.taskRole || thread.privatePackage },
       turn.messages,
       this.scopeToAgent(
         [
@@ -1060,6 +1064,7 @@ export class AssistantService {
           // tools, so no caller acquires them by accident. The agent allowlist
           // then intersects on top — a workspace that turns the web on still
           // only gets it in the agents whose list names it.
+          ...(turn.selection?.tools ?? []),
           ...this.tools.definitions(turn.mode, {
             resumeDecision: !!turn.flow?.decisionDraft,
             web: turn.agent.config.webAccess.effective !== 'off',
@@ -1611,15 +1616,12 @@ export class AssistantService {
       ...(ctx.projectId ? { projectId: ctx.projectId } : {}),
       audience: ctx.audience ?? turn.audience,
       taskRole: turn.taskRole,
-      loadPackage: turn.loadPackage && (async id => {
-        const block = await turn.loadPackage!(id);
-        if (thread.privatePackage) turn.shareWithProject = false;
-        return block;
-      }),
+      skillTool: turn.selection?.execute,
       ...(ctx.channel ? { channel: ctx.channel } : {}),
       ...(turn.flow ? { flow: turn.flow } : {}),
       ...(turn.level ? { level: turn.level } : {}),
     });
+    if (thread.privatePackage) turn.shareWithProject = false;
     if (!result.ok) turn.toolErrors++;
     for (const source of result.sources) {
       // Keyed by identity, not by document id: a web citation has no document
@@ -2106,7 +2108,7 @@ export class AssistantService {
     const outsideKey = skillProjectId && pins?.length && !pins.includes(skillProjectId.toLowerCase());
     const skillScope = { scope, projectId: outsideKey ? null : skillProjectId, privateTurn };
     const selection = dto.taskRole || dto.skillIds?.length ? await selectTurnSkills({
-      resolver: this.packages,
+      resolver: this.packages, files: this.packageFiles, allowedTools: agent.tools, sealed: thread.privatePackage,
       context: {
         principal, workspaceId: thread.workspaceId, projectId: skillProjectId, turn: true,
         audience: privateTurn ? { kind: 'private' } : audience ?? WORKSPACE_AUDIENCE,
@@ -2266,7 +2268,7 @@ export class AssistantService {
       recentSources,
       audience: shared ? audience ?? WORKSPACE_AUDIENCE : undefined,
       taskRole: dto.taskRole,
-      loadPackage: selection?.loadPackage,
+      selection,
       messages: [
         { role: 'system', content: system + guidance },
         ...history,

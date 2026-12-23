@@ -22,7 +22,7 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
+import { SKILL_TOOLS, FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability';
@@ -42,6 +42,8 @@ export interface AiCallContext {
   userId: string;
   operation: AiUsageOperation;
   contextMeter?: ContextMeter;
+  /** A provider error can echo package instructions or file paths. */
+  sensitive?: boolean;
   threadId?: string;
   /** The project the call is for, when the caller knows it (#927); a run or a thread's page is found without it. */
   projectId?: string | null;
@@ -82,7 +84,7 @@ export function withLocaleDirective(
 // The model and executor need the original arguments. The live and saved
 // tool traces do not need a copy of a web query or an outbound URL.
 function traceArguments(call: { name: string; arguments: string }): string {
-  return WEB_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
+  return WEB_TOOLS.has(call.name) || SKILL_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
 }
 
 /** How many distinct provider configurations keep a live SDK instance. */
@@ -686,7 +688,7 @@ export class AssistantClient {
           result = await execute(call.name, args, call.id);
         } catch (err) {
           this.logger.warn(
-            `Tool ${call.name} failed: ${err instanceof Error ? err.message : err}`,
+            SKILL_TOOLS.has(call.name) ? 'Skill tool failed' : `Tool ${call.name} failed: ${err instanceof Error ? err.message : err}`,
           );
           result = {
             content: JSON.stringify({ error: 'Tool execution failed' }),
@@ -732,7 +734,7 @@ export class AssistantClient {
       // on which fetch happened to return first.
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
-        if (!allowed) await loop.onRefused?.(call.name, call.arguments);
+        if (!allowed) await loop.onRefused?.(call.name, SKILL_TOOLS.has(call.name) ? '' : call.arguments);
         if (!isOffered) {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
@@ -773,7 +775,8 @@ export class AssistantClient {
         convo.push({
           role: 'tool',
           tool_call_id: call.id,
-          content: result.content.slice(0, MAX_TOOL_RESULT_CHARS),
+          // The file service already bounds bytes. Never split a wrapper or base64 string.
+          content: SKILL_TOOLS.has(call.name) ? result.content : result.content.slice(0, MAX_TOOL_RESULT_CHARS),
         });
       }
       if (signal?.aborted) return { content: round.content, trace, cancelled: true };
@@ -865,19 +868,20 @@ export class AssistantClient {
       const cancelled = signal?.aborted === true;
       // Provider exceptions can quote the original request or private continuation state.
       const failure = reasoning ? new ServiceUnavailableException(t('error.assistant.upstreamError')) : err;
+      const detail = ctx.sensitive ? 'Provider error' : errorText(failure);
       this.bill(
         ctx,
         reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
         startedAt,
         {
           ok: cancelled,
-          error: cancelled ? 'cancelled by client' : errorText(failure),
+          error: cancelled ? 'cancelled by client' : detail,
           toolCallCount: partial.size,
         },
       );
       if (cancelled) return { content, toolCalls: [], cancelled: true };
       if (reasoning) throw failure;
-      throw this.upstreamError(err);
+      throw this.upstreamError(err, ctx.sensitive);
     }
     // Same id fallback the argument stream used, so a preview and its execution agree.
     const toolCalls = [...partial.entries()]
@@ -942,14 +946,14 @@ export class AssistantClient {
       const failure = singleAttempt ? new Error(message) : err;
       this.bill(ctx, estimateFor(messages, '', params.tools), startedAt, {
         ok: false,
-        error: errorText(failure),
+        error: ctx.sensitive ? 'Provider error' : errorText(failure),
       });
       if (ctx.operation === 'skill-package-review' && err instanceof OpenAI.APIError &&
           (err instanceof OpenAI.APIConnectionError || err.status === 408 || err.status === 429 ||
             (err.status !== undefined && err.status >= 500))) {
         throw new TransientSkillReviewError(message);
       }
-      throw this.upstreamError(failure);
+      throw this.upstreamError(failure, ctx.sensitive);
     }
   }
 
@@ -1001,13 +1005,13 @@ export class AssistantClient {
     );
   }
 
-  private upstreamError(err: unknown): ServiceUnavailableException {
+  private upstreamError(err: unknown, sensitive = false): ServiceUnavailableException {
     return upstreamException(
       this.logger,
       'Assistant',
-      err,
+      sensitive ? 'Provider error' : err,
       err instanceof OpenAI.APIError
-        ? { status: err.status, message: String(err.message) }
+        ? { status: err.status, message: sensitive ? 'Provider error' : String(err.message) }
         : null,
     );
   }

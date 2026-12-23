@@ -117,3 +117,17 @@ describe('AssistantToolsService.execute holds write tools to Agent mode', () => 
     expect(tasks.execute).toHaveBeenCalledTimes(1);
   });
 });
+
+it('keeps provider echoes out of warnings and usage for package calls', async () => {
+  const record = vi.fn();
+  const client = new AssistantClient({ record } as never);
+  const warn = vi.fn();
+  const create = vi.fn().mockRejectedValue(new Error('private/path and secret body'));
+  Object.assign(client, { logger: { warn }, clientFor: () => ({ chat: { completions: { create } } }) });
+  const call = { ...ctx, sensitive: true };
+  const messages = [{ role: 'user' as const, content: 'secret body' }];
+  await expect(client.runWithTools(call, messages, [], vi.fn())).rejects.toMatchObject({ status: 503 });
+  await expect(client.runWithToolsStream(call, messages, [], vi.fn(), { delta: vi.fn() })).rejects.toMatchObject({ status: 503 });
+  expect(record).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify([record.mock.calls, warn.mock.calls])).not.toMatch(/private|secret body/);
+});

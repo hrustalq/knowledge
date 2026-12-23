@@ -89,7 +89,7 @@ export class AgentExecutor extends AgentServices {
           // delays a run that finished. Same audience as the recall; a private
           // run (a memo's, a restricted project's drift check) is its owner's
           // alone, so it is not copied into a shared bank.
-          const skills = this.ledgers.get(run.id)?.skills ?? [];
+          const skills = this.ledgerOf(run).skills ?? [];
           const remember = () => void memory
             ?.remember({
               principal,

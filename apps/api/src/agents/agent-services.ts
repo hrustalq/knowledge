@@ -71,6 +71,8 @@ import { TrackerRegistry } from '../connectors/tracker-registry.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { SkillRoleRequest } from '@knowledge/contracts/ai/skills';
 import { SkillPackageResolver, type SkillPackageContext } from '../skill-packages/skill-package-resolver.service.js';
+import { READ_TOOL_NAMES, SKILL_TOOLS } from '../assistant/assistant-tool-types.js';
+import { SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
 import { selectTurnSkills } from '../ai/turn-skills.js';
 import { appliedSkills } from '../memory/session-evidence.js';
 import { currentAgentRun } from '../ai/agent-run-context.js';
@@ -171,7 +173,7 @@ export const MAX_FINDINGS = 20;
 interface RunLedger {
   guidance: Promise<string> | null;
   context?: SkillPackageContext & SkillRoleRequest;
-  packages?: { grounding: string; evidence: ReturnType<typeof appliedSkills> };
+  packages?: Awaited<ReturnType<typeof selectTurnSkills>>;
   skills?: ReturnType<typeof appliedSkills>;
   trusted: Set<string>;
   learningIds: string[];
@@ -204,8 +206,8 @@ export function promptHashOf(
 @Injectable()
 export class AgentServices {
   readonly logger = new Logger('AgentExecutor');
-  /** In-flight runs' ledgers, by run id. A run's entry lives until its stamp. */
-  protected readonly ledgers = new Map<string, RunLedger>();
+  /** The async context is unique even when two attempts overlap on one worker. */
+  private readonly ledgers = new Map<object | string, RunLedger>();
   /** In-flight runs' memory recall, by run id: asked on a run's first model call, so a runner that never calls one never recalls. */
   private readonly memoryGroundings = new Map<string, () => Promise<string>>();
   /**
@@ -246,6 +248,7 @@ export class AgentServices {
     readonly specDiff: ApiSpecDiffService,
     @Optional() @Inject(MemoryRuntimeService) readonly memory: MemoryRuntimeService | undefined,
     private readonly packages: SkillPackageResolver,
+    private readonly packageFiles: SkillPackageFilesService,
   ) {
     // The same wrapper is where a run's step log is written (#1247): a step per
     // model call (per round of a tool loop) and per tool call, each asked
@@ -254,7 +257,9 @@ export class AgentServices {
       chat: async (call, messages, opts) => {
         const log = currentAgentRun()?.log;
         if (log && !await log.live(call.config.model)) throw new RunStoppedError();
-        const grounded = await this.withMemoryGrounding(messages);
+        const run = currentAgentRun();
+        if (run && this.ledgers.get(run)?.packages) call = { ...call, sensitive: true };
+        const grounded = await this.withMemoryGrounding(messages, false);
         if (!log) return assistant.chat(call, grounded, opts);
         const model = { name: call.operation, callId: randomUUID(), round: 1 };
         await log.step({ ...model, kind: 'model-start' });
@@ -272,7 +277,20 @@ export class AgentServices {
       runWithTools: async (call, messages, tools, execute, opts) => {
         const log = currentAgentRun()?.log;
         if (log && !await log.live(call.config.model)) throw new RunStoppedError();
-        const grounded = await this.withMemoryGrounding(messages);
+        const run = currentAgentRun();
+        const ledger = run && this.ledgers.get(run);
+        const selection = ledger?.packages;
+        if (selection) call = { ...call, sensitive: true };
+        // Only augment general read loops. A runner with a narrow custom tool
+        // list (e.g. note audit) retains its own ceiling.
+        if (selection && [...READ_TOOL_NAMES].every(name => name === 'search_chat' || tools.some(t => t.function.name === name))) {
+          tools = [...tools, ...selection.tools];
+          const runTool = execute;
+          execute = (name, args, id) => SKILL_TOOLS.has(name)
+            ? selection.execute(name, args, ledger?.context?.taskRole)
+            : runTool(name, args, id);
+        }
+        const grounded = await this.withMemoryGrounding(messages, tools.some(t => t.function.name === 'read_skill_file'));
         if (!log) return assistant.runWithTools(call, grounded, tools, execute, opts);
         let round = 0;
         let modelId: string | undefined;
@@ -285,18 +303,19 @@ export class AgentServices {
         const logged: ToolExecutor = async (name, args, providerId) => {
           if (!(await log.live())) throw new RunStoppedError();
           await this.packageGrounding();
-          const step = { ...await beginTool(name), kind: 'tool' as const, args: JSON.stringify(args) };
+          const sensitive = SKILL_TOOLS.has(name);
+          const step = { ...await beginTool(name), kind: 'tool' as const, args: sensitive ? '' : JSON.stringify(args) };
           if (log.signal.aborted) throw new RunStoppedError();
           const started = Date.now();
           try {
             const result = await duringCall(step.callId, () => execute(name, args, providerId));
             await log.step({
-              ...step, output: result.content, ok: result.ok ?? true, sources: pagesOf(result),
+              ...step, output: sensitive ? '' : result.content, ok: result.ok ?? true, sources: pagesOf(result),
               durationMs: Date.now() - started, errorCode: result.ok === false ? toolError(name, args) : undefined,
             });
             return result;
           } catch (error) {
-            await log.step({ ...step, output: reasonOf(error), ok: false, errorCode: toolError(name, args), durationMs: Date.now() - started });
+            await log.step({ ...step, output: sensitive ? '' : reasonOf(error), ok: false, errorCode: toolError(name, args), durationMs: Date.now() - started });
             throw error;
           }
         };
@@ -368,7 +387,7 @@ export class AgentServices {
     const legacyScope = context && projectId && (!pins?.length || pins.includes(projectId))
       ? { scope: await this.runScope(run, context.principal), projectId } : undefined;
     const selection = context?.taskRole ? await selectTurnSkills({
-      resolver: this.packages, context, taskRole: context.taskRole, message, picks: [], pins: agent.skillIds,
+      resolver: this.packages, files: this.packageFiles, allowedTools: agent.tools, context, taskRole: context.taskRole, message, picks: [], pins: agent.skillIds,
       legacy: await this.skills.activeSkills(run.workspaceId, legacyScope),
     }) : undefined;
     const skills = selection?.skills ?? await this.skills.forTurn(run.workspaceId, message, agent.skillIds, legacyScope);
@@ -384,7 +403,7 @@ export class AgentServices {
     const skillText = this.skills.renderPrompt(skills);
     ledger.skills = appliedSkills(skills);
     if (selection?.blocks.length) {
-      ledger.packages = { grounding: selection.blocks.join('\n\n'), evidence: selection.evidence };
+      ledger.packages = selection;
     }
     ledger.trusted.add(skillText);
     ledger.trusted.add(learnings.prompt);
@@ -397,10 +416,10 @@ export class AgentServices {
 
   /** The ledger of one run, created on first use. */
   protected ledgerOf(run: AgentRun): RunLedger {
-    let ledger = this.ledgers.get(run.id);
+    let ledger = this.ledgers.get(currentAgentRun() ?? run.id);
     if (!ledger) {
       ledger = { guidance: null, trusted: new Set(), learningIds: [] };
-      this.ledgers.set(run.id, ledger);
+      this.ledgers.set(currentAgentRun() ?? run.id, ledger);
     }
     return ledger;
   }
@@ -418,7 +437,7 @@ export class AgentServices {
    */
   protected async stamp(run: AgentRun, agent: ResolvedAgent): Promise<void> {
     const ledger = this.ledgerOf(run);
-    this.ledgers.delete(run.id);
+    this.ledgers.delete(currentAgentRun() ?? run.id);
     try {
       const promptHash = promptHashOf(agent.instructions, ledger.trusted);
       const log = currentAgentRun()?.log;
@@ -500,23 +519,26 @@ export class AgentServices {
 
   /** Reauthorize the original selection without reloading bytes or choosing replacements. */
   private async packageGrounding() {
-    const runId = currentAgentRun()?.agentRunId;
-    const ledger = runId && this.ledgers.get(runId);
+    const run = currentAgentRun();
+    const ledger = run && this.ledgers.get(run);
     if (!ledger || !ledger.context || !ledger.packages) return '';
-    const { evidence, grounding } = ledger.packages;
+    const { evidence, blocks } = ledger.packages;
     for (const entry of evidence) {
       if ('installationId' in entry) await this.packages.verify(ledger.context, entry.installationId, entry);
     }
     ledger.skills = evidence;
-    return grounding;
+    return blocks.join('\n\n');
   }
 
   private async withMemoryGrounding(
     messages: ChatCompletionMessageParam[],
+    canRead: boolean,
   ): Promise<ChatCompletionMessageParam[]> {
     const runId = currentAgentRun()?.agentRunId;
     const recall = runId ? this.memoryGroundings.get(runId) : undefined;
-    const memory = [recall && await recall(), await this.packageGrounding()].filter(Boolean).join('\n\n');
+    const packages = await this.packageGrounding();
+    const limitation = packages && !canRead ? 'Skill file access is unavailable in this call.' : '';
+    const memory = [recall && await recall(), packages, limitation].filter(Boolean).join('\n\n');
     if (!memory) return messages;
     const last = messages.at(-1);
     if (last?.role === 'user' && typeof last.content === 'string') {

@@ -72,9 +72,9 @@ export class SkillPackageResolver {
     return entry ?? null;
   }
 
-  async inventory(context: SkillPackageContext, id: string) {
-    // Raw installed paths are internal. Public detail and discovery never request them.
-    const [entry] = await this.resolve(context, {}, { id: id.toLowerCase(), inventory: true });
+  async inventory(context: SkillPackageContext, id: string, request: SkillRoleRequest = {}) {
+    // Raw paths are internal. Public library detail projects display labels only.
+    const [entry] = await this.resolve(context, request, { id: id.toLowerCase(), inventory: true });
     if (!entry?.files) throw installationNotFound();
     return { ...entry, files: entry.files };
   }

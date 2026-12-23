@@ -594,7 +594,11 @@ export interface SkillPackageBody extends SkillPackageSelection {
 }
 
 export interface SkillInstallationDetail extends SkillInstallationSummary {
-  /** Read-only release inventory. Stored candidate files stay in the management view. */
+  /** Active library metadata. A tool declaration grants no capabilities. */
+  license?: string | null;
+  compatibility?: string | null;
+  declaresTools?: boolean;
+  /** Reviewed active or bundled files only. Candidate inventories stay under versions. */
   files?: SkillFileDescriptor[];
   provenance?: SkillProvenance;
   /** Only the management view includes candidate metadata and the activation history. */

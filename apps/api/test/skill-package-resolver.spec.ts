@@ -4,6 +4,7 @@ import { AiSkillsService } from '../src/ai/ai-skills.service.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { clampToAudience, systemScope, type AccessScope, type Audience } from '../src/permissions/access-scope.js';
 import { SkillBuiltInCatalog } from '../src/skill-packages/skill-built-in-catalog.service.js';
+import { SkillLibraryService } from '../src/skill-packages/skill-library.service.js';
 import { SkillPackageResolver, type SkillPackageContext } from '../src/skill-packages/skill-package-resolver.service.js';
 import { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
 import { runSkillPreflight, SKILL_PREFLIGHT_POLICY_VERSION as policyVersion } from '../src/skill-packages/skill-preflight.js';
@@ -44,6 +45,9 @@ function setup() {
       clampToAudience(scope, [projectId], new Set(audience.kind === 'document' ? document.restrictedBy : [])),
   };
   const prisma = {
+    skillPackageVersion: { findUnique: vi.fn(async () => ({
+      provenance: { source: 'github', locator: 'org/repo', revision: 'abc', objectPointers: 'internal' },
+    })) },
     workspaceMember: { findMany: async () => [] },
     document: { findUnique: async () => document },
     project: { findUnique: async () => ({ id: projectId, workspaceId, restricted: true }) },
@@ -54,11 +58,71 @@ function setup() {
   const tokens = { isCurrent: vi.fn(async () => true) };
   const resolver = new SkillPackageResolver(prisma as never, policy, permissions as never, tokens as never,
     new SkillBuiltInCatalog(policy), storage as never);
-  return { resolver, storage, row, document, tokens, findMany: prisma.skillInstallation.findMany };
+  const library = new SkillLibraryService(prisma as never, policy, tokens as never, {} as never,
+    storage as never, resolver, new SkillBuiltInCatalog(policy), {} as never);
+  return { library, resolver, storage, row, document, tokens, findMany: prisma.skillInstallation.findMany };
 }
 
+afterEach(() => { vi.clearAllMocks(); });
+
+describe('member library (#1932)', () => {
+  const query = { workspaceId, projectId, taskRole: pin.taskRole, expand: 'files' as const };
+  const preview = { ...query, ...pin };
+
+  it('projects only reviewed active files and safe manifest labels', async () => {
+    const { library, storage } = setup();
+    storage.readFile.mockResolvedValueOnce(Buffer.from([
+      '---', 'name: release-notes', 'description: Write notes', 'license: MIT',
+      'compatibility: Git', 'allowed-tools: Read', '---', 'private instructions',
+    ].join('\n')));
+    const detail = await library.detail(principal, 'stored', query);
+    expect(detail).toMatchObject({
+      files: manifest, license: 'MIT', compatibility: 'Git', declaresTools: true,
+      provenance: { source: 'github', locator: 'org/repo', revision: 'abc' },
+    });
+    expect(JSON.stringify(detail)).not.toMatch(/private instructions|objectPointers|versions|history|findings/);
+    await expect(library.activePreview(principal, 'stored', 0, preview)).resolves.toMatchObject({ text, truncated: false });
+  });
+
+  it('uses the read-only catalog and requires an unstamped release pin', async () => {
+    const { library, storage } = setup();
+    const [builtIn] = (await library.list(principal, query)).installations;
+    const id = builtIn!.installationId;
+    const detail = await library.detail(principal, id, query);
+    expect(detail.provenance?.source).toBe('bundled');
+    const release = { ...query, activeVersionId: detail.activeVersionId! };
+    await expect(library.activePreview(principal, id, 0, release)).resolves.toHaveProperty('file');
+    await expect(library.activePreview(principal, id, 0, { ...release, activatedAt: pin.activatedAt }))
+      .rejects.toMatchObject({ status: 409 });
+    expect(storage.readFile).not.toHaveBeenCalled();
+  });
+
+  it('never reads candidates, stale pins, wrong roles, invalid indices or failed reviews', async () => {
+    const { library, storage, row } = setup();
+    for (const change of [{ activeVersionId: 'candidate' }, { activatedAt: undefined }, { activatedAt: 'stale' }]) {
+      await expect(library.activePreview(principal, 'stored', 0, { ...preview, ...change })).rejects.toMatchObject({ status: 409 });
+    }
+    await expect(library.activePreview(principal, 'stored', -1, preview)).rejects.toMatchObject({ status: 404 });
+    await expect(library.detail(principal, 'stored', { ...query, taskRole: 'handoff-ui' })).rejects.toMatchObject({ status: 404 });
+    row.activeVersion.reviewAttempts = [];
+    await expect(library.activePreview(principal, 'stored', 0, preview)).rejects.toMatchObject({ status: 404 });
+    expect(storage.readFile).not.toHaveBeenCalled();
+  });
+
+  it('discards the preview on reactivation or loss of access during the read', async () => {
+    const { library, storage, tokens, row } = setup();
+    storage.readFile.mockImplementationOnce(async () => {
+      row.activatedAt = new Date(2000);
+      return bytes;
+    });
+    await expect(library.activePreview(principal, 'stored', 0, preview)).rejects.toMatchObject({ status: 409 });
+    row.activatedAt = new Date(pin.activatedAt);
+    tokens.isCurrent.mockResolvedValueOnce(true).mockResolvedValue(false);
+    await expect(library.activePreview(principal, 'stored', 0, preview)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe('package resolution (#1919)', () => {
-  afterEach(() => { vi.clearAllMocks(); });
 
   it('keeps equal names and filters metadata by one role before any body read', async () => {
     const { resolver, storage, row } = setup();

@@ -19,8 +19,10 @@ import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SkillBuiltInCatalog } from './skill-built-in-catalog.service.js';
 import { SkillPackageResolver, type SkillPackageContext } from './skill-package-resolver.service.js';
-import type { SelectSkillPackageDto, SkillDiffQueryDto, SkillLibraryListQueryDto, SkillLibraryQueryDto } from './skill-imports.dto.js';
+import type { SelectSkillPackageDto, SkillActivePreviewDto, SkillDiffQueryDto, SkillLibraryDetailQueryDto, SkillLibraryListQueryDto, SkillLibraryQueryDto } from './skill-imports.dto.js';
 import { canonicalPrincipal, invalidRequest, invalidTaskRoles, manageRequired, serverTarget, skillDisplayLabel } from './skill-imports.service.js';
+import { parseSkillManifest } from './skill-manifest.js';
+import { manifestLabel } from './skill-preview.js';
 import { installationNotFound, SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
 import {
   detectRasterMagic, hasBinaryTextControls, SKILL_PREFLIGHT_POLICY_VERSION as policyVersion,
@@ -312,8 +314,25 @@ export class SkillLibraryService {
     return this.resolver.load(privateContext(principal, input), id, input);
   }
 
-  async detail(principal: Principal, id: string, query: SkillLibraryQueryDto): Promise<SkillInstallationDetail> {
-    if (query.view !== 'management') return this.resolver.detail(privateContext(principal, query), id, query);
+  async detail(principal: Principal, id: string, query: SkillLibraryDetailQueryDto): Promise<SkillInstallationDetail> {
+    if (query.view !== 'management') {
+      if (!query.expand) return this.resolver.detail(privateContext(principal, query), id, query);
+      const { entry, reader } = await this.activeInventory(principal, id, query);
+      const { installationId, activeVersionId, files } = entry;
+      const bytes = await this.readFile(installationId, activeVersionId, 'SKILL.md', reader);
+      const parsed = parseSkillManifest({ rootName: null, bytes });
+      if (!parsed.ok) throw changed();
+      const { license, compatibility, allowedTools } = parsed.manifest.metadata;
+      const version = entry.provenance ? entry : await this.prisma.skillPackageVersion.findUnique({
+        where: { id: activeVersionId, installationId }, select: { provenance: true },
+      });
+      if (!version?.provenance) throw changed();
+      await this.checkActive(principal, id, query, entry);
+      return {
+        ...entry, files: files.map(displayFile), provenance: provenanceOf(version.provenance),
+        license: manifestLabel(license), compatibility: manifestLabel(compatibility), declaresTools: allowedTools !== null,
+      };
+    }
     const row = await this.policy.requireInstallation(canonicalPrincipal(principal),
       'inspect-candidate', id, { workspaceId: query.workspaceId.toLowerCase() });
     const target = targetOfInstallation(row);
@@ -383,6 +402,33 @@ export class SkillLibraryService {
       });
     }
     return { fromVersionId, toVersionId, changes, nextOffset: end < paths.length ? end : null };
+  }
+
+  private async activeInventory(principal: Principal, id: string, query: SkillLibraryQueryDto) {
+    const entry = await this.resolver.inventory(privateContext(principal, query), id, query);
+    if (!entry.activeVersionId) throw changed();
+    const reader = entry.target.kind === 'built-in'
+      ? this.catalog.forWorkspace(canonicalPrincipal(principal), { workspaceId: query.workspaceId.toLowerCase(), shared: false })
+      : this.storage;
+    return { entry: { ...entry, activeVersionId: entry.activeVersionId }, reader };
+  }
+
+  // Discard bytes if access, review, role or the active pin changed during the read.
+  private async checkActive(principal: Principal, id: string, query: SkillLibraryQueryDto, pin: SkillInstallationSummary) {
+    const now = await this.resolver.detail(privateContext(principal, query), id, query);
+    if (now.activeVersionId !== pin.activeVersionId || now.activatedAt !== pin.activatedAt) throw changed();
+  }
+
+  async activePreview(principal: Principal, id: string, index: number, query: SkillActivePreviewDto) {
+    const { entry, reader } = await this.activeInventory(principal, id, query);
+    if (entry.activeVersionId !== query.activeVersionId.toLowerCase() || entry.activatedAt !== (query.activatedAt ?? null)) {
+      throw changed();
+    }
+    const file = entry.files[index];
+    if (!file) throw new NotFoundException(t('error.skill.import.fileUnavailable'));
+    const result = await this.filePreview(entry.installationId, entry.activeVersionId, file, reader);
+    await this.checkActive(principal, id, query, entry);
+    return result;
   }
 
   async preview(principal: Principal, workspaceId: string, versionId: string, index: number): Promise<SkillFilePreview> {

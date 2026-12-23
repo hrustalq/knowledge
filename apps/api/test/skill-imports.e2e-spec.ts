@@ -1535,6 +1535,20 @@ describe('manual skill imports (e2e, #1908)', () => {
         await detail(manager, installationId, 'management').expect(403);
         await confirm(manager, staged, { target }).expect(403);
         expect((await detail(manager, installationId).expect(200)).body).toEqual(result.body);
+        // The former manager can inspect only reviewed active files. The
+        // version route still requires candidate inspection rights.
+        await preview(manager, versionId, image).expect(403);
+        const query = { ...bound, taskRole: 'handoff-backend' };
+        const expanded = await detail(manager, installationId).query({ ...query, expand: 'files' }).expect(200);
+        expect(expanded.body).toMatchObject({ ...result.body, files: expectedV1, provenance: { source: 'manual' } });
+        expect(expanded.text).not.toMatch(/objectPointers|"history"|"versions"|bucket-v/);
+        const file = (actor: Person) => http().get(library + '/' + installationId + '/files/' + image)
+          .set(as(actor)).query({ workspaceId, ...query, activeVersionId: versionId });
+        const activatedAt = result.body.activatedAt;
+        await file(other).query({ activatedAt }).expect(404);
+        await file(manager).expect(409);
+        expect((await file(manager).query({ activatedAt }).expect(200)).body)
+          .toEqual({ file: expectedV1[image], text: null, truncated: false });
         expect(await state(installationId)).toEqual(confirmed);
       } finally {
         await prisma.accessGrant.delete({ where: { id: grant.id } });

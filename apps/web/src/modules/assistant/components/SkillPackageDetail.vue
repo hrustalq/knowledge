@@ -8,36 +8,37 @@ import { Button } from '@knowledge/ui/button'
 import { apiQueryOptions, isApiRequestError } from '@/shared/api/queries'
 import { formatDateTime } from '@/shared/utils/format'
 
-import { plain } from '../lib/skill-management'
+import { plain, privateRead } from '../lib/skill-management'
+import ScriptAccess from './ScriptAccess.vue'
 import SkillFileText from './SkillFileText.vue'
 
 const props = defineProps<{
   entry: SkillInstallationSummary
   query: { workspaceId: string; projectId?: string; taskRole?: SkillTaskRole }
 }>()
-const emit = defineEmits<{ unavailable: [] }>()
+const emit = defineEmits<{ unavailable: []; changed: [] }>()
 const { t } = useI18n()
 const { installationId, activeVersionId, activatedAt } = props.entry
 const index = ref<number>()
+const projectId = props.entry.target.kind === 'project' ? props.entry.target.projectId : undefined
 // Keep private content only while expanded. The parent clears the selection
 // and revalidates the roster on focus and permission changes.
-const options = { retry: false, gcTime: 0, refetchOnWindowFocus: false }
 const detail = useQuery({
   ...apiQueryOptions('/v1/skills/installations/{installationId}', { path: { installationId }, query: { ...props.query, expand: 'files' } }),
-  ...options,
+  ...privateRead,
 })
 const data = detail.data
 const preview = useQuery(computed(() => ({
   ...apiQueryOptions('/v1/skills/installations/{installationId}/files/{index}', {
     path: { installationId, index: index.value ?? 0 },
-    query: { ...props.query, activeVersionId: activeVersionId!, activatedAt: activatedAt ?? undefined },
+    query: { ...props.query, projectId, activeVersionId: activeVersionId!, activatedAt: activatedAt ?? undefined },
   }),
-  ...options,
+  ...privateRead,
   enabled: index.value !== undefined && !!activeVersionId,
 })))
 const file = preview.data
 watch([data, detail.error, preview.error], ([current, ...errors]) => {
-  if (current && (current.activeVersionId !== activeVersionId || current.activatedAt !== activatedAt)) emit('unavailable')
+  if (current && (current.activeVersionId !== activeVersionId || current.activatedAt !== activatedAt || current.activeDigest !== props.entry.activeDigest)) emit('unavailable')
   if (errors.some(e => isApiRequestError(e) && [401, 403, 404, 409].includes(e.status))) emit('unavailable')
 }, { immediate: true })
 
@@ -128,6 +129,9 @@ const folders = computed(() => {
             </template>
           </div>
         </div>
+        <ScriptAccess v-if="index !== undefined && file?.file.kind === 'script' && !preview.isFetching.value"
+          :key="index" :index="index" :entry="entry" :sha256="file.file.sha256"
+          @changed="emit('changed')" @unavailable="emit('unavailable')" />
       </section>
     </template>
   </div>

@@ -6892,6 +6892,16 @@
     },
     {
       "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/scripts/inspect/{index}",
+      "tag": "skills",
+      "summary": "Verify an active script by inventory position and list consent choices without invoking it.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/skills/installations/{installationId}/scripts/status",
       "tag": "skills",
       "summary": "Check consent for one exact script, recipient and audience without invoking it.",

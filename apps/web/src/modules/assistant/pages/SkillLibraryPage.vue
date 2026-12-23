@@ -10,6 +10,7 @@ import { api, isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { useProjectsStore } from '@/stores/projects'
 import { useAuthStore } from '@/stores/auth'
+import ScriptPolicy from '../components/ScriptPolicy.vue'
 import SkillManager from '../components/SkillManager.vue'
 import { usePermission, usePermissionsStore } from '@/stores/permissions'
 import SkillPackageDetail from '../components/SkillPackageDetail.vue'
@@ -25,6 +26,7 @@ const scope = ref('')
 const purpose = ref<SkillTaskRole | ''>('')
 const expanded = ref('')
 const refused = ref(false)
+const changed = ref(false)
 const query = computed(() => ({
   workspaceId: getWorkspaceId(),
   projectId: project.value || undefined,
@@ -59,6 +61,7 @@ const forbidden = computed(() => {
 // Permission invalidation also refetches the list. Unmount private detail and
 // abort previews immediately, including while a fresh roster is pending.
 watch([project, purpose, scope], () => { expanded.value = '' })
+watch(expanded, id => { if (id) changed.value = false })
 watch([project, purpose], () => { refused.value = false })
 watch(() => projects.items, items => {
   if (project.value && !items.some(p => p.projectId === project.value)) project.value = ''
@@ -118,6 +121,10 @@ function scopeLabel(target: SkillTarget) {
       </label>
     </div>
 
+    <ScriptPolicy v-if="admin && !managing && !forbidden && list.isSuccess.value && !list.isFetching.value"
+      :key="query.workspaceId" @changed="retry" @unavailable="refused = true" />
+    <p v-if="changed" role="alert">{{ t('scriptAccess.changed') }}</p>
+
     <div v-if="list.isPending.value || list.isFetching.value" role="status">
       <span class="sr-only">{{ t('common.loading') }}</span>
       <PageState state="loading" />
@@ -145,7 +152,7 @@ function scopeLabel(target: SkillTarget) {
             </span>
           </span>
         </button>
-        <SkillPackageDetail v-if="expanded === row.installationId" :entry="row" :query="query" @unavailable="refused = true" />
+        <SkillPackageDetail v-if="expanded === row.installationId" :entry="row" :query="query" @changed="changed = true; retry()" @unavailable="refused = true" />
       </li>
     </ul>
   </div>

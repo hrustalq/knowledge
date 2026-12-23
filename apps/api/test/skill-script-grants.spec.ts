@@ -7,6 +7,7 @@ import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { SkillScriptController } from '../src/skill-packages/skill-script.controller.js';
 import { ScriptGrantEditDto, ScriptPolicyDto } from '../src/skill-packages/skill-script.dto.js';
 import { SkillScriptService } from '../src/skill-packages/skill-script.service.js';
+import { maskScriptText } from '../src/skill-packages/skill-script-text.js';
 import { validateSkillTree } from '../src/skill-packages/skill-tree.js';
 
 const workspaceId = randomUUID();
@@ -32,7 +33,9 @@ function setup(operator: unknown = true, source = '#!/bin/sh\ntrue') {
   const inventory = vi.fn(async () => ({ installationId: id, ...pin, target, enabled: true, files }));
   const decide = vi.fn(async () => ({ allowed: true }));
   const recordRequired = vi.fn();
+  const runner = { configured: false, run: vi.fn() };
   const db = {
+    aiAgent: { findMany: async () => [{ id, name: null, key: 'writer' }] },
     withTransaction: (fn: () => unknown) => fn(), $executeRaw: vi.fn(),
     skillScriptPolicy: { findUnique: async () => ({ enabled: true, revision }), update: vi.fn(), upsert: vi.fn() },
     skillScriptEntry: {
@@ -42,18 +45,44 @@ function setup(operator: unknown = true, source = '#!/bin/sh\ntrue') {
     skillScriptGrant: { deleteMany: vi.fn(async () => ({ count: 1 })), findUnique: vi.fn(async () => ({ entryId: id })), upsert: vi.fn() },
   };
   const scripts = new SkillScriptService(db as never, { get: () => operator } as never,
-    { isCurrent: async () => true, mcpConnection: async () => actor } as never,
+    { isCurrent: async () => true, mcpConnection: async () => actor, scriptConnections: async () => [] } as never,
     { requireRole: vi.fn() } as never, { decide } as never, { inventory } as never,
-    { forWorkspace: () => ({ readFile }) } as never, null as never, { recordRequired } as never);
-  return { scripts, controller: new SkillScriptController(scripts), pin, input, request, db, inventory, readFile, decide };
+    { forWorkspace: () => ({ readFile }) } as never, { readFile } as never, { recordRequired } as never, runner as never);
+  return { scripts, runner, controller: new SkillScriptController(scripts), pin, input, request, db, inventory, readFile, decide };
 }
 
 describe('script consent API (#1928)', () => {
   it.each([
     ['capability', 'viewer', 'query'], ['configure', 'admin', 'body'], ['entry', 'viewer', 'body'],
-    ['grant', 'viewer', 'body'], ['status', 'viewer', 'body'],
+    ['inspect', 'viewer', 'body'], ['grant', 'viewer', 'body'], ['status', 'viewer', 'body'],
   ] as const)('guards %s by workspace', (name, role, source) => {
     expect(Reflect.getMetadata(ACCESS_META, SkillScriptController.prototype[name])).toMatchObject({ role, source });
+  });
+
+  it('masks server credentials in script previews and results', () => {
+    const fake = 'kor_' + 'x'.repeat(40);
+    expect(maskScriptText('prefix ' + fake)).toBe('prefix [redacted]');
+  });
+
+  it('verifies the inventory position and activation without a dispatch, including under a disabled ceiling', async () => {
+    const { controller, inventory, pin, runner, readFile, decide } = setup(false);
+    const row = await inventory();
+    const activatedAt = new Date().toISOString();
+    Object.assign(row, { target: { kind: 'workspace', workspaceId }, activatedAt });
+    inventory.mockResolvedValue(row);
+    const input = { ...pin, workspaceId, activatedAt };
+    const index = row.files.findIndex(file => file.path === path);
+    const result = await controller.inspect(id, index, input, actor);
+    expect(result).toMatchObject({ path, sha256: row.files[index].sha256, runnerConfigured: false,
+      entryEnabled: true, reason: 'operator-disabled', interpreter: 'sh', agents: [{ id, name: 'writer' }] });
+    expect(JSON.stringify(result)).not.toContain('#!/bin');
+    await expect(controller.inspect(id, index, { ...input, activatedAt: new Date(0).toISOString() }, actor)).rejects.toMatchObject({ status: 409 });
+    await expect(controller.inspect(id, -1, input, actor)).rejects.toMatchObject({ status: 400 });
+    readFile.mockResolvedValue(Buffer.from('different'));
+    await expect(controller.inspect(id, index, input, actor)).rejects.toMatchObject({ status: 403 });
+    decide.mockResolvedValue({ allowed: false });
+    await expect(controller.inspect(id, index, input, actor)).rejects.toMatchObject({ status: 403 });
+    expect(runner.run).not.toHaveBeenCalled();
   });
 
   it('requires an explicit revision and boolean, preserves nested discriminators and strips authority assertions', async () => {
@@ -147,6 +176,20 @@ describe('MCP connection verification', () => {
   const key = {
     user: { id: actor.userId }, id, keyHash: 'stored', toolsets: null, scope: 'write', workspaceId, createdAt: new Date(),
   };
+  it('lists only owner-bound agent connections within the workspace and project, without credentials', async () => {
+    const projectId = randomUUID();
+    const good = { ...key, name: 'Editor', projectIds: [projectId], toolsets: ['agents'] };
+    const findMany = vi.fn(async () => [good, { ...good, toolsets: ['core'] }, { ...good, purpose: 'install' },
+      { ...good, workspaceId: randomUUID() }, { ...good, keyHash: null }, { ...good, projectIds: [randomUUID()] }]);
+    const tokens = new TokenAuthService({} as never, { apiKey: { findMany } } as never, null as never, null as never);
+    expect(await tokens.scriptConnections({ ...actor, mode: 'api-key' }, workspaceId, projectId)).toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+    const owner = { ...actor, mode: 'session' as const };
+    expect(await tokens.scriptConnections(owner, workspaceId, projectId)).toEqual([{ id, name: 'Editor' }]);
+    expect(await tokens.scriptConnections(owner, workspaceId)).toEqual([]);
+    expect(findMany).toHaveBeenCalledWith({ where: expect.objectContaining({ userId: actor.userId, revokedAt: null, scope: 'write' }) });
+  });
+
   function connection(patch: object | null) {
     const findUnique = vi.fn(async () => patch ? { ...key, ...patch } : null);
     const config = { get: (name: string) => name === 'AUTH_MODE' ? 'api-key' : true };

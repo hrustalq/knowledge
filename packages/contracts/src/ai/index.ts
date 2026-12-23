@@ -9,7 +9,7 @@ import type {
   ScopedSetting,
   SourceVerificationState,
 } from '@knowledge/contracts/core';
-import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
+import type { SkillScriptOutcome, SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import type { RelationInput } from '@knowledge/contracts/documents';
 import type { AiActionId } from '@knowledge/contracts/content';
 import type { ApiBreakingChangePolicy, ApiDriftSpec } from '@knowledge/contracts/api';
@@ -446,6 +446,8 @@ export interface UpdateKnowledgeIssueResponse {
 }
 
 export interface AssistantMessageInfo {
+  /** Live private reply only. History, broadcasts and agent logs omit the streams. */
+  scriptOutcome?: SkillScriptOutcome;
   /** The agent that answered, absent on user messages and older replies. */
   agentKey?: string;
   /** Legacy user turns belong to the thread owner. */

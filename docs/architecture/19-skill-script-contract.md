@@ -6,6 +6,24 @@ Knowledge has consent routes and a broker with no configured peer. Package reads
 connector QuickJS plugins keep their own policies. Even setting
 `SKILL_SCRIPTS_ENABLED=true` only raises the operator ceiling.
 
+## Inspection and results
+
+The active file preview and `POST /v1/skills/installations/{installationId}/scripts/inspect/{index}`
+use the same manifest position. The latter requires management rights and
+rechecks the activation after reading the bytes. Use its literal path for
+consent. Display labels can collide. An interpreter match checks source
+compatibility only. The runner configuration flag says nothing about live
+health or installed runtimes. Neither read contacts a runner.
+
+Consent ends with its activation or revocation. There is no separate grant
+timer. Use the current revision for each decision and reload on conflict.
+Only a session can list its own eligible MCP connections.
+
+A private chat owner can receive one masked `scriptOutcome` on the live
+reply after the broker reauthorizes disclosure. The browser keeps only
+the most recent result in that view and renders streams as plain text.
+History, shared chats, agent steps and audit logs omit the streams.
+
 ## Who may ask
 
 [decideSkillScript](../../apps/api/src/skill-packages/skill-script-policy.ts)

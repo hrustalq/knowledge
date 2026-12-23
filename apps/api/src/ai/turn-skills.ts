@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { AssistantToolResult } from '../assistant/assistant-tool-types.js';
 import { filePayload, type SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
 import { BadRequestException } from '@nestjs/common';
-import { SKILL_SCRIPT_LIMITS as limits, type SkillInstallationSummary, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
+import { SKILL_SCRIPT_LIMITS as limits, type SkillInstallationSummary, type SkillScriptOutcome, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { matchesTrigger, SkillBudget, type TurnSkill } from './ai-skills.service.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { t } from '../i18n/t.js';
@@ -88,6 +88,7 @@ export async function selectTurnSkills(input: {
   const files = input.files?.forTurn(context, []);
   const tools = taskRole ? definitions.filter(t => !input.allowedTools?.length || input.allowedTools.includes(t.function.name)) : [];
   const { script } = input;
+  let scriptOutcome: SkillScriptOutcome | undefined;
   let invocation: ScriptInvocation | undefined;
   function scriptTool() { return invocation ? runScript : undefined; }
   async function offerScript(loaded: ScriptInvocation['loaded'], personal: boolean) {
@@ -190,6 +191,7 @@ export async function selectTurnSkills(input: {
         }
         await protectResource(call.loaded.installationId);
         const result = await script.broker.invoke(call, parsed.data, signal ?? new AbortController().signal);
+        if (call.audience.kind === 'private' && !script.runId) scriptOutcome = result;
         return { ok: result.status === 'exit' && result.exitCode === 0, sources: [], content: JSON.stringify(result) };
       }
       if (!tools.some(t => t.function.name === name)) return denied;
@@ -211,5 +213,5 @@ export async function selectTurnSkills(input: {
       return denied;
     }
   }
-  return { skills, evidence, get blocks() { return grounding(); }, loadPackage, execute, tools, scriptTool };
+  return { skills, evidence, get scriptOutcome() { return scriptOutcome; }, get blocks() { return grounding(); }, loadPackage, execute, tools, scriptTool };
 }

@@ -56063,6 +56063,88 @@
         ]
       }
     },
+    "/v1/skills/installations/{installationId}/scripts/inspect/{index}": {
+      "post": {
+        "operationId": "SkillScriptController_inspect",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptInspectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptInspection"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify an active script by inventory position and list consent choices without invoking it.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
     "/v1/skills/installations/{installationId}/scripts/entry": {
       "put": {
         "operationId": "SkillScriptController_entry",
@@ -67081,6 +67163,39 @@
           "enabled"
         ]
       },
+      "ScriptInspectionDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest"
+        ]
+      },
       "ScriptEntryEditDto": {
         "type": "object",
         "properties": {
@@ -74519,6 +74634,9 @@
       "AssistantMessageInfo": {
         "type": "object",
         "properties": {
+          "scriptOutcome": {
+            "$ref": "#/components/schemas/SkillScriptOutcome"
+          },
           "agentKey": {
             "type": "string"
           },
@@ -99071,6 +99189,275 @@
           "invalid-snapshot",
           "unsupported-source",
           "incompatible-shebang"
+        ]
+      },
+      "SkillScriptInspection": {
+        "type": "object",
+        "properties": {
+          "operatorEnabled": {
+            "type": "boolean"
+          },
+          "workspaceEnabled": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator-disabled",
+              "workspace-disabled",
+              null
+            ],
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "entryEnabled": {
+            "type": "boolean"
+          },
+          "interpreter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillScriptInterpreter"
+              }
+            ],
+            "nullable": true
+          },
+          "runnerConfigured": {
+            "type": "boolean"
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "agents",
+          "connections",
+          "effective",
+          "entryEnabled",
+          "interpreter",
+          "operatorEnabled",
+          "path",
+          "reason",
+          "revision",
+          "runnerConfigured",
+          "sha256",
+          "workspaceEnabled"
+        ]
+      },
+      "SkillScriptInterpreter": {
+        "type": "string",
+        "enum": [
+          "python3",
+          "node",
+          "sh"
+        ]
+      },
+      "SkillScriptOutcome": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "duplicate",
+                  "budget",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          {
+            "$ref": "#/components/schemas/SkillScriptResult%3Cstructure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013%3E"
+          }
+        ]
+      },
+      "SkillScriptResult<structure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013>": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "denied"
+                ]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/SkillScriptDenial"
+              }
+            },
+            "required": [
+              "status",
+              "reason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "unavailable"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "runtime-unavailable",
+                  "isolation-unavailable"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "reason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stdout": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "stderr": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "exit"
+                ]
+              },
+              "exitCode": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "exitCode",
+              "status",
+              "stderr",
+              "stdout"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stdout": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "stderr": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "timeout"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "stderr",
+              "stdout"
+            ]
+          }
         ]
       },
       "SkillSourceKind": {

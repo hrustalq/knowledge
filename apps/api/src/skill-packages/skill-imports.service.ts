@@ -55,6 +55,7 @@ import { lockSubject } from '../common/subject-lock.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { knowledgeToken } from './skill-script-text.js';
 import { pathCarriesCredentialShape, REDACTED_PATH_LABEL, SKILL_PREFLIGHT_POLICY_VERSION } from './skill-preflight.js';
 import { parseSkillManifest } from './skill-manifest.js';
 import { SkillPolicyService, targetOfInstallation, versionNotFound } from './skill-policy.service.js';
@@ -455,7 +456,7 @@ export function serverTarget(input: SkillTargetInput, workspaceId: string, princ
 }
 
 export function skillDisplayLabel(value: string) {
-  if (pathCarriesCredentialShape(value)) return REDACTED_PATH_LABEL;
+  if (knowledgeToken.test(value) || pathCarriesCredentialShape(value)) return REDACTED_PATH_LABEL;
   return escapeHtml(value.replace(/[\p{Cc}\p{Cf}]/gu, '�'));
 }
 

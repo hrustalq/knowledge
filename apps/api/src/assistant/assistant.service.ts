@@ -1440,6 +1440,10 @@ export class AssistantService {
           error: String(err),
         }),
       );
+    const outcome = turn.selection?.scriptOutcome;
+    if (outcome && thread.privatePackage && thread.createdBy === principal.userId) {
+      return { ...assistantMessage, scriptOutcome: outcome };
+    }
     return assistantMessage;
   }
 

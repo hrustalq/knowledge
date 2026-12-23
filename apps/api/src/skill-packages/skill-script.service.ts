@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type {
-  SkillFileDescriptor, SkillScriptCapability, SkillScriptConsentStatus, SkillScriptDenial, SkillTarget,
+  SkillFileDescriptor, SkillScriptCapability, SkillScriptConsentStatus, SkillScriptDenial, SkillScriptInspection, SkillTarget,
 } from '@knowledge/contracts/ai/skills';
 import { newAccessContext, runInAccessContext } from '../auth/access-context.js';
 import { AccessService } from '../auth/access.service.js';
@@ -17,11 +17,14 @@ import { SkillBuiltInCatalog } from './skill-built-in-catalog.service.js';
 import { canonicalPrincipal, invalidRequest } from './skill-imports.service.js';
 import { SkillPackageResolver } from './skill-package-resolver.service.js';
 import { SkillPolicyService } from './skill-policy.service.js';
+import { maskScriptText } from './skill-script-text.js';
+import { manifestLabel } from './skill-preview.js';
+import { SkillRunnerClient } from './skill-runner-client.js';
 import { prepareSkillScript, skillScriptInput } from './skill-script-contract.js';
 import type { SkillScriptGrant } from './skill-script-policy.js';
 import {
   audience, recipient, type ScriptConsentDto, type ScriptEntryEditDto, type ScriptGrantEditDto,
-  type ScriptPathDto, type ScriptPolicyDto,
+  type ScriptInspectionDto, type ScriptPathDto, type ScriptPolicyDto,
 } from './skill-script.dto.js';
 import { SkillStorageService } from './skill-storage.service.js';
 import { SKILL_TREE_MAX_FILE_BYTES, SKILL_TREE_MAX_FILES, SKILL_TREE_MAX_TOTAL_BYTES } from './skill-tree.js';
@@ -41,6 +44,10 @@ const denied = (reason: SkillScriptDenial = 'scope-denied') =>
 const stale = () => new ConflictException({
   statusCode: 409, message: t('error.skill.import.installationChanged'), reason: 'stale-selection',
 });
+
+function safeLabel(value: string | null) {
+  return value && maskScriptText(value) === value ? manifestLabel(value) : null;
+}
 
 function destination(actor: Principal, input: ScriptConsentDto): GrantDestination {
   const who = recipient.safeParse(input.grantee);
@@ -62,6 +69,7 @@ export class SkillScriptService {
     private readonly catalog: SkillBuiltInCatalog,
     private readonly storage: SkillStorageService,
     private readonly audit: AuditService,
+    private readonly runner: SkillRunnerClient = new SkillRunnerClient(null),
   ) {}
 
   private async ceiling(workspaceId: string): Promise<SkillScriptCapability> {
@@ -144,11 +152,10 @@ export class SkillScriptService {
       this.authorize(connection, workspaceId, target, audience.kind !== 'private'));
   }
 
-  private async selection(actor: Principal, id: string, input: ScriptPathDto, to?: GrantDestination) {
+  private async selection(actor: Principal, id: string, input: ScriptPathDto | (ScriptInspectionDto & { index: number }), to?: GrantDestination) {
     const workspaceId = input.workspaceId.toLowerCase();
     const projectId = input.projectId?.toLowerCase();
     const audience = to?.audience ?? { kind: 'private' };
-    if (!skillScriptInput.shape.path.safeParse(input.path).success) throw invalidRequest('invalid-input');
     // Inventory resolves the real target, current review/release, membership and audience together.
     const current = await this.resolver.inventory({ principal: actor, workspaceId, projectId, audience, turn: true }, id);
     const { target, activeVersionId, activeDigest, activatedAt, files } = current;
@@ -157,8 +164,38 @@ export class SkillScriptService {
     if (!current.enabled || !activeVersionId || !activeDigest || current.installationId !== id ||
         activeVersionId !== input.activeVersionId.toLowerCase() || activeDigest !== input.activeDigest ||
         activatedAt !== input.activatedAt || (target.kind === 'built-in') !== (activatedAt === null)) throw stale();
-    const scope: ScriptEntryScope = { workspaceId, target, installationId: id, activeVersionId, activeDigest, activatedAt, path: input.path };
+    const path = 'index' in input ? files[input.index]?.path : input.path;
+    if (!path || !skillScriptInput.shape.path.safeParse(path).success) throw invalidRequest('invalid-input');
+    const scope: ScriptEntryScope = { workspaceId, target, installationId: id, activeVersionId, activeDigest, activatedAt, path };
     return { scope, files };
+  }
+
+  async inspect(principal: Principal, installationId: string, index: number, input: ScriptInspectionDto): Promise<SkillScriptInspection> {
+    const actor = canonicalPrincipal(principal);
+    const id = installationId.toLowerCase();
+    const selection = { ...input, index };
+    const { scope, files } = await this.selection(actor, id, selection);
+    const { path, workspaceId, target } = scope;
+    if (target.kind === 'built-in' || files[index]?.kind !== 'script' || !safeLabel(path)) throw denied();
+    const contents = await this.snapshot(actor, scope, files);
+    const check = prepareSkillScript({ path }, scope.activeDigest, files, contents);
+    if (!check.ok && check.reason === 'invalid-snapshot') throw denied(check.reason);
+    const projectId = target.kind === 'project' ? target.projectId : undefined;
+    const connections = await this.tokens.scriptConnections(actor, workspaceId, projectId);
+    const agents = await this.prisma.aiAgent.findMany({
+      where: { workspaceId, enabled: true }, select: { id: true, name: true, key: true },
+    });
+    return this.locked(workspaceId, id, async state => {
+      const current = await this.selection(actor, id, selection);
+      if (!isDeepStrictEqual(current.scope, scope)) throw stale();
+      return {
+        ...state, path, sha256: files[index]!.sha256, runnerConfigured: this.runner.configured,
+        interpreter: check.ok ? check.request.interpreter : null,
+        entryEnabled: (await this.entries(scope)).some(row => row.path === path),
+        agents: agents.map(({ id, name, key }) => ({ id, name: safeLabel(name) ?? safeLabel(key) ?? id })),
+        connections: connections.map(({ id, name }) => ({ id, name: safeLabel(name) ?? 'MCP' })),
+      };
+    });
   }
 
   async snapshot(actor: Principal, scope: ScriptEntryScope, files: SkillFileDescriptor[], signal?: AbortSignal) {

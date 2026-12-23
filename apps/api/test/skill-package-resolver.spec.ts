@@ -1,10 +1,12 @@
 import * as fs from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiSkillsService } from '../src/ai/ai-skills.service.js';
+import { selectTurnSkills } from '../src/ai/turn-skills.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { clampToAudience, systemScope, type AccessScope, type Audience } from '../src/permissions/access-scope.js';
 import { SkillBuiltInCatalog } from '../src/skill-packages/skill-built-in-catalog.service.js';
 import { SkillLibraryService } from '../src/skill-packages/skill-library.service.js';
+import { SkillPackageFilesService } from '../src/skill-packages/skill-package-files.service.js';
 import { SkillPackageResolver, type SkillPackageContext } from '../src/skill-packages/skill-package-resolver.service.js';
 import { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
 import { runSkillPreflight, SKILL_PREFLIGHT_POLICY_VERSION as policyVersion } from '../src/skill-packages/skill-preflight.js';
@@ -56,11 +58,13 @@ function setup() {
   const policy = new SkillPolicyService(prisma as never, permissions as never, { requireRole: vi.fn() } as never);
   const storage = { readFile: vi.fn(async () => bytes) };
   const tokens = { isCurrent: vi.fn(async () => true) };
+  const catalog = new SkillBuiltInCatalog(policy);
   const resolver = new SkillPackageResolver(prisma as never, policy, permissions as never, tokens as never,
-    new SkillBuiltInCatalog(policy), storage as never);
+    catalog, storage as never);
   const library = new SkillLibraryService(prisma as never, policy, tokens as never, {} as never,
-    storage as never, resolver, new SkillBuiltInCatalog(policy), {} as never);
-  return { library, resolver, storage, row, document, tokens, findMany: prisma.skillInstallation.findMany };
+    storage as never, resolver, catalog, {} as never);
+  const files = new SkillPackageFilesService(resolver, catalog, storage as never);
+  return { library, resolver, files, storage, row, document, tokens, findMany: prisma.skillInstallation.findMany };
 }
 
 afterEach(() => { vi.clearAllMocks(); });
@@ -128,13 +132,16 @@ describe('package resolution (#1919)', () => {
     const { resolver, storage, row } = setup();
     row.taskRoles = ['handoff-ui'];
     const { installations: entries } = await resolver.discover(context);
-    expect(entries.map(e => [e.name, e.target.kind])).toEqual([['release-notes', 'built-in'], ['release-notes', 'project']]);
-    expect(new Set(entries.map(e => e.installationId)).size).toBe(2);
-    expect(await resolver.discover(context, { taskRole: 'handoff-ui' })).toEqual({ installations: [entries[1]] });
-    expect(await resolver.discover(context, { taskRole: 'documentation' })).toEqual({ installations: [entries[0]] });
+    const named = entries.filter(e => e.name === 'release-notes');
+    expect(named.map(e => e.target.kind)).toEqual(['built-in', 'project']);
+    expect(new Set(entries.map(e => e.installationId)).size).toBe(entries.length);
+    const ui = entries.find(e => e.name === 'handoff-ui');
+    expect(await resolver.discover(context, { taskRole: 'handoff-ui' })).toEqual({ installations: [ui, named[1]] });
+    expect(await resolver.discover(context, { taskRole: 'documentation' })).toEqual({ installations: [named[0]] });
     expect(JSON.stringify(entries)).not.toMatch(/manifest|files|findings|preflight|instructions/);
     for (const entry of entries) {
-      for (const taskRole of [undefined, 'handoff-frontend'] as const) {
+      const mismatch = entry.taskRoles.includes('documentation') ? 'handoff-frontend' : 'documentation';
+      for (const taskRole of [undefined, mismatch] as const) {
         await expect(resolver.load(context, entry.installationId, {
           activeVersionId: entry.activeVersionId!, activatedAt: entry.activatedAt, taskRole: taskRole!,
         })).rejects.toMatchObject({ status: 409 });
@@ -142,6 +149,24 @@ describe('package resolution (#1919)', () => {
     }
     expect(fs.readFile).not.toHaveBeenCalled();
     expect(storage.readFile).not.toHaveBeenCalled();
+  });
+
+  it.each(['handoff-backend', 'handoff-frontend', 'handoff-ui'] as const)('offers only package reads for %s (#1940)', async taskRole => {
+    const { resolver, files } = setup();
+    const { installations } = await resolver.discover(context, { taskRole });
+    expect(installations.map(e => e.name)).toEqual([taskRole]);
+    const { installationId } = installations[0];
+    const turn = await selectTurnSkills({
+      resolver, files, context, taskRole, message: 'Add a project status filter', picks: [installationId], pins: [], legacy: [],
+    });
+    expect(turn.evidence).toMatchObject([{ installationId, taskRole }]);
+    expect(turn.tools.map(t => t.function.name)).toEqual(['load_skill', 'list_skill_files', 'read_skill_file']);
+    expect(turn.scriptTool()).toBeUndefined();
+    for (const path of ['references/checklist.md', 'assets/brief.md']) {
+      const read = await turn.execute('read_skill_file', { installationId, from: 'SKILL.md', path }, taskRole);
+      expect(read.ok).toBe(true);
+      expect(read.content).toContain('skill_file');
+    }
   });
 
   it('continues past 100 eligible results without counting wrong-role rows or reading bodies', async () => {
@@ -166,7 +191,7 @@ describe('package resolution (#1919)', () => {
     const { resolver, document, storage, tokens } = setup();
     const reply: SkillPackageContext = { ...run, audience: { kind: 'document', documentId: 'doc' } };
     expect(await resolver.detail(reply, 'stored')).toMatchObject({ installationId: 'stored' });
-    expect((await resolver.discover(run)).installations.map(e => e.target.kind)).toEqual(['built-in']);
+    expect(new Set((await resolver.discover(run)).installations.map(e => e.target.kind))).toEqual(new Set(['built-in']));
     await expect(resolver.load(run, 'stored', pin)).rejects.toMatchObject({ status: 404 });
     document.restrictedBy = [];
     await expect(resolver.load(reply, 'stored', pin)).rejects.toMatchObject({ status: 404 });

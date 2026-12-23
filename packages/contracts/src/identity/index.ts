@@ -2214,7 +2214,7 @@ export const MCP_TOOLSETS = {
     feature: 'workflows',
     tools: ['knowledge_list_workflows', 'knowledge_start_workflow', 'knowledge_get_workflow_run'],
   },
-  agents: { tools: ['knowledge_list_agents', 'knowledge_list_skills', 'knowledge_load_skill', 'knowledge_list_agent_learnings', 'knowledge_propose_agent_learning'] },
+  agents: { tools: ['knowledge_list_agents', 'knowledge_list_skills', 'knowledge_load_skill', 'knowledge_read_skill_file', 'knowledge_list_agent_learnings', 'knowledge_propose_agent_learning'] },
   insights: { feature: 'analytics', tools: ['knowledge_get_page_insights', 'knowledge_list_search_gaps'] },
   memos: { feature: 'memos', tools: ['knowledge_list_memos', 'knowledge_get_memo'] },
   // #1410: no `feature` — no workspace owns a note (docs/features/88 § MCP). Its

@@ -1,3 +1,10 @@
+import { crc32 } from 'node:zlib';
+import { once } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { McpService } from '../src/mcp/mcp.service.js';
+import { DEV_PRINCIPAL } from '../src/auth/principal.js';
+import { readPageText } from '../src/common/page-text.js';
 import OpenAI from 'openai';
 import { Queue, Worker } from 'bullmq';
 import type { Prisma } from '@prisma/client';
@@ -28,7 +35,7 @@ import { PrismaClient } from '@prisma/client';
 import { zipSync } from 'fflate';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SKILL_MANUAL_IMPORT_TTL_SECONDS } from '@knowledge/contracts/ai/skills';
+import { SKILL_MANUAL_IMPORT_TTL_SECONDS, SKILL_TASK_ROLES } from '@knowledge/contracts/ai/skills';
 import type {
   ReserveManualSkillImportResponse,
   SkillFileDescriptor,
@@ -2074,6 +2081,161 @@ describe('manual skill imports (e2e, #1908)', () => {
       }
     });
 
+    function rpc(name: string, args: object) {
+      return { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'knowledge_' + name, arguments: { workspaceId, ...args } } };
+    }
+    async function mcp(actor: Person, name: string, args: object) {
+      const reply = await http().post('/v1/mcp').set(as(actor)).set('Accept', 'application/json, text/event-stream')
+        .send(rpc(name, args)).expect(ok(200));
+      expect(reply.body.error).toBeUndefined();
+      return reply.body.result;
+    }
+    function unpack(result: { isError?: boolean; content: { text: string }[] }) {
+      expect(result.isError, result.content[0]?.text).toBeFalsy();
+      const data = readPageText(result.content[0]!.text) as {
+        packages: SkillInstallationSummary[]; files: SkillFileDescriptor[]; file: SkillFileDescriptor;
+        text: string; base64: string; activatedAt: string | null; readId: string;
+      };
+      if (result.content[1]) data.text = result.content[1].text;
+      return data;
+    }
+    const pin = ({ installationId, activeVersionId, activatedAt }: SkillInstallationSummary, taskRole = 'documentation') =>
+      ({ installationId, activeVersionId, activatedAt, taskRole });
+
+    it('delivers all roles across fresh HTTP servers and rejects mismatched, stale and replayed loads (#1925)', async () => {
+      const actor = await person('viewer', 'mcp-reader');
+      await prisma.apiKey.updateMany({ where: { userId: actor.id }, data: { scope: 'read', toolsets: ['agents'] } });
+      const a = await reviewed('mcp-roles', 'Private procedure.');
+      const first = (await confirm(admin, a, { taskRoles: SKILL_TASK_ROLES }).expect(ok(201))).body;
+      const browse = unpack(await mcp(actor, 'list_skills', {}));
+      const entry = browse.packages.find(p => p.installationId === a.installationId);
+      expect(entry.taskRoles).toEqual(SKILL_TASK_ROLES);
+      expect(entry).not.toHaveProperty('files');
+      expect(entry).not.toHaveProperty('instructions');
+      const builtIn = browse.packages.find(p => p.target.kind === 'built-in');
+      expect((await mcp(actor, 'load_skill', pin(builtIn, 'handoff-ui'))).isError).toBe(true);
+      expect((await mcp(actor, 'load_skill', { ...pin(entry), taskRole: undefined })).isError).toBe(true);
+      expect((await mcp(actor, 'load_skill', { ...pin(entry), id: randomUUID(), version: entry.activatedAt })).isError).toBe(true);
+      for (const taskRole of SKILL_TASK_ROLES) {
+        const list = unpack(await mcp(actor, 'list_skills', { taskRole }));
+        expect(list.packages.every(p => p.taskRoles.includes(taskRole))).toBe(true);
+        const loaded = unpack(await mcp(actor, 'load_skill', pin(entry, taskRole)));
+        expect(loaded).toMatchObject({ ...pin(first, taskRole), activeDigest: a.digest, instructions: expect.stringContaining('Private procedure.') });
+        const args = { ...pin(entry, taskRole), readId: loaded.readId, path: 'SKILL.md' };
+        expect(unpack(await mcp(actor, 'read_skill_file', args)).text).toContain('skill_file');
+      }
+      const { readId } = unpack(await mcp(actor, 'load_skill', pin(entry)));
+      const file = { ...pin(entry), readId, path: 'SKILL.md' };
+      for (const change of [{ taskRole: 'handoff-ui' }, { projectId }, { includePersonal: true }, { readId: randomUUID() }]) {
+        expect((await mcp(actor, 'read_skill_file', { ...file, ...change })).isError).toBe(true);
+      }
+      expect((await mcp(other, 'read_skill_file', file)).isError).toBe(true);
+      const key = 'kn_' + randomBytes(24).toString('hex');
+      await prisma.apiKey.create({ data: {
+        userId: actor.id, name: 'other mcp key', workspaceId, scope: 'read', toolsets: ['agents'],
+        keyHash: createHash('sha256').update(key).digest('hex'), prefix: key.slice(0, 11),
+      } });
+      expect((await mcp({ ...actor, key }, 'read_skill_file', file)).isError).toBe(true);
+      const b = await reviewed('mcp-roles', 'Replacement.', a.installationId);
+      const second = (await confirm(admin, b, guard(first)).expect(ok(201))).body;
+      expect((await mcp(actor, 'read_skill_file', file)).isError).toBe(true);
+      const restored = (await action(second, 'rollback', selection(a)).expect(ok(201))).body;
+      expect((await mcp(actor, 'read_skill_file', file)).isError).toBe(true);
+      expect((await mcp(actor, 'load_skill', pin(first))).isError).toBe(true);
+      const fresh = unpack(await mcp(actor, 'load_skill', pin(restored)));
+      await action(restored, 'disable').expect(ok(201));
+      expect((await mcp(actor, 'read_skill_file', { ...file, ...pin(restored), readId: fresh.readId })).isError).toBe(true);
+    }, 60_000);
+
+    it('keeps project pins and owner opt-in on fresh HTTP requests (#1925)', async () => {
+      const actor = await person('viewer', 'mcp-project');
+      const target = { kind: 'project', projectId };
+      const staged = await stage('mcp-project', admin, 'Team instructions.', target);
+      await worker().process((await attempt(staged.versionId)).id);
+      const entry = (await confirm(admin, staged, { target }).expect(ok(201))).body;
+      const restrict = (id: string) => prisma.apiKey.updateMany({
+        where: { userId: actor.id }, data: { scope: 'read', projectIds: [id], toolsets: ['agents'] },
+      });
+      await restrict(projectId);
+      const args = { ...pin(entry), projectId };
+      expect(JSON.stringify(unpack(await mcp(actor, 'list_skills', {})))).not.toContain(entry.installationId);
+      expect(JSON.stringify(unpack(await mcp(actor, 'list_skills', { projectId })))).toContain(entry.installationId);
+      const { readId } = unpack(await mcp(actor, 'load_skill', args));
+      const file = { ...args, readId, path: 'SKILL.md' };
+      expect(unpack(await mcp(actor, 'read_skill_file', file)).text).toContain('Team instructions.');
+      await restrict(restrictedProjectId);
+      expect(JSON.stringify(unpack(await mcp(actor, 'list_skills', { projectId })))).not.toContain(entry.installationId);
+      expect((await mcp(actor, 'load_skill', args)).isError).toBe(true);
+      expect((await mcp(actor, 'read_skill_file', file)).isError).toBe(true);
+    });
+
+    it('reserves bytes atomically across HTTP requests and preserves binary data at the limit (#1925)', async () => {
+      // Add a private ancillary PNG chunk immediately before IEND.
+      function png(size: number) {
+        const original = fixture.find(file => file.path === 'assets/badge.png')!.bytes;
+        const chunk = randomBytes(size - original.length);
+        chunk.writeUInt32BE(chunk.length - 12);
+        chunk.write('raNd', 4);
+        chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+        const bytes = Buffer.concat([original.subarray(0, -12), chunk, original.subarray(-12)]);
+        return { path: 'assets/' + size + '.png', bytes, sizeBytes: size, executable: false };
+      }
+      const max = png(256 * 1024);
+      const over = png(max.sizeBytes + 1);
+      const actor = await person('editor', 'mcp-binary');
+      const target = { kind: 'personal' };
+      const archive = fixtureZip([...fixture, max, over], true);
+      const job = await reserve(actor, {
+        workspaceId, target, taskRoles: ['documentation'], form: 'zip', files: [{ path: 'package.zip', sizeBytes: archive.length }],
+      });
+      await putTarget(job.uploads[0], archive);
+      const staged = await finalize(actor, job.importId);
+      await worker().process((await attempt(staged.versionId)).id);
+      const entry = (await confirm(actor, staged, { target }).expect(ok(201))).body;
+      const args = { ...pin(entry), includePersonal: true };
+      const { readId } = unpack(await mcp(actor, 'load_skill', args));
+      const read = (path: string) => mcp(actor, 'read_skill_file', { ...args, readId, path });
+      const before = storage.counts.gets;
+      expect((await read(over.path)).isError).toBe(true);
+      const responses = await Promise.all(Array.from({ length: 5 }, () => read(max.path)));
+      const success = responses.filter(r => !r.isError);
+      expect(success).toHaveLength(4);
+      expect(storage.counts.gets - before).toBe(4);
+      const { file, base64 } = unpack(success[0]);
+      expect(file).toMatchObject({ size: max.sizeBytes, mediaType: 'image/png', sha256: createHash('sha256').update(max.bytes).digest('hex') });
+      expect(Buffer.from(base64, 'base64').equals(max.bytes)).toBe(true);
+    }, 30_000);
+
+    it('uses the stdio dev principal and one read budget across calls (#1925)', async () => {
+      const { server } = app.get(McpService).buildServer(DEV_PRINCIPAL);
+      const input = new PassThrough();
+      const output = new PassThrough();
+      await server.connect(new StdioServerTransport(input, output));
+      async function call(name: string, args: object) {
+        const data = once(output, 'data');
+        input.write(JSON.stringify(rpc(name, args)) + '\n');
+        return JSON.parse(String((await data)[0])).result;
+      }
+      try {
+        const browse = unpack(await call('list_skills', {}));
+        const entry = browse.packages.find(p => p.target.kind === 'built-in');
+        const loaded = unpack(await call('load_skill', pin(entry)));
+        expect(loaded.activatedAt).toBeNull();
+        expect(loaded.files).toHaveLength(3);
+        const args = { ...pin(entry), readId: loaded.readId, from: 'references/checklist.md', path: '../templates/release-notes.md' };
+        for (let i = 0; i < 32; i++) expect(unpack(await call('read_skill_file', args)).file.path).toBe('templates/release-notes.md');
+        expect((await call('read_skill_file', args)).isError).toBe(true);
+
+        const staged = await reviewed('mcp-stdio', 'Live.');
+        const live = (await confirm(admin, staged).expect(ok(201))).body;
+        const { readId } = unpack(await call('load_skill', pin(live)));
+        await action(live, 'disable').expect(ok(201));
+        expect((await call('read_skill_file', { ...pin(live), readId, path: 'SKILL.md' })).isError).toBe(true);
+      } finally {
+        await server.close();
+      }
+    }, 30_000);
+
     it('reads verified stored and bundled files by exact path and masks missing or damaged objects (#1923)', async () => {
       const taskRole = 'documentation';
       const sharedPath = 'templates/release-notes.md';
@@ -2091,6 +2253,22 @@ describe('manual skill imports (e2e, #1908)', () => {
       await worker().process((await attempt(staged.versionId)).id);
       const installed = (await confirm(actor, staged, { target }).expect(ok(201))).body;
       const id = installed.installationId;
+      const args = { ...pin(installed), includePersonal: true };
+      expect(JSON.stringify(unpack(await mcp(actor, 'list_skills', {})))).not.toContain(id);
+      expect(JSON.stringify(unpack(await mcp(actor, 'list_skills', { includePersonal: true })))).toContain(id);
+      expect((await mcp(actor, 'load_skill', pin(installed))).isError).toBe(true);
+      expect((await mcp(admin, 'load_skill', args)).isError).toBe(true);
+      const { readId } = unpack(await mcp(actor, 'load_skill', args));
+      const request = { ...args, readId, path: 'assets/badge.png' };
+      const payload = unpack(await mcp(actor, 'read_skill_file', request));
+      expect(payload.file).toEqual(expectedV1.find(file => file.path === request.path));
+      expect(new Uint8Array(Buffer.from(payload.base64, 'base64'))).toEqual(fixture.find(file => file.path === request.path)!.bytes);
+      for (const denied of [await mcp(admin, 'read_skill_file', request),
+        await mcp(actor, 'read_skill_file', { ...request, includePersonal: false }),
+        await mcp(actor, 'read_skill_file', { ...request, path: '../private/file' })]) {
+        expect(denied.isError).toBe(true);
+        expect(JSON.stringify(denied)).not.toMatch(/private|badge|bucket|Stored template/);
+      }
       const [builtin] = await (await catalogFor(actor)).list();
       const principal = await app.get(TokenAuthService).resolve(actor.key);
       const context = { principal, workspaceId, audience: { kind: 'private' }, turn: true } as const;

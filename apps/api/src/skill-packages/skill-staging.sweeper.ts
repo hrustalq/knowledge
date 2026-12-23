@@ -18,7 +18,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { Ticker } from '../common/ticker.js';
-import { skillStagingPrefix } from './skill-storage.js';
+import { SKILL_STAGING_CLEANUP_PENDING, skillStagingPrefix } from './skill-storage.js';
 
 /** How often an owning module's ticker runs the pass once it is registered. */
 export const SKILL_STAGING_SWEEP_INTERVAL_MS = 60_000;
@@ -85,8 +85,7 @@ interface StagingSweepPass {
   rechecked: number;
 }
 
-/** Durable marker for a claimed job whose staging purge has not completed yet. */
-export const SKILL_STAGING_CLEANUP_PENDING = 'staging-purge-pending';
+export { SKILL_STAGING_CLEANUP_PENDING };
 
 /** Marker once the staging prefix is purged; workspace jobs keep a recurring recheck. */
 export const SKILL_STAGING_EXPIRED = 'staging-expired';

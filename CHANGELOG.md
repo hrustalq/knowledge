@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- MCP clients can browse installed skill metadata, load a matching version
+  for a task role and read its files on demand. Personal skills require
+  explicit opt-in. Existing learned skill IDs and versions still work. (#1925)
+
 - Assistants and background agents with tools can load relevant skills and
   follow references to files in the selected version. File reads share a
   budget across the turn or run. Scripts remain inert. (#1924)

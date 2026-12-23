@@ -9108,7 +9108,7 @@
     },
     {
       "name": "knowledge_list_skills",
-      "description": "Discover active procedures for this task by applicability, audience, ID and version. Load only a match with knowledge_load_skill.",
+      "description": "List learned skills and installed packages by applicability and taskRoles. Filter packages with taskRole and continue with offset. Load only a match with knowledge_load_skill.",
       "inputs": [
         {
           "name": "workspaceId",
@@ -9120,6 +9120,14 @@
         },
         {
           "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "taskRole",
+          "optional": true
+        },
+        {
+          "name": "offset",
           "optional": true
         }
       ]
@@ -9190,7 +9198,7 @@
     },
     {
       "name": "knowledge_load_skill",
-      "description": "Load one live procedure immediately before use. Repeat the list scope, ID and version. If unavailable, discard previous instructions and list again.",
+      "description": "Load a learned id and datetime version or a package by installationId, activeVersionId, activatedAt and matching taskRole. Repeat the list scope. On refusal discard old instructions and list again.",
       "inputs": [
         {
           "name": "workspaceId",
@@ -9206,11 +9214,27 @@
         },
         {
           "name": "id",
-          "optional": false
+          "optional": true
         },
         {
           "name": "version",
-          "optional": false
+          "optional": true
+        },
+        {
+          "name": "installationId",
+          "optional": true
+        },
+        {
+          "name": "activeVersionId",
+          "optional": true
+        },
+        {
+          "name": "activatedAt",
+          "optional": true
+        },
+        {
+          "name": "taskRole",
+          "optional": true
         }
       ]
     },
@@ -9390,6 +9414,52 @@
         },
         {
           "name": "limit",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_read_skill_file",
+      "description": "Read one file from a live package load. Repeat its scope, activation, taskRole and readId. Use an exact path or a link with its Markdown source as from. Text follows the descriptor in a separate block. Binary data is base64. Reload after 15 minutes. Scripts are inert.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "installationId",
+          "optional": false
+        },
+        {
+          "name": "activeVersionId",
+          "optional": false
+        },
+        {
+          "name": "activatedAt",
+          "optional": false
+        },
+        {
+          "name": "taskRole",
+          "optional": false
+        },
+        {
+          "name": "readId",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "optional": false
+        },
+        {
+          "name": "from",
           "optional": true
         }
       ]

@@ -26,6 +26,8 @@ export interface SkillPackageContext {
   projectId?: string | null;
   /** A private library browse may span projects. A turn never does. */
   turn?: boolean;
+  /** A private MCP response can still exclude personal installations. */
+  includePersonal?: boolean;
   /** Only a response to the principal alone is private. */
   audience: Audience | { kind: 'private' } | null;
 }
@@ -83,7 +85,7 @@ export class SkillPackageResolver {
       throw new ConflictException({ statusCode: 409, reason: match.reason, message: t('error.skill.import.roleMismatch') });
     }
 
-    return { installationId, activeVersionId, activatedAt, taskRole: match.role, target: entry.target, files: entry.files };
+    return { installationId, activeVersionId, activatedAt, taskRole: match.role, target: entry.target, activeDigest: entry.activeDigest, files: entry.files };
   }
 
   async load(context: SkillPackageContext, id: string, pin: SkillPackageSelection): Promise<SkillPackageBody> {
@@ -161,7 +163,7 @@ export class SkillPackageResolver {
     // Bound memory even when many rows have invalidated reviews. An exact ID
     // lookup never depends on whether a package made the first page.
     const targets: Prisma.SkillInstallationWhereInput[] = [];
-    if (!shared) targets.push({ targetKind: 'personal', ownerId: actor.userId });
+    if (!shared && context.includePersonal !== false) targets.push({ targetKind: 'personal', ownerId: actor.userId });
     if (!guestReaders.length) {
       targets.push({ targetKind: 'workspace' });
       if (projectId || (!shared && !context.turn)) targets.push({ targetKind: 'project', projectId });

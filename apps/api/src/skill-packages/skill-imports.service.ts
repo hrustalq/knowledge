@@ -61,8 +61,7 @@ import { SkillPolicyService, targetOfInstallation, versionNotFound } from './ski
 import { MAX_REVIEW_RUNS, originalReviewActor, outstandingReview, reviewEvidence } from './skill-review.js';
 import { normalizeSkillTaskRoles } from './skill-roles.js';
 import { SkillStorageService, type SkillPackageVersionMetadata } from './skill-storage.service.js';
-import { isSkillManifestPath, skillObjectKey, skillStagingPrefix, SkillStorageTargetError } from './skill-storage.js';
-import { SKILL_STAGING_CLEANUP_PENDING } from './skill-staging.sweeper.js';
+import { SKILL_STAGING_CLEANUP_PENDING, isSkillManifestPath, skillObjectKey, skillStagingPrefix, SkillStorageTargetError } from './skill-storage.js';
 import {
   SKILL_TREE_MAX_FILE_BYTES,
   SKILL_TREE_MAX_FILES,

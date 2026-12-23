@@ -7,7 +7,7 @@
 // (upload staging and an immutable final snapshot), the typed storage errors
 // the service raises, and the small validation helpers both share. No Nest,
 // no Prisma, no filesystem: the service owns database rows and object I/O, and
-// the sweeper only needs the staging key builder.
+// the sweeper shares the staging key builder and cleanup marker.
 //
 // Nothing here accepts a key from a client, and no key or object version id is
 // ever returned in a public shape — keys exist only in `objectPointers` and
@@ -18,6 +18,9 @@ import { createHash } from 'node:crypto';
 import { SKILL_FILE_KINDS } from '@knowledge/contracts/ai/skills';
 import type { SkillFileDescriptor } from '@knowledge/contracts/ai/skills';
 import { SKILL_TREE_MAX_PATH_DEPTH, SKILL_TREE_MAX_PATH_LENGTH } from './skill-tree.js';
+
+/** Durable marker for a claimed job whose staging purge has not completed yet. */
+export const SKILL_STAGING_CLEANUP_PENDING = 'staging-purge-pending';
 
 /**
  * The server-private pointer recorded for one manifest path in `object_pointers`.

@@ -27,8 +27,7 @@ import {
 } from './skill-preflight.js';
 import { hasPassingReview, MAX_REQUESTS, MAX_REVIEW_RUNS, originalReviewActor, outstandingReview, planSkillReview } from './skill-review.js';
 import { matchSkillRole, normalizeSkillTaskRoles } from './skill-roles.js';
-import { SKILL_STAGING_CLEANUP_PENDING } from './skill-staging.sweeper.js';
-import { readSkillManifest } from './skill-storage.js';
+import { SKILL_STAGING_CLEANUP_PENDING, readSkillManifest } from './skill-storage.js';
 import { SkillStorageService } from './skill-storage.service.js';
 
 const reviewAttempts = { where: { policyVersion } };

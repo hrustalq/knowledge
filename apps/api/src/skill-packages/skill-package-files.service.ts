@@ -65,7 +65,11 @@ export class SkillPackageFilesService {
 
   /** One server-owned budget across all packages in this turn. Only the caller
    * that loaded the instructions supplies selections, never a model or link. */
-  forTurn(scope: SkillPackageContext, loaded: readonly Loaded[]) {
+  forTurn(
+    scope: SkillPackageContext,
+    loaded: readonly Loaded[],
+    reserve?: (size: number, maxBytes: number, maxReads: number) => Promise<boolean>,
+  ) {
     const context = structuredClone({ ...scope, turn: true });
     const selections = new Map<string, Loaded>();
     function register({ installationId, activeVersionId, activatedAt, taskRole }: Loaded) {
@@ -97,6 +101,8 @@ export class SkillPackageFilesService {
         // Reserve synchronously before I/O. Failed fetches count too, including empty files.
         remaining -= file.size;
         reads++;
+        // Stateless transports also reserve against the original, shared load.
+        if (reserve && !await reserve(file.size, MAX_TURN_BYTES, MAX_READS)) unavailable();
         const reader = target.kind === 'built-in'
           ? this.catalog.forWorkspace(canonicalPrincipal(context.principal), {
               workspaceId: context.workspaceId.toLowerCase(), shared: context.audience?.kind !== 'private',

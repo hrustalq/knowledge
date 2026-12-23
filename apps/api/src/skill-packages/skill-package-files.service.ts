@@ -50,6 +50,11 @@ function resource(file: SkillFileDescriptor, bytes: Uint8Array) {
   return { file, bytes };
 }
 
+export function filePayload(result: ReturnType<typeof resource>) {
+  const { file, text, bytes } = result;
+  return bytes ? { file, base64: Buffer.from(bytes).toString('base64') } : { file, text };
+}
+
 @Injectable()
 export class SkillPackageFilesService {
   constructor(
@@ -63,10 +68,11 @@ export class SkillPackageFilesService {
   forTurn(scope: SkillPackageContext, loaded: readonly Loaded[]) {
     const context = structuredClone({ ...scope, turn: true });
     const selections = new Map<string, Loaded>();
-    for (const { installationId, activeVersionId, activatedAt, taskRole } of loaded) {
+    function register({ installationId, activeVersionId, activatedAt, taskRole }: Loaded) {
       if (selections.has(installationId)) unavailable();
       selections.set(installationId, { installationId, activeVersionId, activatedAt, taskRole });
     }
+    loaded.forEach(register);
     let remaining = MAX_TURN_BYTES;
     let reads = 0;
     const current = async (id: string, role: SkillTaskRole) => {
@@ -76,6 +82,7 @@ export class SkillPackageFilesService {
     };
 
     return {
+      register,
       listFiles: async (id: string, role: SkillTaskRole, offset = 0) => {
         if (!Number.isSafeInteger(offset) || offset < 0) unavailable();
         const { files } = await current(id, role);

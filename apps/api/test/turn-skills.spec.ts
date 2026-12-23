@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SkillInstallationSummary } from '@knowledge/contracts/ai/skills';
 import type { TurnSkill } from '../src/ai/ai-skills.service.js';
 import { selectTurnSkills } from '../src/ai/turn-skills.js';
+import { packageFiles, resourceCalls } from './package-tool-fixture.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 
 const context = { principal: DEV_PRINCIPAL, workspaceId: 'ws', turn: true, audience: { kind: 'private' } } as const;
@@ -23,7 +24,7 @@ function setup(entries: SkillInstallationSummary[], text = 'body') {
   const discover = vi.fn(async () => ({ installations: entries }));
   const find = vi.fn(async (_context, id, { taskRole }) => entries.find(e => e.installationId === id && e.taskRoles.includes(taskRole)));
   const select = (options: Partial<Parameters<typeof selectTurnSkills>[0]> = {}) => selectTurnSkills({
-    context, resolver: { discover, find, load } as never, taskRole: 'documentation',
+    context, resolver: { discover, find, load, verify: packageFiles.verify } as never, taskRole: 'documentation',
     message: 'unrelated', picks: [], pins: [], legacy: [], markPrivate, ...options,
   });
   return { markPrivate, load, discover, find, select };
@@ -86,5 +87,61 @@ describe('assistant skill selection (#1921)', () => {
     expect(await result.loadPackage('skill-0')).toBeUndefined();
     expect(load).toHaveBeenCalledExactlyOnceWith(context, 'skill-0', { activeVersionId: 'v1', activatedAt: 'stamp', taskRole: 'documentation' });
     expect(result.evidence).toEqual([]);
+  });
+});
+
+describe('model package tools (#1924)', () => {
+  const role = 'documentation';
+  const files = packageFiles.service(packageFiles);
+  const manual = entry('docs', { invocation: { explicitOnly: true, description: 'manual' } });
+  const read = { installationId: 'docs', path: 'templates/brief.md' };
+
+  it('binds composer picks to this role and rejects guessed IDs, explicit-only pins and extra arguments', async () => {
+    const { select, load } = setup([manual, entry('other', { name: manual.name }), entry('hidden', { target: { kind: 'personal' } })]);
+    const ordinary = await select({ files, pins: ['docs'] });
+    for (const installationId of ['docs', 'hidden']) {
+      expect((await ordinary.execute('load_skill', { installationId }, role)).ok).toBe(false);
+    }
+    expect(load).not.toHaveBeenCalled();
+    const picked = await select({ files, picks: ['docs'] });
+    expect(picked.blocks.join('')).not.toContain('Template body');
+    for (const { name, args, match } of resourceCalls.slice(1)) {
+      expect((await picked.execute(name, args, role)).content).toContain(match);
+    }
+    for (const key of ['taskRole', 'ownerId', 'workspaceId', 'scope', 'private', 'projectId']) {
+      expect((await picked.execute('read_skill_file', { ...read, [key]: 'forged' }, role)).ok).toBe(false);
+      expect((await picked.execute('load_skill', { installationId: 'other', [key]: 'forged' }, role)).ok).toBe(false);
+    }
+    expect((await picked.execute('read_skill_file', read, 'handoff-ui')).ok).toBe(false);
+    expect((await picked.execute('read_skill_file', { ...read, installationId: 'other' }, role)).ok).toBe(false);
+    const denied = await select({ files, picks: ['docs'], allowedTools: ['list_skill_files'] });
+    expect((await denied.execute('read_skill_file', read, role)).ok).toBe(false);
+    expect(denied.tools.map(t => t.function.name)).toEqual(['list_skill_files']);
+  });
+
+  it('seals a shareable turn before disclosing newly restricted project resources', async () => {
+    const { select, find, markPrivate } = setup([entry('docs', { target: { kind: 'project', projectId: 'p' } })]);
+    const turn = await select({ files, picks: ['docs'] });
+    expect(markPrivate).not.toHaveBeenCalled();
+    find.mockResolvedValue(undefined);
+    markPrivate.mockRejectedValueOnce(new Error('already shared'));
+    expect((await turn.execute('read_skill_file', read, role)).ok).toBe(false);
+    expect((await turn.execute('read_skill_file', read, role)).ok).toBe(true);
+    expect(markPrivate).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares the read limit with late loads, and masks revoked or stale selections', async () => {
+    const { select } = setup([manual, entry('other')]);
+    const verify = vi.fn(packageFiles.verify);
+    const turn = await select({ files: packageFiles.service({ verify }), picks: ['docs'] });
+    for (const reason of ['revoked', 'rollback']) {
+      verify.mockRejectedValueOnce(new Error(reason + ' private/path'));
+      expect(await turn.execute('read_skill_file', read, role)).toEqual({ ok: false, sources: [], content: 'Skill or resource unavailable' });
+    }
+    for (let i = 0; i < 32; i++) expect((await turn.execute('read_skill_file', read, role)).ok).toBe(true);
+    expect((await turn.execute('load_skill', { installationId: 'other' }, role)).ok).toBe(true);
+    expect(turn.blocks.join('')).not.toContain('skill_roster');
+    expect(turn.blocks.filter(block => block.includes('skill_package'))).toHaveLength(2);
+    expect((await turn.execute('read_skill_file', { ...read, installationId: 'other' }, role)).ok).toBe(false);
   });
 });

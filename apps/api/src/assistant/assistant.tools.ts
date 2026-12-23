@@ -45,6 +45,7 @@ import {
   FREE_TOOLS,
   PARALLEL_SAFE_TOOLS,
   MAX_TOOL_RESULT_CHARS,
+  SKILL_TOOLS,
   READ_TOOL_NAMES,
   WEB_TOOLS,
 } from './assistant-tool-types.js';
@@ -598,6 +599,7 @@ export class AssistantToolsService {
       // to the agent allowlists, so the model was offered it and called it — and
       // it fell through to `default: Unknown tool`, because this switch had its
       // own idea of what the read half contains. One list, read by everyone.
+      if (SKILL_TOOLS.has(name)) return ctx.skillTool?.(name, args, ctx.taskRole) ?? this.fail('Skill unavailable');
       if (READ_TOOL_NAMES.has(name)) return await this.readTools.execute(name, args, ctx);
 
       switch (name) {

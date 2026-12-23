@@ -1728,7 +1728,10 @@ describe('manual skill imports (e2e, #1908)', () => {
           resolver, context: { ...context, audience: { kind: 'workspace' } }, taskRole: 'documentation',
           message: trigger, picks: [], pins: [], legacy: [],
         });
-        expect(result).toMatchObject({ blocks: [], evidence: [] });
+        expect(result.evidence).toEqual([]);
+        expect(result.blocks.join('')).not.toContain(candidate.installationId);
+        expect(result.blocks.join('')).not.toContain(trigger);
+        expect(result.blocks.every(block => block.includes('skill_roster'))).toBe(true);
         expect(storage.counts.gets).toBe(reads);
       }
     });

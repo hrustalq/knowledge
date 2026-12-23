@@ -1,5 +1,5 @@
 import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
-import { ASSISTANT_CODE_TOOL_NAMES, ASSISTANT_TASK_READ_TOOL_NAMES, ASSISTANT_TASK_TOOL_NAMES } from '@knowledge/contracts';
+import { ASSISTANT_SKILL_TOOL_NAMES, ASSISTANT_CODE_TOOL_NAMES, ASSISTANT_TASK_READ_TOOL_NAMES, ASSISTANT_TASK_TOOL_NAMES } from '@knowledge/contracts';
 import type { AnalyticsChannel, AssistantChatMode, AssistantPrompt, AssistantSource, AssistantViewBlock } from '@knowledge/contracts';
 import type { ActiveFlow, DecisionDraft } from './flow-chain.js';
 import type { Principal } from '../auth/principal.js';
@@ -25,6 +25,10 @@ import type { Audience } from '../permissions/access-scope.js';
  * that imports nothing but contracts cannot be part of one.
  */
 
+// Package operations share mutable selection and file budgets. Keep the entire
+// sequence out of PARALLEL_SAFE_TOOLS so a read can follow a load in one round.
+export const SKILL_TOOLS = new Set<string>(ASSISTANT_SKILL_TOOL_NAMES);
+
 export type InspectedConflicts = Map<number, Array<{ documentId: string; sourceHeadRevisionId: string; targetHeadRevisionId: string }>>;
 
 /**
@@ -38,7 +42,7 @@ export interface AssistantToolContext {
   inspectedConflicts?: InspectedConflicts;
   taskRole?: SkillTaskRole;
   /** Bound by the server to the turn roster, audience and remaining budget. */
-  loadPackage?: (installationId: string) => Promise<string | undefined>;
+  skillTool?: (name: string, args: unknown, role?: SkillTaskRole) => Promise<AssistantToolResult>;
   principal: Principal;
   workspaceId: string;
   /**

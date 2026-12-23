@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Assistants and background agents with tools can load relevant skills and
+  follow references to files in the selected version. File reads share a
+  budget across the turn or run. Scripts remain inert. (#1924)
+
 - The package runtime can read individual references, templates and assets
   from a loaded skill. Each read checks the current role, access and activation.
   The runtime limits each read to 256 KiB and each turn to 1 MiB or 32 reads.

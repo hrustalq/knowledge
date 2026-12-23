@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Choose a purpose beside the skills in Assistant Chat. For an implementation
+  handoff, choose Backend, Frontend or UI, review the reply and copy its
+  Markdown. The next message starts in ordinary chat. (#1942)
+
 - Request a backend, frontend or UI implementation brief in Assistant Chat.
   The reply includes constraints, open questions and verification steps.
   Preparing it cannot edit a page, contact a tracker or run scripts. (#1941)

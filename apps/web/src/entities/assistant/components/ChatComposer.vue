@@ -27,7 +27,7 @@ import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
 import type { AiAgentChoice, AssistantChatAttachment, ListAiAgentChoicesResponse } from '@knowledge/contracts'
-import { ASSISTANT_MESSAGE_MAX_CHARS, SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts'
+import { ASSISTANT_MESSAGE_MAX_CHARS, isSkillTaskRole, SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
 import { Textarea } from '@knowledge/ui/textarea'
@@ -115,7 +115,9 @@ const page = useQuery(computed(() => ({ ...documentDetailQuery(props.documentId 
 const pageProject = computed(() => props.documentId ? page.data.value?.document.projectId : undefined)
 const projects = useProjectsStore()
 const skillIds = ref<string[]>([])
-const taskRole = ref<SkillTaskRole | ''>('')
+// 'handoff' is an unfinished choice, never a wire role.
+const choice = ref<SkillTaskRole | 'handoff' | ''>('')
+const taskRole = computed(() => isSkillTaskRole(choice.value) ? choice.value : '')
 const checking = ref(false)
 const { rows: skills, pending, failed, refresh, reset } = useSkillChoices(() => {
   if (assistant.readOnly || assistant.view.id !== threadId) return
@@ -126,7 +128,7 @@ const { rows: skills, pending, failed, refresh, reset } = useSkillChoices(() => 
 }, clearSkills)
 function clearSkills() {
   skillIds.value = []
-  taskRole.value = ''
+  choice.value = ''
 }
 watch(() => projects.activeId, id => {
   if (!props.documentId) skillProjectId.value = id
@@ -136,15 +138,53 @@ watch([pageProject, () => assistant.activeThread?.sharedMode,
 watch(skills, (rows, previous) => {
   const valid = skillIds.value.filter(id => {
     const current = rows.find(s => s.id === id)
+    if (taskRole.value && current?.roles && !current.roles.includes(taskRole.value)) return false
     return current && current.stamp === previous.find(s => s.id === id)?.stamp
   })
   if (valid.length === skillIds.value.length) return
   skillIds.value = valid
-  taskRole.value = ''
+  choice.value = ''
   toast.error(t('skillChoice.changed'))
 }, { flush: 'sync' })
 const pickedPackages = computed(() => skills.value.filter(s => s.roles && skillIds.value.includes(s.id)))
-const mismatch = computed(() => pickedPackages.value.some(s => !taskRole.value || !s.roles?.includes(taskRole.value)))
+const needsPurpose = computed(() => !choice.value && pickedPackages.value.length > 0)
+const purpose = computed({
+  get() {
+    if (needsPurpose.value) return 'choose'
+    return choice.value.startsWith('handoff') ? 'handoff' : choice.value
+  },
+  set(value: typeof choice.value | 'choose') {
+    if (value === 'choose') return
+    choice.value = value
+    // Ordinary chat keeps legacy skills only.
+    if (!value) skillIds.value = skillIds.value.filter(id => !pickedPackages.value.some(s => s.id === id))
+  },
+})
+const recipients = SKILL_TASK_ROLES.slice(1)
+const availableRoles = computed<readonly SkillTaskRole[]>(() => {
+  if (taskRole.value) return [taskRole.value]
+  const roles = choice.value === 'handoff' ? recipients : SKILL_TASK_ROLES
+  const common = roles.filter(role => pickedPackages.value.every(s => s.roles?.includes(role)))
+  // Switching from documentation can leave no common recipient. Drop only incompatible picks.
+  return common.length ? common : roles
+})
+const eligibleSkills = computed(() => skills.value.filter(s =>
+  !s.roles || s.roles.some(role => availableRoles.value.includes(role)),
+))
+watch(choice, () => {
+  if (!choice.value) return
+  skillIds.value = skillIds.value.filter(id => eligibleSkills.value.some(s => s.id === id))
+}, { flush: 'sync' })
+
+function selectSkills(ids: string[]) {
+  if (ids.length > 5) return toast.error(t('skillChoice.limit', { limit: 5 }))
+  const added = ids.find(id => !skillIds.value.includes(id))
+  const skill = eligibleSkills.value.find(s => s.id === added)
+  if (added && !skill) return
+  skillIds.value = ids
+  if (skill?.roles?.length === 1) choice.value = skill.roles[0]!
+}
+
 // The methodology level (#1128): remembered by the thread, so it opens on the thread's.
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
@@ -371,10 +411,7 @@ async function runCommand({ command, value, label }: CommandRun) {
       agentKey.value = value ?? ''
       break
     case 'skill':
-      if (value && skills.value.some(s => s.id === value) && !skillIds.value.includes(value)) {
-        if (skillIds.value.length >= 5) toast.error(t('skillChoice.limit', { limit: 5 }))
-        else skillIds.value = [...skillIds.value, value]
-      }
+      if (value && !skillIds.value.includes(value)) selectSkills([...skillIds.value, value])
       break
     case 'page':
       if (value && !appliedDocs.value.some((d) => d.documentId === value)) {
@@ -414,7 +451,7 @@ function onKeydown(e: KeyboardEvent) {
 
 const canSend = computed(
   () =>
-    assistant.canSend && !checking.value && !mismatch.value &&
+    assistant.canSend && !checking.value && !needsPurpose.value && choice.value !== 'handoff' &&
     !tooLong.value &&
     !menuEl.value?.open &&
     (draft.value.trim().length > 0 || attachments.value.length > 0),
@@ -510,14 +547,27 @@ async function send() {
           </span>
         </div>
 
-        <div v-if="pickedPackages.length || taskRole" class="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
-          <label>{{ t('skillLibrary.purpose') }}
-            <select v-model="taskRole" class="ml-1 h-9 rounded-md border bg-background px-2 focus-visible:ring-3 focus-visible:ring-ring">
-              <option value="">{{ t('skillChoice.choose') }}</option>
-              <option v-for="role in SKILL_TASK_ROLES" :key="role" :value="role">{{ t(`skillLibrary.role.${role}`) }}</option>
+        <div class="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2 border-b p-2 text-xs @2xl:grid-cols-[auto_auto_1fr]">
+          <SkillPicker :model-value="skillIds" :skills="eligibleSkills" :pending="pending" :failed="failed"
+            @update:model-value="selectSkills" @retry="refresh" />
+          <label class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {{ t('skillLibrary.purpose') }}
+            <select v-model="purpose" class="h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-ui focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:h-11">
+              <option v-if="needsPurpose" disabled value="choose">{{ t('skillChoice.choose') }}</option>
+              <option value="">{{ t('skillChoice.none') }}</option>
+              <option value="documentation" :disabled="needsPurpose && !availableRoles.includes('documentation')">{{ t('skillInstall.write') }}</option>
+              <option value="handoff">{{ t('skillInstall.handoff') }}</option>
             </select>
           </label>
-          <span v-if="mismatch" role="status">{{ t('skillChoice.mismatch') }}</span>
+          <label v-if="purpose === 'handoff'" class="col-start-2 flex flex-wrap items-center gap-x-2 gap-y-1 @2xl:col-start-3">
+            {{ t('skillChoice.recipient') }}
+            <select v-model="choice" required class="h-9 max-w-full rounded-md border bg-background px-2 text-ui focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:h-11">
+              <option disabled value="handoff">{{ t('skillChoice.chooseRecipient') }}</option>
+              <option v-for="role in recipients" :key="role" :value="role"
+                :disabled="choice === 'handoff' && !availableRoles.includes(role)">{{ t(`skillInstall.${role}`) }}</option>
+            </select>
+          </label>
+          <span v-if="needsPurpose" role="status" class="col-span-full px-2">{{ t('skillChoice.mismatch') }}</span>
         </div>
         <form @submit.prevent="send">
           <label class="sr-only" for="chat-input">{{ t('chat.messageAssistant') }}</label>
@@ -528,7 +578,7 @@ async function send() {
             :default-agent-key="defaultAgent?.key"
             :agents-loading="agentsQuery.isPending.value"
             :agents-error="agentsQuery.isError.value"
-            :skills="skills"
+            :skills="eligibleSkills"
             :skills-loading="pending"
             :skills-error="failed"
             @focus="inputEl?.focus()"
@@ -608,7 +658,6 @@ async function send() {
                 </Tooltip>
                 <DocumentPickerWidget v-model="appliedDocs" />
 
-                <SkillPicker v-model="skillIds" v-model:task-role="taskRole" :skills="skills" :pending="pending" :failed="failed" @retry="refresh" />
                 <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :agents="agents" :project-id="pageProject" />
                 <AgentPicker v-model="agentKey" :options="agentOptions" :default-agent="defaultAgent" :from-level="!!levelPicker?.levelAgent" />
               </div>

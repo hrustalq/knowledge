@@ -16,12 +16,14 @@ const agents = ['Writer', 'Editor'].map(name => ({
   tools: [], missing: [], overridden: [], model: 'example', purpose: 'chat', scheduleKind: 'interval',
 }))
 
-async function setup(page: Page, locale = 'en') {
+async function setup(page: Page, locale = 'en', actor: 'admin' | 'member' = 'admin') {
   await page.context().addCookies([{ name: 'kn_lang', value: locale, url: test.info().project.use.baseURL! }])
-  await skillGrants(page, 'admin')
+  await skillGrants(page, actor)
   const scripts: string[] = []
   page.on('request', request => {
-    if (request.url().includes('/scripts/') || request.postData()?.includes('skillScript')) scripts.push(request.url())
+    if (/\/v1\/.*(tracker|scripts?\/|execute|dispatch|\/run\b)/.test(request.url()) ||
+        request.postData()?.includes('skillScript') ||
+        (request.method() !== 'GET' && request.url().includes('/v1/skills/'))) scripts.push(request.url())
   })
   return scripts
 }
@@ -56,7 +58,7 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
     expect(scripts).toEqual([])
   })
 
-  test('private package follows the agent, rejects a mismatch and rechecks before sending ' + locale, async ({ page }) => {
+  test('private package follows the agent and waits for a supported recipient ' + locale, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
     const scripts = await setup(page, locale)
     const state = await openChat(page)
@@ -69,13 +71,20 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
       await input.fill('#' + agent.name)
       await page.getByRole('option', { name: agent.name }).click()
     }
-    const purpose = page.locator('select').filter({ has: page.locator('option[value="handoff-ui"]') })
-    await purpose.selectOption('handoff-backend')
+    const purpose = page.getByRole('combobox', { name: /Purpose|Назначение/ })
+    await expect(purpose).toHaveValue('choose')
     await input.fill('Write a brief')
     await input.press('Enter')
     await expect(input).toHaveValue('Write a brief')
+    await purpose.selectOption('handoff')
+    await purpose.press('Tab')
+    const recipient = page.getByRole('combobox', { name: /Recipient|Получатель/ })
+    await expect(recipient).toBeFocused()
+    await expect(recipient.locator('option[value="handoff-backend"]')).toBeDisabled()
+    await input.press('Enter')
+    await expect(input).toHaveValue('Write a brief')
     expect(state.turns).toEqual([])
-    await purpose.selectOption('handoff-ui')
+    await recipient.selectOption('handoff-ui')
     const trigger = page.getByRole('button', { name: /Apply skills to|Применить навыки/ })
     await trigger.press('Enter')
     const check = page.getByRole('checkbox', { name: new RegExp(shared.activeVersionId.slice(0, 8)) })
@@ -92,13 +101,30 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
   })
 }
 
-async function openChat(page: Page) {
+const objective = 'Add a project status filter'
+const markdown = (n: number) => `## Filter ${n}\n\n- Keep **status** in the URL.\n`
+
+async function openChat(page: Page, installations?: typeof shared[]) {
   const thread = { workspaceId, id: threadId, title: 'Picking', documentId: null, level: null, updatedAt: new Date().toISOString() }
-  const state = { turns: [] as object[], shared: false, disabled: false, delay: Promise.resolve() }
-  await page.route('**/v1/assistant/threads**', route => {
+  const state = { turns: [] as object[], shared: false, disabled: false, delay: Promise.resolve(), replyDelay: Promise.resolve() }
+  await page.addInitScript(() => localStorage.setItem('kn_proj', 'p0'))
+  await page.route('**/v1/assistant/threads**', async route => {
     if (route.request().method() === 'POST') {
-      state.turns.push(route.request().postDataJSON())
-      return route.fulfill({ contentType: 'text/event-stream', body: '' })
+      const body = route.request().postDataJSON()
+      const n = state.turns.push(body)
+      await state.replyDelay
+      const base = { threadId, sources: [], toolCalls: [], uiBlocks: [], citations: [], prompt: null,
+        confidence: null, createdAt: new Date().toISOString() }
+      const frames = [
+        { type: 'user-message', message: { ...base, id: crypto.randomUUID(), role: 'user', content: body.content } },
+        { type: 'reasoning-summary', text: 'private reasoning' },
+        { type: 'done', message: { ...base, id: crypto.randomUUID(), role: 'assistant', content: markdown(n),
+          sources: [{ documentId: crypto.randomUUID(), title: 'private source', excerpt: 'hidden context' }],
+          toolCalls: [{ tool: 'read_skill_file', arguments: 'private package contents', ok: true }],
+          scriptOutcome: { status: 'exit', exitCode: 0, stdout: { text: 'private receipt', truncated: false },
+            stderr: { text: '', truncated: false } } } },
+      ]
+      return route.fulfill({ contentType: 'text/event-stream', body: frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join('') })
     }
     const detail = new URL(route.request().url()).pathname.endsWith('/' + threadId)
     return route.fulfill({ json: detail ? { thread, messages: [] } : { threads: [thread], nextCursor: null } })
@@ -114,6 +140,7 @@ async function openChat(page: Page) {
   })
   await page.route('**/v1/ai/agents/choices?*', route => route.fulfill({ json: { agents } }))
   await page.route('**/v1/assistant/skill-choices?*', async route => {
+    if (installations) return route.fulfill({ json: { shared: false, skills: [], installations } })
     const query = new URL(route.request().url()).searchParams
     const second = query.get('offset') === '100'
     const result = { shared: state.shared, skills: [], installations: second ? [personal] : [shared],
@@ -155,7 +182,7 @@ test('changing project and sharing as owner discard private picks and a delayed 
   const changed = page.waitForRequest(req => req.url().includes('skill-choices') && req.url().includes('skillProjectId=p1'))
   await page.getByRole('button', { name: 'Orbit', exact: true }).click()
   await changed
-  await expect(page.getByRole('combobox', { name: 'Purpose' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Purpose' })).toHaveValue('')
   await pick()
   let release!: () => void
   state.delay = new Promise(resolve => { release = resolve })
@@ -217,5 +244,150 @@ test('creating an agent uses installation IDs and an unrelated edit leaves exist
   await expect(dialog).toBeHidden()
   expect(writes[1]).toMatchObject({ skillIds: [shared.installationId] })
   expect(writes[1]).not.toHaveProperty('packagePins')
+  expect(scripts).toEqual([])
+})
+
+for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
+  test('one purpose per turn and copy only the chosen Markdown ' + locale, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const scripts = await setup(page, locale, 'member')
+    const multi = { ...shared, taskRoles: ['handoff-backend', 'handoff-frontend'] }
+    const state = await openChat(page, [multi])
+    const input = page.locator('#chat-input')
+    const purpose = page.getByRole('combobox', { name: /Purpose|Назначение/ })
+    const recipient = page.getByRole('combobox', { name: /Recipient|Получатель/ })
+    const copy = page.getByRole('button', { name: /^(Copy|Копировать) Markdown$/ })
+    const copyFor = (n: number) => page.getByRole('article').filter({ hasText: 'Filter ' + n }).locator(copy)
+    const send = page.getByRole('button', { name: /^(Send message|Отправить сообщение)$/ })
+    const expected: object[] = []
+    for (const role of ['handoff-backend', 'handoff-frontend', 'handoff-ui', 'documentation', '']) {
+      await expect(purpose).toHaveValue('')
+      await expect(recipient).toHaveCount(0)
+      if (role.startsWith('handoff')) {
+        await purpose.selectOption('handoff')
+        await input.fill(objective)
+        await expect(send).toBeDisabled()
+        await input.press('Enter')
+        await expect(input).toHaveValue(objective)
+        await recipient.selectOption(role)
+        await expect(recipient).toHaveValue(role)
+        await expect(recipient).toBeInViewport()
+        expect(await purpose.evaluate(el => el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+      } else if (role) await purpose.selectOption(role)
+      if (multi.taskRoles.includes(role)) {
+        for (let i = 0; i < 2; i++) {
+          await input.fill('/skill Release')
+          await page.getByRole('option', { name: /Release notes/ }).click()
+        }
+      }
+      await input.fill(objective)
+      let release: (() => void) | undefined
+      if (role === 'handoff-frontend') state.replyDelay = new Promise(resolve => { release = resolve })
+      await send.click()
+      if (release) {
+        await expect(page.getByRole('button', { name: /Stop generating|Остановить генерацию/ })).toBeVisible()
+        await copyFor(1).click()
+        await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(markdown(1))
+        release()
+      }
+      expected.push({ content: objective, mode: 'ask', skillProjectId: 'p0',
+        ...(role && { taskRole: role }), ...(multi.taskRoles.includes(role) && { skillIds: [multi.installationId] }) })
+      await expect(copyFor(expected.length)).toBeVisible()
+      expect(state.turns).toEqual(expected)
+    }
+    // The transcript virtualizes older messages. Locate the action by its reply.
+    await page.locator('.chat-transcript').evaluate(el => el.scrollTo(0, 0))
+    await copyFor(2).focus()
+    await expect(copyFor(2)).toBeFocused()
+    await copyFor(2).press('Enter')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(markdown(2))
+    await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('denied') } })
+    await copyFor(3).click()
+    await expect(page.getByText(/Allow clipboard access|Разрешите доступ к буферу/)).toBeVisible()
+    expect(state.turns).toEqual(expected)
+    expect(scripts).toEqual([])
+  })
+}
+
+test('both picker paths filter single-role packages and drop incompatible picks', async ({ page }) => {
+  const scripts = await setup(page)
+  const backend = { ...shared, name: 'Server', taskRoles: ['handoff-backend'] }
+  const state = await openChat(page, [backend])
+  const input = page.locator('#chat-input')
+  const picker = page.getByRole('button', { name: /Apply skills to/ })
+  const recipient = page.getByRole('combobox', { name: 'Recipient' })
+  await picker.click()
+  await page.getByRole('checkbox', { name: /Server/ }).press('Space')
+  await page.keyboard.press('Escape')
+  await expect(recipient).toHaveValue('handoff-backend')
+  await recipient.selectOption('handoff-ui')
+  await expect(picker).toHaveText('')
+  await picker.click()
+  await expect(page.getByText('No skills to show')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await input.fill('/skill Server')
+  await expect(page.getByRole('option', { name: /Server/ })).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Purpose' }).selectOption('')
+  await page.getByRole('option', { name: /Server/ }).click()
+  await expect(recipient).toHaveValue('handoff-backend')
+  backend.activatedAt = new Date().toISOString()
+  await input.fill(objective)
+  await input.press('Enter')
+  await expect(page.getByText(/Skills changed/)).toBeVisible()
+  await expect(input).toHaveValue(objective)
+  expect(state.turns).toEqual([])
+  expect(scripts).toEqual([])
+})
+
+test('empty roster allows a brief but pending, stopped and failed turns cannot be copied', async ({ page }) => {
+  const scripts = await setup(page)
+  const state = await openChat(page, [])
+  const input = page.locator('#chat-input')
+  const copy = page.getByRole('button', { name: 'Copy Markdown' })
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/messages/stream', async route => {
+    state.turns.push(route.request().postDataJSON())
+    await pending
+    await route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"error","error":{"statusCode":500,"message":"Brief failed"}}\n\n' })
+  })
+  for (const stop of [true, false]) {
+    await page.getByRole('combobox', { name: 'Purpose' }).selectOption('handoff')
+    await page.getByRole('combobox', { name: 'Recipient' }).selectOption('handoff-ui')
+    await input.fill(objective)
+    await input.press('Enter')
+    await expect.poll(() => state.turns.length).toBe(stop ? 1 : 2)
+    if (stop) {
+      await expect(copy).toHaveCount(0)
+      await page.getByRole('button', { name: 'Stop generating' }).click()
+      release()
+    }
+    await expect(page.getByRole('button', { name: 'Send message' })).toBeVisible()
+    if (!stop) await expect(page.getByText('Brief failed')).toBeVisible()
+    await expect(copy).toHaveCount(0)
+  }
+  const brief = { content: objective, mode: 'ask', skillProjectId: 'p0', taskRole: 'handoff-ui' }
+  expect(state.turns).toEqual([brief, brief])
+  expect(scripts).toEqual([])
+})
+
+test('changing purpose preserves compatible packages and drops the rest', async ({ page }) => {
+  const scripts = await setup(page)
+  const docs = { ...shared, name: 'Style', installationId: crypto.randomUUID(), taskRoles: ['documentation'] }
+  const state = await openChat(page, [docs, shared])
+  const input = page.locator('#chat-input')
+  for (const name of ['Style', 'Release notes']) {
+    await input.fill('/skill ' + name)
+    await page.getByRole('option', { name: new RegExp(name) }).click()
+  }
+  const purpose = page.getByRole('combobox', { name: 'Purpose' })
+  await expect(purpose).toHaveValue('documentation')
+  await purpose.selectOption('handoff')
+  await page.getByRole('combobox', { name: 'Recipient' }).selectOption('handoff-ui')
+  await input.fill(objective)
+  await input.press('Enter')
+  await expect.poll(() => state.turns).toEqual([{ content: objective, mode: 'ask', skillProjectId: 'p0',
+    taskRole: 'handoff-ui', skillIds: [shared.installationId] }])
   expect(scripts).toEqual([])
 })

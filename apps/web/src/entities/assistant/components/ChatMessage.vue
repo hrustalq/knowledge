@@ -368,9 +368,8 @@ const toolsShort = computed(() => t('assistant.moreToolsShort', { n: toolSplit.v
  * a `pending-…` id until the first frame replaces it, and rewinding to an id
  * the server never issued would 404.
  */
-const canAct = computed(
-  () => props.actionable !== false && props.streamingText === undefined && !props.message.id.startsWith('pending-'),
-)
+const completed = computed(() => props.streamingText === undefined && !props.message.id.startsWith('pending-'))
+const canAct = computed(() => completed.value && props.actionable !== false)
 
 /** A turn that only asks (#425): the form is the whole point of it. */
 const asks = computed(() => props.message.role === 'assistant' && props.message.prompt?.kind === 'form')
@@ -425,8 +424,7 @@ async function copy() {
     if (copiedTimer) clearTimeout(copiedTimer)
     copiedTimer = setTimeout(() => (copied.value = false), 1500)
   } catch {
-    // Denied permission or an insecure origin: the button simply does nothing
-    // rather than throwing a toast at someone who can still select the text.
+    toast.error(t('chat.copyFailed'))
   }
 }
 
@@ -810,24 +808,23 @@ function saveEdit() {
         </div>
       </footer>
 
-      <!-- The thumbs stay visible (docs/features/38): a vote is the one thing
-           the reader is asked for, so it does not hide behind a hover the way
-           copy and reset do. No edit here: rewriting a reply would leave the
-           transcript claiming the model said something it did not. Reset asks
-           the question again. -->
-      <div v-if="!qa" :class="{ invisible: !canAct }" :inert="!canAct" class="flex items-center gap-2">
+      <!-- A later stream locks actions that change the conversation. Completed replies stay copyable. -->
+      <div v-if="completed && !qa" class="flex flex-wrap items-center gap-2">
         <AnswerFeedback
           v-if="assistant.ownsThread"
+          :class="{ invisible: !canAct }"
+          :inert="!canAct"
           :target="{ kind: 'message', messageId: message.id }"
           :initial="message.feedback"
           :sources="message.sources"
           :query="question"
         />
-        <div class="kn-msg-actions flex items-center gap-0.5">
-          <button type="button" class="kn-msg-action" :aria-label="copied ? t('common.copied') : t('chat.copyReply')" @click="copy">
-            <Check v-if="copied" class="size-3.5 text-panel-tip" />
-            <Copy v-else class="size-3.5" />
-          </button>
+        <Button v-if="message.content" type="button" variant="ghost" size="sm" class="pointer-coarse:h-11" aria-live="polite" @click="copy">
+          <Check v-if="copied" />
+          <Copy v-else />
+          {{ copied ? t('common.copied') : t('chat.copyReply') }}
+        </Button>
+        <div :class="{ invisible: !canAct }" :inert="!canAct" class="kn-msg-actions flex items-center gap-0.5">
           <button
             v-if="assistant.ownsThread && canSave"
             type="button"

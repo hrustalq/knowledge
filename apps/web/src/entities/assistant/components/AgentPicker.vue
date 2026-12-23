@@ -24,7 +24,7 @@ const ariaName = computed(() => {
 const DEFAULT = '@default'
 
 function pick(key: string) {
-  selected.value = key === DEFAULT || selected.value === key ? '' : key
+  selected.value = key === DEFAULT ? '' : key
 }
 </script>
 

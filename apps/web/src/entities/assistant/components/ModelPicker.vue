@@ -16,6 +16,7 @@ import { useAssistantStore } from '@/entities/assistant/model/assistant.store'
 
 const { t } = useI18n()
 const assistant = useAssistantStore()
+const view = assistant.view
 
 const query = useQuery(apiQueryOptions('/v1/ai/models/choices', { query: { workspaceId: getWorkspaceId() } }))
 const data = computed(() => query.data.value as ListAiModelChoicesResponse | undefined)
@@ -36,15 +37,19 @@ const groups = computed(() => {
 
 // An unavailable pin runs on the workspace default. Show that in both the
 // trigger and the list, but still let the user explicitly clear the old pin.
-const pinned = computed(() => choices.value.find((c) => c.id === assistant.activeThread?.modelId))
+const pinned = computed(() => choices.value.find((c) => c.id === view.thread?.modelId))
 const label = computed(() => pinned.value?.code ?? data.value?.defaultModel ?? t('chat.modelDefault'))
 const DEFAULT = 'default'
 const levels = computed(() => pinned.value ? pinned.value.effortLevels : data.value?.defaultEffortLevels)
-watch([() => assistant.shared, () => assistant.activeThread?.modelId, () => data.value?.defaultModel],
-  () => { assistant.view.effort = null })
-watch(levels, (available) => {
-  if (assistant.view.effort && !available?.includes(assistant.view.effort)) assistant.view.effort = null
+// The first send assigns a thread id, but it still uses the same default model.
+watch(() => pinned.value?.id ?? data.value?.defaultModel, (model, previous) => {
+  if (previous !== undefined && model !== undefined) view.composer.effort = null
 })
+watch(levels, (available) => {
+  const effort = view.composer.effort
+  if (data.value && effort && !available?.includes(effort)) view.composer.effort = null
+}, { immediate: true })
+watch(() => view.composer.effort, () => { view.reasoningUnavailable = false })
 
 async function pick(value: string) {
   const thread = assistant.activeThread
@@ -105,7 +110,7 @@ async function pick(value: string) {
   </ChatChoicePicker>
   <EffortPicker
     v-if="!assistant.shared && levels?.length"
-    v-model="assistant.view.effort"
+    v-model="view.composer.effort"
     scope="reply"
     :levels="levels"
     :disabled="assistant.sending"

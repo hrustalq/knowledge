@@ -19,6 +19,21 @@ const { useAuthStore } = await import('@/stores/auth')
 const old = { id: 't-old', documentId: null }
 
 describe('project skills', () => {
+  it('replays the original document and skill selections when retrying a reply', async () => {
+    setActivePinia(createPinia())
+    const store = useAssistantStore()
+    const question = { content: 'Check @Run book', documentRefs: ['run'], skillIds: ['style'] }
+    fetchApi.mockResolvedValueOnce({ thread: old, messages: [
+      { ...question, role: 'user', id: 'question', threadId: old.id },
+      { role: 'assistant', id: 'answer', threadId: old.id, content: 'Done' },
+    ] })
+    await store.openThread(old.id)
+    const rewind = vi.spyOn(store, 'rewindTo').mockResolvedValue()
+    await store.resetFrom(store.messages[1]!)
+    expect(rewind).toHaveBeenCalledWith('question')
+    expect(stream.mock.calls.at(-1)![0].body).toMatchObject(question)
+  })
+
   it('only supplies the active project when no page grounds the turn', async () => {
     setActivePinia(createPinia())
     const store = useAssistantStore()
@@ -253,7 +268,7 @@ describe('thread navigation', () => {
     const store = useAssistantStore()
     fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two')).mockResolvedValueOnce(page(old, 'reply'))
     await store.openThread(old.id)
-    store.view.effort = 'high'
+    store.view.composer.effort = 'high'
     stream.mockImplementationOnce(async ({ body, onFrame }) => {
       expect(body.effort).toBe('high')
       onFrame({ type: 'reasoning-summary', text: 'First' })
@@ -266,12 +281,15 @@ describe('thread navigation', () => {
       onFrame({ type: 'done', message: { ...store.messages[0]!, id: 'reply', content: 'Answer' } })
     })
     await store.sendMessage('test')
-    expect(store.view.effort).toBeNull()
+    expect(store.view.composer.effort).toBe('high')
     expect(store.view.summaries.reply).toBe('First\n\nSecond')
     expect(JSON.stringify(store.messages)).not.toContain('First')
     await store.openThread(other.id)
+    expect(store.view.composer.effort).toBeNull()
     await store.openThread(old.id)
+    expect(store.view.composer.effort).toBe('high')
     expect(store.view.summaries).toEqual({})
+    store.view.composer.effort = null
     stream.mockImplementationOnce(async ({ body, onFrame }) => {
       expect(body).not.toHaveProperty('effort')
       onFrame({ type: 'reasoning-summary', text: 'Ignored' })
@@ -281,6 +299,40 @@ describe('thread navigation', () => {
     await store.sendMessage('next')
   })
 
+  it('keeps the selected agent separate from the agent resolved for a reply', async () => {
+    const store = useAssistantStore()
+    fetchApi.mockResolvedValueOnce(page(old, 'one'))
+    await store.openThread(old.id)
+    store.view.composer.agentKey = 'auto'
+    store.view.composer.effort = 'high'
+    stream.mockImplementation(async ({ body, onFrame }) => {
+      expect(body).toMatchObject({ agentKey: 'auto', effort: 'high' })
+      expect(store.live?.agentKey).toBe('auto')
+      const message = store.messages.at(-1)!
+      onFrame({ type: 'user-message', agentKey: 'researcher', message })
+      expect(store.live?.agentKey).toBe('researcher')
+      onFrame({ type: 'done', message: { ...message, role: 'assistant' } })
+    })
+    await store.sendMessage('one')
+    expect(store.messages.at(-1)?.agentKey).toBe('researcher')
+    expect(store.view.composer.agentKey).toBe('auto')
+    await store.sendMessage('two')
+    expect(stream).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears effort when the thread is shared', async () => {
+    const store = useAssistantStore()
+    fetchApi.mockResolvedValueOnce(page(old, 'one'))
+    await store.openThread(old.id)
+    store.view.composer.effort = 'high'
+    const shared = { ...store.activeThread!, sharedMode: 'cowork' as const }
+    store.syncSummary(shared)
+    expect(store.view.composer.effort).toBeNull()
+    fetchApi.mockResolvedValueOnce({ thread: shared, messages: [] })
+    await store.sendMessage('follow-up')
+    expect(stream.mock.calls[0]![0].body).not.toHaveProperty('effort')
+  })
+
   it('preserves independent frames, stop controls and completion when switching mid-stream', async () => {
     const store = useAssistantStore()
     const a = deferred<void>()
@@ -288,13 +340,13 @@ describe('thread navigation', () => {
     stream.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
     fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two'))
     await store.openThread(old.id)
-    store.view.effort = 'high'
+    store.view.composer.effort = 'high'
     const sendA = store.sendMessage('first')
     const first = stream.mock.calls[0]![0]
     const question = { ...store.messages.at(-1)!, id: 'persisted' }
     await store.openThread(other.id)
     expect(store.sending).toBe(false)
-    store.view.effort = 'high'
+    store.view.composer.effort = 'high'
     const sendB = store.sendMessage('second')
     const second = stream.mock.calls[1]![0]
     first.onFrame({ type: 'user-message', message: question, agentKey: 'author' })

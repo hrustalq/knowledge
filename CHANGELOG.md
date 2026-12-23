@@ -13,6 +13,22 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.77.1] — 2026-12-23
+
+### Changed
+
+- Private assistant chats keep their reasoning effort across follow-ups
+  and thread switches in the current tab. The effort dial and agent picker
+  use black-and-white icons.
+
+### Fixed
+
+- The assistant keeps the selected agent visible when a new chat gets its
+  first reply. Accepting a handoff keeps the chosen agent for follow-ups.
+- Choosing a page or skill in assistant chat inserts its name at the cursor
+  and preserves the surrounding text. Sent messages keep their page links
+  and skill labels after reload, including selections made from the toolbar.
+
 ## [0.77.0] — 2026-12-23
 
 ### Breaking
@@ -9881,7 +9897,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.77.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.77.1...HEAD
+[0.77.1]: https://github.com/hrustalq/knowledge/compare/v0.77.0...v0.77.1
 [0.77.0]: https://github.com/hrustalq/knowledge/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/hrustalq/knowledge/compare/v0.75.0...v0.76.0
 [0.75.0]: https://github.com/hrustalq/knowledge/compare/v0.74.0...v0.75.0

@@ -42,6 +42,7 @@ interface Option {
 
 const props = defineProps<{
   draft: string
+  inline: boolean
   canEdit: boolean
   sending: boolean
   agents: AiAgentChoice[]
@@ -97,7 +98,7 @@ const skillRanking = computed(() => createArgRanking<Option>(props.skills.map((s
   label: skill.name,
   hint: skill.description,
   scope: t(skill.projectId ? 'chat.slash.project' : 'chat.slash.workspace'),
-  run: { command: 'skill', value: skill.id },
+  run: { command: 'skill', value: skill.id, label: skill.name },
 }))))
 
 const dismissed = ref(false)
@@ -107,7 +108,13 @@ watch(() => props.draft, (draft) => {
   dismissed.value = false
   if (!draft.startsWith('/')) commandsOnly.value = false
 })
-const state = computed(() => dismissed.value ? null : composerState(props.draft, offered.value))
+const state = computed(() => {
+  if (dismissed.value) return null
+  const parsed = composerState(props.draft, offered.value)
+  if (!props.inline || !parsed) return parsed
+  if (parsed.step === 'command') return { step: 'arg', command: 'skill', query: parsed.query } as const
+  return parsed.command === 'page' || parsed.command === 'skill' ? parsed : null
+})
 const argCommand = computed(() => state.value?.step === 'arg' ? state.value.command : null)
 const tab = computed(() => argCommand.value ?? (commandsOnly.value ? 'commands' : 'all'))
 const tabs = computed(() => [
@@ -117,7 +124,10 @@ const tabs = computed(() => [
   { id: 'page', label: t('chat.slash.pages'), icon: FileText, prefix: '@' },
   { id: 'agent-key', label: t('chat.slash.agents'), icon: Bot, prefix: '#' },
   { id: 'model', label: t('chat.slash.models'), icon: Cpu, prefix: '/model ' },
-].filter(({ id }) => id === 'all' || id === 'commands' || id === tab.value || offered.value.some((c) => c === id)))
+].filter(({ id }) => {
+  if (props.inline) return id === 'skill' || id === 'page'
+  return id === 'all' || id === 'commands' || id === tab.value || offered.value.some((c) => c === id)
+}))
 
 function switchTab(index: number) {
   const target = tabs.value.at(index % tabs.value.length)
@@ -178,7 +188,13 @@ const options = computed(() => {
   return argCommand.value === 'page' ? rows.slice(0, 8) : rows
 })
 // Unknown slash text is still a normal message.
-const open = computed(() => !!state.value && (state.value.step === 'arg' || commandsOnly.value || !!options.value.length))
+const open = computed(() => {
+  if (!state.value) return false
+  if (props.inline && state.value.query && !options.value.length) {
+    return argCommand.value === 'page' ? pagesLoading.value : props.skillsLoading
+  }
+  return state.value.step === 'arg' || commandsOnly.value || !!options.value.length
+})
 const status = computed(() => {
   if (tab.value === 'agent-key' && !props.agents.length) {
     if (props.agentsLoading) return t('chat.slash.loading')

@@ -32,6 +32,7 @@ import { Button } from '@knowledge/ui/button'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { MarkdownView } from '@/entities/document'
 import { LazyGenerativeUiBlock as GenerativeUiBlock } from './lazy'
+import type { ChatReference } from '../model/chat-references'
 import { useStreamProse } from '../model/use-stream-prose'
 import type { A2uiActionMessage } from '@knowledge/a2ui'
 import ChatMessage from './ChatMessage.vue'
@@ -46,6 +47,7 @@ const { t } = useI18n()
 
 const props = defineProps<{
   messages: AssistantMessageInfo[]
+  referencesFor: (message: AssistantMessageInfo) => ChatReference[]
   selectedAgent?: string
   live: LiveTurn | null
   loading: boolean
@@ -381,7 +383,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   assistant.view.summaries = {}
-  assistant.view.effort = null
   resizeObserver?.disconnect()
   resizeObserver = null
 })
@@ -484,6 +485,7 @@ defineExpose({ scrollToEnd })
             <template v-if="messageAt(item.index)">
               <ChatMessage
                 :message="messageAt(item.index)!"
+                :references="referencesFor(messageAt(item.index)!)"
                 :prompt-active="isNewest(item.index)"
                 :prompt-answer="answerFor(item.index)"
                 :flow-step="flowStepAt(item.index)"

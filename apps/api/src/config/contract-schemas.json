@@ -7078,6 +7078,18 @@
   "AssistantMessageInfo": {
     "type": "object",
     "properties": {
+      "documentRefs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "skillIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "agentKey": {
         "type": "string"
       },

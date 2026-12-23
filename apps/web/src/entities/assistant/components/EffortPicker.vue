@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Brain } from 'lucide-vue-next'
+import { SelectTrigger as ToolbarTrigger } from 'reka-ui'
 import type { ReasoningEffort } from '@knowledge/contracts'
+import { Button } from '@knowledge/ui/button'
 import { Select, SelectContent, SelectItem, SelectLabel, SelectGroup, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 
 const props = defineProps<{
@@ -28,21 +29,32 @@ const selected = computed(() => effort.value ? t(`chat.effort.${effort.value}`) 
       :disabled="disabled"
       @update:model-value="value => effort = levels.find(level => level === value) ?? null"
     >
-      <SelectTrigger
-        size="sm"
-        :aria-label="label"
-        :aria-description="selected"
-        :title="label"
-        :class="scope === 'reply' ? ['gap-0 border-0 px-1 shadow-none hover:bg-accent', effort && 'bg-accent text-primary'] : 'w-full'"
-      >
-        <Brain v-if="scope === 'reply'" class="size-4" aria-hidden="true" />
-        <SelectValue v-else>{{ selected }}</SelectValue>
+      <ToolbarTrigger v-if="scope === 'reply'" as-child :aria-label="label" :aria-description="selected">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          class="data-[state=open]:bg-accent"
+          :title="`${label} · ${selected}`"
+          :disabled="disabled"
+        >
+          <img :src="`/effort/${effort ?? 'default'}.webp`" alt="" class="size-4 dark:invert" />
+        </Button>
+      </ToolbarTrigger>
+      <SelectTrigger v-else size="sm" :aria-label="label" :aria-description="selected" class="w-full">
+        <SelectValue>{{ selected }}</SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent :collision-padding="8" class="min-w-48">
         <SelectGroup>
           <SelectLabel>{{ label }}</SelectLabel>
-          <SelectItem value="default">{{ fallback }}</SelectItem>
-          <SelectItem v-for="level in levels" :key="level" :value="level">{{ t(`chat.effort.${level}`) }}</SelectItem>
+          <SelectItem value="default">
+            <img src="/effort/default.webp" alt="" class="size-4 dark:invert" />
+            {{ fallback }}
+          </SelectItem>
+          <SelectItem v-for="level in levels" :key="level" :value="level">
+            <img :src="`/effort/${level}.webp`" alt="" class="size-4 dark:invert" />
+            {{ t(`chat.effort.${level}`) }}
+          </SelectItem>
         </SelectGroup>
       </SelectContent>
     </Select>

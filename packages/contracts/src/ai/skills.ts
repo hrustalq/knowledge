@@ -580,6 +580,12 @@ export interface SkillLibraryResponse {
   nextOffset?: number;
 }
 
+/** Metadata for the actual message audience. Legacy choices accompany the first page. */
+export interface AssistantSkillChoices extends SkillLibraryResponse {
+  shared: boolean;
+  skills: { id: string; name: string; description: string; scope: 'personal' | 'workspace' | 'project' }[];
+}
+
 export interface SkillPackageSelection {
   activeVersionId: string;
   /** Exact stamp from discovery. Only release packages use null. */

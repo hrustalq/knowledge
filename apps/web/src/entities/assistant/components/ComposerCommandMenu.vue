@@ -10,7 +10,6 @@ import {
   CHAT_COMMANDS,
   isLocale,
   isPageSource,
-  type AiSkillSummary,
   type ChatCommandName,
   type AiAgentChoice,
   type ListAiModelChoicesResponse,
@@ -20,6 +19,7 @@ import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspacePages } from '../model/use-workspace-pages'
+import type { SkillChoice } from '../model/skill-choices'
 import { useAssistantStore } from '../model/assistant.store'
 import { AgentIcon } from '@/entities/person'
 import {
@@ -37,6 +37,7 @@ interface Option {
   label: string
   hint?: string | null
   scope?: string
+  installation?: boolean
   run: CommandRun
 }
 
@@ -48,7 +49,7 @@ const props = defineProps<{
   defaultAgentKey?: string
   agentsLoading: boolean
   agentsError: boolean
-  skills: AiSkillSummary[]
+  skills: SkillChoice[]
   skillsLoading: boolean
   skillsError: boolean
 }>()
@@ -96,7 +97,8 @@ const skillRanking = computed(() => createArgRanking<Option>(props.skills.map((s
   key: 'skill:' + skill.id,
   label: skill.name,
   hint: skill.description,
-  scope: t(skill.projectId ? 'chat.slash.project' : 'chat.slash.workspace'),
+  scope: t(`skillLibrary.scope.${skill.scope}`),
+  installation: !!skill.roles,
   run: { command: 'skill', value: skill.id },
 }))))
 
@@ -206,7 +208,9 @@ function choose(i: number) {
   const option = options.value[i]
   if (!option) return
   const { key, run } = option
-  recent.value = [key, ...recent.value.filter((k) => k !== key)].slice(0, 50)
+  if (run.command !== 'skill' || run.value === undefined) {
+    recent.value = [key, ...recent.value.filter(k => k !== key && !k.startsWith('skill:'))].slice(0, 50)
+  }
   if (ARG_COMMANDS.has(run.command) && run.value === undefined) {
     commandsOnly.value = false
     emit('complete', `/${run.command} `)
@@ -351,7 +355,7 @@ defineExpose({ open, activeId, handleKey, toggleHelp })
           <span
             v-if="o.hint"
             class="min-w-0 text-caption text-muted-foreground"
-            :class="o.run.command === 'page' ? 'wrap-anywhere' : 'truncate'"
+            :class="o.run.command === 'page' || o.installation ? 'wrap-anywhere' : 'truncate'"
           >{{ o.hint }}</span>
           <span v-if="o.scope" class="ml-auto shrink-0 text-caption text-muted-foreground">{{ o.scope }}</span>
         </li>

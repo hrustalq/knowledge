@@ -5,7 +5,7 @@ import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
 import {
-  ChangeSkillRolesDto, ConfirmSkillInstallationDto, FinalizeSkillImportDto, SkillDiffQueryDto,
+  AgentPinQueryDto, ChangeSkillRolesDto, ConfirmSkillInstallationDto, FinalizeSkillImportDto, SkillDiffQueryDto,
   SelectSkillPackageDto, SkillActivePreviewDto, SkillInstallationGuardDto, SkillLibraryListQueryDto, SkillLibraryDetailQueryDto, SkillVersionSelectionDto,
 } from './skill-imports.dto.js';
 import { SkillLibraryService } from './skill-library.service.js';
@@ -14,6 +14,14 @@ import { SkillLibraryService } from './skill-library.service.js';
 @Controller('v1/skills')
 export class SkillLibraryController {
   constructor(private readonly library: SkillLibraryService) {}
+
+  @Get('agent-pins')
+  @Access('admin', 'query')
+  @Returns('SkillLibraryResponse')
+  @ApiOperation({ summary: 'List active installations eligible for shared agent configuration.' })
+  agentPins(@Query() dto: AgentPinQueryDto, @CurrentPrincipal() principal: Principal) {
+    return this.library.agentPins(principal, dto);
+  }
 
   @Get('installations')
   @Access('viewer', 'query', { guests: true })

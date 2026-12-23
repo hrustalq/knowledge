@@ -261,3 +261,35 @@ it('keeps a bound chat or page authoritative over a forged skill hint and passes
   await service['openTurn'](threadId, dto, { ...DEV_PRINCIPAL, apiKey: { projectIds: ['other'] } } as never);
   expect(activeSkills).toHaveBeenLastCalledWith('ws', expect.objectContaining({ projectId: null }));
 });
+
+it('projects only turn metadata for the sender, bound document and current audience', async () => {
+  const { service, thread } = chat();
+  const discover = vi.fn(async () => ({ installations: [] }));
+  const activeSkills = vi.fn(async () => [{ id: 'legacy', name: 'Local', instructions: 'hidden', description: 'Guide' }]);
+  const sender = vi.spyOn(service['threads'], 'getThreadOrThrow');
+  Object.assign(service, { packages: { discover } });
+  Object.assign(service['skills'], { activeSkills });
+  Object.assign(service['permissions'], { audienceScope: () => ({ denied: new Set(['restricted']) }) });
+  Object.assign(service['prisma'].document, { findUnique: () => ({
+    workspaceId: 'ws', projectId: 'bound', restrictedBy: ['restricted'], path: '/page/',
+  }) });
+  Object.assign(thread, { documentId, shares: [] });
+  const query = { workspaceId: 'ws', threadId, skillProjectId: 'forged' };
+  const result = await service.skillChoices(DEV_PRINCIPAL, query);
+  expect(result.skills).toEqual([{ id: 'legacy', name: 'Local', description: 'Guide', scope: 'workspace' }]);
+  expect(sender).toHaveBeenCalledWith(threadId, DEV_PRINCIPAL.userId);
+  expect(discover).toHaveBeenCalledWith(expect.objectContaining({
+    projectId: 'bound', audience: { kind: 'private' }, turn: true,
+  }), {}, 0);
+  Object.assign(thread, { shares: [{ userId: 'reader', mode: 'read-only' }] });
+  for (const userId of [DEV_PRINCIPAL.userId, 'coworker']) {
+    expect((await service.skillChoices({ ...DEV_PRINCIPAL, userId }, query)).shared).toBe(true);
+    expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({
+      projectId: undefined, audience: { kind: 'workspace' }, turn: true,
+    }), {}, 0);
+    expect(activeSkills).toHaveBeenLastCalledWith('ws', expect.objectContaining({ privateTurn: false, projectId: undefined }));
+  }
+  await expect(service.skillChoices(DEV_PRINCIPAL, { ...query, workspaceId: 'foreign' })).rejects.toMatchObject({ status: 404 });
+  await service.skillChoices(DEV_PRINCIPAL, { workspaceId: 'ws', skillProjectId: 'hint', offset: '100' });
+  expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'hint', turn: true }), {}, 100);
+});

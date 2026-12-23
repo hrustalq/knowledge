@@ -7338,6 +7338,59 @@
       "cowork"
     ]
   },
+  "AssistantSkillChoices": {
+    "type": "object",
+    "properties": {
+      "installations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillInstallationSummary"
+        }
+      },
+      "nextOffset": {
+        "type": "number"
+      },
+      "shared": {
+        "type": "boolean"
+      },
+      "skills": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "workspace",
+                "project"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "description",
+            "scope"
+          ]
+        }
+      }
+    },
+    "required": [
+      "installations",
+      "shared",
+      "skills"
+    ]
+  },
   "AssistantSource": {
     "anyOf": [
       {

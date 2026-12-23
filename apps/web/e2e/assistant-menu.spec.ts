@@ -18,7 +18,11 @@ async function open(page: Page, language = 'en', agents = [{ key: 'proofreader',
     const detail = new URL(route.request().url()).pathname.endsWith('/' + id)
     return route.fulfill({ json: detail ? { thread, messages: [] } : { threads: [thread], nextCursor: null } })
   })
-  await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))
+  await page.route('**/v1/assistant/skill-choices?*', (route) => route.fulfill({ json: {
+    shared: false, installations: [],
+    skills: skills.filter(s => s.enabled && (!s.projectId || s.projectId === projectId))
+      .map(s => ({ ...s, scope: s.projectId ? 'project' : 'workspace' })),
+  } }))
   await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents } }))
   await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }], defaultReasoning } }))
   await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
@@ -65,9 +69,12 @@ test('combined search, tabs, active row, recency and help keep the draft under k
   await input.press('End')
   await input.press('Tab')
   await expect(input).toHaveValue('')
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('skill:local')
+  await input.fill('/ask')
+  await input.press('Enter')
   await page.reload()
   await input.fill('/')
-  await expect(active).toContainText('Style checker')
+  await expect(active).toContainText('/ask')
   await input.press('Escape')
   await expect(list).toBeHidden()
   await expect(input).toHaveValue('/')

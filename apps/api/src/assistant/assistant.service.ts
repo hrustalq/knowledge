@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type {
+  AssistantSkillChoices,
   AnswerCitation,
   AnswerSurface,
   AssistantAskResponse,
@@ -69,6 +70,7 @@ import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { capabilitiesFor } from '../agents/model-capabilities.js';
 import { SkillScriptBroker } from '../skill-packages/skill-script-broker.service.js';
 import { SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
+import type { AssistantSkillQueryDto } from '../skill-packages/skill-imports.dto.js';
 import { SkillPackageResolver } from '../skill-packages/skill-package-resolver.service.js';
 import { SCRIPT_GUIDANCE, selectTurnSkills } from '../ai/turn-skills.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
@@ -2344,6 +2346,34 @@ export class AssistantService {
       skills: selection?.evidence ?? appliedSkills(skills),
       previousReplyId: priorTurns.findLast(m => m.role === 'assistant')?.id,
       shareWithProject: !privateInput && !thread.privateContextAt,
+    };
+  }
+
+  async skillChoices(principal: Principal, query: AssistantSkillQueryDto): Promise<AssistantSkillChoices> {
+    const { threadId, offset } = query;
+    const workspaceId = query.workspaceId.toLowerCase();
+    const thread = threadId ? await this.threads.getThreadOrThrow(threadId, principal.userId) : null;
+    if (thread && thread.workspaceId !== workspaceId) throw new NotFoundException();
+    const shared = !!thread && (thread.createdBy !== principal.userId || thread.shares.length > 0);
+    const own = await this.permissions.scopeFor(principal, workspaceId);
+    const scope = shared ? await this.permissions.audienceScope(own, WORKSPACE_AUDIENCE) : own;
+    const documentId = query.documentId ?? thread?.documentId;
+    const projectId = documentId
+      ? (await this.readablePage(scope, workspaceId, documentId))?.projectId
+      : query.skillProjectId?.toLowerCase();
+    const page = await this.packages.discover({
+      principal, workspaceId, projectId, turn: true, audience: shared ? WORKSPACE_AUDIENCE : { kind: 'private' },
+    }, {}, Number(offset ?? 0));
+    const pins = principal.apiKey?.projectIds;
+    const legacy = offset ? [] : await this.skills.activeSkills(workspaceId, {
+      scope, privateTurn: !shared, projectId: projectId && pins?.length && !pins.includes(projectId) ? null : projectId,
+    });
+    return {
+      ...page, shared,
+      skills: legacy.map(({ id, name, description, ownerId, projectId }) => {
+        const scope = projectId ? 'project' : 'workspace';
+        return { id, name, description, scope: ownerId ? 'personal' : scope };
+      }),
     };
   }
 

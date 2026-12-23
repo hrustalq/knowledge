@@ -8,6 +8,9 @@ import { Button } from '@knowledge/ui/button'
 import { apiQueryOptions, isApiRequestError } from '@/shared/api/queries'
 import { formatDateTime } from '@/shared/utils/format'
 
+import { plain } from '../lib/skill-management'
+import SkillFileText from './SkillFileText.vue'
+
 const props = defineProps<{
   entry: SkillInstallationSummary
   query: { workspaceId: string; projectId?: string; taskRole?: SkillTaskRole }
@@ -38,10 +41,6 @@ watch([data, detail.error, preview.error], ([current, ...errors]) => {
   if (errors.some(e => isApiRequestError(e) && [401, 403, 404, 409].includes(e.status))) emit('unavailable')
 }, { immediate: true })
 
-// Undo the API's single escape pass only for Vue text nodes. Never parse markup.
-function plain(text: string) {
-  return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&')
-}
 const metadata = computed(() => {
   const origin = data.value?.provenance
   return {
@@ -125,10 +124,7 @@ const folders = computed(() => {
             </div>
             <template v-else-if="file">
               <p role="status" class="mb-2 font-medium">{{ plain(file.file.path) }}</p>
-              <p v-if="file.text === null">{{ t('skillLibrary.binary') }}</p>
-              <pre v-else tabindex="0" :aria-label="plain(file.file.path)"
-                class="max-h-72 overflow-auto whitespace-pre-wrap text-xs outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3">{{ plain(file.text) }}</pre>
-              <p v-if="file.truncated" class="mt-2 text-xs">{{ t('skillLibrary.truncated') }}</p>
+              <SkillFileText :file="file" />
             </template>
           </div>
         </div>

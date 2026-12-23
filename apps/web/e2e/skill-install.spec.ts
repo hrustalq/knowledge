@@ -6,7 +6,8 @@ import { skillGrants } from './fixtures/skill-library'
 const digest = 'b'.repeat(64)
 const revision = 'a'.repeat(40)
 const files = ['SKILL.md', 'scripts/example.sh'].map((path, i) => ({ path, kind: i ? 'script' : 'skill-md', size: 12 }))
-const version = { versionId: 'candidate', digest, files, reviewStatus: 'pending', reviewPassed: false }
+const version = { versionId: 'candidate', digest, files, createdAt: '2026-12-23T10:00:00Z',
+  provenance: { source: 'manual' }, reviewStatus: 'pending', reviewPassed: false }
 const taskRoles = ['handoff-frontend', 'handoff-ui']
 const preview = {
   name: 'guide', digest, files, scripts: [files[1].path], sizeBytes: 24, license: 'MIT', compatibility: 'Git',
@@ -72,6 +73,9 @@ async function open(page: Page, source: string, target = 'personal') {
       if (state.failure) return reply({}, state.failure)
       return reply({ ...response, status: 'staged', installationId: 'install', versionId: version.versionId })
     }
+    if (path === 'versions/candidate/review' && !body) {
+      return reply({ ...version, status: 'pending', findings: [], policyVersion: 'policy' })
+    }
     if (path === 'installations/install' && !body) {
       expect(url.searchParams.get('view')).toBe('management')
       return reply({ name: 'guide', installationId: 'install', target: { ...scope, workspaceId, ownerId: 'demo' },
@@ -136,7 +140,7 @@ for (const source of ['github', 'skills-sh', 'skills-hub', 'manual']) {
     if (source === 'manual') expect(state.uploads).toEqual(body.files.map((f: { path: string }) => f.path).reverse())
     expect(state.stages).toHaveLength(0)
     await button(page, 'Stage for review').evaluate(el => { (el as HTMLElement).click(); (el as HTMLElement).click() })
-    await expect(page.getByText(/Awaiting review/)).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Awaiting review' })).toBeVisible()
     await expect(page.getByText('candidate', { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'guide' })).toBeFocused()
     expect(state.stages).toHaveLength(1)

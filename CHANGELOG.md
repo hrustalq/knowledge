@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Skill managers can resume reviews, compare files and activate a reviewed
+  version in the Skill library. They can also change purposes, roll back,
+  disable, re-enable or uninstall a package. (#1934)
+
 - The Skill library can preview packages from GitHub, skills.sh, Skills Hub
   or a manual upload. Choose purposes and send a pinned version for
   workspace review without activating it. (#1933)

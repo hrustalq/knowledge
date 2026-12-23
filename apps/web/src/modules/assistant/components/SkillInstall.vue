@@ -2,17 +2,18 @@
 import { computed, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-  SKILL_MANUAL_IMPORT_FORMS, type SkillImportStatusResponse, type SkillManualImportForm,
+  SKILL_MANUAL_IMPORT_FORMS, type SkillImportStatusResponse, type SkillInstallationDetail, type SkillManualImportForm,
   type SkillTargetInput, type SkillTaskRole,
 } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { presignedPut, UploadError } from '@/shared/api/presigned-put'
 import { getWorkspaceId } from '@/shared/api/api'
+import { plain } from '../lib/skill-management'
 import SkillPurposes from './SkillPurposes.vue'
 import SkillImportPreview from './SkillImportPreview.vue'
 
-const props = defineProps<{ target: SkillTargetInput }>()
+const props = defineProps<{ target: SkillTargetInput; replacement?: SkillInstallationDetail }>()
 const emit = defineEmits<{
   staged: [selection: { installationId: string; versionId: string; digest: string }]
   unavailable: []
@@ -22,12 +23,14 @@ const workspaceId = getWorkspaceId()
 const controller = new AbortController()
 const { signal } = controller
 onUnmounted(() => controller.abort())
-const roles = ref<SkillTaskRole[]>([])
+const update = props.replacement
+const origin = update?.versions?.find(v => v.versionId === update.activeVersionId)?.provenance
+const roles = ref<SkillTaskRole[]>([...(update?.taskRoles ?? [])])
 const sources = ['github', 'skills-sh', 'skills-hub', 'manual'] as const
-const source = ref<typeof sources[number]>('github')
-const locator = ref('')
+const source = ref<typeof sources[number]>(origin && origin.source !== 'bundled' ? origin.source : 'github')
+const locator = ref(origin?.locator ? plain(origin.locator) : '')
 const revision = ref('')
-const path = ref('')
+const path = ref(origin?.source === 'github' && origin.root ? plain(origin.root) : '')
 const skill = ref('')
 const form = ref<SkillManualImportForm>('text')
 const text = ref('')
@@ -81,7 +84,7 @@ function status(importId: string) {
   return api.get('/v1/skills/imports/{importId}', { signal, path: { importId }, query: { workspaceId } })
 }
 
-let stageBody: { workspaceId: string; taskRoles: SkillTaskRole[]; digest: string; idempotencyKey: string } | undefined
+let stageBody: { workspaceId: string; taskRoles: SkillTaskRole[]; digest: string; idempotencyKey: string; updateInstallationId?: string } | undefined
 async function stage() {
   const current = job.value!
   const { importId } = current
@@ -93,7 +96,7 @@ async function stage() {
       return { ...latest, status: 'failed' as const }
     }
   } else {
-    stageBody = { workspaceId, taskRoles: [...roles.value], digest: current.preview!.digest, idempotencyKey: crypto.randomUUID() }
+    stageBody = { workspaceId, updateInstallationId: update?.installationId, taskRoles: [...roles.value], digest: current.preview!.digest, idempotencyKey: crypto.randomUUID() }
   }
   return api.post('/v1/skills/imports/{importId}/stage', { signal, path: { importId }, body: stageBody })
 }
@@ -132,7 +135,7 @@ async function run(request: () => Promise<SkillImportStatusResponse>) {
     if (result.status === 'failed') error.value = result.errorCode === 'missing-skill-md' ? 'missing' : 'failed'
     if (result.status === 'staged') {
       const { installationId, versionId } = result
-      if (!installationId || !versionId || !stageBody) throw new Error()
+      if (!installationId || !versionId || !stageBody || (update && update.installationId !== installationId)) throw new Error()
       emit('staged', { installationId, versionId, digest: stageBody.digest })
     }
   } catch (e) {
@@ -155,9 +158,11 @@ function edit() {
     <h2 ref="heading" tabindex="-1" class="w-fit rounded-sm text-sm font-semibold focus-visible:ring-3 focus-visible:ring-ring">
       {{ t(job ? 'skillInstall.preview' : 'skillInstall.setup') }}
     </h2>
+    <p v-if="update">{{ t('skillManage.replacing', { name: update.name }) }}</p>
     <form v-if="!job" @submit.prevent="valid && run(reserve)">
       <fieldset :disabled="busy" class="min-w-0 space-y-4">
-        <SkillPurposes v-model="roles" />
+        <p v-if="update">{{ roles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</p>
+        <SkillPurposes v-else v-model="roles" />
         <div class="grid gap-3 sm:grid-cols-2">
           <label>{{ t('skillLibrary.field.source') }}
             <select v-model="source" :class="field">

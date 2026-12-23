@@ -233,6 +233,7 @@ export const AUDIT_ACTIONS = [
   'ai.skill.script.entry',
   'ai.skill.script.granted',
   'ai.skill.script.revoked',
+  'ai.skill.script.invocation',
   'ai.skill.install.rolled_back',
   'ai.skill.install.roles_changed',
   'ai.skill.install.removed',

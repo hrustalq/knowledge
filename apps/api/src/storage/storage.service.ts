@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import type { Readable } from 'node:stream';
+import { addAbortSignal, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Injectable } from '@nestjs/common';
 import { apiSpecSyntaxOf } from '@knowledge/contracts';
@@ -284,8 +284,10 @@ export class StorageService {
     );
   }
 
-  async getObjectBytes(objectKey: string, versionId?: string | null): Promise<Uint8Array> {
-    const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: objectKey, VersionId: versionId ?? undefined }));
+  async getObjectBytes(objectKey: string, versionId?: string | null, signal?: AbortSignal): Promise<Uint8Array> {
+    const command = new GetObjectCommand({ Bucket: this.bucket, Key: objectKey, VersionId: versionId ?? undefined });
+    const res = await this.s3.send(command, { abortSignal: signal });
+    if (signal && res.Body) addAbortSignal(signal, res.Body as Readable);
     return (await res.Body?.transformToByteArray()) ?? new Uint8Array();
   }
 

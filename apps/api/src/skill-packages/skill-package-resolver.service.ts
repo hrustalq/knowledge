@@ -90,7 +90,8 @@ export class SkillPackageResolver {
       throw new ConflictException({ statusCode: 409, reason: match.reason, message: t('error.skill.import.roleMismatch') });
     }
 
-    return { installationId, activeVersionId, activatedAt, taskRole: match.role, target: entry.target, activeDigest: entry.activeDigest, files: entry.files };
+    return { installationId, activeVersionId, activatedAt, taskRole: match.role, taskRoles, enabled: entry.enabled,
+      target: entry.target, activeDigest: entry.activeDigest, files: entry.files };
   }
 
   async load(context: SkillPackageContext, id: string, pin: SkillPackageSelection): Promise<SkillPackageBody> {

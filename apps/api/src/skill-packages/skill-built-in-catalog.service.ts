@@ -63,14 +63,14 @@ export class SkillBuiltInCatalog {
         if (!await allowed('discover')) return [];
         return structuredClone(catalog);
       },
-      async readFile(installationId: string, versionId: string, path: string): Promise<Uint8Array> {
+      async readFile(installationId: string, versionId: string, path: string, signal?: AbortSignal): Promise<Uint8Array> {
         if (!await allowed('read-file')) throw new SkillStorageMissingError();
         const skill = catalog.find(entry => entry.installationId === installationId && entry.activeVersionId === versionId);
         const file = skill?.files.find(entry => entry.path === path);
         if (!skill || !file) throw new SkillStorageMissingError();
 
         // Only release-owned paths reach the filesystem. Each read returns fresh bytes.
-        const bytes = await readFile(join(import.meta.dirname, 'built-in', skill.name, file.path)).catch((error: NodeJS.ErrnoException) => {
+        const bytes = await readFile(join(import.meta.dirname, 'built-in', skill.name, file.path), { signal }).catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw new SkillStorageMissingError();
           throw error;
         });

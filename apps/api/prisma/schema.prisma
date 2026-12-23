@@ -6072,3 +6072,17 @@ model SkillScriptGrant {
   @@id([entryId, grantee, audience])
   @@map("skill_script_grants")
 }
+
+/// A committed reservation consumes the invocation forever, including after lost replies.
+model SkillScriptInvocation {
+  id          String   @id @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  runId       String   @map("run_id") @db.Uuid
+  reservedAt  DateTime @map("reserved_at") @db.Timestamptz
+  timeoutMs   Int      @map("timeout_ms")
+  outputBytes Int      @map("output_bytes")
+
+  @@index([workspaceId, runId])
+  @@index([workspaceId, reservedAt])
+  @@map("skill_script_invocations")
+}

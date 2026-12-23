@@ -24,6 +24,7 @@ import {
   type ScriptPathDto, type ScriptPolicyDto,
 } from './skill-script.dto.js';
 import { SkillStorageService } from './skill-storage.service.js';
+import { SKILL_TREE_MAX_FILE_BYTES, SKILL_TREE_MAX_FILES, SKILL_TREE_MAX_TOTAL_BYTES } from './skill-tree.js';
 
 type ScriptEntryScope = Omit<SkillScriptGrant, 'grantee' | 'audience'>;
 type GrantDestination = Pick<SkillScriptGrant, 'grantee' | 'audience'>;
@@ -160,17 +161,19 @@ export class SkillScriptService {
     return { scope, files };
   }
 
-  private async compatible(actor: Principal, scope: ScriptEntryScope, files: SkillFileDescriptor[]) {
-    const { installationId, activeVersionId, activeDigest, path, workspaceId } = scope;
+  async snapshot(actor: Principal, scope: ScriptEntryScope, files: SkillFileDescriptor[], signal?: AbortSignal) {
+    const { installationId, activeVersionId, path, workspaceId } = scope;
+    if (files.length > SKILL_TREE_MAX_FILES || files.some(file => file.size > SKILL_TREE_MAX_FILE_BYTES) ||
+        files.reduce((sum, file) => sum + file.size, 0) > SKILL_TREE_MAX_TOTAL_BYTES) throw denied('invalid-snapshot');
     if (!files.some(file => file.path === path && file.kind === 'script')) throw denied('unsupported-source');
     const reader = scope.target.kind === 'built-in' ? this.catalog.forWorkspace(actor, { workspaceId }) : this.storage;
     const contents = new Map<string, Uint8Array>();
     for (const file of files) {
-      const bytes = await reader.readFile(installationId, activeVersionId, file.path).catch(() => { throw denied('invalid-snapshot'); });
+      signal?.throwIfAborted();
+      const bytes = await reader.readFile(installationId, activeVersionId, file.path, signal).catch(() => { throw denied('invalid-snapshot'); });
       contents.set(file.path, bytes);
     }
-    const prepared = prepareSkillScript({ path }, activeDigest, files, contents);
-    if (!prepared.ok) throw denied(prepared.reason);
+    return contents;
   }
 
   private entries(scope: ScriptEntryScope) {
@@ -193,7 +196,9 @@ export class SkillScriptService {
       if (state.reason) throw denied(state.reason);
       if (state.revision !== input.expectedRevision) throw stale();
       const { scope, files } = await this.selection(actor, id, input, to);
-      await this.compatible(actor, scope, files);
+      const contents = await this.snapshot(actor, scope, files);
+      const prepared = prepareSkillScript({ path: scope.path }, scope.activeDigest, files, contents);
+      if (!prepared.ok) throw denied(prepared.reason);
       checked = scope;
     }
     return this.locked(workspaceId, id, async state => {

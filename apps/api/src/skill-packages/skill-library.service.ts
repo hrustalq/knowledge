@@ -8,6 +8,7 @@ import {
   type SkillProvenance, type SkillTarget, type SkillTaskRole, type SkillInstallationGuard,
   type ChangeSkillRolesRequest, type SkillVersionSelection, type SkillVersionDiff,
 } from '@knowledge/contracts/ai/skills';
+import { maskScriptText } from './skill-script-text.js';
 import { escapeHtml } from '@knowledge/editor-schema/nodes';
 import { newAccessContext, runInAccessContext } from '../auth/access-context.js';
 import { AccessService } from '../auth/access.service.js';
@@ -467,6 +468,7 @@ export class SkillLibraryService {
       return binary;
     }
     if (hasBinaryTextControls(text)) return binary;
+    if (descriptor.kind === 'script') text = maskScriptText(text);
     const escaped = escapeHtml(text.slice(0, PREVIEW_LIMIT));
     return {
       file, text: escaped.slice(0, PREVIEW_LIMIT).replace(/[\ud800-\udbff]$/, ''),

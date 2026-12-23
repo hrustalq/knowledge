@@ -66,6 +66,7 @@ describe('explicit agent scripts', () => {
       expect(offers[1]).toContain(name);
       expect(offers[2]).toEqual([]);
       expect(execute).toHaveBeenCalledOnce();
+      expect(turn.scriptOutcome).toEqual(JSON.parse(outputs[1]));
       expect(JSON.parse(outputs[1])).toMatchObject({ status: 'exit', exitCode: 0,
         stdout: { text: expect.stringMatching(/skill_stdout[\s\S]*Hello/), truncated: true },
         stderr: { text: expect.stringContaining('warn'), truncated: false } });

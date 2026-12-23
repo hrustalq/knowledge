@@ -33,11 +33,13 @@ export class ScriptEditDto {
 
 export class ScriptPolicyDto extends IntersectionType(FinalizeSkillImportDto, ScriptEditDto) {}
 
-export class ScriptPathDto extends PickType(SelectSkillPackageDto, ['workspaceId', 'projectId', 'activeVersionId', 'activatedAt']) {
+export class ScriptInspectionDto extends PickType(SelectSkillPackageDto, ['workspaceId', 'projectId', 'activeVersionId', 'activatedAt']) {
   @ApiProperty({ description: 'Exact digest of the selected activation.' })
   @Matches(/^[a-f0-9]{64}$/)
   activeDigest!: string;
+}
 
+export class ScriptPathDto extends ScriptInspectionDto {
   @ApiProperty({ description: 'Literal raw path beneath scripts/.' })
   @IsString()
   path!: string;

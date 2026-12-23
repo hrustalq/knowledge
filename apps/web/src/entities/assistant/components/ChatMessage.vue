@@ -26,6 +26,7 @@ import AssistantPrompt from './AssistantPrompt.vue'
 import AnswerConfidence from './AnswerConfidence.vue'
 import AnswerFeedback from './AnswerFeedback.vue'
 import SourceChip from './SourceChip.vue'
+import ScriptReceipt from './ScriptReceipt.vue'
 import { finishedToolKey, toolVocabulary } from '../model/tool-vocabulary'
 import { sourceOverflow } from '../model/source-overflow'
 import { toolOverflow } from '../model/tool-overflow'
@@ -618,6 +619,9 @@ function saveEdit() {
         @answer="(text, answer) => emit('answer', text, answer)"
         @switch-mode="(intent, agent) => emit('switchMode', intent, agent, message.id)"
       />
+
+      <ScriptReceipt v-if="!assistant.shared && assistant.view.scriptReceipt?.messageId === message.id"
+        :outcome="assistant.view.scriptReceipt.outcome" />
 
       <!-- What it used, and what it read: the receipts for the answer above. -->
       <footer

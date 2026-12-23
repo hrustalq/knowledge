@@ -21,7 +21,7 @@ interface Reservation {
 }
 
 /** Charge requested maxima, including interrupted jobs. Never release or reuse an ID. */
-export function reserveScript(prisma: PrismaService, reservation: Reservation) {
+export function reserveScript(prisma: PrismaService, reservation: Reservation): Promise<'reserved' | 'duplicate' | 'budget'> {
   // A caller's later rollback must never undo a claim after a frame has left.
   if (activeTransaction()) throw new Error();
   const { workspaceId, runId, invocationId: id, timeoutMs, outputBytes } = reservation;

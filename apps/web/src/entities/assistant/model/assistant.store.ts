@@ -17,6 +17,7 @@ import type {
   AssistantDraftEdit,
   AssistantFlowAnswer,
   AssistantMessageInfo,
+  SkillScriptOutcome,
   AssistantPrompt,
   AssistantSource,
   AssistantStreamFrame,
@@ -249,6 +250,8 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
     reasoning: false,
     reasoningUnavailable: false,
     summaries: {} as Record<string, string>,
+    scriptReceipt: null as { messageId: string; outcome: SkillScriptOutcome } | null,
+    receiptEpoch: 0,
     abort: null as AbortController | null,
     creating: false,
     error: null as string | null,
@@ -673,6 +676,8 @@ export const useAssistantStore = defineStore('assistant', {
       const view = running || (this.view.id === thread.id && this.view)
       if (view && (thread.sharedMode || thread.shares?.length)) {
         view.reasoning = false
+        view.scriptReceipt = null
+        view.receiptEpoch++
         view.summaries = {}
         if (view.live) view.live.summary = undefined
       }
@@ -702,6 +707,13 @@ export const useAssistantStore = defineStore('assistant', {
       view.read?.abort()
       view.error = null
       const bridge = this.shared ? null : draftBridge
+      const epoch = view.receiptEpoch
+      const appendReply = ({ scriptOutcome, ...message }: AssistantMessageInfo) => {
+        if (scriptOutcome && view === this.view && view.id === message.threadId && !this.shared && epoch === view.receiptEpoch) {
+          view.scriptReceipt = { messageId: message.id, outcome: scriptOutcome }
+        }
+        view.messages.push(message)
+      }
       const body = composerTurn(view, content, documentId, opts, bridge)
       if (view.reasoning && !this.shared) body.reasoning = true
       view.reasoning = false
@@ -779,7 +791,7 @@ export const useAssistantStore = defineStore('assistant', {
               case 'done': {
                 settled = true
                 if (live?.summary && view === this.view) view.summaries[frame.message.id] = live.summary
-                view.messages.push(frame.message)
+                appendReply(frame.message)
                 if (frame.context !== undefined) {
                   view.context = frame.context
                   view.contextSource = 'final-frame'

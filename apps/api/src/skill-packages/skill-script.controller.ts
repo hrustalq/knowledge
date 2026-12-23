@@ -1,11 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
 import { FinalizeSkillImportDto } from './skill-imports.dto.js';
-import { ScriptConsentDto, ScriptEntryEditDto, ScriptGrantEditDto, ScriptPolicyDto } from './skill-script.dto.js';
+import { ScriptConsentDto, ScriptEntryEditDto, ScriptGrantEditDto, ScriptInspectionDto, ScriptPolicyDto } from './skill-script.dto.js';
 import { SkillScriptService } from './skill-script.service.js';
 
 @ApiTags('skills')
@@ -27,6 +27,16 @@ export class SkillScriptController {
   @ApiOperation({ summary: 'Opt in under the operator ceiling or disable and clear all workspace script consent.' })
   configure(@Body() input: ScriptPolicyDto, @CurrentPrincipal() actor: Principal) {
     return this.scripts.configure(actor, input);
+  }
+
+  @Post('installations/:installationId/scripts/inspect/:index')
+  @HttpCode(200)
+  @Access('viewer', 'body')
+  @Returns('SkillScriptInspection')
+  @ApiOperation({ summary: 'Verify an active script by inventory position and list consent choices without invoking it.' })
+  inspect(@Param('installationId', ParseUuidPipe) id: string, @Param('index', ParseIntPipe) index: number,
+    @Body() input: ScriptInspectionDto, @CurrentPrincipal() actor: Principal) {
+    return this.scripts.inspect(actor, id, index, input);
   }
 
   @Put('installations/:installationId/scripts/entry')

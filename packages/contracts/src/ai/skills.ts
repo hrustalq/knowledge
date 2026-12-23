@@ -692,6 +692,21 @@ export interface SkillScriptConsentStatus extends SkillScriptCapability {
   denial: SkillScriptDenial | null;
 }
 
+export interface SkillScriptInspection extends SkillScriptCapability {
+  path: string;
+  sha256: string;
+  entryEnabled: boolean;
+  interpreter: SkillScriptInterpreter | null;
+  runnerConfigured: boolean;
+  agents: { id: string; name: string }[];
+  connections: { id: string; name: string }[];
+}
+
+/** Masked broker response for the caller only. Never persisted with tool calls. */
+export type SkillScriptOutcome =
+  | { status: 'cancelled' | 'duplicate' | 'budget' | 'unknown' }
+  | SkillScriptResult<{ text: string; truncated: boolean }>;
+
 export type SkillScriptAudience = { kind: 'private' } | { kind: 'workspace' } | { kind: 'document'; documentId: string };
 export type SkillScriptRecipient = { kind: 'agent'; agentId: string } | { kind: 'mcp'; connectionId: string };
 
@@ -701,10 +716,10 @@ export interface SkillScriptStream {
   truncated: boolean;
 }
 
-export type SkillScriptResult =
+export type SkillScriptResult<Stream = SkillScriptStream> =
   | { status: 'denied'; reason: SkillScriptDenial }
   | { status: 'unavailable'; reason: 'runtime-unavailable' | 'isolation-unavailable' }
   | ({ status: 'exit'; exitCode: number } | { status: 'timeout' }) & {
-      stdout: SkillScriptStream;
-      stderr: SkillScriptStream;
+      stdout: Stream;
+      stderr: Stream;
     };

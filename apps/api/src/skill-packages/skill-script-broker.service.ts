@@ -8,7 +8,7 @@ import {
 import { newAccessContext, runInAccessContext } from '../auth/access-context.js';
 import { AuditService } from '../auth/audit.service.js';
 import { TokenAuthService } from '../auth/token-auth.service.js';
-import { SECRET_PATTERNS } from '../common/secret-scan.js';
+import { knowledgeToken, maskScriptText } from './skill-script-text.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { canonicalPrincipal } from './skill-imports.service.js';
@@ -32,17 +32,8 @@ export interface ScriptInvocation extends SkillPackageContext {
   loaded: SkillScriptFacts['loaded'];
 }
 
-// Include URL tickets, reset, SCIM and OAuth credentials beyond the common scanner.
-const knowledgeToken = /k(?:[nsrtv]|scim|o[rc]?)_[A-Za-z0-9_-]{20,}/;
-
 function present({ bytes, truncated }: SkillScriptStream, name: string) {
-  let text = new TextDecoder().decode(bytes);
-  // A PEM header match alone would leave the key material in the stream.
-  text = text.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY[\s\S]*/g, '[redacted]')
-    .replace(new RegExp(knowledgeToken.source, 'g'), '[redacted]')
-    .replace(/\bBearer\s+\S+/gi, '[redacted]');
-  for (const [, pattern] of SECRET_PATTERNS) text = text.replace(new RegExp(pattern.source, 'g'), '[redacted]');
-  if (pathCarriesCredentialShape(text)) text = '[redacted]';
+  const text = maskScriptText(new TextDecoder().decode(bytes));
   return { text: wrapUntrusted(text, name, 'script'), truncated };
 }
 

@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Review script sources in Skills. Admins can set the workspace limit and
+  managers can grant or revoke access for one active script, recipient and
+  audience. Private chat replies can show masked results for the current
+  session. (#1936)
+
 - Choose active packages by scope, version and purpose in chat. Admins can
   pin the same workspace installation to several agents. (#1935)
 
@@ -196,6 +201,9 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Script previews and access changes require no runner. Keep
+  `SKILL_SCRIPTS_ENABLED=false` and `SKILL_RUNNER_REAL` unset. (#1936)
 
 - Package selection and agent pins need no runner. Keep `SKILL_SCRIPTS_ENABLED=false`
   and leave `SKILL_RUNNER_REAL` unset. (#1935)

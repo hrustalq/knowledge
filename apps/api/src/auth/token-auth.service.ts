@@ -175,10 +175,27 @@ export class TokenAuthService {
   /** Resolve a caller-owned MCP grant for a consent check. This is not a sign-in or a key use. */
   async mcpConnection(owner: Principal, id: string): Promise<Principal | null> {
     const row = await this.ownedKey(owner, id);
-    if (!row || row.user.disabledAt || row.purpose || row.scope !== 'write' ||
-        (row.oauthClientId ? !oauthEnabled(this.config) : !row.keyHash) ||
-        (row.toolsets !== null && !keyToolsetsOf(row.toolsets)?.includes('agents'))) return null;
-    return this.keyPrincipal(row);
+    return row && !row.user.disabledAt && this.supportsAgentTools(row) ? this.keyPrincipal(row) : null;
+  }
+
+  private supportsAgentTools(row: ApiKey) {
+    return !row.purpose && row.scope === 'write' &&
+      (row.oauthClientId ? oauthEnabled(this.config) : !!row.keyHash) &&
+      (row.toolsets === null || keyToolsetsOf(row.toolsets)?.includes('agents'));
+  }
+
+  async scriptConnections(owner: Principal, workspaceId: string, projectId?: string) {
+    // Listing the caller's connections has the same session boundary as /me/api-keys.
+    if (owner.mode !== 'session') return [];
+    const rows = await this.prisma.apiKey.findMany({
+      where: { userId: owner.userId, user: { disabledAt: null }, revokedAt: null, scope: 'write',
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+    });
+    return rows.filter(row => {
+      const pins = projectPinOf(row.projectIds);
+      return this.supportsAgentTools(row) && (!row.workspaceId || row.workspaceId === workspaceId) &&
+        (!pins || (projectId && pins.includes(projectId)));
+    }).map(({ id, name }) => ({ id, name }));
   }
 
   private async resolveApiKey(key: string): Promise<Principal> {

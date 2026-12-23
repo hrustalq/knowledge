@@ -10372,6 +10372,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/skills/installations/{installationId}/scripts/inspect/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify an active script by inventory position and list consent choices without invoking it. */
+        post: operations["SkillScriptController_inspect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/skills/installations/{installationId}/scripts/entry": {
         parameters: {
             query?: never;
@@ -14577,6 +14594,21 @@ export interface components {
             expectedRevision: string | null;
             enabled: boolean;
         };
+        ScriptInspectionDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            projectId?: string;
+            /** Format: uuid */
+            activeVersionId: string;
+            /**
+             * Format: date-time
+             * @description Exact library stamp, null for built-ins.
+             */
+            activatedAt: string | null;
+            /** @description Exact digest of the selected activation. */
+            activeDigest: string;
+        };
         ScriptEntryEditDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -16318,6 +16350,7 @@ export interface components {
             dropped: number;
         };
         AssistantMessageInfo: {
+            scriptOutcome?: components["schemas"]["SkillScriptOutcome"];
             agentKey?: string;
             authorId?: string | null;
             id: string;
@@ -21945,6 +21978,66 @@ export interface components {
         };
         /** @enum {string} */
         SkillScriptDenial: "operator-disabled" | "workspace-disabled" | "explicit-required" | "scope-denied" | "stale-selection" | "role-mismatch" | "review-required" | "entry-disabled" | "grant-required" | "invalid-input" | "invalid-snapshot" | "unsupported-source" | "incompatible-shebang";
+        SkillScriptInspection: {
+            operatorEnabled: boolean;
+            workspaceEnabled: boolean;
+            effective: boolean;
+            /** @enum {string|null} */
+            reason: "operator-disabled" | "workspace-disabled" | null;
+            revision: string | null;
+            path: string;
+            sha256: string;
+            entryEnabled: boolean;
+            interpreter: components["schemas"]["SkillScriptInterpreter"] | null;
+            runnerConfigured: boolean;
+            agents: {
+                id: string;
+                name: string;
+            }[];
+            connections: {
+                id: string;
+                name: string;
+            }[];
+        };
+        /** @enum {string} */
+        SkillScriptInterpreter: "python3" | "node" | "sh";
+        SkillScriptOutcome: {
+            /** @enum {string} */
+            status: "cancelled" | "duplicate" | "budget" | "unknown";
+        } | components["schemas"]["SkillScriptResult<structure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013>"];
+        "SkillScriptResult<structure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013>": {
+            /** @enum {string} */
+            status: "denied";
+            reason: components["schemas"]["SkillScriptDenial"];
+        } | {
+            /** @enum {string} */
+            status: "unavailable";
+            /** @enum {string} */
+            reason: "runtime-unavailable" | "isolation-unavailable";
+        } | {
+            stdout: {
+                text: string;
+                truncated: boolean;
+            };
+            stderr: {
+                text: string;
+                truncated: boolean;
+            };
+            /** @enum {string} */
+            status: "exit";
+            exitCode: number;
+        } | {
+            stdout: {
+                text: string;
+                truncated: boolean;
+            };
+            stderr: {
+                text: string;
+                truncated: boolean;
+            };
+            /** @enum {string} */
+            status: "timeout";
+        };
         /** @enum {string} */
         SkillSourceKind: "github" | "skills-sh" | "skills-hub" | "manual" | "bundled";
         SkillStackResponse: {
@@ -57315,6 +57408,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillScriptCapability"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillScriptController_inspect: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                installationId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptInspectionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillScriptInspection"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

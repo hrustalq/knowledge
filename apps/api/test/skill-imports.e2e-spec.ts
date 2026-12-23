@@ -14,6 +14,7 @@ import { SKILL_PREFLIGHT_POLICY_VERSION } from '../src/skill-packages/skill-pref
 import { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
 import { SkillReviewProcessor } from '../src/skill-packages/skill-review.processor.js';
 import { SkillReviewProducer } from '../src/skill-packages/skill-review.producer.js';
+import { copies, eligible, expectMarkers } from './skill-purpose-fixture.js';
 import { answer, offlineProvider } from './skill-review.fixtures.js';
 import * as transport from '../src/common/safe-fetch.js';
 import { AuditService } from '../src/auth/audit.service.js';
@@ -42,6 +43,7 @@ import type {
   SkillManualUploadTarget,
   StagedSkillImportResponse,
   SkillInstallationSummary,
+  SkillTaskRole,
 } from '@knowledge/contracts/ai/skills';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import type { Env } from '../src/config/env.js';
@@ -2113,13 +2115,166 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(result.isError, result.content[0]?.text).toBeFalsy();
       const data = readPageText(result.content[0]!.text) as {
         packages: SkillInstallationSummary[]; files: SkillFileDescriptor[]; file: SkillFileDescriptor;
-        text: string; base64: string; activatedAt: string | null; readId: string;
+        instructions: string; text: string; base64: string; activatedAt: string | null; readId: string;
       };
       if (result.content[1]) data.text = result.content[1].text;
       return data;
     }
-    const pin = ({ installationId, activeVersionId, activatedAt }: SkillInstallationSummary, taskRole = 'documentation') =>
-      ({ installationId, activeVersionId, activatedAt, taskRole });
+    const pin = ({ installationId, activeVersionId, activatedAt }: SkillInstallationSummary, taskRole: SkillTaskRole = 'documentation') =>
+      ({ installationId, activeVersionId: activeVersionId!, activatedAt, taskRole });
+
+    async function anotherKey(actor: Person, projectIds: string[] = []) {
+      const key = 'kn_' + randomBytes(24).toString('hex');
+      await prisma.apiKey.create({ data: {
+        userId: actor.id, name: 'other mcp key', workspaceId, scope: 'read', projectIds, toolsets: ['agents'],
+        keyHash: createHash('sha256').update(key).digest('hex'), prefix: key.slice(0, 11),
+      } });
+      return { ...actor, key };
+    }
+
+    describe('purpose separation (#1943)', () => {
+      let actor: Person;
+      let narrowed: Person;
+      const secondProject = randomUUID();
+      let personal: SkillInstallationSummary;
+      const installed = new Map<SkillTaskRole | 'shared', SkillInstallationSummary>();
+      const entry = (name: SkillTaskRole | 'shared') => installed.get(name)!;
+      const ids = (rows: SkillInstallationSummary[]) => rows.map(row => row.installationId).sort();
+
+      beforeAll(async () => {
+        actor = await person('editor', 'purpose');
+        for (const { name, taskRoles, project, files, digest } of copies) {
+          const target = project ? { kind: 'project', projectId } : { kind: 'workspace' };
+          const archive = zipSync(Object.fromEntries(files.map(file => [file.path, file.bytes])));
+          const job = await reserve(admin, {
+            workspaceId, target, taskRoles, form: 'zip', files: [{ path: 'package.zip', sizeBytes: archive.length }],
+          });
+          await putTarget(job.uploads[0], archive);
+          const candidate = await finalize(admin, job.importId);
+          expect(candidate.digest).toBe(digest);
+          await worker().process((await attempt(candidate.versionId)).id);
+          const live = (await confirm(admin, candidate, { target, taskRoles }).expect(ok(201))).body;
+          expect(live).toMatchObject({ taskRoles, activeVersionId: candidate.versionId, activeDigest: digest });
+          installed.set(name, live);
+        }
+        const target = { kind: 'personal' };
+        const candidate = await stage('purpose-private', actor, 'OWNER_ONLY_GUIDANCE', target);
+        await worker().process((await attempt(candidate.versionId)).id);
+        personal = (await confirm(actor, candidate, { target, taskRoles: SKILL_TASK_ROLES }).expect(ok(201))).body;
+        await prisma.project.create({ data: { id: secondProject, workspaceId, name: 'Other open project' } });
+        narrowed = await anotherKey(actor, [projectId]);
+      }, 60_000);
+
+      it.each(SKILL_TASK_ROLES)('limits discovery, instructions and files to %s and the actual audience', async taskRole => {
+        const principal = await app.get(TokenAuthService).resolve(actor.key);
+        const resolver = app.get(SkillPackageResolver);
+        const context = { workspaceId, projectId, principal, turn: true, audience: { kind: 'workspace' } } as const;
+        const scope = { projectId, taskRole };
+        const allowed = eligible(taskRole);
+        const wanted = ids(allowed.map(c => entry(c.name)));
+        const shared = await resolver.discover(context, { taskRole });
+        const listed = unpack(await mcp(narrowed, 'list_skills', scope)).packages;
+        for (const rows of [shared.installations, listed]) {
+          expect(rows.every(r => r.taskRoles.includes(taskRole))).toBe(true);
+          expect(ids(rows.filter(r => r.name.startsWith('purpose-')))).toEqual(wanted);
+        }
+
+        for (const { name, markers, files, digest } of allowed) {
+          const live = entry(name);
+          const selected = listed.find(row => row.installationId === live.installationId)!;
+          const args = { ...pin(selected, taskRole), projectId };
+          const loaded = unpack(await mcp(narrowed, 'load_skill', args));
+          expect(loaded).toMatchObject({ ...pin(live, taskRole), activeDigest: digest });
+          expectMarkers(loaded.instructions, [markers[0]]);
+          for (const [index, file] of files.entries()) {
+            if (!index) continue;
+            const read = unpack(await mcp(narrowed, 'read_skill_file', { ...args, readId: loaded.readId, path: file.path }));
+            expectMarkers(read.text, [markers[index]]);
+          }
+        }
+
+        const own = { ...pin(personal, taskRole), projectId, includePersonal: true };
+        expect(ids(unpack(await mcp(actor, 'list_skills', { ...scope, includePersonal: true })).packages))
+          .toContain(personal.installationId);
+        const loaded = unpack(await mcp(actor, 'load_skill', own));
+        expect(loaded.instructions).toContain('OWNER_ONLY_GUIDANCE');
+        const file = { ...own, readId: loaded.readId, path: 'SKILL.md' };
+        expect(unpack(await mcp(actor, 'read_skill_file', file)).text).toContain('OWNER_ONLY_GUIDANCE');
+
+        const reads = storage.counts.gets;
+        await expect(resolver.load(context, personal.installationId, own)).rejects.toMatchObject({ status: 404 });
+        for (const [caller, includePersonal] of [[actor, undefined], [other, true]] as const) {
+          const roster = unpack(await mcp(caller, 'list_skills', { ...scope, includePersonal }));
+          expect(ids(roster.packages)).not.toContain(personal.installationId);
+          expect((await mcp(caller, 'load_skill', { ...own, includePersonal })).isError).toBe(true);
+          expect((await mcp(caller, 'read_skill_file', { ...file, includePersonal })).isError).toBe(true);
+        }
+        // Distinguish a project hidden by membership from one excluded only by the key.
+        const outside = { ...own, projectId: secondProject };
+        expect(ids(unpack(await mcp(actor, 'list_skills', { ...scope, projectId: secondProject, includePersonal: true })).packages))
+          .toContain(personal.installationId);
+        expect(unpack(await mcp(narrowed, 'list_skills', { ...scope, projectId: secondProject })).packages ?? []).toEqual([]);
+        expect((await mcp(narrowed, 'load_skill', outside)).isError).toBe(true);
+        expect((await mcp(actor, 'read_skill_file', { ...file, projectId: secondProject })).isError).toBe(true);
+        const hidden = { ...context, principal: await app.get(TokenAuthService).resolve(other.key), projectId: restrictedProjectId };
+        expect((await resolver.discover(hidden, { taskRole })).installations).toEqual([]);
+        const live = entry(taskRole);
+        await expect(resolver.load(hidden, live.installationId, pin(live, taskRole))).rejects.toMatchObject({ status: 404 });
+        for (const copy of copies.filter(c => !allowed.includes(c))) {
+          expect((await mcp(actor, 'load_skill', { ...pin(entry(copy.name), taskRole), projectId })).isError).toBe(true);
+        }
+        expect(storage.counts.gets).toBe(reads);
+      }, 30_000);
+
+      it('binds a shared read to the selected role, principal, project and key', async () => {
+        const live = entry('shared');
+        const args = { ...pin(live, 'handoff-frontend'), projectId };
+        const load = unpack(await mcp(actor, 'load_skill', args));
+        const file = { ...args, readId: load.readId, path: 'references/checklist.md' };
+        const read = (p: Person, extra = {}) => mcp(p, 'read_skill_file', { ...file, ...extra });
+        expect(unpack(await read(actor)).text).toContain('MATRIX_shared_CHECK');
+        const ui = { taskRole: 'handoff-ui' };
+        const reads = storage.counts.gets;
+        expect((await read(actor, ui)).isError).toBe(true);
+        expect((await read(actor, { projectId: restrictedProjectId })).isError).toBe(true);
+        expect((await read(other)).isError).toBe(true);
+        expect((await read(narrowed)).isError).toBe(true);
+        expect(storage.counts.gets).toBe(reads);
+        const fresh = unpack(await mcp(actor, 'load_skill', { ...args, ...ui }));
+        expect(fresh.readId).not.toBe(load.readId);
+        expect(unpack(await read(actor, { ...ui, readId: fresh.readId })).text).toContain('MATRIX_shared_CHECK');
+      }, 30_000);
+
+      it('invalidates a listed selection and its read even after restoring the same assignment', async () => {
+        const first = entry('handoff-backend');
+        const scope = { projectId, taskRole: 'handoff-backend' } as const;
+        const listed = unpack(await mcp(actor, 'list_skills', scope)).packages.find(r => r.installationId === first.installationId)!;
+        const original = { ...pin(listed, scope.taskRole), projectId };
+        const before = storage.counts.gets;
+        expect((await mcp(actor, 'load_skill', { ...original, taskRole: 'handoff-ui' })).isError).toBe(true);
+        expect(storage.counts.gets).toBe(before);
+        const { readId } = unpack(await mcp(actor, 'load_skill', original));
+        const path = 'references/checklist.md';
+        let live = first;
+        for (const taskRole of ['handoff-ui', 'handoff-backend'] as const) {
+          const previous = live;
+          live = (await action(previous, 'roles', { confirmed: true, taskRoles: [taskRole] }).expect(ok(201))).body;
+          expect(live).toMatchObject({ taskRoles: [taskRole], activeVersionId: first.activeVersionId, activeDigest: first.activeDigest });
+          expect(live.activatedAt).not.toBe(previous.activatedAt);
+          expect(live.activatedAt).not.toBe(first.activatedAt);
+          const reads = storage.counts.gets;
+          expect((await mcp(actor, 'load_skill', original)).isError).toBe(true);
+          expect((await mcp(actor, 'read_skill_file', { ...original, path, readId })).isError).toBe(true);
+          expect(storage.counts.gets).toBe(reads);
+          const args = { ...pin(live, taskRole), projectId };
+          const fresh = unpack(await mcp(actor, 'load_skill', args));
+          expect(fresh).toMatchObject({ ...pin(live, taskRole), activeDigest: first.activeDigest });
+          const read = unpack(await mcp(actor, 'read_skill_file', { ...args, path, readId: fresh.readId }));
+          expectMarkers(read.text, ['MATRIX_handoff-backend_CHECK']);
+        }
+        installed.set('handoff-backend', live);
+      }, 30_000);
+    });
 
     it('delivers all roles across fresh HTTP servers and rejects mismatched, stale and replayed loads (#1925)', async () => {
       const actor = await person('viewer', 'mcp-reader');
@@ -2149,12 +2304,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         expect((await mcp(actor, 'read_skill_file', { ...file, ...change })).isError).toBe(true);
       }
       expect((await mcp(other, 'read_skill_file', file)).isError).toBe(true);
-      const key = 'kn_' + randomBytes(24).toString('hex');
-      await prisma.apiKey.create({ data: {
-        userId: actor.id, name: 'other mcp key', workspaceId, scope: 'read', toolsets: ['agents'],
-        keyHash: createHash('sha256').update(key).digest('hex'), prefix: key.slice(0, 11),
-      } });
-      expect((await mcp({ ...actor, key }, 'read_skill_file', file)).isError).toBe(true);
+      expect((await mcp(await anotherKey(actor), 'read_skill_file', file)).isError).toBe(true);
       const b = await reviewed('mcp-roles', 'Replacement.', a.installationId);
       const second = (await confirm(admin, b, guard(first)).expect(ok(201))).body;
       expect((await mcp(actor, 'read_skill_file', file)).isError).toBe(true);

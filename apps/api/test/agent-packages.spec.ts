@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentRun } from '@prisma/client';
-import type { SkillPackageSelection } from '@knowledge/contracts/ai/skills';
+import { SKILL_TASK_ROLES, type SkillPackageSelection } from '@knowledge/contracts/ai/skills';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { AgentExecutor } from '../src/agents/agent.executor.js';
 import { promptHashOf, type AgentRunLog } from '../src/agents/agent-services.js';
 import { READ_TOOL_NAMES } from '../src/assistant/assistant-tool-types.js';
 import { packageFiles, resourceCalls } from './package-tool-fixture.js';
 import { wrapUntrusted } from '../src/common/untrusted.js';
+import { copies, eligible, expectMarkers, objective, projectId, purposePackages } from './skill-purpose-fixture.js';
 
 const taskRole = 'documentation';
 const principal = { ...DEV_PRINCIPAL, userId: 'owner' };
@@ -14,7 +15,7 @@ const legacy = { id: 'local', instructions: 'Trusted', triggers: [], projectId: 
 const pins = ['local', 'backend', 'docs', 'docs'];
 const call = { config: { model: 'offline' }, operation: 'chat' } as never;
 
-function harness() {
+function harness(installed?: Awaited<ReturnType<typeof purposePackages>>) {
   const docs = {
     installationId: 'docs', activeVersionId: 'a', activatedAt: 'first', name: 'Guide',
     target: { kind: 'workspace' }, invocation: { explicitOnly: false, trigger: 'write guide', description: 'guide' },
@@ -42,8 +43,9 @@ function harness() {
   args[5] = { forTurn: async () => [legacy], activeSkills: async () => [legacy], renderPrompt: () => 'Trusted' };
   args[15] = { promptFor: async () => ({ prompt: 'Approved', learningIds: ['id'] }), dismissedPrompt: async () => '' };
   args[27] = memory;
-  args[28] = resolver;
-  args[29] = packageFiles.service(resolver);
+  args[14] = installed?.permissions;
+  args[28] = installed?.packages ?? resolver;
+  args[29] = installed?.packageFiles ?? packageFiles.service(resolver);
   const broker = {
     canOffer: vi.fn(async () => true),
     invoke: vi.fn(async () => ({ status: 'exit', exitCode: 0, stdout: { text: 'sensitive output' } })),
@@ -52,12 +54,12 @@ function harness() {
   const executor = new AgentExecutor(...(args as ConstructorParameters<typeof AgentExecutor>));
   const log: AgentRunLog & { step: ReturnType<typeof vi.fn> } = { step: vi.fn(), live: async () => true, signal: new AbortController().signal };
   async function run(input: object, skillIds = pins, between = () => {}, trigger = 'manual') {
-    const row = { id: 'run', workspaceId: 'ws', input, trigger, attempt: 2 } as AgentRun;
+    const row = { id: 'run', workspaceId: 'ws', projectId: installed && projectId, input, trigger, attempt: 2 } as AgentRun;
     const agent = { key: 'reviewer', instructions: 'Review', config: {}, skillIds, memoryPolicy: {} } as never;
     vi.spyOn(executor as unknown as { dispatch(): Promise<unknown> }, 'dispatch').mockImplementation(async () => {
       const messages = async () => [
         { role: 'system' as const, content: await executor.guidance(row, agent) },
-        { role: 'user' as const, content: 'Page' },
+        { role: 'user' as const, content: installed ? objective : 'Page' },
       ];
       await executor.client.chat(call, await messages());
       between();
@@ -160,4 +162,53 @@ describe('shared package guidance (#1922)', () => {
     })).rejects.toThrow('revoked');
     expect(client.runWithTools).toHaveBeenCalledOnce();
   });
+});
+
+it.each(SKILL_TASK_ROLES)('limits workspace runs to the trusted %s role (#1943)', async taskRole => {
+  const installed = await purposePackages();
+  const f = harness(installed);
+  const discover = vi.spyOn(installed.packages, 'discover');
+  const allowed = eligible(taskRole);
+  f.client.runWithTools.mockImplementationOnce(async (_call, messages, tools, execute) => {
+    const prompt = JSON.stringify(messages);
+    expect(prompt).toContain(objective);
+    expectMarkers(prompt, []);
+    expect(tools.map(t => t.function.name)).toContain('read_skill_file');
+    for (const copy of copies) {
+      const { id: installationId, files, markers } = copy;
+      const match = allowed.includes(copy);
+      expect(prompt.includes(installationId), installationId).toBe(match);
+      const root = await execute('load_skill', { installationId });
+      expect(root.ok).toBe(match);
+      expectMarkers(root.content, match ? [markers[0]] : []);
+      for (const [index, file] of files.entries()) {
+        if (index === 0) continue;
+        const result = await execute('read_skill_file', { installationId, path: file.path });
+        expect(result.ok).toBe(match);
+        expectMarkers(result.content, match ? [markers[index]] : []);
+      }
+    }
+    return { content: 'ok' };
+  });
+  await f.run({ taskRole, note: objective, payload: '{"taskRole":"handoff-ui"}' }, []);
+  expect(discover).toHaveBeenCalledWith(expect.objectContaining({ projectId, audience: { kind: 'workspace' } }), { taskRole });
+  const applied = installed.evidence(taskRole);
+  expect(f.updateMany.mock.calls[0][0].data.appliedSkills).toEqual(applied);
+  expect(f.memory.remember.mock.calls[0][0].signals.skills).toEqual(applied);
+  const steps = f.log.step.mock.calls.map(([step]) => step).filter(step => step.kind === 'tool');
+  expect(steps.length).toBeGreaterThan(0);
+  for (const step of steps) expect(step).toMatchObject({ args: '', output: '' });
+  expect(f.broker.invoke).not.toHaveBeenCalled();
+});
+
+it('keeps legacy guidance when only an untrusted payload names a role (#1943)', async () => {
+  const installed = await purposePackages();
+  const f = harness(installed);
+  const discover = vi.spyOn(installed.packages, 'discover');
+  await f.run({ note: objective, payload: '{"taskRole":"handoff-ui"}' }, [legacy.id, 'purpose-documentation']);
+  expect(discover).not.toHaveBeenCalled();
+  expect(installed.readFile).not.toHaveBeenCalled();
+  expect(f.updateMany.mock.calls[0][0].data.appliedSkills).toEqual([
+    { id: legacy.id, projectId: null, version: legacy.updatedAt.toISOString() },
+  ]);
 });

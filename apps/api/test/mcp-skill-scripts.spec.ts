@@ -93,11 +93,12 @@ async function harness(transport: 'stdio' | 'http', oauth = false) {
   };
   const selection = { workspaceId, projectId: f.ctx.projectId, ...f.ctx.loaded };
   const args = { ...selection, ...input, requestId: randomUUID(), readId: '' };
-  async function load(includePersonal = false) {
-    const result = await rpc('tools/call', { name: 'knowledge_load_skill', arguments: { ...selection, includePersonal } });
+  async function load(includePersonal = false, taskRole = selection.taskRole) {
+    const result = await rpc('tools/call', { name: 'knowledge_load_skill', arguments: { ...selection, includePersonal, taskRole } });
     expect(result.isError).toBeFalsy();
     const body = readPageText(result.content[0].text) as { readId: string };
     args.readId = body.readId;
+    args.taskRole = taskRole;
   }
   return { ...f, args, key, loads, toolCall, load, disconnect,
     reconnect: async () => { send = await open(); },
@@ -144,6 +145,19 @@ describe.each(['http', 'stdio'] as const)('%s package script tool', transport =>
     expect(f.audit.recordRequired.mock.calls[0][0].params.connectionId).toBe(f.key.id);
     f.tokens.mcpConnection.mockResolvedValue(null);
     expect((await f.run({ requestId: randomUUID() })).isError).toBe(true);
+    expect(f.frames).toHaveLength(1);
+  });
+
+  it('requires a fresh UI load even when the same script also serves frontend (#1943)', async () => {
+    const f = await harness(transport);
+    f.row.taskRoles = ['handoff-frontend', 'handoff-ui'];
+    await f.load(false, 'handoff-frontend');
+    const offer = vi.spyOn(f.broker, 'canOffer');
+    expect((await f.run({ taskRole: 'handoff-ui' })).isError).toBe(true);
+    expect(offer).not.toHaveBeenCalled();
+    expect(f.frames).toHaveLength(0);
+    await f.load(false, 'handoff-ui');
+    expect((await f.run()).isError).toBeFalsy();
     expect(f.frames).toHaveLength(1);
   });
 

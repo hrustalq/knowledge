@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AssistantStreamFrame } from '@knowledge/contracts';
-import type { SkillTaskRole } from '@knowledge/contracts/ai/skills';
+import { SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { AssistantClient } from '../src/assistant/assistant.client.js';
 import { AssistantService } from '../src/assistant/assistant.service.js';
 import { DEV_PRINCIPAL as owner } from '../src/auth/principal.js';
@@ -8,10 +8,9 @@ import { systemScope } from '../src/permissions/access-scope.js';
 import { SkillBuiltInCatalog } from '../src/skill-packages/skill-built-in-catalog.service.js';
 import { SkillPackageResolver } from '../src/skill-packages/skill-package-resolver.service.js';
 import { SkillPackageFilesService } from '../src/skill-packages/skill-package-files.service.js';
+import { copies, eligible, expectMarkers, objective as request, projectId, purposePackages } from './skill-purpose-fixture.js';
 
-const request = 'Add a project status filter';
 const workspaceId = 'ws';
-const projectId = 'project';
 const denied = ['create_document', 'propose_update', 'resolve_merge_conflicts', 'edit_draft', 'request_agent_mode',
   'task_list', 'task_create', 'web_fetch', 'mcp__tracker__send', 'run_skill_script', 'load_skill', 'read_skill_file'];
 const policy = { decide: async () => ({ allowed: true }) };
@@ -19,7 +18,7 @@ const catalog = new SkillBuiltInCatalog(policy as never);
 const builtins = await catalog.forWorkspace(owner, { workspaceId }).list();
 const builtin = (role: SkillTaskRole) => builtins.find(entry => entry.taskRoles.includes(role))!;
 
-function setup() {
+function setup(installed?: Awaited<ReturnType<typeof purposePackages>>) {
   const thread = { id: 'chat', workspaceId, createdBy: owner.userId, privatePackage: false, shares: [] as string[] };
   const history: object[] = [];
   const threads = {
@@ -64,7 +63,8 @@ function setup() {
     const prompt = messages.map(message => message.content).join('\n');
     const names = tools.map(tool => tool.function.name);
     calls.push({ prompt, tools: names, sensitive: ctx.sensitive });
-    if (prompt.includes('one reviewable Markdown')) {
+    const brief = prompt.includes('one reviewable Markdown');
+    if (brief) {
       expect(on?.scriptTool?.()).toBeUndefined();
       on?.delta?.('PRIVATE_DELTA');
       on?.summary?.('PRIVATE_REASONING');
@@ -75,7 +75,7 @@ function setup() {
         on?.toolEnd?.(name, false);
       }
     }
-    return { content: await model(), trace: [{ tool: 'request_agent_mode', ok: false, arguments: 'PRIVATE_TRACE' }] };
+    return { content: await model(), trace: brief ? [{ tool: 'request_agent_mode', ok: false, arguments: 'PRIVATE_TRACE' }] : [] };
   }
   const service = Object.create(AssistantService.prototype) as AssistantService;
   const audienceScope = vi.fn(async scope => scope);
@@ -86,7 +86,7 @@ function setup() {
     prisma: { assistantMessage: { updateMany: saved }, document: { findUnique, findMany: async () => [] } },
     permissions: { scopeFor: async () => systemScope(workspaceId), audienceScope },
     documents: { getContent: async () => ({ markdown: 'AUTHORIZED_PAGE' }) },
-    packages: resolver, packageFiles: new SkillPackageFilesService(resolver, catalog, storage as never),
+    packages: installed?.packages ?? resolver, packageFiles: installed?.packageFiles ?? new SkillPackageFilesService(resolver, catalog, storage as never),
     scriptBroker: { canOffer: effect, invoke: effect }, plugins: { toolsFor: async () => [], execute: effect },
     tools: { chatAvailable: () => false, execute: effect, definitions: (mode: string) =>
       (mode === 'agent' ? denied : ['read_document']).map(name => ({ function: { name } })) },
@@ -272,5 +272,83 @@ describe('implementation briefs (#1941)', () => {
     expect(f.history).toHaveLength(1);
     expect(JSON.stringify(f.frames)).not.toMatch(/PRIVATE_|WITHHELD/);
     expect(f.saved).not.toHaveBeenCalled();
+  });
+});
+
+describe('installed guidance for the same project request (#1943)', () => {
+  const criteria = {
+    documentation: ['# Release notes', 'one bullet per change'],
+    'handoff-backend': ['# Server checklist', 'validation', 'authorization', 'Add server tests'],
+    'handoff-frontend': ['# Integration checklist', 'client state', 'navigation', 'out of order', 'Write integration tests'],
+    'handoff-ui': ['# Interaction checklist', 'layout', 'keyboard', 'screen reader', 'visual checks'],
+  };
+  const verification = {
+    documentation: 'Write a release note about filtering by project status.',
+    'handoff-backend': 'Test server validation, authorization and totals for inaccessible projects.',
+    'handoff-frontend': 'Test navigation and client state when responses arrive out of order.',
+    'handoff-ui': 'Check narrow layouts visually and verify keyboard and screen reader behavior.',
+  };
+
+  it.each(SKILL_TASK_ROLES)('grounds and records only %s before releasing the final answer', async taskRole => {
+    const installed = await purposePackages();
+    const f = setup(installed);
+    const discover = vi.spyOn(installed.packages, 'discover');
+    const allowed = eligible(taskRole);
+    // Workspace pins compete on every turn. Project packages require explicit selection.
+    f.pins.push('purpose-documentation', 'purpose-handoff-backend');
+    const skillIds = allowed.filter(c => c.project).map(c => c.id);
+    const wrong = copies.find(c => !allowed.includes(c))!;
+    await expect(f.post(taskRole, [allowed[0].id, wrong.id])).rejects.toMatchObject({ status: 400 });
+    expect(installed.readFile).not.toHaveBeenCalled();
+    expect(f.history).toEqual([]);
+
+    const docs = taskRole === 'documentation';
+    const content = '# ' + taskRole + ' — ' + request + '\n\n## Verification\n' + verification[taskRole];
+    f.model.mockImplementationOnce(async () => {
+      const { prompt, tools } = f.calls[0];
+      expect(prompt).toContain(request);
+      expectMarkers(prompt, allowed.flatMap(c => docs ? [c.markers[0]] : c.markers));
+      for (const term of criteria[taskRole]) expect(prompt).toContain(term);
+      if (docs) {
+        expect(prompt).not.toMatch(/# Prepare a |handoff-|skill_file"|one reviewable Markdown/);
+        expect(tools).toContain('read_skill_file');
+      } else {
+        expect(tools).toEqual([]);
+        expect(prompt.match(/tool="skill_file"/g)).toHaveLength(allowed.length * 2);
+      }
+      return content;
+    });
+    await f.stream({ taskRole, content: request, skillProjectId: projectId, skillIds, draft: undefined, skillScript: undefined });
+    expect(discover).toHaveBeenCalledWith(expect.objectContaining({ projectId, audience: { kind: 'private' } }), { taskRole });
+    expect(f.saved.mock.calls[0][0].data.skillSignals.skills).toEqual(installed.evidence(taskRole));
+    expect(f.frames.at(-1)).toMatchObject({ type: 'done', message: { content, toolCalls: [] } });
+    expect(f.effect).not.toHaveBeenCalled();
+  });
+
+  it('keeps an eligible but unselected shared package out of the brief and evidence', async () => {
+    const installed = await purposePackages();
+    const f = setup(installed);
+    const [ui] = eligible('handoff-ui');
+    f.model.mockResolvedValue('# UI brief — Verify keyboard focus');
+    await f.post('handoff-ui', [ui.id, ui.id]);
+    expectMarkers(f.calls[0].prompt, ui.markers);
+    expect(f.saved.mock.calls[0][0].data.skillSignals.skills).toEqual([installed.evidence('handoff-ui')[0]]);
+  });
+
+  it('falls back to the matching release for a mismatched pin and leaves the next ordinary turn alone', async () => {
+    const installed = await purposePackages();
+    const f = setup(installed);
+    f.pins.push('purpose-documentation');
+    await f.post('handoff-backend');
+    expect(f.calls[0].prompt).toContain('# Server checklist');
+    const entry = builtin('handoff-backend');
+    expect(f.saved.mock.calls[0][0].data.skillSignals.skills).toEqual([{
+      installationId: entry.installationId, activeVersionId: entry.activeVersionId, activatedAt: null,
+      taskRole: 'handoff-backend', projectId: null,
+    }]);
+    await f.post();
+    expect(f.calls[1].prompt).not.toMatch(/skill_package|skill_file|one reviewable Markdown/);
+    expect(f.saved).toHaveBeenCalledOnce();
+    expect(installed.readFile).not.toHaveBeenCalled();
   });
 });

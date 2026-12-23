@@ -2842,6 +2842,27 @@
           "type": "string"
         }
       },
+      "packagePins": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "installationId": {
+              "type": "string"
+            },
+            "taskRoles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SkillTaskRole"
+              }
+            }
+          },
+          "required": [
+            "installationId",
+            "taskRoles"
+          ]
+        }
+      },
       "memoryPolicy": {
         "$ref": "#/components/schemas/AgentMemoryPolicy"
       },
@@ -4102,6 +4123,7 @@
       "memory-recall",
       "memory-reflect",
       "skill-review",
+      "skill-package-review",
       "memory-mental-model",
       "memory-consolidate",
       "memory-consolidate-screen",
@@ -7090,6 +7112,9 @@
           "type": "string"
         }
       },
+      "scriptOutcome": {
+        "$ref": "#/components/schemas/SkillScriptOutcome"
+      },
       "agentKey": {
         "type": "string"
       },
@@ -7388,6 +7413,59 @@
     "enum": [
       "read-only",
       "cowork"
+    ]
+  },
+  "AssistantSkillChoices": {
+    "type": "object",
+    "properties": {
+      "installations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillInstallationSummary"
+        }
+      },
+      "nextOffset": {
+        "type": "number"
+      },
+      "shared": {
+        "type": "boolean"
+      },
+      "skills": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "workspace",
+                "project"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "description",
+            "scope"
+          ]
+        }
+      }
+    },
+    "required": [
+      "installations",
+      "shared",
+      "skills"
     ]
   },
   "AssistantSource": {
@@ -13968,6 +14046,9 @@
       "project:manage-settings": {
         "type": "boolean"
       },
+      "project:manage-skills": {
+        "type": "boolean"
+      },
       "project:manage-gates": {
         "type": "boolean"
       },
@@ -13992,6 +14073,7 @@
       "project:edit",
       "project:manage-access",
       "project:manage-settings",
+      "project:manage-skills",
       "project:manage-gates",
       "project:delete",
       "merge-request:contribute",
@@ -20627,6 +20709,12 @@
       },
       "api-test-suites:run": {
         "type": "boolean"
+      },
+      "skill:manage-workspace": {
+        "type": "boolean"
+      },
+      "skill:manage-personal": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -20638,7 +20726,9 @@
       "workspace:history",
       "workspace:publish-direct",
       "api-test-suites:generate",
-      "api-test-suites:run"
+      "api-test-suites:run",
+      "skill:manage-workspace",
+      "skill:manage-personal"
     ]
   },
   "MeResponse": {
@@ -23372,6 +23462,9 @@
       "project:manage-settings": {
         "type": "boolean"
       },
+      "project:manage-skills": {
+        "type": "boolean"
+      },
       "project:manage-gates": {
         "type": "boolean"
       },
@@ -23396,6 +23489,7 @@
       "project:edit",
       "project:manage-access",
       "project:manage-settings",
+      "project:manage-skills",
       "project:manage-gates",
       "project:delete",
       "merge-request:contribute",
@@ -26096,6 +26190,9 @@
       "project:manage-settings": {
         "type": "boolean"
       },
+      "project:manage-skills": {
+        "type": "boolean"
+      },
       "project:manage-gates": {
         "type": "boolean"
       },
@@ -26120,6 +26217,7 @@
       "project:edit",
       "project:manage-access",
       "project:manage-settings",
+      "project:manage-skills",
       "project:manage-gates",
       "project:delete",
       "merge-request:contribute",
@@ -28599,6 +28697,43 @@
       "alreadyVerified"
     ]
   },
+  "ReserveManualSkillImportResponse": {
+    "type": "object",
+    "properties": {
+      "importId": {
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/components/schemas/SkillTargetInput"
+      },
+      "form": {
+        "$ref": "#/components/schemas/SkillManualImportForm"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending-upload"
+        ]
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "uploads": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillManualUploadTarget"
+        }
+      }
+    },
+    "required": [
+      "importId",
+      "target",
+      "form",
+      "status",
+      "expiresAt",
+      "uploads"
+    ]
+  },
   "ResetPasswordResponse": {
     "type": "object",
     "properties": {
@@ -30404,6 +30539,70 @@
       "archived"
     ]
   },
+  "SkillFileDescriptor": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/SkillFileKind"
+      },
+      "size": {
+        "type": "number"
+      },
+      "sha256": {
+        "type": "string"
+      },
+      "mediaType": {
+        "type": "string"
+      },
+      "executable": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path",
+      "kind",
+      "size",
+      "sha256",
+      "mediaType",
+      "executable"
+    ]
+  },
+  "SkillFileKind": {
+    "type": "string",
+    "enum": [
+      "skill-md",
+      "license",
+      "reference",
+      "template",
+      "asset",
+      "script",
+      "agent-config",
+      "other"
+    ]
+  },
+  "SkillFilePreview": {
+    "type": "object",
+    "properties": {
+      "file": {
+        "$ref": "#/components/schemas/SkillFileDescriptor"
+      },
+      "text": {
+        "type": "string",
+        "nullable": true
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "file",
+      "text",
+      "truncated"
+    ]
+  },
   "SkillHistoryResponse": {
     "type": "object",
     "properties": {
@@ -30448,12 +30647,706 @@
       "revisions"
     ]
   },
+  "SkillImportChoice": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "repository": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "root": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "repository",
+      "revision",
+      "root"
+    ]
+  },
+  "SkillImportPreview": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "provenance": {
+        "$ref": "#/components/schemas/SkillProvenance"
+      },
+      "repository": {
+        "type": "string",
+        "nullable": true
+      },
+      "advertisedVersion": {
+        "type": "string",
+        "nullable": true
+      },
+      "digest": {
+        "type": "string"
+      },
+      "sizeBytes": {
+        "type": "number"
+      },
+      "license": {
+        "type": "string",
+        "nullable": true
+      },
+      "compatibility": {
+        "type": "string",
+        "nullable": true
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillFileDescriptor"
+        }
+      },
+      "scripts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "name",
+      "provenance",
+      "repository",
+      "advertisedVersion",
+      "digest",
+      "sizeBytes",
+      "license",
+      "compatibility",
+      "warnings",
+      "files",
+      "scripts"
+    ]
+  },
+  "SkillImportStatusResponse": {
+    "type": "object",
+    "properties": {
+      "importId": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/SkillSourceKind"
+      },
+      "locator": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "choices",
+          "selected",
+          "ready",
+          "failed",
+          "staged"
+        ]
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "choices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillImportChoice"
+        }
+      },
+      "preview": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SkillImportPreview"
+          }
+        ],
+        "nullable": true
+      },
+      "errorCode": {
+        "type": "string",
+        "nullable": true
+      },
+      "installationId": {
+        "type": "string",
+        "nullable": true
+      },
+      "versionId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "importId",
+      "source",
+      "locator",
+      "status",
+      "taskRoles",
+      "expiresAt",
+      "choices",
+      "preview",
+      "errorCode",
+      "installationId",
+      "versionId"
+    ]
+  },
+  "SkillInstallationDetail": {
+    "type": "object",
+    "properties": {
+      "invocation": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "explicitOnly": {
+            "type": "boolean"
+          },
+          "trigger": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "explicitOnly"
+        ]
+      },
+      "installationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/components/schemas/SkillTarget"
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "activeVersionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "activeDigest": {
+        "type": "string",
+        "nullable": true
+      },
+      "activatedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "license": {
+        "type": "string",
+        "nullable": true
+      },
+      "compatibility": {
+        "type": "string",
+        "nullable": true
+      },
+      "declaresTools": {
+        "type": "boolean"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillFileDescriptor"
+        }
+      },
+      "provenance": {
+        "$ref": "#/components/schemas/SkillProvenance"
+      },
+      "versions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "versionId": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "provenance": {
+              "$ref": "#/components/schemas/SkillProvenance"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SkillFileDescriptor"
+              }
+            },
+            "reviewStatus": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SkillReviewStatus"
+                }
+              ],
+              "nullable": true
+            },
+            "reviewPassed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "versionId",
+            "digest",
+            "createdAt",
+            "provenance",
+            "files",
+            "reviewStatus",
+            "reviewPassed"
+          ]
+        }
+      },
+      "history": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string"
+            },
+            "actorId": {
+              "type": "string",
+              "nullable": true
+            },
+            "versionId": {
+              "type": "string",
+              "nullable": true
+            },
+            "taskRoles": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SkillTaskRole"
+              }
+            },
+            "createdAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "actorId",
+            "versionId",
+            "taskRoles",
+            "createdAt"
+          ]
+        }
+      }
+    },
+    "required": [
+      "activatedAt",
+      "activeDigest",
+      "activeVersionId",
+      "enabled",
+      "installationId",
+      "name",
+      "target",
+      "taskRoles"
+    ]
+  },
+  "SkillInstallationRemoval": {
+    "type": "object",
+    "properties": {
+      "installationId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "installationId"
+    ]
+  },
+  "SkillInstallationSummary": {
+    "type": "object",
+    "properties": {
+      "invocation": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "explicitOnly": {
+            "type": "boolean"
+          },
+          "trigger": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "explicitOnly"
+        ]
+      },
+      "installationId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/components/schemas/SkillTarget"
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "activeVersionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "activeDigest": {
+        "type": "string",
+        "nullable": true
+      },
+      "activatedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "installationId",
+      "name",
+      "target",
+      "taskRoles",
+      "enabled",
+      "activeVersionId",
+      "activeDigest",
+      "activatedAt"
+    ]
+  },
   "SkillLearningMode": {
     "type": "string",
     "enum": [
       "off",
       "propose",
       "auto"
+    ]
+  },
+  "SkillLibraryResponse": {
+    "type": "object",
+    "properties": {
+      "installations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillInstallationSummary"
+        }
+      },
+      "nextOffset": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "installations"
+    ]
+  },
+  "SkillManualImportForm": {
+    "type": "string",
+    "enum": [
+      "text",
+      "file",
+      "folder",
+      "zip"
+    ]
+  },
+  "SkillManualUploadTarget": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "PUT"
+        ]
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "url",
+      "method",
+      "headers",
+      "expiresAt"
+    ]
+  },
+  "SkillPackageBody": {
+    "type": "object",
+    "properties": {
+      "activeVersionId": {
+        "type": "string"
+      },
+      "activatedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "taskRole": {
+        "$ref": "#/components/schemas/SkillTaskRole"
+      },
+      "installationId": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "activatedAt",
+      "activeVersionId",
+      "installationId",
+      "taskRole",
+      "text"
+    ]
+  },
+  "SkillPackageReviewResponse": {
+    "type": "object",
+    "properties": {
+      "versionId": {
+        "type": "string"
+      },
+      "digest": {
+        "type": "string"
+      },
+      "policyVersion": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/SkillReviewStatus"
+      },
+      "preflight": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SkillPreflightReport"
+          }
+        ],
+        "nullable": true
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "warning",
+                "block"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "severity",
+            "reason"
+          ]
+        }
+      },
+      "coverage": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "passiveImages": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "planned": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SkillReviewRange"
+                }
+              },
+              "reviewed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SkillReviewRange"
+                }
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "passiveImages",
+              "planned",
+              "reviewed",
+              "complete"
+            ]
+          }
+        ],
+        "nullable": true
+      },
+      "runCount": {
+        "type": "number"
+      },
+      "retryAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "versionId",
+      "digest",
+      "policyVersion",
+      "status",
+      "preflight",
+      "findings",
+      "coverage",
+      "runCount",
+      "retryAt"
+    ]
+  },
+  "SkillPreflightDisposition": {
+    "type": "string",
+    "enum": [
+      "allow",
+      "warn",
+      "block",
+      "unreviewable"
+    ]
+  },
+  "SkillPreflightEntry": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "manifestIndex": {
+        "type": "number"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/SkillFileKind"
+      },
+      "disposition": {
+        "$ref": "#/components/schemas/SkillPreflightDisposition"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillPreflightFinding"
+        }
+      }
+    },
+    "required": [
+      "path",
+      "manifestIndex",
+      "kind",
+      "disposition",
+      "findings"
+    ]
+  },
+  "SkillPreflightFinding": {
+    "type": "object",
+    "properties": {
+      "rule": {
+        "type": "string"
+      },
+      "severity": {
+        "$ref": "#/components/schemas/SkillPreflightSeverity"
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "rule",
+      "severity",
+      "message"
+    ]
+  },
+  "SkillPreflightReport": {
+    "type": "object",
+    "properties": {
+      "policyVersion": {
+        "type": "string"
+      },
+      "digest": {
+        "type": "string"
+      },
+      "complete": {
+        "type": "boolean"
+      },
+      "blocked": {
+        "type": "boolean"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillPreflightEntry"
+        }
+      },
+      "reportFindings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillPreflightFinding"
+        }
+      }
+    },
+    "required": [
+      "policyVersion",
+      "digest",
+      "complete",
+      "blocked",
+      "entries",
+      "reportFindings"
+    ]
+  },
+  "SkillPreflightSeverity": {
+    "type": "string",
+    "enum": [
+      "warning",
+      "block"
     ]
   },
   "SkillProposalSummary": {
@@ -30589,6 +31482,66 @@
       "skillId"
     ]
   },
+  "SkillProvenance": {
+    "type": "object",
+    "properties": {
+      "source": {
+        "$ref": "#/components/schemas/SkillSourceKind"
+      },
+      "locator": {
+        "type": "string",
+        "nullable": true
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "root": {
+        "type": "string",
+        "nullable": true
+      },
+      "fetchedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "source",
+      "locator",
+      "revision",
+      "root",
+      "fetchedAt"
+    ]
+  },
+  "SkillReviewRange": {
+    "type": "object",
+    "properties": {
+      "manifestIndex": {
+        "type": "number"
+      },
+      "start": {
+        "type": "number"
+      },
+      "end": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "manifestIndex",
+      "start",
+      "end"
+    ]
+  },
+  "SkillReviewStatus": {
+    "type": "string",
+    "enum": [
+      "pending",
+      "reviewing",
+      "passed",
+      "blocked",
+      "inconclusive"
+    ]
+  },
   "SkillRevisionSummary": {
     "type": "object",
     "properties": {
@@ -30645,6 +31598,388 @@
       "restoredFrom"
     ]
   },
+  "SkillScriptCapability": {
+    "type": "object",
+    "properties": {
+      "operatorEnabled": {
+        "type": "boolean"
+      },
+      "workspaceEnabled": {
+        "type": "boolean"
+      },
+      "effective": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "operator-disabled",
+          "workspace-disabled",
+          null
+        ],
+        "nullable": true
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "operatorEnabled",
+      "workspaceEnabled",
+      "effective",
+      "reason",
+      "revision"
+    ]
+  },
+  "SkillScriptConsentStatus": {
+    "type": "object",
+    "properties": {
+      "operatorEnabled": {
+        "type": "boolean"
+      },
+      "workspaceEnabled": {
+        "type": "boolean"
+      },
+      "effective": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "operator-disabled",
+          "workspace-disabled",
+          null
+        ],
+        "nullable": true
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "entryEnabled": {
+        "type": "boolean"
+      },
+      "granted": {
+        "type": "boolean"
+      },
+      "denial": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SkillScriptDenial"
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "denial",
+      "effective",
+      "entryEnabled",
+      "granted",
+      "operatorEnabled",
+      "reason",
+      "revision",
+      "workspaceEnabled"
+    ]
+  },
+  "SkillScriptDenial": {
+    "type": "string",
+    "enum": [
+      "operator-disabled",
+      "workspace-disabled",
+      "explicit-required",
+      "scope-denied",
+      "stale-selection",
+      "role-mismatch",
+      "review-required",
+      "entry-disabled",
+      "grant-required",
+      "invalid-input",
+      "invalid-snapshot",
+      "unsupported-source",
+      "incompatible-shebang"
+    ]
+  },
+  "SkillScriptInspection": {
+    "type": "object",
+    "properties": {
+      "operatorEnabled": {
+        "type": "boolean"
+      },
+      "workspaceEnabled": {
+        "type": "boolean"
+      },
+      "effective": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "operator-disabled",
+          "workspace-disabled",
+          null
+        ],
+        "nullable": true
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "path": {
+        "type": "string"
+      },
+      "sha256": {
+        "type": "string"
+      },
+      "entryEnabled": {
+        "type": "boolean"
+      },
+      "interpreter": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SkillScriptInterpreter"
+          }
+        ],
+        "nullable": true
+      },
+      "runnerConfigured": {
+        "type": "boolean"
+      },
+      "agents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ]
+        }
+      },
+      "connections": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ]
+        }
+      }
+    },
+    "required": [
+      "agents",
+      "connections",
+      "effective",
+      "entryEnabled",
+      "interpreter",
+      "operatorEnabled",
+      "path",
+      "reason",
+      "revision",
+      "runnerConfigured",
+      "sha256",
+      "workspaceEnabled"
+    ]
+  },
+  "SkillScriptInterpreter": {
+    "type": "string",
+    "enum": [
+      "python3",
+      "node",
+      "sh"
+    ]
+  },
+  "SkillScriptOutcome": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "duplicate",
+              "budget",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      {
+        "$ref": "#/components/schemas/SkillScriptResult%3Cstructure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013%3E"
+      }
+    ]
+  },
+  "SkillScriptResult<structure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013>": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "denied"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SkillScriptDenial"
+          }
+        },
+        "required": [
+          "status",
+          "reason"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "unavailable"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "runtime-unavailable",
+              "isolation-unavailable"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "reason"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "stdout": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "truncated"
+            ]
+          },
+          "stderr": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "truncated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "exit"
+            ]
+          },
+          "exitCode": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "exitCode",
+          "status",
+          "stderr",
+          "stdout"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "stdout": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "truncated"
+            ]
+          },
+          "stderr": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "truncated"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "timeout"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "stderr",
+          "stdout"
+        ]
+      }
+    ]
+  },
+  "SkillSourceKind": {
+    "type": "string",
+    "enum": [
+      "github",
+      "skills-sh",
+      "skills-hub",
+      "manual",
+      "bundled"
+    ]
+  },
   "SkillStackResponse": {
     "type": "object",
     "properties": {
@@ -30683,6 +32018,145 @@
       "files"
     ]
   },
+  "SkillTarget": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "built-in"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workspace"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workspaceId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workspaceId",
+          "projectId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "personal"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workspaceId",
+          "ownerId"
+        ]
+      }
+    ]
+  },
+  "SkillTargetInput": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workspace"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project"
+            ]
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "projectId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "personal"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      }
+    ]
+  },
+  "SkillTaskRole": {
+    "type": "string",
+    "enum": [
+      "documentation",
+      "handoff-backend",
+      "handoff-frontend",
+      "handoff-ui"
+    ]
+  },
   "SkillUsage": {
     "type": "object",
     "properties": {
@@ -30713,6 +32187,68 @@
       "failed",
       "unknown",
       "corrections"
+    ]
+  },
+  "SkillVersionDiff": {
+    "type": "object",
+    "properties": {
+      "fromVersionId": {
+        "type": "string"
+      },
+      "toVersionId": {
+        "type": "string"
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "added",
+                "removed",
+                "changed"
+              ]
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SkillFilePreview"
+                }
+              ],
+              "nullable": true
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SkillFilePreview"
+                }
+              ],
+              "nullable": true
+            }
+          },
+          "required": [
+            "path",
+            "status",
+            "before",
+            "after"
+          ]
+        }
+      },
+      "nextOffset": {
+        "type": "number",
+        "nullable": true
+      }
+    },
+    "required": [
+      "fromVersionId",
+      "toVersionId",
+      "changes",
+      "nextOffset"
     ]
   },
   "SourceCheckFailure": {
@@ -31321,6 +32857,55 @@
       "enabled",
       "providers",
       "passwordLogin"
+    ]
+  },
+  "StagedSkillImportResponse": {
+    "type": "object",
+    "properties": {
+      "importId": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "staged"
+        ]
+      },
+      "installationId": {
+        "type": "string"
+      },
+      "versionId": {
+        "type": "string"
+      },
+      "digest": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "fileCount": {
+        "type": "number"
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "importId",
+      "status",
+      "installationId",
+      "versionId",
+      "digest",
+      "name",
+      "fileCount",
+      "taskRoles",
+      "expiresAt"
     ]
   },
   "StaleReportResponse": {

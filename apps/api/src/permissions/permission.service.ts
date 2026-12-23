@@ -491,25 +491,42 @@ export class PermissionService {
    * viewer's grant buys nothing, and a read-only or capture key is refused as
    * on any write. The merge gates (lint, breaking-API) never ask this — they
    * are `@Access('admin')`. The workspace is the project's own, read in PG.
+   *
+   * `requireWriteKey: false` lifts only the key's read/capture ceiling for
+   * actions a read key may perform (`inspect-candidate`, #1905): the key's
+   * workspace pin and the workspace gate (tombstone, sign-in policy, membership,
+   * role) still run, and the read-only cap on the scope is lifted for the
+   * entitlement check only.
    */
-  async requireProjectManage(principal: Principal, projectId: string): Promise<void> {
+  async requireProjectManage(
+    principal: Principal,
+    projectId: string,
+    opts: { requireWriteKey?: boolean } = {},
+  ): Promise<void> {
     const resource: AccessResource = { type: 'project', id: projectId };
     const resolved = await this.resolveChain(resource);
     const { workspaceId } = resolved;
-    await this.access.requireRole(principal, workspaceId, 'editor');
+    let gated: Principal = principal;
+    if (opts.requireWriteKey === false && principal.apiKey) {
+      const apiKey = { ...principal.apiKey, scope: 'write' as const };
+      gated = { ...principal, apiKey };
+    }
+    await this.access.requireRole(gated, workspaceId, 'editor');
     if (principal.mode === 'dev') return;
     const scope = await this.scopeFor(principal, workspaceId);
-    const level = levelOn(scope, resolved.chain, resolved.grants);
+    let identity = scope;
+    if (opts.requireWriteKey === false) identity = { ...scope, readOnly: false };
+    const level = levelOn(identity, resolved.chain, resolved.grants);
     const holdsGrant = resolved.grants.some(
       (g) =>
         g.resourceId === projectId &&
         g.level === 'manage' &&
-        ((g.subjectType === 'user' && g.subjectId === scope.userId) ||
-          (g.subjectType === 'group' && scope.groupIds.has(g.subjectId))),
+        ((g.subjectType === 'user' && g.subjectId === identity.userId) ||
+          (g.subjectType === 'group' && identity.groupIds.has(g.subjectId))),
     );
-    if (level === 'manage' && (scope.bypass || holdsGrant)) return;
+    if (level === 'manage' && (identity.bypass || holdsGrant)) return;
     // An editor's implicit manage on an unmanaged project reads as `edit` here.
-    throw this.refusal(scope, resource, level === 'manage' ? 'edit' : level, 'manage');
+    throw this.refusal(identity, resource, level === 'manage' ? 'edit' : level, 'manage');
   }
 
   /**

@@ -179,7 +179,9 @@ function registeredToolNames(): string[] {
     apply: () => true,
   });
   const mcp = new McpService(...(Array(80).fill(deps) as ConstructorParameters<typeof McpService>));
-  const { server } = mcp.buildServer(DEV_PRINCIPAL, {
+  const { server } = mcp.buildServer({
+    ...DEV_PRINCIPAL, mode: 'api-key', apiKey: { id: 'k', workspaceId: 'workspace', scope: 'write' },
+  }, {
     instructions: '',
     noTrack: true,
     drafts: { enabled: true } as never,

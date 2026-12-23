@@ -1,3 +1,6 @@
+import { AuthTokensModule } from '../auth/auth-tokens.module.js';
+import { SkillScriptsCoreModule } from '../skill-packages/skill-scripts-core.module.js';
+import { SkillImportsCoreModule } from '../skill-packages/skill-imports-core.module.js';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { GraphModule } from '../graph/graph.module.js';
@@ -59,6 +62,9 @@ import { MemoryCoreModule } from '../memory/memory-core.module.js';
     EventsModule,
     AiCoreModule,
     AuthCoreModule,
+    AuthTokensModule,
+    SkillImportsCoreModule,
+    SkillScriptsCoreModule,
     AgentCoreModule,
     AgentQueueModule,
     AssistantClientModule,

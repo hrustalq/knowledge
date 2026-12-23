@@ -1,0 +1,4 @@
+# Skill-package fixtures are hashed byte-for-byte against expected.json, so a
+# checkout must keep their text files LF and the PNG binary on every platform.
+apps/api/test/fixtures/skills/** text eol=lf
+apps/api/test/fixtures/skills/**/*.png binary

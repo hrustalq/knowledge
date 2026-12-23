@@ -322,6 +322,14 @@ async function reasks(cache: Cache, key: string, who: AccessCacheOwner): Promise
 const request = <T>(run: () => Promise<T>): Promise<T> => runInAccessContext(newAccessContext(), run);
 
 describe('AccessCacheService.get', () => {
+  it('a fresh authorization reads through warm entries without caching transactional facts', async () => {
+    const cache = new AccessCacheService({ get: () => 5000 } as never);
+    const read = (role: string) => cache.get(memberCacheKey(WS, ALICE), owner(WS, ALICE), async () => role);
+    expect(await read('admin')).toBe('admin');
+    expect(await runInAccessContext({ ...newAccessContext(), fresh: true }, () => read('viewer'))).toBe('viewer');
+    expect(await read('editor')).toBe('admin');
+  });
+
   it('serves a hit inside the TTL, loads after it, and stores nothing a rejected load returned', async () => {
     vi.useFakeTimers();
     try {

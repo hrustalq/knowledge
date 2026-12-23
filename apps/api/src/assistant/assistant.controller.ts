@@ -24,6 +24,7 @@ import {
 } from '@knowledge/contracts';
 import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
+import { AssistantSkillQueryDto } from '../skill-packages/skill-imports.dto.js';
 import { AssistantService } from './assistant.service.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import { StyleLintService } from './style-lint.service.js';
@@ -118,6 +119,15 @@ export class AssistantController {
   // Chat pane: persisted multi-turn threads. Live progress publishes on the
   // existing GET /v1/events SSE stream (KnowledgeEvent.subjectId = threadId).
   // -------------------------------------------------------------------------
+
+  @Get('skill-choices')
+  @Feature('assistant')
+  @Access('viewer', 'query')
+  @Returns('AssistantSkillChoices')
+  @ApiOperation({ summary: 'List skills for a new private chat or an existing writable thread.' })
+  skillChoices(@Query() query: AssistantSkillQueryDto, @CurrentPrincipal() principal: Principal) {
+    return this.assistant.skillChoices(principal, query);
+  }
 
   @Post('threads')
   @Feature('assistant')
@@ -227,8 +237,12 @@ export class AssistantController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: PostAssistantMessageDto,
     @CurrentPrincipal() principal: Principal,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<PostAssistantMessageResponse> {
-    return this.assistant.postMessage(id, dto, principal);
+    if (!dto.skillScript) return this.assistant.postMessage(id, dto, principal);
+    const cancel = new AbortController();
+    res.once('close', () => cancel.abort());
+    return this.assistant.postMessage(id, dto, principal, cancel.signal);
   }
 
   /**

@@ -3,7 +3,7 @@
 // the rail beside it only ever switches which thread is open, and the
 // documents pane only reads what the turn produced.
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { MoreHorizontal, PanelLeft, Plus } from 'lucide-vue-next'
 import type {
@@ -13,7 +13,10 @@ import type {
 } from '@knowledge/contracts'
 import type { A2uiActionMessage } from '@knowledge/a2ui'
 import { useAssistantStore } from '@/entities/assistant/model/assistant.store'
-import { usePermission } from '@/stores/permissions'
+import { getWorkspaceId } from '@/shared/api/api'
+import { useProjectsStore } from '@/stores/projects'
+import { useAuthStore } from '@/stores/auth'
+import { usePermission, usePermissionsStore } from '@/stores/permissions'
 import { Button } from '@knowledge/ui/button'
 import ThreadMenu from './ThreadMenu.vue'
 import {
@@ -53,6 +56,17 @@ const emit = defineEmits<{
 
 const assistant = useAssistantStore()
 const referencesFor = useChatReferences(() => assistant.messages)
+const permissions = usePermissionsStore()
+const auth = useAuthStore()
+const projects = useProjectsStore()
+watch([getWorkspaceId, () => projects.activeId, () => auth.me?.userId, () => permissions.loadedFor, () => permissions.grants,
+  () => assistant.shared, () => assistant.view], (_, __, cleanup) => {
+  const view = assistant.view
+  cleanup(() => {
+    view.scriptReceipt = null
+    view.receiptEpoch++
+  })
+}, { immediate: true, flush: 'sync' })
 const canContribute = usePermission('workspace:contribute')
 const composerEl = ref<InstanceType<typeof ChatComposer> | null>(null)
 const transcriptEl = ref<InstanceType<typeof ChatTranscript> | null>(null)

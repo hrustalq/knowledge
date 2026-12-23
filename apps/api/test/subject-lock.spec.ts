@@ -415,6 +415,7 @@ describe('one agent run per page at a time (#1248)', () => {
    * runs on one page are provably never `running` together.
    */
   function worker(runs: Row[]) {
+    const runPrincipal = vi.fn(async () => { throw new Error('revoked'); });
     const { prisma, t } = rig({ agentRun: runs.map((r) => ({ workspaceId: WS, status: 'pending', createdBy: 'u1', locale: 'en', attempt: 0, ...r })) });
     let live = 0;
     let peak = 0;
@@ -437,14 +438,24 @@ describe('one agent run per page at a time (#1248)', () => {
       { assertWithinBudget: async () => undefined } as never,
       { publish: async () => undefined } as never,
       producer as never,
+      { runPrincipal } as never,
     );
     const until = async (cond: () => boolean) => {
       for (let i = 0; i < 200 && !cond(); i++) await tick();
       expect(cond()).toBe(true);
     };
-    return { proc, t, gates, until, peak: () => peak, woken };
+    return { proc, t, gates, until, runPrincipal, peak: () => peak, woken };
   }
   const status = (t: (m: string) => Row[], id: string) => t('agentRun').find((r) => r.id === id)!.status;
+
+  it('clears stale package evidence before reauthorizing a retry with a revoked key', async () => {
+    const w = worker([{ id: 'a', agentKey: 'reviewer', input: { apiKeyId: 'key' }, appliedSkills: [{ installationId: 'old' }] }]);
+    await w.proc.process({ data: { runId: 'a' } } as never);
+    expect(w.runPrincipal).toHaveBeenCalledWith(principal, 'key');
+    expect(status(w.t, 'a')).toBe('failed');
+    expect(w.t('agentRun')[0].appliedSkills).not.toEqual([{ installationId: 'old' }]);
+    expect(w.gates.size).toBe(0);
+  });
 
   it('sentinel and cartographer on one page run one after the other, and both finish', async () => {
     const w = worker([

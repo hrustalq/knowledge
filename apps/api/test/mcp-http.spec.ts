@@ -636,7 +636,7 @@ describe('list tools that fit a tool result (#743)', () => {
 describe('McpService over a principal', () => {
   it('names only tools that exist in WRITE_TOOLS and CAPTURE_TOOLS', () => {
     const { mcp } = service(accessWith('admin'));
-    const names = new Set(mcp.toolsFor(DEV_PRINCIPAL, { drafts: fakeDrafts() }).map((t) => t.name));
+    const names = new Set(mcp.toolsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A }), { drafts: fakeDrafts() }).map((t) => t.name));
     for (const name of WRITE_TOOLS) expect(names, name).toContain(name);
     for (const name of CAPTURE_TOOLS) expect(names, name).toContain(name);
     for (const tools of Object.values(FEATURE_TOOLS)) for (const name of tools ?? []) expect(names, name).toContain(name);
@@ -644,12 +644,13 @@ describe('McpService over a principal', () => {
 
   it('files every registered tool in exactly one toolset, and the catalogue names no other (#945)', () => {
     // Registered, before `settleTools` drops what it cannot file.
-    const { server } = service(accessWith('admin')).mcp.buildServer(DEV_PRINCIPAL, { drafts: fakeDrafts() });
-    const offered = mcpToolNames(service(accessWith('admin')).mcp, DEV_PRINCIPAL);
+    const principal = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A });
+    const { server } = service(accessWith('admin')).mcp.buildServer(principal, { drafts: fakeDrafts() });
+    const offered = mcpToolNames(service(accessWith('admin')).mcp, principal);
     const filed = MCP_TOOLSET_KEYS.flatMap((key) => [...MCP_TOOLSETS[key].tools]);
     expect(new Set(filed).size, 'a tool is filed in two toolsets').toBe(filed.length);
     expect([...filed].sort()).toEqual(offered);
-    // 94 registered: nothing was dropped for want of a toolset.
+    // Nothing was dropped for want of a toolset.
     expect(Object.keys((server as unknown as { _registeredTools: object })._registeredTools).sort()).toEqual(offered);
   });
 
@@ -1284,12 +1285,19 @@ describe('McpService over a principal', () => {
     Object.assign(mcp, { skills: { activeSkills } });
     const key = { id: 'k', scope: 'read' as const, workspaceId: WS_A };
     const limited = keyPrincipal({ ...key, toolsets: ['core'] });
-    expect(instructionsFor(limited)).not.toMatch(/knowledge_(list_skills|load_skill)/);
+    expect(instructionsFor(limited)).not.toMatch(/knowledge_(list_skills|load_skill|read_skill_file)/);
     const client = await connect(mcp, limited);
     const args = { id: FLOW_PAGE, version: new Date().toISOString() };
     expect((await client.listTools()).tools.map(t => t.name)).not.toContain('knowledge_list_skills');
     expect((await client.callTool({ name: 'knowledge_load_skill', arguments: { workspaceId: WS_A, ...args } })).isError).toBe(true);
+    const file = { name: 'knowledge_read_skill_file', arguments: {
+      workspaceId: WS_A, installationId: FLOW_PAGE, activeVersionId: FLOW_PAGE, activatedAt: null,
+      taskRole: 'documentation', readId: FLOW_PAGE, path: 'example.md',
+    } };
+    expect((await client.callTool(file)).isError).toBe(true);
     const viewer = await connect(mcp, keyPrincipal(key));
+    expect((await viewer.listTools()).tools.map(t => t.name)).toContain(file.name);
+    expect((await viewer.callTool({ ...file, arguments: { ...file.arguments, workspaceId: WS_B } })).isError).toBe(true);
     expect((await viewer.callTool({ name: 'knowledge_list_skills', arguments: { workspaceId: WS_B } })).isError).toBe(true);
     expect((await viewer.callTool({ name: 'knowledge_load_skill', arguments: { workspaceId: WS_B, ...args } })).isError).toBe(true);
     expect(activeSkills).not.toHaveBeenCalled();

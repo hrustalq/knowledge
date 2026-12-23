@@ -28,6 +28,10 @@ import { ConnectorWorkItemsService } from '../connectors/connector-work-items.se
 import { RepoWikiService } from '../connectors/repo-wiki.service.js';
 import { WorkflowsService } from '../workflows/workflows.service.js';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
+import { SharedRedis } from '../redis/shared-redis.js';
+import { SkillScriptBroker } from '../skill-packages/skill-script-broker.service.js';
+import { SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
+import { SkillPackageResolver } from '../skill-packages/skill-package-resolver.service.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AccessService } from '../auth/access.service.js';
@@ -153,6 +157,10 @@ export class McpServices {
     readonly memoryRate: MemoryRateService,
     readonly memoryWeb: MemoryWebService,
     readonly skills: AiSkillsService,
+    readonly packages: SkillPackageResolver,
+    readonly packageFiles: SkillPackageFilesService,
+    readonly redis: SharedRedis,
+    readonly scriptBroker: SkillScriptBroker,
   ) {}
 
   webUrl(): string {

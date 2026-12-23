@@ -21,6 +21,7 @@ interface ToolVocabulary {
 }
 
 const TOOLS: Record<string, ToolVocabulary> = {
+  run_skill_script: { icon: FileCode2, running: 'scriptAccess.running', done: 'scriptAccess.done', failed: 'scriptAccess.failed' },
   search_knowledge: { icon: Search, running: 'tool.search_knowledge.running', done: 'tool.search_knowledge.done' },
   read_document: { icon: FileText, running: 'tool.read_document.running', done: 'tool.read_document.done' },
   explore_document_graph: { icon: Network, running: 'tool.explore_document_graph.running', done: 'tool.explore_document_graph.done' },

@@ -15,9 +15,18 @@ export type PermissionRule =
   /**
    * `requireRole(role, operator, { allowGuest: guests, capability })`, as the route's `@Access`.
    * `history` adds `requireHistory` with no page; `publish-direct` adds the
-   * publish mode (`assertMayWrite` in the documents service).
+   * publish mode (`assertMayWrite` in the documents service); `writeKey` adds
+   * the write-key ceiling a viewer rule's `requireKeyAllows` skips — a read-only
+   * or capture key answers false, while sessions and write keys keep the role.
    */
-  | { role: WorkspaceRole; operator?: true; guests?: true; capability?: MemberCapability; special?: 'history' | 'publish-direct' }
+  | {
+      role: WorkspaceRole;
+      operator?: true;
+      guests?: true;
+      capability?: MemberCapability;
+      writeKey?: true;
+      special?: 'history' | 'publish-direct';
+    }
   /**
    * The caller's level on one page or project (`levelOn`) behind a route's
    * `@Access(role, <resource>)`. `role` is the workspace half, which a guest
@@ -48,6 +57,10 @@ export const PERMISSION_ACTIONS = {
   'workspace:publish-direct': { role: 'editor', special: 'publish-direct' },
   'api-test-suites:generate': { role: 'viewer', capability: 'api-test-suites.generate' },
   'api-test-suites:run': { role: 'viewer', capability: 'api-test-suites.run' },
+  /** Skill packages a workspace or platform admin manages at workspace scope (#1905). */
+  'skill:manage-workspace': { role: 'admin' },
+  /** A signed-in non-guest member may install and manage personal skill packages for themselves; a read-only or capture key is refused by the write-key ceiling. */
+  'skill:manage-personal': { role: 'viewer', writeKey: true },
 
   // Per resource (#1298): answered on the resource's own read.
   'document:view': { role: 'viewer', level: 'view' },
@@ -73,6 +86,11 @@ export const PERMISSION_ACTIONS = {
    * manages, `levelOn` hands manage to every editor, and a setting is not theirs.
    */
   'project:manage-settings': { special: 'project-manage' },
+  /**
+   * Skill packages at project scope: `requireProjectManage` (workspace/platform
+   * admin, or editor with an explicit direct/group manage grant).
+   */
+  'project:manage-skills': { special: 'project-manage' },
   /** The merge gates (lint, breaking-API): `@Access('admin', 'project')`. */
   'project:manage-gates': { role: 'admin', level: 'manage' },
   'project:delete': { role: 'admin', level: 'manage' },

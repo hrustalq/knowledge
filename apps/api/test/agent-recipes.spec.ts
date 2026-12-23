@@ -168,7 +168,7 @@ describe('the recipe catalogue', () => {
 describe('AgentRecipesService.apply', () => {
   it('writes the weekly digest schedule disabled, with no owner until someone enables it', async () => {
     const { service, agents } = harness();
-    const res = await service.apply('weekly-digest', { workspaceId: WS, timezone: 'Europe/Moscow' }, CALLER);
+    const res = await service.apply('weekly-digest', { workspaceId: WS, timezone: 'Europe/Moscow' }, { userId: CALLER });
 
     expect(res.created).toEqual({ schedule: true, triggers: 0 });
     const row = agents.get('digest')!;
@@ -188,7 +188,7 @@ describe('AgentRecipesService.apply', () => {
 
   it('creates a disabled, ownerless trigger attributed to the caller', async () => {
     const { service, triggers } = harness();
-    const res = await service.apply('glossary-suggester', { workspaceId: WS }, CALLER);
+    const res = await service.apply('glossary-suggester', { workspaceId: WS }, { userId: CALLER });
 
     expect(res.created).toEqual({ schedule: false, triggers: 1 });
     expect(triggers).toHaveLength(1);
@@ -206,7 +206,7 @@ describe('AgentRecipesService.apply', () => {
 
   it('writes both halves of the freshness sweep', async () => {
     const { service, agents, triggers } = harness();
-    const res = await service.apply('freshness-sweep', { workspaceId: WS }, CALLER);
+    const res = await service.apply('freshness-sweep', { workspaceId: WS }, { userId: CALLER });
 
     expect(res.created).toEqual({ schedule: true, triggers: 1 });
     expect(agents.get('curator')).toMatchObject({ scheduleEnabled: false, scheduleKind: 'weekly', scheduleTimezone: null });
@@ -217,10 +217,10 @@ describe('AgentRecipesService.apply', () => {
 
   it('is idempotent: a second apply writes nothing and reports what is there', async () => {
     const { service, triggers, prisma } = harness();
-    await service.apply('freshness-sweep', { workspaceId: WS }, CALLER);
+    await service.apply('freshness-sweep', { workspaceId: WS }, { userId: CALLER });
     const upserts = prisma.aiAgent.upsert.mock.calls.length;
 
-    const again = await service.apply('freshness-sweep', { workspaceId: WS }, CALLER);
+    const again = await service.apply('freshness-sweep', { workspaceId: WS }, { userId: CALLER });
     expect(again.created).toEqual({ schedule: false, triggers: 0 });
     expect(prisma.aiAgent.upsert.mock.calls.length).toBe(upserts);
     expect(triggers).toHaveLength(1);
@@ -233,7 +233,7 @@ describe('AgentRecipesService.apply', () => {
       'digest',
       blankAgent({ key: 'digest', scheduleEnabled: true, scheduleMinutes: 1440, scheduleOwner: CALLER }) as AiAgent,
     );
-    const res = await service.apply('weekly-digest', { workspaceId: WS }, CALLER);
+    const res = await service.apply('weekly-digest', { workspaceId: WS }, { userId: CALLER });
 
     expect(res.created.schedule).toBe(false);
     expect(agents.get('digest')).toMatchObject({ scheduleEnabled: true, scheduleMinutes: 1440, scheduleKind: null });
@@ -241,8 +241,8 @@ describe('AgentRecipesService.apply', () => {
 
   it('refuses an unknown recipe and an unknown timezone', async () => {
     const { service } = harness();
-    await expect(service.apply('nightly-chaos', { workspaceId: WS }, CALLER)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(service.apply('weekly-digest', { workspaceId: WS, timezone: 'Mars/Olympus' }, CALLER)).rejects.toBeInstanceOf(
+    await expect(service.apply('nightly-chaos', { workspaceId: WS }, { userId: CALLER })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.apply('weekly-digest', { workspaceId: WS, timezone: 'Mars/Olympus' }, { userId: CALLER })).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });

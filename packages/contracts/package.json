@@ -21,6 +21,7 @@
     "./clients": "./src/clients/index.ts",
     "./notifications": "./src/notifications/index.ts",
     "./ai": "./src/ai/index.ts",
+    "./ai/skills": "./src/ai/skills.ts",
     "./content": "./src/content/index.ts",
     "./content/term-cases": "./src/content/term-cases.ts",
     "./workflows": "./src/workflows/index.ts",

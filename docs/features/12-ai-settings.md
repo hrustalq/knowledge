@@ -286,6 +286,24 @@ A turn without a project skips project skills. An owner’s private assistant
 turn can also use their personal skills. Shared chats, workflows and
 background agents have no access to that roster.
 
+**Installed packages (#1920, #1921).** An agent's `skillIds` can include
+workspace and built-in installation IDs. Admin summaries include the current
+roles under `packagePins`. Project and personal packages are available only
+on eligible turns. Send `taskRole` on each assistant message that should use
+a package. Changing the role on the next message changes which pins apply.
+Each load checks the selected version and activation time again.
+
+The assistant considers up to five composer picks, then agent pins, then
+triggers. All sources share a limit of three whole instructions and 8,000
+characters. For imported packages, a single `metadata.trigger` string of up
+to 100 characters in SKILL.md declares a phrase. Matching ignores case and
+requires word boundaries. Ambiguous matches, incomplete discovery pages,
+versions without invocation metadata and `disable-model-invocation: true`
+never trigger automatically. Explicit picks and pins still require the role
+and access. Package text stays in untrusted grounding. Using a personal
+package or a project package unavailable to workspace readers on a private
+turn keeps that conversation and its forks private, including after rewind.
+
 **Instruction authority.** In **Skills → Skill learning**, admins choose
 whether each agent can propose changes or apply eligible personal updates.
 Owners review personal drafts in **Proposals**. Admins decide shared changes.

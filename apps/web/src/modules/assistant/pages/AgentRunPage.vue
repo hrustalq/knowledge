@@ -133,7 +133,8 @@ function describe(step: AgentRunStep) {
   const active = run.value?.status === 'running' && run.value.attempt === step.attempt
   const pending = partial.value || active ? 'began' : 'unknown'
   const state = start ? pending : step.ok ? 'ok' : 'failed'
-  return [label, step.name, t(`ai.runs.page.${state}`)].filter(Boolean).join(' · ')
+  const name = step.name === 'run_skill_script' ? t('scriptAccess.execution') : step.name
+  return [label, name, t(`ai.runs.page.${state}`)].filter(Boolean).join(' · ')
 }
 
 const stepMeta = (s: AgentRunStep) => [

@@ -104,9 +104,10 @@ export class AnswerFeedbackService {
     this.assertEnabled();
     const message = await this.prisma.assistantMessage.findUnique({
       where: { id: messageId },
-      include: { thread: { select: { id: true, workspaceId: true } } },
+      include: { thread: { select: { id: true, workspaceId: true, privatePackage: true } } },
     });
     if (!message) throw new NotFoundException(t('error.assistant.messageNotFoundById', { id: messageId }));
+    if (message.thread.privatePackage) throw new ForbiddenException(t('error.assistant.privatePackage'));
     if (message.role !== 'assistant') {
       throw new BadRequestException(t('error.feedback.messageNotAssistant', { id: messageId }));
     }

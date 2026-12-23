@@ -1,4 +1,5 @@
 import { ConflictsCoreModule } from '../conflicts/conflicts-core.module.js';
+import { SkillImportsCoreModule } from '../skill-packages/skill-imports-core.module.js';
 import { forwardRef, Module } from '@nestjs/common';
 import { EventsModule } from '../events/events.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
@@ -43,6 +44,7 @@ import { AgentOutcomesController } from './agent-outcomes.controller.js';
   imports: [
     PrismaModule,
     AiCoreModule,
+    SkillImportsCoreModule,
     AgentCoreModule,
     // Propose links a finding's conflict to its merge request (#81).
     ConflictsCoreModule,

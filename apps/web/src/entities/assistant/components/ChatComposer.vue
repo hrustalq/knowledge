@@ -20,12 +20,14 @@ import {
 import { toast } from 'vue-sonner'
 import { useQuery } from '@tanstack/vue-query'
 import { documentDetailQuery } from '@/entities/document'
+import { useProjectsStore } from '@/stores/projects'
+import { useSkillChoices } from '../model/skill-choices'
 import { useAuthStore } from '@/stores/auth'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
 import type { AiAgentChoice, AssistantChatAttachment, AssistantMessageInfo, ListAiAgentChoicesResponse } from '@knowledge/contracts'
-import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
+import { ASSISTANT_MESSAGE_MAX_CHARS, isSkillTaskRole, SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
 import { Textarea } from '@knowledge/ui/textarea'
@@ -60,6 +62,7 @@ export interface ComposerMessage {
   attachments: AssistantChatAttachment[]
   documentRefs: string[]
   skillIds: string[]
+  taskRole?: SkillTaskRole
   /** Omitted when there are no levels to pick: the thread's own then holds. */
   level?: string | null
 }
@@ -70,6 +73,7 @@ const emit = defineEmits<{
 }>()
 
 defineExpose({
+  taskRole: computed(() => taskRole.value),
   selectedAgent: computed(() => agentKey.value || defaultAgent.value?.key),
   // preventScroll: the composer is already in view, and letting focus scroll
   // the page would move the transcript at the exact moment a turn ends.
@@ -93,7 +97,8 @@ const auth = useAuthStore()
 // Capture this instance's composer. File reads finishing after navigation
 // belong to the chat where they started.
 const view = assistant.view
-const { attachments, appliedDocs, skillIds, agentKey, mode, skillProjectId, draft, effort, mentions } = toRefs(view.composer)
+const { attachments, appliedDocs, agentKey, mode, skillProjectId, draft, effort, mentions } = toRefs(view.composer)
+const threadId = view.id
 onMounted(() => {
   const prefix = `kn_assistant:${getWorkspaceId()}:${auth.me?.userId}:`
   try {
@@ -116,16 +121,81 @@ onMounted(() => {
 
 const page = useQuery(computed(() => ({ ...documentDetailQuery(props.documentId ?? ''), enabled: !!props.documentId })))
 const pageProject = computed(() => props.documentId ? page.data.value?.document.projectId : undefined)
-const skillProject = computed(() => props.documentId ? pageProject.value : skillProjectId.value)
-const skillQuery = useQuery(apiQueryOptions('/v1/ai/skills', { query: { workspaceId: getWorkspaceId() } }))
-const skills = computed(() =>
-  (skillQuery.data.value?.skills ?? []).filter((s) => s.enabled && (!s.projectId || s.projectId === skillProject.value)),
-)
-watch(skills, (available) => {
-  if (!skillQuery.data.value || (props.documentId && !page.data.value)) return
-  mentions.value = mentions.value.filter(ref => ref.kind === 'page' || available.some(s => s.id === ref.id))
-  skillIds.value = skillIds.value.filter((id) => available.some((s) => s.id === id))
+const projects = useProjectsStore()
+const skillIds = ref<string[]>([])
+// 'handoff' is an unfinished choice, never a wire role.
+const choice = ref<SkillTaskRole | 'handoff' | ''>('')
+const taskRole = computed(() => isSkillTaskRole(choice.value) ? choice.value : '')
+const checking = ref(false)
+const { rows: skills, pending, failed, refresh, reset } = useSkillChoices(() => {
+  if (assistant.readOnly || assistant.view.id !== threadId) return
+  return {
+    threadId, shared: assistant.shared, documentId: props.documentId,
+    skillProjectId: props.documentId ? undefined : skillProjectId.value ?? undefined,
+  }
+}, clearSkills)
+function clearSkills() {
+  skillIds.value = []
+  choice.value = ''
+}
+watch(() => projects.activeId, id => {
+  if (!props.documentId) skillProjectId.value = id
 })
+watch([pageProject, () => assistant.activeThread?.sharedMode,
+  () => JSON.stringify(assistant.activeThread?.shares ?? [])], reset, { flush: 'sync' })
+watch(skills, (rows, previous) => {
+  if (mentions.value.some(ref => ref.kind === 'skill' && !rows.some(s => !s.roles && s.id === ref.id))) {
+    mentions.value = mentions.value.filter(ref => ref.kind === 'page' || rows.some(s => !s.roles && s.id === ref.id))
+  }
+  const valid = skillIds.value.filter(id => {
+    const current = rows.find(s => s.id === id)
+    if (taskRole.value && current?.roles && !current.roles.includes(taskRole.value)) return false
+    return current && current.stamp === previous.find(s => s.id === id)?.stamp
+  })
+  if (valid.length === skillIds.value.length) return
+  skillIds.value = valid
+  choice.value = ''
+  toast.error(t('skillChoice.changed'))
+}, { flush: 'sync' })
+const pickedPackages = computed(() => skills.value.filter(s => s.roles && skillIds.value.includes(s.id)))
+const needsPurpose = computed(() => !choice.value && pickedPackages.value.length > 0)
+const purpose = computed({
+  get() {
+    if (needsPurpose.value) return 'choose'
+    return choice.value.startsWith('handoff') ? 'handoff' : choice.value
+  },
+  set(value: typeof choice.value | 'choose') {
+    if (value === 'choose') return
+    choice.value = value
+    // Ordinary chat keeps legacy skills only.
+    if (!value) skillIds.value = skillIds.value.filter(id => !pickedPackages.value.some(s => s.id === id))
+  },
+})
+const recipients = SKILL_TASK_ROLES.slice(1)
+const availableRoles = computed<readonly SkillTaskRole[]>(() => {
+  if (taskRole.value) return [taskRole.value]
+  const roles = choice.value === 'handoff' ? recipients : SKILL_TASK_ROLES
+  const common = roles.filter(role => pickedPackages.value.every(s => s.roles?.includes(role)))
+  // Switching from documentation can leave no common recipient. Drop only incompatible picks.
+  return common.length ? common : roles
+})
+const eligibleSkills = computed(() => skills.value.filter(s =>
+  !s.roles || s.roles.some(role => availableRoles.value.includes(role)),
+))
+watch(choice, () => {
+  if (!choice.value) return
+  skillIds.value = skillIds.value.filter(id => eligibleSkills.value.some(s => s.id === id))
+}, { flush: 'sync' })
+
+function selectSkills(ids: string[]) {
+  if (ids.length > 5) return toast.error(t('skillChoice.limit', { limit: 5 }))
+  const added = ids.find(id => !skillIds.value.includes(id))
+  const skill = eligibleSkills.value.find(s => s.id === added)
+  if (added && !skill) return
+  skillIds.value = ids
+  if (skill?.roles?.length === 1) choice.value = skill.roles[0]!
+}
+
 // The methodology level (#1128): remembered by the thread, so it opens on the thread's.
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
@@ -336,6 +406,11 @@ function insertMention(ref: ChatReference) {
 }
 
 async function runCommand({ command, value, label }: CommandRun) {
+  if (command === 'skill' && value && eligibleSkills.value.some(s => s.id === value && s.roles)) {
+    completeCommand('')
+    if (!skillIds.value.includes(value)) selectSkills([...skillIds.value, value])
+    return
+  }
   if (command === 'skill' || command === 'page') {
     if (value && label) insertMention({ kind: command, id: value, label })
     return
@@ -409,7 +484,7 @@ const selectedSkills = computed(() => [...new Set([
 const tooManyRefs = computed(() => documentRefs.value.length > 5 || selectedSkills.value.length > 5)
 const canSend = computed(
   () =>
-    assistant.canSend &&
+    assistant.canSend && !checking.value && !needsPurpose.value && choice.value !== 'handoff' &&
     !tooLong.value &&
     !tooManyRefs.value &&
     !menuEl.value?.open &&
@@ -417,24 +492,34 @@ const canSend = computed(
 )
 const contextCount = computed(() => attachments.value.length + appliedDocs.value.length)
 
-function send() {
+async function send() {
   const content = draft.value.trim()
   // canSend, not just the old `!content || sending`: Enter reaches this directly
   // (see onKeydown above), so a disabled button alone would not stop an
   // over-length message from being sent and refused by the server.
   if (!content || !canSend.value) return
+  if (selectedSkills.value.length || taskRole.value) {
+    const selected = selectedSkills.value
+    const role = taskRole.value
+    checking.value = true
+    const current = await refresh()
+    checking.value = false
+    if (!current && failed.value) toast.error(t('chat.slash.skillsFailed'))
+    if (!current || selected !== selectedSkills.value || role !== taskRole.value || draft.value.trim() !== content || !canSend.value) return
+  }
   const turnLevel = levelPicker.value?.turnLevel()
   emit('send', {
     content,
     attachments: attachments.value,
     documentRefs: documentRefs.value,
     skillIds: selectedSkills.value,
+    taskRole: taskRole.value || undefined,
     ...(turnLevel !== undefined ? { level: turnLevel } : {}),
   })
   draft.value = ''
   attachments.value = []
   appliedDocs.value = []
-  skillIds.value = []
+  clearSkills()
   recallIndex.value = null
   void nextTick(() => inputEl.value?.focus())
 }
@@ -496,6 +581,28 @@ function send() {
           </span>
         </div>
 
+        <div class="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2 border-b p-2 text-xs @2xl:grid-cols-[auto_auto_1fr]">
+          <SkillPicker :model-value="skillIds" :skills="eligibleSkills" :pending="pending" :failed="failed"
+            @update:model-value="selectSkills" @retry="refresh" />
+          <label class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            {{ t('skillLibrary.purpose') }}
+            <select v-model="purpose" class="h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-ui focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:h-11">
+              <option v-if="needsPurpose" disabled value="choose">{{ t('skillChoice.choose') }}</option>
+              <option value="">{{ t('skillChoice.none') }}</option>
+              <option value="documentation" :disabled="needsPurpose && !availableRoles.includes('documentation')">{{ t('skillInstall.write') }}</option>
+              <option value="handoff">{{ t('skillInstall.handoff') }}</option>
+            </select>
+          </label>
+          <label v-if="purpose === 'handoff'" class="col-start-2 flex flex-wrap items-center gap-x-2 gap-y-1 @2xl:col-start-3">
+            {{ t('skillChoice.recipient') }}
+            <select v-model="choice" required class="h-9 max-w-full rounded-md border bg-background px-2 text-ui focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:h-11">
+              <option disabled value="handoff">{{ t('skillChoice.chooseRecipient') }}</option>
+              <option v-for="role in recipients" :key="role" :value="role"
+                :disabled="choice === 'handoff' && !availableRoles.includes(role)">{{ t(`skillInstall.${role}`) }}</option>
+            </select>
+          </label>
+          <span v-if="needsPurpose" role="status" class="col-span-full px-2">{{ t('skillChoice.mismatch') }}</span>
+        </div>
         <form @submit.prevent="send">
           <label class="sr-only" for="chat-input">{{ t('chat.messageAssistant') }}</label>
           <ComposerCommandMenu
@@ -506,9 +613,9 @@ function send() {
             :default-agent-key="defaultAgent?.key"
             :agents-loading="agentsQuery.isPending.value"
             :agents-error="agentsQuery.isError.value"
-            :skills="skills"
-            :skills-loading="skillQuery.isPending.value || (!!documentId && page.isPending.value)"
-            :skills-error="skillQuery.isError.value || (!!documentId && page.isError.value)"
+            :skills="eligibleSkills"
+            :skills-loading="pending"
+            :skills-error="failed"
             @focus="inputEl?.focus()"
             :can-edit="canEdit"
             :sending="sending"
@@ -590,7 +697,6 @@ function send() {
                 </Tooltip>
                 <DocumentPickerWidget v-model="appliedDocs" />
 
-                <SkillPicker v-model="skillIds" :skills="skills" />
                 <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :agents="agents" :project-id="pageProject" />
                 <AgentPicker v-model="agentKey" :options="agentOptions" :default-agent="defaultAgent" :from-level="!!levelPicker?.levelAgent" />
               </div>

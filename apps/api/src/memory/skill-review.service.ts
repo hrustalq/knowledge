@@ -61,7 +61,7 @@ export class SkillReviewService {
     // Keep references on the authorized reply. Review operations expire independently.
     if (payload.kind === 'assistant-turn' && (payload.signals.skills.length || payload.signals.correctionOf)) {
       await this.prisma.assistantMessage.updateMany({
-        where: { id: payload.sourceId, role: 'assistant', thread: { workspaceId, createdBy, shares: { none: {} } } },
+        where: { id: payload.sourceId, role: 'assistant', thread: { workspaceId, createdBy, privatePackage: false, shares: { none: {} } } },
         data: { skillSignals: payload.signals },
       });
     }
@@ -237,7 +237,7 @@ export class SkillReviewService {
     if (projectId && !(await this.access.sessionProject({ principal, scope, workspaceId }, { projectId }))) return null;
     if (kind === 'assistant-turn') {
       const reply = await this.prisma.assistantMessage.findFirst({
-        where: { id: sourceId, role: 'assistant', thread: { workspaceId, createdBy: userId, shares: { none: {} } } },
+        where: { id: sourceId, role: 'assistant', thread: { workspaceId, createdBy: userId, privatePackage: false, shares: { none: {} } } },
         select: { id: true },
       });
       if (!reply) return null;

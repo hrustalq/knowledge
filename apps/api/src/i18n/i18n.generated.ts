@@ -1218,6 +1218,8 @@ export type I18nTranslations = {
         "assistant": {
             "providerDisabled": string;
             "roundsExhausted": string;
+            "briefUnsafe": string;
+            "privatePackage": string;
             "invalidShareMember": string;
             "threadNotFound": string;
             "messageNotFound": string;
@@ -1930,6 +1932,31 @@ export type I18nTranslations = {
         "configurator": {
             "notFound": string;
             "nothingToApply": string;
+        };
+        "skill": {
+            "scriptDenied": string;
+            "import": {
+                "notFound": string;
+                "installationNotFound": string;
+                "versionNotFound": string;
+                "roleMismatch": string;
+                "installationChanged": string;
+                "reviewRequired": string;
+                "fileUnavailable": string;
+                "reviewNotRetryable": string;
+                "previewConflict": string;
+                "previewQuota": string;
+                "manageRequired": string;
+                "expired": string;
+                "notPending": string;
+                "invalidTarget": string;
+                "invalidTaskRoles": string;
+                "invalidRequest": string;
+                "textTooLarge": string;
+                "invalidPackage": string;
+                "uploadMissing": string;
+                "sizeMismatch": string;
+            };
         };
     };
     "export": {

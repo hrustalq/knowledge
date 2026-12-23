@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MCP_TOOLSET_KEYS } from '@knowledge/contracts'
+import { MCP_TOOLSET_KEYS, SKILL_SOURCE_KINDS, SKILL_TARGET_KINDS, SKILL_TASK_ROLES } from '@knowledge/contracts'
 import app from './messages/en.json'
 import ru from './messages/ru.json'
 import reader from './reader/en.json'
@@ -103,6 +103,14 @@ describe('web i18n message keys', () => {
         !Array.from(literals).some((literal) => key.startsWith(`${literal}.`)),
     )
     expect(unused).toEqual([])
+  })
+
+  it('labels every package scope, purpose and source in both languages', () => {
+    for (const { skillLibrary } of [app, ru]) {
+      expect(Object.keys(skillLibrary.role).sort()).toEqual([...SKILL_TASK_ROLES].sort())
+      expect(Object.keys(skillLibrary.scope).sort()).toEqual([...SKILL_TARGET_KINDS].sort())
+      expect(Object.keys(skillLibrary.source).sort()).toEqual([...SKILL_SOURCE_KINDS].sort())
+    }
   })
 
   // Read through a runtime key (`connect.toolsets.${key}.label`), so the scan above cannot see a gap (#945).

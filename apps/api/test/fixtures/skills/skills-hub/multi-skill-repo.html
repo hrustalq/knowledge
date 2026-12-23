@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- Minimal copy of a skills-hub.ai listing page: repository-backed skill. Trimmed to the nodes the parser reads
+     (the skill's SoftwareApplication JSON-LD record, div.sp-repo, section.sp-reader > .instructions-body,
+     ul.sp-install-more) plus the trust badges the live page shows. -->
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<title>Release Notes by Multi-Domain Skills, skills-hub.ai</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Skills Hub","url":"https://skills-hub.ai"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"skills-hub CLI","url":"https://skills-hub.ai/docs/cli"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"release-notes","description":"Write release notes from a merged change list.","url":"https://skills-hub.ai/skills/alirezarezvani-release-notes","applicationCategory":"DeveloperApplication","operatingSystem":"Any","softwareVersion":"1.4.2","isAccessibleForFree":true}</script>
+</head>
+<body>
+<main class="skill-page">
+<h1 tabindex="-1" class="sp-title">Release Notes</h1>
+<div class="skill-layout-rail">
+<section aria-labelledby="trust-title" class="sp-card">
+  <h2 id="trust-title" class="sp-card-title">Trust &amp; security</h2>
+  <ul class="sp-trust">
+    <li class="sp-trust-row sp-tone-ok"><span>Verified copy</span></li>
+    <li class="sp-trust-row sp-tone-ok"><span>Security scan grade A</span></li>
+    <li class="sp-trust-row sp-tone-ok"><span>Reviewed Dec 17, 2026</span></li>
+  </ul>
+</section>
+<section aria-labelledby="details-title" class="sp-details" id="details">
+  <h2 id="details-title" class="sp-card-title">Details</h2>
+  <dl class="sp-dl">
+    <div><dt>Category</dt><dd><a href="/categories/docs">Docs</a></dd></div>
+    <div><dt>Version</dt><dd>v1.4.2</dd></div>
+    <div><dt>Visibility</dt><dd>Public</dd></div>
+  </dl>
+  <div class="sp-repo"><p class="sp-label">Source repository</p><a href="https://github.com/acme/skills" target="_blank" rel="noopener noreferrer" class="tap-target" aria-label="View Multi-Domain Skills on GitHub" data-track="source_repo_details"><span class="min-w-0 flex-1 truncate">Multi-Domain Skills</span></a></div>
+</section>
+<section aria-labelledby="install-heading" class="sp-card sp-install-card">
+  <h2 id="install-heading" class="sp-card-title">Install skill</h2>
+  <div class="sp-terminal"><p class="sp-terminal-head">Terminal</p><pre tabindex="0"><code>npx @skills-hub-ai/cli install alirezarezvani-release-notes</code></pre></div>
+  <ul class="sp-install-more"><li><button type="button"><svg width="15" height="15" aria-hidden="true"></svg>Download SKILL.md</button></li><li><button type="button" aria-label="Copy skill file (SKILL.md) to clipboard">Copy skill file</button></li></ul>
+</section>
+</div>
+<section aria-labelledby="instructions-heading" class="sp-reader">
+  <div class="sp-reader-head"><h2 id="instructions-heading" class="sp-reader-title">Instructions: SKILL.md v 1.4.2</h2></div>
+  <div class="sp-reader-grid"><div class="min-w-0"><div class="sp-reader-body"><div class="instructions-body sp-md prose max-w-none overflow-x-hidden break-words"><h2 class="md-title">Release Notes</h2> <p>Write release notes from a merged change list.</p> <ul> <li>Run <code>scripts/format.py</code> before publishing.</li> <li>Read <code>references/release-checklist.md</code> for the checklist.</li> <li>Reference guides live in <code>references/</code>; see <code>https://example.com/release-notes</code>.</li> </ul></div></div></div></div>
+</section>
+</main>
+</body>
+</html>

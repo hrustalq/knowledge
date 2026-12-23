@@ -63,6 +63,7 @@ import { PublicModule } from './public/public.module.js';
 import { ExportModule } from './export/export.module.js';
 import { ChatModule } from './chat/chat.module.js';
 import { MemoryModule } from './memory/memory.module.js';
+import { SkillImportsModule } from './skill-packages/skill-imports.module.js';
 
 @Module({
   imports: [
@@ -167,6 +168,9 @@ import { MemoryModule } from './memory/memory.module.js';
     // Memory banks (#986): the native memory API and its web routes under /v1/memory.
     // API-only; every route 404s unless MEMORY_ENABLED.
     MemoryModule,
+    // Manual skill imports (#1908): reserve/finalize routes for pasted text,
+    // files, folders and ZIP archives. API-only.
+    SkillImportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

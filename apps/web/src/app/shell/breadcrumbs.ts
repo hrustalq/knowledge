@@ -58,6 +58,7 @@ const STATIC: Record<string, string> = {
   '/memos': 'nav.memos',
   '/notes': 'nav.notes',
   '/conflicts': 'nav.conflicts',
+  '/skills': 'skillLibrary.title',
   '/assistant': 'nav.assistant',
   '/notifications': 'nav.notifications',
 }

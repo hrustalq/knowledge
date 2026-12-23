@@ -30,6 +30,16 @@ function setup(row: object, maxToolCalls = 64) {
 }
 
 describe('model tool limits', () => {
+  it('withholds an oversized skill payload instead of replaying a partial file', async () => {
+    const { client, ctx, round, execute, results } = setup({ limit: { context: 100_000, output: 10_000 } });
+    const read = { type: 'function' as const, function: { name: 'read_skill_file', parameters: {} } };
+    round(['read_skill_file']);
+    round([]);
+    await client.runWithTools(ctx, [], [read], execute);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(results()[0].content).toBe('Skill result exceeds the model input limit.');
+  });
+
   it('uses the selected model, shares discovery and respects an explicit call cap across batches', async () => {
     const { run, list, create, round, execute, results } = setup({ limit: { context: 100_000, output: 10_000, tool_calls: 2 } });
     round(['read_document']);

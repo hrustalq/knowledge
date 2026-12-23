@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { EffortPicker } from '@/entities/assistant'
+import { EffortPicker, SkillChoices, useSkillChoices } from '@/entities/assistant'
 import { AgentIcon } from '@/entities/person'
 // Agents (docs/features/20): the named actors behind every AI call site. The
 // built-in roster always exists, so this panel never has an empty state — what
 // it has instead is the distinction between a shipped default and an override.
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { BookOpen, Play, Plus, RotateCcw, Trash2 } from 'lucide-vue-next'
@@ -65,7 +65,7 @@ import AgentRecipesDialog from './AgentRecipesDialog.vue'
 const { t } = useI18n()
 const router = useRouter()
 
-defineProps<{ canManage: boolean }>()
+const props = defineProps<{ canManage: boolean }>()
 
 const workspaceId = getWorkspaceId()
 const query = useQuery(apiQueryOptions('/v1/ai/agents', { query: { workspaceId } }))
@@ -113,6 +113,7 @@ const blank = {
   description: '',
   instructions: '',
   tools: [] as string[],
+  skillIds: [] as string[],
   modelId: ROUTED,
   effort: null as ReasoningEffort | null,
   scheduleEnabled: false,
@@ -151,6 +152,7 @@ function openEdit(agent: AiAgentSummary) {
     description: agent.description,
     instructions: agent.instructions,
     tools: [...agent.tools],
+    skillIds: [...new Set(agent.skillIds ?? [])],
     modelId: agent.modelId ?? ROUTED,
     effort: agent.effort ?? null,
     scheduleEnabled: agent.scheduleEnabled,
@@ -161,7 +163,7 @@ function openEdit(agent: AiAgentSummary) {
     scheduleTimezone: agent.scheduleTimezone ?? '',
     scheduleNote: agent.scheduleNote ?? '',
   }
-  form.value = { ...loaded, tools: [...loaded.tools], scheduleWeekdays: [...loaded.scheduleWeekdays] }
+  form.value = { ...loaded, skillIds: [...loaded.skillIds], tools: [...loaded.tools], scheduleWeekdays: [...loaded.scheduleWeekdays] }
   snapshot.value = { ...loaded, tools: [...loaded.tools], scheduleWeekdays: [...loaded.scheduleWeekdays] }
   open.value = true
 }
@@ -249,8 +251,40 @@ function toggleTool(name: string, on: boolean) {
   form.value.tools = [...set]
 }
 
+const editable = computed(() => open.value && props.canManage && !editing.value?.blueprintId)
+const { rows: pins, pending, failed, refresh } = useSkillChoices(
+  () => editable.value ? { agent: editing.value?.key ?? '' } : undefined,
+  () => { form.value.skillIds = [...snapshot.value.skillIds] },
+)
+watch(() => props.canManage, can => { if (!can) open.value = false })
+const pinsChanged = computed(() => {
+  const initial = snapshot.value.skillIds
+  return initial.length !== form.value.skillIds.length || form.value.skillIds.some(id => !initial.includes(id))
+})
+
+// Preserve legacy IDs. A package that disappeared or changed while the
+// editor was open needs another decision, including after a focus refresh.
+watch(pins, (rows, previous) => {
+  if (!editable.value || !pinsChanged.value || failed.value) return
+  const stale = previous.filter(p => !snapshot.value.skillIds.includes(p.id) && form.value.skillIds.includes(p.id) &&
+    !rows.some(row => row.id === p.id && row.stamp === p.stamp))
+  if (!stale.length) return
+  form.value.skillIds = form.value.skillIds.filter(id => !stale.some(p => p.id === id))
+  toast.error(t('skillChoice.changed'))
+}, { flush: 'sync' })
+
 async function submit() {
+  if (!props.canManage || pending.value) return
   const f = form.value
+  const skillIds = f.skillIds
+  if (editable.value && pinsChanged.value) {
+    if (!await refresh() || !editable.value || form.value !== f || f.skillIds !== skillIds) return
+  }
+  await saveAgent(f, editable.value && pinsChanged.value)
+}
+
+async function saveAgent(f: typeof blank, writePins: boolean) {
+  const modelId = f.modelId === ROUTED ? null : f.modelId
   try {
     if (!editing.value) {
       await createAgent.mutateAsync({
@@ -261,7 +295,8 @@ async function submit() {
           description: f.description.trim(),
           instructions: f.instructions,
           tools: f.tools,
-          modelId: f.modelId === ROUTED ? null : f.modelId,
+          skillIds: f.skillIds,
+          modelId,
         },
       })
       toast.success(t('ai.agents.created'))
@@ -275,6 +310,7 @@ async function submit() {
         description?: string
         instructions?: string
         tools?: string[]
+        skillIds?: string[]
         modelId?: string | null
         effort?: ReasoningEffort | null
         scheduleEnabled?: boolean
@@ -285,11 +321,12 @@ async function submit() {
         scheduleTimezone?: string | null
         scheduleNote?: string | null
       } = { workspaceId }
+      if (writePins) body.skillIds = f.skillIds
       if (f.name !== s.name) body.name = f.name.trim()
       if (f.description !== s.description) body.description = f.description.trim()
       if (f.instructions !== s.instructions) body.instructions = f.instructions
       if (JSON.stringify([...f.tools].sort()) !== JSON.stringify([...s.tools].sort())) body.tools = f.tools
-      if (f.modelId !== s.modelId) body.modelId = f.modelId === ROUTED ? null : f.modelId
+      if (f.modelId !== s.modelId) body.modelId = modelId
       if (f.effort !== s.effort) body.effort = f.effort
       if (f.scheduleEnabled !== s.scheduleEnabled) body.scheduleEnabled = f.scheduleEnabled
       if (f.scheduleKind !== s.scheduleKind) body.scheduleKind = f.scheduleKind
@@ -588,6 +625,11 @@ async function remove(agent: AiAgentSummary) {
               </label>
             </div>
           </div>
+          <fieldset v-if="editable" class="min-w-0 space-y-1">
+            <legend class="text-sm font-medium">{{ t('skillChoice.pins') }}</legend>
+            <p class="text-xs text-muted-foreground">{{ t('skillChoice.hint') }}</p>
+            <SkillChoices v-model="form.skillIds" :skills="pins" :pending="pending" :failed="failed" :limit="10" @retry="refresh" />
+          </fieldset>
           </fieldset>
 
           <label class="block space-y-1">
@@ -746,7 +788,7 @@ async function remove(agent: AiAgentSummary) {
             type="submit"
             form="agent-form"
             size="sm"
-            :disabled="createAgent.isPending.value || updateAgent.isPending.value"
+            :disabled="pending || createAgent.isPending.value || updateAgent.isPending.value"
           >
             {{ editing ? t('common.save') : t('common.create') }}
           </Button>

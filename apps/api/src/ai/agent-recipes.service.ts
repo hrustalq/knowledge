@@ -1,3 +1,4 @@
+import type { Principal } from '../auth/principal.js';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AiAgent } from '@prisma/client';
 import {
@@ -47,7 +48,7 @@ export class AgentRecipesService {
     private readonly triggers: AgentTriggersService,
   ) {}
 
-  async apply(key: string, dto: ApplyAgentRecipeDto, userId: string): Promise<ApplyAgentRecipeResponse> {
+  async apply(key: string, dto: ApplyAgentRecipeDto, principal: Principal): Promise<ApplyAgentRecipeResponse> {
     if (!(AGENT_RECIPE_KEYS as readonly string[]).includes(key)) {
       throw new NotFoundException(t('error.ai.agentRecipeNotFound', { key }));
     }
@@ -75,7 +76,7 @@ export class AgentRecipesService {
             scheduleTimezone: dto.timezone ?? null,
             scheduleNote: note,
           },
-          userId,
+          principal,
         );
         scheduleCreated = true;
       }
@@ -95,7 +96,7 @@ export class AgentRecipesService {
           await this.triggers.create(
             recipe.agentKey,
             { workspaceId, event: recipe.trigger.event, ...recipe.trigger.filter, note, enabled: false },
-            userId,
+            principal.userId,
           ),
         );
         triggersCreated = 1;
@@ -104,7 +105,7 @@ export class AgentRecipesService {
 
     return {
       recipe: recipe.key,
-      agent: await this.agents.get(workspaceId, recipe.agentKey),
+      agent: await this.agents.get(workspaceId, recipe.agentKey, principal),
       triggers,
       created: { schedule: scheduleCreated, triggers: triggersCreated },
     };

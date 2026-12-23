@@ -51,6 +51,7 @@ import type {
   AssistantLintResponse,
   AssistantRelatedResponse,
   AssistantReviewResponse,
+  AssistantSkillChoices,
   AssistantSuggestResponse,
   AuthSessionResponse,
   BlueprintEntry,
@@ -382,6 +383,7 @@ import type {
   RepoWikiInfo,
   ReportKnowledgeIssueResponse,
   ResendVerificationResponse,
+  ReserveManualSkillImportResponse,
   ResetPasswordResponse,
   ResourceAccessResponse,
   RevisionInfo,
@@ -404,9 +406,21 @@ import type {
   SiteSignInResponse,
   SiteVersionSummary,
   SiteVisitorSecretResponse,
+  SkillFilePreview,
   SkillHistoryResponse,
+  SkillImportStatusResponse,
+  SkillInstallationDetail,
+  SkillInstallationRemoval,
+  SkillInstallationSummary,
+  SkillLibraryResponse,
+  SkillPackageBody,
+  SkillPackageReviewResponse,
   SkillProposalSummary,
+  SkillScriptCapability,
+  SkillScriptConsentStatus,
+  SkillScriptInspection,
   SkillStackResponse,
+  SkillVersionDiff,
   SourcePolicy,
   SourceRecipePreview,
   SourceSettingsResponse,
@@ -415,6 +429,7 @@ import type {
   SsoDomainView,
   SsoExchangeResponse,
   SsoProvidersResponse,
+  StagedSkillImportResponse,
   StaleReportResponse,
   StyleguideSummary,
   SubmitImportResponse,
@@ -506,6 +521,7 @@ export interface ContractResponses {
   AssistantLintResponse: AssistantLintResponse;
   AssistantRelatedResponse: AssistantRelatedResponse;
   AssistantReviewResponse: AssistantReviewResponse;
+  AssistantSkillChoices: AssistantSkillChoices;
   AssistantSuggestResponse: AssistantSuggestResponse;
   AuthSessionResponse: AuthSessionResponse;
   BlueprintEntry: BlueprintEntry;
@@ -837,6 +853,7 @@ export interface ContractResponses {
   RepoWikiInfo: RepoWikiInfo;
   ReportKnowledgeIssueResponse: ReportKnowledgeIssueResponse;
   ResendVerificationResponse: ResendVerificationResponse;
+  ReserveManualSkillImportResponse: ReserveManualSkillImportResponse;
   ResetPasswordResponse: ResetPasswordResponse;
   ResourceAccessResponse: ResourceAccessResponse;
   RevisionInfo: RevisionInfo;
@@ -859,9 +876,21 @@ export interface ContractResponses {
   SiteSignInResponse: SiteSignInResponse;
   SiteVersionSummary: SiteVersionSummary;
   SiteVisitorSecretResponse: SiteVisitorSecretResponse;
+  SkillFilePreview: SkillFilePreview;
   SkillHistoryResponse: SkillHistoryResponse;
+  SkillImportStatusResponse: SkillImportStatusResponse;
+  SkillInstallationDetail: SkillInstallationDetail;
+  SkillInstallationRemoval: SkillInstallationRemoval;
+  SkillInstallationSummary: SkillInstallationSummary;
+  SkillLibraryResponse: SkillLibraryResponse;
+  SkillPackageBody: SkillPackageBody;
+  SkillPackageReviewResponse: SkillPackageReviewResponse;
   SkillProposalSummary: SkillProposalSummary;
+  SkillScriptCapability: SkillScriptCapability;
+  SkillScriptConsentStatus: SkillScriptConsentStatus;
+  SkillScriptInspection: SkillScriptInspection;
   SkillStackResponse: SkillStackResponse;
+  SkillVersionDiff: SkillVersionDiff;
   SourcePolicy: SourcePolicy;
   SourceRecipePreview: SourceRecipePreview;
   SourceSettingsResponse: SourceSettingsResponse;
@@ -870,6 +899,7 @@ export interface ContractResponses {
   SsoDomainView: SsoDomainView;
   SsoExchangeResponse: SsoExchangeResponse;
   SsoProvidersResponse: SsoProvidersResponse;
+  StagedSkillImportResponse: StagedSkillImportResponse;
   StaleReportResponse: StaleReportResponse;
   StyleguideSummary: StyleguideSummary;
   SubmitImportResponse: SubmitImportResponse;

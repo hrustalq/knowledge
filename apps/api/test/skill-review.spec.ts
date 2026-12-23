@@ -59,11 +59,11 @@ describe('skill review eligibility', () => {
       signals: { failures: 1, steps: 1, correctionOf: 'previous', skills: [{ id: 'skill', version: new Date(0).toISOString() }] },
     });
     expect(f.prisma.assistantMessage.updateMany).toHaveBeenCalledWith({
-      where: { id: 'source', role: 'assistant', thread: { workspaceId, createdBy: userId, shares: { none: {} } } },
+      where: { id: 'source', role: 'assistant', thread: { workspaceId, createdBy: userId, privatePackage: false, shares: { none: {} } } },
       data: { skillSignals: f.input.signals },
     });
     expect(f.prisma.assistantMessage.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'source', role: 'assistant', thread: { workspaceId, createdBy: userId, shares: { none: {} } } },
+      where: { id: 'source', role: 'assistant', thread: { workspaceId, createdBy: userId, privatePackage: false, shares: { none: {} } } },
     }));
   });
 

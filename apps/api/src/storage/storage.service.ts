@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import type { Readable } from 'node:stream';
+import { addAbortSignal, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Injectable } from '@nestjs/common';
 import { apiSpecSyntaxOf } from '@knowledge/contracts';
@@ -181,11 +181,18 @@ export class StorageService {
     return `workspaces/${workspaceId}/documents/${documentId}/revisions/${revisionId}/${filename}`;
   }
 
+  /**
+   * Presigned upload URL for `objectKey`. `signingDate` overrides the moment
+   * AWS signs the request, so a caller that computed `expiresInSeconds` against
+   * its own deadline (the manual skill import reservation) can make X-Amz-Date
+   * and X-Amz-Expires agree on one instant: signing time plus duration is then
+   * exactly the deadline, never later because of signing delay (#1908).
+   */
   async presignPut(
     objectKey: string,
     contentType: string,
     expiresInSeconds = 900,
-    opts: { bindContentType?: boolean; contentLength?: number } = {},
+    opts: { bindContentType?: boolean; contentLength?: number; signingDate?: Date } = {},
   ): Promise<string> {
     const length = opts.contentLength;
     const cmd = new PutObjectCommand({ Bucket: this.bucket, Key: objectKey, ContentType: contentType, ...(length !== undefined ? { ContentLength: length } : {}) });
@@ -193,7 +200,12 @@ export class StorageService {
     // told: a PUT could then store any type, and any size up to the store's own
     // ceiling, under a ticket for one small file. A signed length is exact.
     const signed = [...(opts.bindContentType ? ['content-type'] : []), ...(length !== undefined ? ['content-length'] : [])];
-    return getSignedUrl(this.presigner, cmd, { expiresIn: expiresInSeconds, ...(signed.length ? { signableHeaders: new Set(signed) } : {}) });
+    const options: { expiresIn: number; signingDate?: Date; signableHeaders?: Set<string> } = {
+      expiresIn: expiresInSeconds,
+    };
+    if (opts.signingDate !== undefined) options.signingDate = opts.signingDate;
+    if (signed.length > 0) options.signableHeaders = new Set(signed);
+    return getSignedUrl(this.presigner, cmd, options);
   }
 
   /**
@@ -240,6 +252,19 @@ export class StorageService {
   }
 
   /**
+   * Store `body` at `objectKey` and return the version id the bucket recorded
+   * for it, or null when versioning is off. A skill snapshot (#1906) pins a
+   * reader to this id, so a later write at the same key can never substitute
+   * the bytes the row was verified against.
+   */
+  async putObjectBytesVersioned(objectKey: string, body: Uint8Array, contentType: string): Promise<string | null> {
+    const res = await this.s3.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: objectKey, Body: body, ContentType: contentType }),
+    );
+    return res.VersionId ?? null;
+  }
+
+  /**
    * Streams a file the worker has already capped and written to disk — a
    * fetched recording (#1427). Never a client's bytes: those go through a
    * presigned PUT, which is the only path that can be size-checked at HEAD.
@@ -259,8 +284,10 @@ export class StorageService {
     );
   }
 
-  async getObjectBytes(objectKey: string, versionId?: string | null): Promise<Uint8Array> {
-    const res = await this.s3.send(new GetObjectCommand({ Bucket: this.bucket, Key: objectKey, VersionId: versionId ?? undefined }));
+  async getObjectBytes(objectKey: string, versionId?: string | null, signal?: AbortSignal): Promise<Uint8Array> {
+    const command = new GetObjectCommand({ Bucket: this.bucket, Key: objectKey, VersionId: versionId ?? undefined });
+    const res = await this.s3.send(command, { abortSignal: signal });
+    if (signal && res.Body) addAbortSignal(signal, res.Body as Readable);
     return (await res.Body?.transformToByteArray()) ?? new Uint8Array();
   }
 
@@ -318,9 +345,10 @@ export class StorageService {
         .filter((v) => v.Key && matches(v.Key) && v.VersionId)
         .map((v) => ({ Key: v.Key!, VersionId: v.VersionId! }));
       if (objects.length > 0) {
-        await this.s3.send(
+        const deleted = await this.s3.send(
           new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: objects, Quiet: true } }),
         );
+        this.assertDeleteObjectsSucceeded(deleted);
       }
       keyMarker = listed.IsTruncated ? listed.NextKeyMarker : undefined;
       versionIdMarker = listed.IsTruncated ? listed.NextVersionIdMarker : undefined;
@@ -341,8 +369,24 @@ export class StorageService {
       .slice(keep)
       .map((v) => ({ Key: v.Key!, VersionId: v.VersionId! }));
     if (old.length > 0) {
-      await this.s3.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: old, Quiet: true } }));
+      const deleted = await this.s3.send(
+        new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: old, Quiet: true } }),
+      );
+      this.assertDeleteObjectsSucceeded(deleted);
     }
+  }
+
+  /**
+   * A quiet `DeleteObjects` call answers HTTP 200 even when individual
+   * versions failed; those failures are only in `Errors`. Surface them as a
+   * rejection so callers (a purge of a candidate prefix, a sweep claim) do
+   * not report success while bytes remain. Idempotent callers can retry.
+   */
+  private assertDeleteObjectsSucceeded(result: { Errors?: ReadonlyArray<{ Code?: string }> }): void {
+    const errors = result.Errors ?? [];
+    if (errors.length === 0) return;
+    const codes = [...new Set(errors.map((error) => error.Code ?? 'UnknownError'))].sort().join(', ');
+    throw new Error(`DeleteObjects reported ${errors.length} failure(s): ${codes}`);
   }
 
   /** The admin console's MinIO probe (#1238): the bucket exists and these credentials reach it. */

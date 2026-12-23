@@ -3,7 +3,7 @@ import { AssistantToolsService } from '../src/assistant/assistant.tools.js';
 import { AssistantReadToolsService } from '../src/assistant/assistant-read-tools.service.js';
 import { WorkItemToolsService } from '../src/connectors/work-item-tools.service.js';
 import { CodeResearchService } from '../src/connectors/code-research/code-research.service.js';
-import { ASSISTANT_TOOL_NAMES, ASSISTANT_WRITE_TOOL_NAMES, BUILT_IN_AGENT_KEYS, type BuiltInAgentKey } from '@knowledge/contracts';
+import { ASSISTANT_SKILL_TOOL_NAMES, ASSISTANT_TOOL_NAMES, ASSISTANT_WRITE_TOOL_NAMES, BUILT_IN_AGENT_KEYS, type BuiltInAgentKey } from '@knowledge/contracts';
 import {
   AGENT_DOCUMENT_CAPABILITIES,
   HANDOFF_TARGETS,
@@ -43,12 +43,14 @@ describe('agent document capabilities', () => {
     const chat = Object.assign(Object.create(AssistantToolsService.prototype), { readTools, code, tasks }) as AssistantToolsService;
     const names = (tools: ReturnType<typeof chat.definitions>) => tools.map(tool => tool.function.name).sort();
     const opts = { web: true, tasks: true, code: true, draft: true, chat: true };
-    const ask = names(chat.definitions('ask', opts));
-    const author = names(chat.definitions('agent', opts));
+    // Turn-specific package tools join the general read loop after role and consent checks.
+    const withSkills = (tools: ReturnType<typeof chat.definitions>) => [...names(tools), ...ASSISTANT_SKILL_TOOL_NAMES].sort();
+    const ask = withSkills(chat.definitions('ask', opts));
+    const author = withSkills(chat.definitions('agent', opts));
     expect([...new Set([...ask, ...author])].sort()).toEqual([...ASSISTANT_TOOL_NAMES].sort());
     expect(ask.filter(name => !author.includes(name))).toEqual(['request_agent_mode']);
     expect(author.filter(name => !ask.includes(name))).toEqual([...ASSISTANT_WRITE_TOOL_NAMES].sort());
-    const reads = names(readTools.definitions());
+    const reads = withSkills(readTools.definitions());
     const repo = [...reads, ...names(code.definitions())].sort();
     const expected: Partial<Record<BuiltInAgentKey, string[]>> = {
       author, researcher: ask, archaeologist: repo, sentinel: repo,

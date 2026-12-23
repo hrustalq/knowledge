@@ -14,6 +14,15 @@ const base = {
   S3_BUCKET: 'x', ARCADE_URL: 'http://x', ARCADE_DB: 'x', ARCADE_USER: 'x', ARCADE_PASSWORD: 'x',
 };
 
+it('keeps the default-off skill ceiling independent of connector scripts and their timeout', () => {
+  expect(validateEnv({ ...base, CONNECTOR_PLUGIN_SCRIPTS: 'true' }).SKILL_SCRIPTS_ENABLED).toBe(false);
+  expect(validateEnv({ ...base, SKILL_SCRIPTS_ENABLED: 'false' }).SKILL_SCRIPTS_ENABLED).toBe(false);
+  expect(validateEnv({ ...base, SKILL_SCRIPTS_ENABLED: 'true' })).toMatchObject({
+    SKILL_SCRIPTS_ENABLED: true, CONNECTOR_PLUGIN_SCRIPTS: false, CONNECTOR_PLUGIN_TIMEOUT_MS: 5000,
+  });
+  expect(() => validateEnv({ ...base, SKILL_SCRIPTS_ENABLED: 'maybe' })).toThrow(/SKILL_SCRIPTS_ENABLED/);
+});
+
 describe('env (#1093): production refuses what fails open', () => {
   it('refuses NODE_ENV=production with AUTH_MODE=none', () => {
     expect(() => validateEnv({ ...base, NODE_ENV: 'production' })).toThrow(/AUTH_MODE/);

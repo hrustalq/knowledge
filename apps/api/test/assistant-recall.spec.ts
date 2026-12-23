@@ -3,6 +3,8 @@ import type { AssistantStreamFrame } from '@knowledge/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
 import { AssistantClient } from '../src/assistant/assistant.client.js';
+import { AssistantToolsService } from '../src/assistant/assistant.tools.js';
+import { packageFiles, resourceCalls } from './package-tool-fixture.js';
 import { AssistantService } from '../src/assistant/assistant.service.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 
@@ -15,7 +17,7 @@ const tools = ['read_document', 'propose_update'];
 
 // Exercise the real stream, tool loop, persistence mapping and history queries.
 // Only the provider, tool effects and backing services are simulated.
-function chat(rows: AssistantMessage[] = []) {
+function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
   const thread = { id: threadId, createdBy: DEV_PRINCIPAL.userId, workspaceId: 'ws', modelId: null,
     createdAt: new Date(), updatedAt: new Date() };
   const denied = new Set<string>();
@@ -46,6 +48,12 @@ function chat(rows: AssistantMessage[] = []) {
   const create = (request: { messages: { role: string; content: string }[] }) => {
     requests.push(JSON.stringify(request));
     const last = request.messages.at(-1)!;
+    if (calls && last.role === 'user' && last.content.endsWith(opening)) {
+      const tool_calls = calls.map(({ name, args }, index) => ({
+        index, id: String(index), function: { name, arguments: JSON.stringify(args) },
+      }));
+      return [{ choices: [{ delta: { tool_calls } }] }];
+    }
     if (last.content === opening) {
       const tool_calls = tools.map((name, index) => ({
         index, id: name, function: {
@@ -73,7 +81,7 @@ function chat(rows: AssistantMessage[] = []) {
   Object.assign(service, {
     prisma, threads, client,
     aiConfig: { resolve: () => ({ agentModeEnabled: true }), chatPin: () => null },
-    agents: { resolve: async () => ({ key: 'author', instructions: 'Assist.', config, skillIds: [], tools, surfaces: ['interactive'] }) },
+    agents: { resolve: async () => ({ key: 'author', instructions: 'Assist.', config, skillIds: [], tools: calls ? [] : tools, surfaces: ['interactive'] }) },
     permissions: { scopeFor: () => ({ workspaceId: 'ws', denied }), auditBypassRead: vi.fn() },
     documents: { getContent },
     tools: {
@@ -95,13 +103,16 @@ function chat(rows: AssistantMessage[] = []) {
     await service.streamMessage(threadId, { content, mode: 'agent', skillProjectId: 'project', ...refs }, DEV_PRINCIPAL, frame => frames.push(frame));
     return frames.find(frame => frame.type === 'done')?.message;
   }
-  return { send, threads, rows, requests, denied, findMany, getContent };
+  return { send, threads, thread, service, rows, requests, denied, findMany, getContent };
 }
 
 it('round-trips requested page and skill IDs without treating them as citations or replaying them on later turns', async () => {
-  const { send, threads, rows, getContent } = chat();
+  const { send, threads, rows, getContent, service } = chat();
   const frames: AssistantStreamFrame[] = [];
   const skillId = '11111111-1111-4111-8111-111111110002';
+  Object.assign(service['skills'], {
+    activeSkills: async () => [{ id: skillId, name: 'Style', instructions: 'Use plain English.', updatedAt: new Date(), projectId: null }],
+  });
   const content = 'Review @Launch checklist with /Style';
   await send(content, frames, { documentRefs: [documentId, documentId], skillIds: [skillId] });
   const expected = { role: 'user', content, documentRefs: [documentId], skillIds: [skillId], sources: [] };
@@ -205,4 +216,103 @@ describe('chat recall (#1872)', () => {
     expect(request).toMatch(/startx+.*clipped.*y+end/);
     for (const text of ['middle-only', documentId, title, 'Cedar-58']) expect(request).not.toContain(text);
   });
+});
+
+it('seals before a late personal load and omits its arguments, body and evidence from future context', async () => {
+  const { service, thread, threads, requests, rows, send } = chat([], resourceCalls);
+  Object.assign(thread, { privatePackage: true });
+  const entry = {
+    name: 'private', installationId: 'docs', activeVersionId: 'v1', activatedAt: 'stamp',
+    target: { kind: 'personal' }, invocation: { description: 'Secret description', explicitOnly: false },
+  };
+  const remember = vi.fn();
+  const persist = vi.fn();
+  vi.spyOn(threads, 'markPrivatePackage').mockImplementation(async () => {
+    Object.assign(thread, { privatePackage: true, privateContextAt: new Date() });
+  });
+  const load = vi.fn(async () => {
+    expect(threads.markPrivatePackage).toHaveBeenCalledExactlyOnceWith(threadId, DEV_PRINCIPAL.userId);
+    expect(thread).toMatchObject({ privatePackage: true });
+    return { text: 'Private procedure' };
+  });
+  Object.assign(service['prisma'].assistantMessage, { updateMany: persist });
+  Object.assign(service['skills'], { activeSkills: async () => [] });
+  Object.assign(service, {
+    packages: { discover: () => ({ installations: [entry] }), load, verify: packageFiles.verify },
+    packageFiles: packageFiles.service(packageFiles),
+    tools: Object.assign(Object.create(AssistantToolsService.prototype), {
+      access: { requireRole: vi.fn() }, definitions: () => [], chatAvailable: () => false,
+    }),
+    memory: { remember, ground: vi.fn() },
+  });
+  await service.streamMessage(threadId, { content: opening, mode: 'agent', taskRole: 'documentation', skillProjectId: 'hint' },
+    DEV_PRINCIPAL, () => {});
+  expect(requests[0]).toContain('skill_roster');
+  expect(requests[0]).not.toContain('Private procedure');
+  expect(requests[1]).toContain('Template body');
+  expect(requests[1]).toContain('Private procedure');
+  expect(load).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ projectId: 'hint', audience: { kind: 'private' } }),
+    'docs', { taskRole: 'documentation', activeVersionId: 'v1', activatedAt: 'stamp' });
+  expect(persist.mock.calls[0][0].data.skillSignals.skills).toEqual([
+    { installationId: 'docs', activeVersionId: 'v1', activatedAt: 'stamp', taskRole: 'documentation', projectId: null },
+  ]);
+  expect(rows.at(-1)?.toolCalls).toEqual(resourceCalls.map(({ name }) => ({ tool: name, arguments: '', ok: true })));
+  await send('Continue');
+  expect(remember).not.toHaveBeenCalled();
+  expect(requests.at(-1)).not.toMatch(/Private procedure|proposal-only|Secret description/);
+});
+
+it('keeps a bound chat or page authoritative over a forged skill hint and passes the actual group audience', async () => {
+  const { service, thread } = chat();
+  const discover = vi.fn(async () => ({ installations: [] }));
+  const activeSkills = vi.fn(async () => []);
+  Object.assign(service, { packages: { discover } });
+  Object.assign(service['skills'], { activeSkills });
+  Object.assign(service['permissions'], { audienceScope: (scope: unknown) => scope });
+  Object.assign(service['documents'], { breadcrumbsFor: () => new Map() });
+  Object.assign(service['prisma'].document, { findUnique: () => ({
+    id: documentId, workspaceId: 'ws', title, projectId: 'page', restrictedBy: [], path: '/page/',
+  }) });
+  Object.assign(thread, { documentId });
+  const dto = { content: 'Help', taskRole: 'documentation', skillProjectId: 'forged' } as const;
+  const audience = { kind: 'document', documentId } as const;
+  await service['openTurn'](threadId, dto, DEV_PRINCIPAL, 'chat', audience, false);
+  expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'chat', audience }), { taskRole: 'documentation' });
+  expect(activeSkills).toHaveBeenLastCalledWith('ws', expect.objectContaining({ projectId: 'chat', privateTurn: false }));
+  await service['openTurn'](threadId, dto, DEV_PRINCIPAL);
+  expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'page', audience: { kind: 'private' } }), { taskRole: 'documentation' });
+  await service['openTurn'](threadId, dto, { ...DEV_PRINCIPAL, apiKey: { projectIds: ['other'] } } as never);
+  expect(activeSkills).toHaveBeenLastCalledWith('ws', expect.objectContaining({ projectId: null }));
+});
+
+it('projects only turn metadata for the sender, bound document and current audience', async () => {
+  const { service, thread } = chat();
+  const discover = vi.fn(async () => ({ installations: [] }));
+  const activeSkills = vi.fn(async () => [{ id: 'legacy', name: 'Local', instructions: 'hidden', description: 'Guide' }]);
+  const sender = vi.spyOn(service['threads'], 'getThreadOrThrow');
+  Object.assign(service, { packages: { discover } });
+  Object.assign(service['skills'], { activeSkills });
+  Object.assign(service['permissions'], { audienceScope: () => ({ denied: new Set(['restricted']) }) });
+  Object.assign(service['prisma'].document, { findUnique: () => ({
+    workspaceId: 'ws', projectId: 'bound', restrictedBy: ['restricted'], path: '/page/',
+  }) });
+  Object.assign(thread, { documentId, shares: [] });
+  const query = { workspaceId: 'ws', threadId, skillProjectId: 'forged' };
+  const result = await service.skillChoices(DEV_PRINCIPAL, query);
+  expect(result.skills).toEqual([{ id: 'legacy', name: 'Local', description: 'Guide', scope: 'workspace' }]);
+  expect(sender).toHaveBeenCalledWith(threadId, DEV_PRINCIPAL.userId);
+  expect(discover).toHaveBeenCalledWith(expect.objectContaining({
+    projectId: 'bound', audience: { kind: 'private' }, turn: true,
+  }), {}, 0);
+  Object.assign(thread, { shares: [{ userId: 'reader', mode: 'read-only' }] });
+  for (const userId of [DEV_PRINCIPAL.userId, 'coworker']) {
+    expect((await service.skillChoices({ ...DEV_PRINCIPAL, userId }, query)).shared).toBe(true);
+    expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({
+      projectId: undefined, audience: { kind: 'workspace' }, turn: true,
+    }), {}, 0);
+    expect(activeSkills).toHaveBeenLastCalledWith('ws', expect.objectContaining({ privateTurn: false, projectId: undefined }));
+  }
+  await expect(service.skillChoices(DEV_PRINCIPAL, { ...query, workspaceId: 'foreign' })).rejects.toMatchObject({ status: 404 });
+  await service.skillChoices(DEV_PRINCIPAL, { workspaceId: 'ws', skillProjectId: 'hint', offset: '100' });
+  expect(discover).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'hint', turn: true }), {}, 100);
 });

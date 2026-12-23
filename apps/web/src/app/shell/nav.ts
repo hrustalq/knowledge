@@ -8,6 +8,7 @@ import {
   GitPullRequestArrow,
   HeartPulse,
   House,
+  Library,
   NotebookPen,
   Scale,
   Settings,
@@ -61,6 +62,7 @@ export const PRIMARY_NAV: NavItem[] = [
   { to: '/merge-requests', labelKey: 'nav.mergeRequests', icon: GitPullRequestArrow },
   // Which operations are ready to test (#483).
   { to: '/qa', labelKey: 'nav.qa', icon: FlaskConical, feature: 'qa' },
+  { to: '/skills', labelKey: 'skillLibrary.title', icon: Library },
   { to: '/assistant', labelKey: 'nav.assistant', icon: Sparkles, feature: 'assistant' },
 ]
 

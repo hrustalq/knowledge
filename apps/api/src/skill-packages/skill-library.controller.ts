@@ -6,7 +6,7 @@ import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
 import {
   ChangeSkillRolesDto, ConfirmSkillInstallationDto, FinalizeSkillImportDto, SkillDiffQueryDto,
-  SelectSkillPackageDto, SkillInstallationGuardDto, SkillLibraryListQueryDto, SkillLibraryQueryDto, SkillVersionSelectionDto,
+  SelectSkillPackageDto, SkillActivePreviewDto, SkillInstallationGuardDto, SkillLibraryListQueryDto, SkillLibraryDetailQueryDto, SkillVersionSelectionDto,
 } from './skill-imports.dto.js';
 import { SkillLibraryService } from './skill-library.service.js';
 
@@ -26,13 +26,26 @@ export class SkillLibraryController {
   @Get('installations/:installationId')
   @Access('viewer', 'query', { guests: true })
   @Returns('SkillInstallationDetail')
-  @ApiOperation({ summary: 'Get an eligible skill summary or inspect versions, file inventories and activation history.' })
+  @ApiOperation({ summary: 'Get an eligible skill summary with optional active files or inspect versions, file inventories and activation history.' })
   detail(
     @Param('installationId', ParseUuidPipe) id: string,
-    @Query() dto: SkillLibraryQueryDto,
+    @Query() dto: SkillLibraryDetailQueryDto,
     @CurrentPrincipal() principal: Principal,
   ) {
     return this.library.detail(principal, id, dto);
+  }
+
+  @Get('installations/:installationId/files/:index')
+  @Access('viewer', 'query', { guests: true })
+  @Returns('SkillFilePreview')
+  @ApiOperation({ summary: 'Preview a file from the exact eligible active version by zero-based index.' })
+  activePreview(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Param('index', ParseIntPipe) index: number,
+    @Query() dto: SkillActivePreviewDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.activePreview(principal, id, index, dto);
   }
 
   @Post('installations/:installationId/select')

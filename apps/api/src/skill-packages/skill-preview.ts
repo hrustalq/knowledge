@@ -49,6 +49,10 @@ export interface PreviewData {
   updateInstallationId?: string | null;
 }
 
+export function manifestLabel(value: string | null) {
+  return value && safeLabel(value) ? value : null;
+}
+
 function safeLabel(value: string): boolean {
   return value.length <= 2048 && !/[\p{Cc}\p{Cf}]/u.test(value) && !findSecret([value]);
 }
@@ -85,18 +89,17 @@ export function summarize(
   advertisedVersion: string | null = null,
 ): SkillImportPreview {
   const { files, digest } = manifest;
-  const label = (value: string | null) => (value && safeLabel(value) ? value : null);
   const warnings: string[] = [...new Set(skill.warnings.map((w) => w.code))];
   if (provenance.source === 'skills-hub' && !repository) warnings.push('completeness-warning');
   return {
     name: skill.virtualRoot,
     provenance,
     repository,
-    advertisedVersion: label(advertisedVersion),
+    advertisedVersion: manifestLabel(advertisedVersion),
     digest,
     sizeBytes: files.reduce((total, file) => total + file.size, 0),
-    license: label(skill.metadata.license),
-    compatibility: label(skill.metadata.compatibility),
+    license: manifestLabel(skill.metadata.license),
+    compatibility: manifestLabel(skill.metadata.compatibility),
     warnings,
     files,
     scripts: files.filter((file) => file.kind === 'script' || file.executable).map((file) => file.path),

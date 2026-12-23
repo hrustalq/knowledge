@@ -1,4 +1,57 @@
 {
+  "skillLibrary": {
+    "title": "Skill library",
+    "subtitle": "Explore the active skills available to you and inspect their files.",
+    "manage": "Manage manual and learned skills",
+    "project": "Project",
+    "allProjects": "All projects",
+    "scopeLabel": "Scope",
+    "purpose": "Purpose",
+    "active": "Active",
+    "scope": {
+      "built-in": "Built-in",
+      "workspace": "Workspace",
+      "project": "Project",
+      "personal": "Personal"
+    },
+    "role": {
+      "documentation": "Documentation",
+      "handoff-backend": "Backend handoff",
+      "handoff-frontend": "Frontend handoff",
+      "handoff-ui": "UI handoff"
+    },
+    "source": {
+      "github": "GitHub",
+      "manual": "Manual import",
+      "skills-hub": "Skills Hub",
+      "skills-sh": "skills.sh",
+      "bundled": "Included with Knowledge"
+    },
+    "field": {
+      "source": "Source",
+      "locator": "Location",
+      "root": "Folder",
+      "revision": "Source revision",
+      "version": "Pinned version",
+      "fetched": "Imported",
+      "license": "License",
+      "compatibility": "Compatibility"
+    },
+    "unspecified": "Not specified",
+    "files": "Package files",
+    "choose": "Select a file to preview its text.",
+    "binary": "This file has no text preview.",
+    "truncated": "Only the beginning of the file is shown.",
+    "scripts": "Contains scripts or executable files. Previews never run code.",
+    "tools": "The package requests tools. This declaration grants no access.",
+    "config": "Contains agent configuration. Previewing it leaves your settings unchanged.",
+    "empty": "No skills to show",
+    "changeFilters": "Try another project, scope or purpose.",
+    "noActive": "Skills appear here once they are active and available to you.",
+    "refresh": "Reload the library to see what is available to you.",
+    "lost": "Access or the active version has changed",
+    "failed": "Could not load skill data"
+  },
   "common": {
     "save": "Save",
     "cancel": "Cancel",

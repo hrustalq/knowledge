@@ -30697,6 +30697,17 @@
         "type": "string",
         "nullable": true
       },
+      "license": {
+        "type": "string",
+        "nullable": true
+      },
+      "compatibility": {
+        "type": "string",
+        "nullable": true
+      },
+      "declaresTools": {
+        "type": "boolean"
+      },
       "files": {
         "type": "array",
         "items": {

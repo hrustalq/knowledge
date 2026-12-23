@@ -234,16 +234,36 @@ export class SelectSkillPackageDto extends SkillPackageContextDto implements Ski
   taskRole!: SkillTaskRole;
 }
 
-export class SkillLibraryQueryDto extends SkillPackageContextDto {
+class SkillBrowseDto extends SkillPackageContextDto {
   @ApiPropertyOptional({ enum: SKILL_TASK_ROLES })
   @IsOptional()
   @IsIn(SKILL_TASK_ROLES)
   taskRole?: SkillTaskRole;
+}
 
+export class SkillActivePreviewDto extends SkillBrowseDto {
+  @ApiProperty({ format: 'uuid' })
+  @Matches(UUID_RE)
+  activeVersionId!: string;
+
+  @ApiPropertyOptional({ format: 'date-time', description: 'Exact library stamp. Omit only for built-ins.' })
+  @IsOptional()
+  @IsDateString()
+  activatedAt?: string;
+}
+
+export class SkillLibraryQueryDto extends SkillBrowseDto {
   @ApiPropertyOptional({ enum: ['active', 'management'], description: 'Defaults to active, eligible installations.' })
   @IsOptional()
   @IsIn(['active', 'management'])
   view?: 'active' | 'management';
+}
+
+export class SkillLibraryDetailQueryDto extends SkillLibraryQueryDto {
+  @ApiPropertyOptional({ enum: ['files'], description: 'Include the eligible active file tree, provenance and manifest labels.' })
+  @IsOptional()
+  @IsIn(['files'])
+  expand?: 'files';
 }
 
 export class SkillLibraryListQueryDto extends SkillLibraryQueryDto {

@@ -57,7 +57,7 @@ function patchDocumentQueries(event: KnowledgeEvent, queryClient: QueryClient): 
  * re-asked when a grant or restriction moves (`acl.changed`) and when the
  * person's own standing does (`permissions.changed`).
  */
-export const PERMISSION_READS = ['/v1/documents/{id}/permissions', '/v1/projects/{id}', '/v1/merge-requests/{id}'] as const
+export const PERMISSION_READS = ['/v1/skills/installations', '/v1/documents/{id}/permissions', '/v1/projects/{id}', '/v1/merge-requests/{id}'] as const
 
 /** Default tracking rules for the knowledge platform's event vocabulary. */
 export const defaultLiveCacheRules: LiveCacheRule[] = [

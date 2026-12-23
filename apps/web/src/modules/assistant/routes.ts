@@ -2,6 +2,7 @@ import type { RouteRecordRaw } from 'vue-router'
 import { AI_PANEL_SECTIONS, DEFAULT_AI_SECTION, isAiSection } from './model/ai-sections'
 
 export const routes: RouteRecordRaw[] = [
+  { path: '/skills', component: () => import('./pages/SkillLibraryPage.vue') },
   // meta.fill: the chat owns the viewport — see app/App.vue's two content modes.
   // meta.trail 'lg': below lg the breadcrumb only repeated "Assistant" above the
   // chat header and cost a short screen 36px of transcript (#1067).

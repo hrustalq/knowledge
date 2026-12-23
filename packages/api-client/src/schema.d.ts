@@ -10140,8 +10140,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get an eligible skill summary or inspect versions, file inventories and activation history. */
+        /** Get an eligible skill summary with optional active files or inspect versions, file inventories and activation history. */
         get: operations["SkillLibraryController_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/installations/{installationId}/files/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview a file from the exact eligible active version by zero-based index. */
+        get: operations["SkillLibraryController_activePreview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -21695,6 +21712,9 @@ export interface components {
             activeVersionId: string | null;
             activeDigest: string | null;
             activatedAt: string | null;
+            license?: string | null;
+            compatibility?: string | null;
+            declaresTools?: boolean;
             files?: components["schemas"]["SkillFileDescriptor"][];
             provenance?: components["schemas"]["SkillProvenance"];
             versions?: {
@@ -56587,6 +56607,8 @@ export interface operations {
                 taskRole?: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
                 /** @description Defaults to active, eligible installations. */
                 view?: "active" | "management";
+                /** @description Include the eligible active file tree, provenance and manifest labels. */
+                expand?: "files";
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
@@ -56605,6 +56627,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillInstallationDetail"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillLibraryController_activePreview: {
+        parameters: {
+            query: {
+                workspaceId: string;
+                projectId?: string;
+                taskRole?: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
+                activeVersionId: string;
+                /** @description Exact library stamp. Omit only for built-ins. */
+                activatedAt?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                installationId: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillFilePreview"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

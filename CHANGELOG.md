@@ -37,6 +37,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Members can browse active packages in the Skill library, filter them by
+  project, scope and purpose, and inspect pinned files as plain text. (#1932)
+
 - External agents using a write key or OAuth grant with the agents toolset
   can request a granted skill script on Knowledge. They must repeat the
   authorized load and reuse the request ID on retry. Local execution remains

@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Request a backend, frontend or UI implementation brief in Assistant Chat.
+  The reply includes constraints, open questions and verification steps.
+  Preparing it cannot edit a page, contact a tracker or run scripts. (#1941)
+
 - The Skill library includes read-only backend, frontend and UI handoff
   templates. Each pairs a review checklist with a worked Markdown brief
   for the same project status filter request. (#1940)

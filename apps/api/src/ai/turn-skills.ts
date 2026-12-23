@@ -1,3 +1,4 @@
+import { markdownLinks } from '@knowledge/editor-schema/markdown';
 import type { AgentScriptRequest } from '@knowledge/contracts';
 import type { ScriptInvocation, SkillScriptBroker } from '../skill-packages/skill-script-broker.service.js';
 import { scriptId } from '../skill-packages/skill-script-claims.js';
@@ -50,11 +51,13 @@ export async function selectTurnSkills(input: {
   files?: SkillPackageFilesService;
   allowedTools?: readonly string[];
   sealed?: boolean;
+  /** Interactive briefs load their references up front, without model-directed package tools. */
+  brief?: boolean;
   script?: { broker: SkillScriptBroker; request: AgentScriptRequest; agentKey: string; runId?: string };
   /** Only interactive turns can seal a thread. */
   markPrivate?: () => Promise<void>;
 }) {
-  const { resolver, context, taskRole, legacy, picks, pins, markPrivate } = input;
+  const { resolver, context, taskRole, legacy, picks, pins, markPrivate, brief } = input;
   const selected = new Set(picks.map(id => id.toLowerCase()));
   const ordered = new Set([...selected, ...pins.map(id => id.toLowerCase())]);
   const candidates: (TurnSkill | SkillInstallationSummary)[] = [];
@@ -82,12 +85,17 @@ export async function selectTurnSkills(input: {
   const matches = roster.filter(entry => entry.invocation?.trigger &&
     matchesTrigger({ triggers: [entry.invocation.trigger] }, message));
   const match = matches[0];
-  if (match && matches.length === 1 && page.nextOffset === undefined && !ordered.has(match.installationId) &&
+  if (brief && !candidates.some(candidate => 'installationId' in candidate)) {
+    // Only a release-owned installation is a default. A same-name import is never a substitute.
+    const builtin = roster.find(entry => entry.target.kind === 'built-in' && entry.name === taskRole);
+    if (builtin) candidates.push(builtin);
+  }
+  if (!brief && match && matches.length === 1 && page.nextOffset === undefined && !ordered.has(match.installationId) &&
       page.installations.filter(entry => entry.name === match.name).length === 1) candidates.push(match);
 
   const files = input.files?.forTurn(context, []);
-  const tools = taskRole ? definitions.filter(t => !input.allowedTools?.length || input.allowedTools.includes(t.function.name)) : [];
-  const { script } = input;
+  const tools = taskRole && !brief ? definitions.filter(t => !input.allowedTools?.length || input.allowedTools.includes(t.function.name)) : [];
+  const script = brief ? undefined : input.script;
   let scriptOutcome: SkillScriptOutcome | undefined;
   let invocation: ScriptInvocation | undefined;
   function scriptTool() { return invocation ? runScript : undefined; }
@@ -109,6 +117,7 @@ export async function selectTurnSkills(input: {
   const skills: TurnSkill[] = [];
   const blocks: string[] = [];
   const attempted = new Set<string>();
+  const roots = new Map<string, string>();
   async function protectProject(id: string) {
     if (context.audience?.kind !== 'private' || await resolver.find({ ...context, audience: { kind: 'workspace' } }, id, { taskRole })) return;
     if (!markPrivate) throw new BadRequestException(t('error.ai.agentUnknownSkill'));
@@ -134,6 +143,7 @@ export async function selectTurnSkills(input: {
       preview = '\n' + inventory({ installationId, paths: page.files.slice(0, 6).map(f => f.path) });
     }
     files?.register(pin);
+    if (brief) roots.set(installationId, body.text);
     await offerScript(pin, target.kind === 'personal');
     if (invocation?.loaded.installationId === installationId) preview += '\n' + inventory({ requestedScript: script?.request.path });
     evidence.push({ ...pin, projectId: target.kind === 'project' ? target.projectId : null });
@@ -145,6 +155,7 @@ export async function selectTurnSkills(input: {
       const block = await load(candidate);
       if (block) blocks.push(block);
     } else if (budget.take(candidate.instructions)) {
+      if (brief && candidate.ownerId) await markPrivate?.();
       skills.push(candidate);
       evidence.push(...appliedSkills([candidate]));
     }
@@ -173,6 +184,37 @@ export async function selectTurnSkills(input: {
   // A project may have become restricted since the root was loaded.
   async function protectResource(id: string) {
     if (evidence.some(e => 'installationId' in e && e.installationId === id && e.projectId)) await protectProject(id);
+  }
+
+  // Reserve all selected roots first. Only follow local Markdown links from those roots.
+  if (brief && taskRole && files) {
+    for (const [id, root] of roots) {
+      const links = new Set(markdownLinks(root).map(link => link.href.replace(/^\.\//, ''))
+        .filter(path => /\.md$/i.test(path) && !/^(?:[a-z]+:|\/|scripts\/|SKILL\.md$)/i.test(path)));
+      let loaded = 0;
+      for (const path of [...links].slice(0, 6)) {
+        await protectResource(id);
+        const resource = await files.readFile(id, taskRole, path, 'SKILL.md').catch(() => null);
+        if (resource?.text && budget.takeResource(resource.text)) {
+          blocks.push(resource.text);
+          loaded++;
+        }
+      }
+      if (loaded < 2 || loaded < links.size) blocks.push('Some brief resources are unavailable. Flag missing guidance and do not guess its contents.');
+    }
+    // A missing file can also mean a revoked installation. Recheck before disclosing any loaded bytes.
+    await recheck();
+    if (!roots.size || candidates.filter(candidate => 'installationId' in candidate).length > roots.size) {
+      blocks.push('Some package instructions did not fit or were unavailable. Mark missing guidance as unknown.');
+    }
+  }
+
+  async function recheck() {
+    for (const skill of evidence) {
+      if (!('installationId' in skill)) continue;
+      await protectResource(skill.installationId);
+      await resolver.verify(context, skill.installationId, skill);
+    }
   }
 
   async function execute(name: string, args: unknown, role?: SkillTaskRole, signal?: AbortSignal): Promise<AssistantToolResult> {
@@ -213,5 +255,5 @@ export async function selectTurnSkills(input: {
       return denied;
     }
   }
-  return { skills, evidence, get scriptOutcome() { return scriptOutcome; }, get blocks() { return grounding(); }, loadPackage, execute, tools, scriptTool };
+  return { skills, evidence, get scriptOutcome() { return scriptOutcome; }, get blocks() { return grounding(); }, loadPackage, execute, tools, scriptTool, recheck };
 }

@@ -636,8 +636,6 @@ export class AssistantClient {
           cancelled: false,
         };
 
-      if (round.toolCalls.some((c) => PROMPT_TOOLS.has(c.name)) && round.content.trim())
-        asked = round.content.trim();
       loop.roundEnd?.(round.content);
       convo.push(
         round.assistant ?? {
@@ -676,6 +674,9 @@ export class AssistantClient {
             isOffered && (FREE_TOOLS.has(call.name) || spent++ < budgetLeft),
         };
       });
+      // An unoffered mode switch cannot smuggle an earlier round into the final answer.
+      if (planned.some(({ allowed, call }) => allowed && PROMPT_TOOLS.has(call.name)) && round.content.trim())
+        asked = round.content.trim();
       const results: (ToolExecutionResult | undefined)[] = [];
 
       const runOne = async (

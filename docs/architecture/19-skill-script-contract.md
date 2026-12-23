@@ -2,7 +2,7 @@
 
 Issue #1926 defines a decision and a data contract. **No script runs here.**
 The [standalone runner](20-skill-script-runner.md) has its own job boundary.
-Knowledge has no runner client, route or execution tool. Package reads and
+Knowledge has consent routes but no runner client or execution tool. Package reads and
 connector QuickJS plugins keep their own policies. Even setting
 `SKILL_SCRIPTS_ENABLED=true` only raises the operator ceiling.
 
@@ -22,6 +22,49 @@ before each dispatch. A missing or stale fact means denial. Never deserialize
 | Installation and review services | Enabled installation, current raw manifest, digest, role assignment and matching review attempt. `hasPassingReview` checks the current policy and complete evidence. For built-ins supply the release catalog's installation, version and digest instead. Only release entries have a null activation. Today's `release-notes` contains no scripts. |
 | Grant service (#1928) | Supply enabled paths for this activation and a live grant from a target manager. Bind workspace even for built-ins, exact target including project or owner, installation, active version, canonical activation timestamp, digest, literal path, discriminated grantee and exact audience. Return null on revocation. Invalidate grants on disable and every activation, including A → B → A with identical bytes. |
 | Storage or release catalog | Obtain the complete immutable tree for that version using verified file reads. Never use display paths, wrapped model text, an upload URL or a read budget as evidence. |
+
+## Workspace consent (#1928)
+
+`GET /v1/skills/scripts/policy?workspaceId=…` returns both ceilings, their
+effective value, a safe denial reason and an opaque revision. An absent row
+means off with a null revision. The workspace or platform admin can PUT
+`workspaceId`, `enabled` and `expectedRevision` to the same path. Keep the
+operator switch off until confinement is verified. Disabling the workspace
+removes all paths and grants, including built-ins and personal packages.
+
+Under `/v1/skills/installations/{installationId}/scripts`, identify the
+selection with `workspaceId`, `projectId` for a project installation,
+`activeVersionId`, `activatedAt`, `activeDigest` and a literal `path`.
+Use the exact activation from the library, including null for a release.
+Every PUT also takes `enabled` and the last `expectedRevision`. Use the
+returned revision for the next edit. On conflict refresh both the library
+and consent state before deciding again.
+
+- PUT `entry` enables a single compatible file after a fresh review and
+  immutable tree check. Disabling removes its grants.
+- PUT `grant` requires an enabled entry. Supply a `grantee` of
+  `{kind: "agent", agentId}` or `{kind: "mcp", connectionId}`. The latter
+  names the caller's stored API key or OAuth grant. Never send a bearer
+  or user ID. Supply an `audience` of `{kind: "private"}`,
+  `{kind: "workspace"}` or `{kind: "document", documentId}`.
+  Personal consent requires the owner and a private audience.
+- POST `status` checks that exact selection, grantee and audience without
+  editing or invoking anything. Its response contains no grant or file data.
+
+[SkillScriptService](../../apps/api/src/skill-packages/skill-script.service.ts)
+serializes edits by workspace, then takes the library installation lock.
+It reads bytes outside the transaction and rechecks identity, authorization,
+review and activation after waiting. Every library activation and removal
+deletes the entry rows in its transaction. Grants cascade with the entries.
+The broker must use `consent` with its authenticated caller and real audience,
+then pass its current paths and nullable grant to `decideSkillScript`.
+Neither a status response nor a prior lookup authorizes dispatch.
+
+Release entries have no installation timestamp. Assign a fresh catalog
+version UUID to every changed or republished built-in, even when restoring
+identical bytes. Never reuse a historical publication pin. Before rolling
+back a binary containing scripted built-ins, disable workspace policies
+to clear their grants. The current release has no scripted built-in.
 
 ## Request
 

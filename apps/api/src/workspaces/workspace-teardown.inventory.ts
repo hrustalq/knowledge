@@ -118,6 +118,8 @@ export const WORKSPACE_TEARDOWN = {
   // workspace_id (a built-in has none and stays); its versions, review
   // attempts and activation events cascade from it. Import jobs go first so
   // no job is left unlinked mid-sweep.
+  SkillScriptEntry: 'workspace',
+  SkillScriptPolicy: 'workspace',
   SkillImportJob: 'workspace',
   SkillInstallation: 'workspace',
   AiUsage: 'workspace',
@@ -230,6 +232,7 @@ export const WORKSPACE_TEARDOWN = {
   // Portable Agent Skills children (#1904): no workspace_id; versions, review
   // attempts and activation events leave through the skill_installations
   // ON DELETE CASCADE.
+  SkillScriptGrant: 'parent',
   SkillActivationEvent: 'parent',
   SkillReviewAttempt: 'parent',
   SkillPackageVersion: 'parent',

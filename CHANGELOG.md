@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Workspace and platform admins can opt a workspace into skill scripts under
+  the operator ceiling. Managers can enable a reviewed path and grant it to
+  one agent or their own MCP connection for one audience. Disabling a path
+  or changing the installation clears consent. No script runs yet. (#1928)
+
 - A standalone runner accepts one authenticated Python 3, Node.js or POSIX
   sh job and checks the package and gVisor sandbox before starting it.
   Knowledge has no dispatch path yet. (#1927)
@@ -164,6 +169,11 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Apply `20271223150000_skill_script_consent` before updating the API.
+  Existing workspaces start off with no grants. Older code ignores the three
+  new tables, so a code rollback needs no database rollback. Keep
+  `SKILL_SCRIPTS_ENABLED=false` pending real confinement tests. (#1928)
 
 - Keep script dispatch disabled. The [runner setup notes](docs/architecture/20-skill-script-runner.md)
   describe a separate Linux host, pinned gVisor binaries and runtime images,

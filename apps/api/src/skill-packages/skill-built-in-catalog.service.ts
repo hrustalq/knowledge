@@ -42,8 +42,9 @@ const catalog: BuiltInSkill[] = [{
   enabled: true,
   activatedAt: null,
   activeDigest: digest,
-  // UUIDv8 from the tree hash. A new tree cannot silently reuse an old version pin.
-  activeVersionId: `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`,
+  // Publication pin, independent of the digest. Mint a fresh UUID on every
+  // catalog change, including republishing old bytes. Releases have no activation timestamp.
+  activeVersionId: 'c8bc7c87-d345-89ec-86c9-de35eafae860',
   provenance: { source: 'bundled', revision: 'catalog-1', locator: null, root: null, fetchedAt: null },
   files,
 }];

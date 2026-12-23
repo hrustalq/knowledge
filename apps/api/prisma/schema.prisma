@@ -6036,3 +6036,39 @@ model SkillActivationEvent {
   @@index([installationId, createdAt])
   @@map("skill_activation_events")
 }
+
+/// Absence means off. Rotate the opaque revision on every policy or consent edit.
+model SkillScriptPolicy {
+  workspaceId String  @id @map("workspace_id") @db.Uuid
+  enabled     Boolean @default(false)
+  revision    String  @db.Uuid
+
+  @@map("skill_script_policies")
+}
+
+/// Positive consent for one exact activation. A release entry has no installation row.
+model SkillScriptEntry {
+  id              String             @id @default(uuid()) @db.Uuid
+  workspaceId     String             @map("workspace_id") @db.Uuid
+  installationId  String             @map("installation_id") @db.Uuid
+  activeVersionId String             @map("active_version_id") @db.Uuid
+  activatedAt     DateTime?          @map("activated_at") @db.Timestamptz
+  activeDigest    String             @map("active_digest")
+  target          Json
+  path            String
+  grants          SkillScriptGrant[]
+
+  @@unique([workspaceId, installationId, path], map: "skill_script_entry_path")
+  @@map("skill_script_entries")
+}
+
+/// Server-derived discriminated grantee and destination. Revocation deletes the row.
+model SkillScriptGrant {
+  entryId  String           @map("entry_id") @db.Uuid
+  grantee  Json
+  audience Json
+  entry    SkillScriptEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, grantee, audience])
+  @@map("skill_script_grants")
+}

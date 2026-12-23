@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
-import { skillGrants } from './fixtures/skill-library'
+import { skillGrants, switchToOrbit } from './fixtures/skill-library'
 
 const installationId = crypto.randomUUID()
 const path = 'scripts/a&b.py'
@@ -273,7 +273,7 @@ for (const shared of [false, true]) {
     await expect(page.locator('pre[aria-label="stderr"]')).toHaveText('Warning')
     await expect(page.getByText(/Output shortened/)).toBeVisible()
     await expect(page.locator('#leak')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Orbit', exact: true }).click()
+    await switchToOrbit(page)
     await expect(receipt).toHaveCount(0)
     await input.fill('Another review')
     await input.press('Enter')

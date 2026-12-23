@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
-import { skillGrants } from './fixtures/skill-library'
+import { skillGrants, switchToOrbit } from './fixtures/skill-library'
 
 const threadId = crypto.randomUUID()
 const legacy = crypto.randomUUID()
@@ -180,7 +180,7 @@ test('changing project and sharing as owner discard private picks and a delayed 
   }
   await pick()
   const changed = page.waitForRequest(req => req.url().includes('skill-choices') && req.url().includes('skillProjectId=p1'))
-  await page.getByRole('button', { name: 'Orbit', exact: true }).click()
+  await switchToOrbit(page)
   await changed
   await expect(page.getByRole('combobox', { name: 'Purpose' })).toHaveValue('')
   await pick()

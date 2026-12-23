@@ -30,3 +30,9 @@ export async function skillGrants(page: Page, actor: 'member' | 'manager' | 'adm
   await page.route('**/v1/projects/p1', route => route.fulfill({ json: { permissions: {} } }))
   await page.route('**/v1/projects/p0', route => route.fulfill({ json: { permissions: { 'project:manage-skills': actor === 'manager' } } }))
 }
+
+export async function switchToOrbit(page: Page) {
+  const back = page.getByRole('button', { name: /Back to projects/ })
+  if (await back.isVisible()) await back.click()
+  await page.getByRole('button', { name: 'Orbit', exact: true }).click()
+}

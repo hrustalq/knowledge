@@ -20,7 +20,7 @@ async function open(page: Page, language = 'en', agents = [{ key: 'proofreader',
   })
   await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))
   await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents } }))
-  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }], defaultEffortLevels: defaultReasoning ? ['low', 'medium', 'high', 'xhigh'] : [], defaultReasoning } }))
+  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model', effortLevels: ['high', 'max'] }], defaultModel: 'Default model', defaultEffortLevels: defaultReasoning ? ['low', 'medium', 'high', 'xhigh'] : [], defaultReasoning } }))
   await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
   await page.route('**/v1/documents/nav?*', (route) => route.fulfill({ json: { pages: [{ documentId: doc, title: 'Run book', projectId }] } }))
   await page.goto('/assistant?thread=' + id)
@@ -64,7 +64,7 @@ test('combined search, tabs, active row, recency and help keep the draft under k
   await expect(active).toContainText('Release notes')
   await input.press('End')
   await input.press('Tab')
-  await expect(input).toHaveValue('')
+  await expect(input).toHaveValue('/Style checker ')
   await page.reload()
   await input.fill('/')
   await expect(active).toContainText('Style checker')
@@ -85,12 +85,15 @@ test('combined search, tabs, active row, recency and help keep the draft under k
   await expect(input).toHaveValue('Keep this question')
 })
 
-test('reasoning is a one-reply choice and the disclosure is local to this view', async ({ page }) => {
+test('reasoning effort stays selected until cleared while summaries stay local to this view', async ({ page }) => {
   const input = await open(page, 'en', undefined, true)
   await input.press('Escape')
-  const picker = page.getByRole('combobox', { name: 'Reasoning effort for this reply' })
+  const picker = page.getByRole('combobox', { name: 'Reasoning effort' })
+  await expect(picker.locator('img')).toHaveAttribute('src', '/effort/default.webp')
   await picker.press('Enter')
+  await expect(page.getByRole('option').locator('img')).toHaveCount(5)
   await page.getByRole('option', { name: 'High', exact: true }).click()
+  await expect(picker.locator('img')).toHaveAttribute('src', '/effort/high.webp')
   await expect(picker).toHaveAccessibleDescription('High')
   await page.route('**/messages/stream', route => {
     const reply = {
@@ -108,24 +111,46 @@ test('reasoning is a one-reply choice and the disclosure is local to this view',
   await input.press('Enter')
   expect((await request).postDataJSON().effort).toBe('high')
   await expect(page.getByText('Open until five')).toBeVisible()
-  await expect(picker).toHaveAccessibleDescription('Model default')
+  await expect(picker).toHaveAccessibleDescription('High')
   const summary = page.getByText('Reasoning summary', { exact: true })
   await expect(page.getByText('Checking support hours')).toBeHidden()
   await summary.press('Enter')
   await expect(page.getByText('Checking support hours')).toBeVisible()
+  await picker.click()
+  await page.getByRole('option', { name: 'Model default' }).click()
+  await expect(picker).toHaveAccessibleDescription('Model default')
+  await input.fill('And tomorrow?')
+  const next = page.waitForRequest('**/messages/stream')
+  await input.press('Enter')
+  expect((await next).postDataJSON()).not.toHaveProperty('effort')
   await page.reload()
   await expect(input).toBeVisible()
   await expect(summary).toHaveCount(0)
 })
 
-test('shortcuts attach deduplicated values to the next turn', async ({ page }) => {
+test('changing models clears the old effort and offers only the new levels', async ({ page }) => {
+  const input = await open(page, 'en', undefined, true)
+  await input.press('Escape')
+  const effort = page.getByRole('combobox', { name: 'Reasoning effort' })
+  await effort.click()
+  await page.getByRole('option', { name: 'High', exact: true }).click()
+  await expect(effort).toHaveAccessibleDescription('High')
+  const thread = { id, modelId: id, documentId: doc, title: 'Commands', updatedAt: new Date().toISOString() }
+  await page.route('**/v1/assistant/threads/' + id + '**', route => route.fulfill({ json: { thread, messages: [] } }))
+  await page.getByRole('button', { name: 'Model for this conversation' }).click()
+  await page.locator('[data-choice="' + id + '"]').click()
+  await expect(effort).toHaveAccessibleDescription('Model default')
+  await effort.click()
+  await expect(page.getByRole('option')).toHaveText(['Model default', 'High', 'Maximum'])
+  await page.getByRole('option', { name: 'Maximum' }).click()
+  await expect(effort.locator('img')).toHaveAttribute('src', '/effort/max.webp')
+})
+
+test('shortcuts insert visible mentions and send deduplicated IDs with the original prose', async ({ page }) => {
   const input = await open(page)
-  for (const [prefix, label] of [['/style', 'Style checker'], ['$Run', 'Run book'], ['@Run', 'Run book'], ['#Proofreader', 'Proofreader']] as const) {
-    await input.fill(prefix)
-    await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText(label)
-    await input.press('Enter')
-    await expect(input).toHaveValue('')
-  }
+  await input.fill('#Proofreader')
+  await input.press('Enter')
+  await expect(input).toHaveValue('')
   await input.fill('#')
   await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText('Proofreader')
   await input.fill('@unmatched-zzz')
@@ -133,12 +158,87 @@ test('shortcuts attach deduplicated values to the next turn', async ({ page }) =
   await input.press('Enter')
   await expect(input).toHaveValue('@unmatched-zzz')
   await input.press('Escape')
-  await input.fill('Review this')
+
+  await input.fill('Review  before release')
+  await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(7, 7))
+  await input.pressSequentially('@Run')
+  await page.getByRole('option', { name: /Run book/ }).click()
+  await expect(input).toHaveValue('Review @Run book before release')
+  await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(element.value.length, element.value.length))
+  await input.pressSequentially(' with /style')
+  await expect(page.getByRole('option', { selected: true })).toContainText('Style checker')
+  await input.press('Enter')
+  await input.pressSequentially('and $Run')
+  await input.press('Tab')
+  const content = 'Review @Run book before release with /Style checker and @Run book'
+  await expect(input).toHaveValue(content + ' ')
+  const user = {
+    id: crypto.randomUUID(), role: 'user', threadId: id, content, skillIds: ['local'], documentRefs: [doc],
+    sources: [], toolCalls: [], uiBlocks: [], citations: [], createdAt: new Date().toISOString(),
+  }
+  const thread = { id, title: 'Commands', documentId: doc, modelId: null, updatedAt: user.createdAt }
+  await page.route('**/v1/assistant/threads/' + id + '**', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { thread, messages: [user] } })
+    return route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify({ type: 'user-message', message: user }) + '\n\n' })
+  })
   const request = page.waitForRequest('**/messages/stream')
   await input.press('Enter')
-  expect((await request).postDataJSON()).toMatchObject({
-    content: 'Review this', skillIds: ['local'], documentRefs: [doc], agentKey: 'proofreader',
+  expect((await request).postDataJSON()).toMatchObject({ content, skillIds: ['local'], documentRefs: [doc], agentKey: 'proofreader' })
+  const bubble = page.locator('article.kn-msg').filter({ hasText: 'before release' })
+  await expect(bubble.locator('a[href="/documents/' + doc + '"]')).toHaveCount(2)
+  await expect(bubble.getByText('/Style checker', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(bubble.locator('a[href="/documents/' + doc + '"]')).toHaveCount(2)
+  await expect(bubble.getByText('/Style checker', { exact: true })).toBeVisible()
+  await input.press('ArrowUp')
+  await expect(input).toHaveValue(content)
+  const recalled = page.waitForRequest('**/messages/stream')
+  await input.press('Enter')
+  expect((await recalled).postDataJSON()).toMatchObject({ content, skillIds: ['local'], documentRefs: [doc] })
+})
+
+test('editing a message keeps toolbar selections and drops a removed inline skill', async ({ page }) => {
+  await open(page)
+  const user = {
+    id: crypto.randomUUID(), role: 'user', threadId: id, content: 'Review with /Style checker',
+    skillIds: ['local'], documentRefs: [doc], sources: [], toolCalls: [], uiBlocks: [], citations: [],
+    createdAt: new Date().toISOString(),
+  }
+  const thread = { id, title: 'Commands', documentId: doc, modelId: null, updatedAt: user.createdAt }
+  await page.route('**/v1/assistant/threads/' + id + '**', route => {
+    const method = route.request().method()
+    if (method === 'POST') return route.fulfill({ contentType: 'text/event-stream', body: '' })
+    return route.fulfill({ json: { thread, messages: method === 'DELETE' ? [] : [user] } })
   })
+  await page.reload()
+  const bubble = page.locator('article.kn-msg').filter({ hasText: 'Review with' })
+  await expect(bubble.getByRole('link', { name: '@Run book' })).toBeVisible()
+  await expect(bubble.getByText('/Style checker', { exact: true })).toBeVisible()
+  await bubble.hover()
+  await bubble.getByRole('button', { name: 'Edit message' }).click()
+  const edit = page.getByRole('textbox', { name: 'Edit message' })
+  await edit.fill('Summarize instead')
+  const request = page.waitForRequest('**/messages/stream')
+  await edit.press('Control+Enter')
+  const body = (await request).postDataJSON()
+  expect(body).toMatchObject({ content: 'Summarize instead', documentRefs: [doc] })
+  expect(body).not.toHaveProperty('skillIds')
+})
+
+test('deleting inline mentions unbinds the page and skill', async ({ page }) => {
+  const input = await open(page)
+  await input.fill('/skill Style')
+  await input.press('Enter')
+  await expect(input).toHaveValue('/Style checker ')
+  await input.pressSequentially('@Run')
+  await page.getByRole('option', { name: /Run book/ }).click()
+  await expect(input).toHaveValue('/Style checker @Run book ')
+  await input.fill('Review this instead')
+  const request = page.waitForRequest('**/messages/stream')
+  await input.press('Enter')
+  const body = (await request).postDataJSON()
+  expect(body).not.toHaveProperty('documentRefs')
+  expect(body).not.toHaveProperty('skillIds')
 })
 
 for (const width of [1280, 360]) {
@@ -270,8 +370,8 @@ test('compact agent search keeps the draft, scrolls the roster and sends the sel
   expect((await request).postDataJSON()).toMatchObject({ content: 'Keep this draft', agentKey: 'editor-39' })
 })
 
-test('a new chat keeps its agent after creation and when reopened, with workspace pages from outside the sidebar', async ({ page }) => {
-  const input = await open(page)
+test('a new chat keeps its agent and effort through creation, follow-ups and thread switches', async ({ page }) => {
+  const input = await open(page, 'en', undefined, true)
   const created = { id: crypto.randomUUID(), title: 'Pinned chat', documentId: null, updatedAt: new Date().toISOString() }
   await page.route('**/v1/assistant/threads', route => route.fulfill({ json: { thread: created } }))
   await page.route('**/v1/assistant/threads/' + created.id + '**', route => {
@@ -286,6 +386,11 @@ test('a new chat keeps its agent after creation and when reopened, with workspac
   await page.getByRole('radio', { name: 'Agent' }).click()
   await input.fill('#Proofreader')
   await input.press('Enter')
+  const effort = page.getByRole('combobox', { name: 'Reasoning effort' })
+  await effort.click()
+  await page.getByRole('option', { name: 'High', exact: true }).click()
+  const agent = page.getByRole('button', { name: 'Agent: Proofreader' })
+  const trigger = await agent.elementHandle()
   await page.getByRole('button', { name: 'Apply documents' }).click()
   await page.getByPlaceholder('Search pages by title…').fill('Run book')
   await page.getByRole('button', { name: 'Run book' }).click()
@@ -296,16 +401,19 @@ test('a new chat keeps its agent after creation and when reopened, with workspac
     await input.press('Enter')
     return (await request).postDataJSON()
   }
-  expect(await send('First question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader', documentRefs: [doc] })
+  expect(await send('First question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader', effort: 'high', documentRefs: [doc] })
   await expect(page.getByText('Finished review')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Agent: Proofreader' })).toBeVisible()
+  expect(await trigger?.evaluate(el => el.isConnected)).toBe(true)
+  await expect(agent).toBeVisible()
+  await expect(effort).toHaveAccessibleDescription('High')
   await input.fill('My follow-up')
   await page.getByRole('button', { name: /^Commands/ }).first().click()
   await expect(page.getByRole('button', { name: 'Agent: Default' })).toBeVisible()
+  await expect(effort).toHaveAccessibleDescription('Model default')
   await page.getByRole('radio', { name: 'Ask' }).click()
   await page.getByRole('button', { name: /^Pinned chat/ }).click()
   await expect(input).toHaveValue('My follow-up')
-  expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader' })
+  expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader', effort: 'high' })
   await expect(page).toHaveURL(new RegExp('thread=' + created.id))
   await page.reload()
   await expect(page.getByRole('button', { name: 'Agent: Proofreader' })).toBeVisible()

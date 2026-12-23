@@ -35,6 +35,23 @@ import { openFlow, type ChainMessage, type DecisionDraft, type StoredPrompt } fr
 // without metering still has an identity, but no token counts to display.
 type StoredTurnContext = { pin: string | null; agentKey?: string } & (AssistantThreadContext | { model?: never });
 
+// User rows carry only the requested IDs. Resolve names with the viewer's
+// roster, and always recheck access when using the IDs to ground a new turn.
+type RequestedContext = Pick<AssistantMessageInfo, 'documentRefs' | 'skillIds'>;
+
+function requestedContext({ documentRefs, skillIds }: RequestedContext): RequestedContext | undefined {
+  if (!documentRefs?.length && !skillIds?.length) return;
+  const refs: RequestedContext = {};
+  if (documentRefs?.length) refs.documentRefs = [...new Set(documentRefs)];
+  if (skillIds?.length) refs.skillIds = [...new Set(skillIds)];
+  return refs;
+}
+
+function messageContext(message: AssistantMessage) {
+  if (message.role === 'user') return requestedContext((message.contextUsage ?? {}) as RequestedContext);
+  return { agentKey: (message.contextUsage as StoredTurnContext | null)?.agentKey };
+}
+
 const withShares = { shares: { select: { userId: true, mode: true } } } as const;
 type ThreadWithShares = Prisma.AssistantThreadGetPayload<{ include: typeof withShares }>;
 
@@ -466,7 +483,7 @@ export class AssistantThreadsService {
     threadId: string,
     role: AssistantMessageRole,
     content: string,
-    opts: {
+    opts: RequestedContext & {
       authorId?: string;
       toolCalls?: AssistantToolCall[];
       sources?: AssistantSource[];
@@ -498,7 +515,7 @@ export class AssistantThreadsService {
           // Same NULL-vs-null rule as `prompt`: a turn that was not assessed
           // (a user turn, a disabled provider) leaves the column empty.
           confidence: opts.confidence ? (opts.confidence as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-          contextUsage: opts.contextUsage as unknown as Prisma.InputJsonValue | undefined,
+          contextUsage: (role === 'user' ? requestedContext(opts) : opts.contextUsage) as unknown as Prisma.InputJsonValue | undefined,
           answer: opts.answer ? (opts.answer as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         },
       }),
@@ -548,7 +565,7 @@ export class AssistantThreadsService {
       threadId: m.threadId,
       role: m.role as AssistantMessageRole,
       authorId: m.authorId,
-      agentKey: (m.contextUsage as StoredTurnContext | null)?.agentKey,
+      ...messageContext(m),
       content: m.content,
       toolCalls: (m.toolCalls ?? []) as unknown as AssistantToolCall[],
       sources: (m.sources ?? []) as unknown as AssistantSource[],

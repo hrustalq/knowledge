@@ -85,8 +85,8 @@ unavailable in chat-bot turns.
 a background agent or clear it to use the provider default. Manual runs
 can override it for one run from Run now or quick navigation. The worker
 checks the selection against the actual model on each call. Unsupported
-levels fall back to the provider default. Private chat has its own one-reply
-control.
+levels fall back to the provider default. Private chat has a separate
+[effort setting for each conversation](09-ai-assistant.md#reasoning-effort-in-private-chat).
 
 **Skills stay composable.** An agent _references_ skills rather than replacing
 them: `ai_skills` is still picked in the composer and still matched by trigger

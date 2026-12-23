@@ -106,7 +106,7 @@ export function createArgRanking<T extends ArgCandidate>(rows: readonly T[]): (q
   return (query) => (query.trim() ? search(query).map((hit) => hit.item) : [...rows])
 }
 
-/** Symbols are only special at the start of a single-line draft. Leave
+/** Parse the fragment from the active prefix to the caret. Leave
  * prices, headings, issue numbers and paths alone. Skills can have localized
  * names, spaces and digits outside the command grammar. */
 export function composerState(draft: string, offered: readonly ChatCommandName[]): SlashState {

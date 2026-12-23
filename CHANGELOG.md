@@ -13,6 +13,22 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Changed
+
+- Private assistant chats keep their reasoning effort across follow-ups
+  and thread switches in the current tab. The effort dial and agent picker
+  use black-and-white icons.
+
+### Fixed
+
+- The assistant keeps the selected agent visible when a new chat gets its
+  first reply. Accepting a handoff keeps the chosen agent for follow-ups.
+- Choosing a page or skill in assistant chat inserts its name at the cursor
+  and preserves the surrounding text. Sent messages keep their page links
+  and skill labels after reload, including selections made from the toolbar.
+
 ## [0.77.0] — 2026-12-23
 
 ### Breaking

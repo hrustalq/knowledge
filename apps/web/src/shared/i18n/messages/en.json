@@ -2612,7 +2612,7 @@
     "clearSearch": "Clear search",
     "askKnowledgeBase": "Ask the knowledge base",
     "effort": {
-      "reply": "Reasoning effort for this reply",
+      "reply": "Reasoning effort",
       "background": "Default effort for background runs",
       "run": "Effort for this run",
       "default": "Model default",
@@ -2625,7 +2625,8 @@
       "unsupported": "This model cannot use the saved level. It uses its own default.",
       "runHint": "This choice applies once. Higher effort may take longer and cost more."
     },
-    "reasonCost": "Reasoning effort for this reply is {level}. Higher effort may take longer and cost more.",
+    "referenceLimit": "Choose up to five pages and five skills per message.",
+    "reasonCost": "{level} effort for this chat. Higher levels can take longer and cost more.",
     "reasonUnavailable": "This model or chat can’t use the selected effort. This reply uses the usual settings.",
     "reasonSummary": "Reasoning summary",
     "modelForConversation": "Model for this conversation",
@@ -2774,7 +2775,7 @@
       "project": "Project",
       "workspace": "Workspace",
       "help": "Composer shortcuts",
-      "intro": "Start a message with one of these symbols. Recently used items appear first.",
+      "intro": "Use {'@'} or $ for pages and / for skills anywhere in your message. Start a message with / for commands or # for agents.",
       "mergeRequest": "Reference a merge request anywhere in your message",
       "browse": "Find skills and commands",
       "navigation": "Use ← and → to switch tabs before typing, or Shift+Tab to focus the tabs. Use ↑ and ↓ to select, Home and End to jump, and Page Up and Page Down to scroll. Enter or Tab applies the selection. Esc closes the menu and keeps your text.",

@@ -445,6 +445,9 @@ export interface UpdateKnowledgeIssueResponse {
 }
 
 export interface AssistantMessageInfo {
+  /** Explicit selections on a user turn. These are requests, separate from reply citations. */
+  documentRefs?: string[];
+  skillIds?: string[];
   /** The agent that answered, absent on user messages and older replies. */
   agentKey?: string;
   /** Legacy user turns belong to the thread owner. */
@@ -573,6 +576,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
+  /** A selected chat agent or 'auto'. Omit to follow the level or mode default. */
+  agentKey?: string;
   /** Overrides the legacy reasoning flag for one private streamed reply. */
   effort?: ReasoningEffort;
   /** Opt into extra reasoning for this streamed private reply only. */

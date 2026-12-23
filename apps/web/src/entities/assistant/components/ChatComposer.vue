@@ -24,7 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
-import type { AiAgentChoice, AssistantChatAttachment, ListAiAgentChoicesResponse } from '@knowledge/contracts'
+import type { AiAgentChoice, AssistantChatAttachment, AssistantMessageInfo, ListAiAgentChoicesResponse } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
@@ -38,6 +38,7 @@ import ModelPicker from './ModelPicker.vue'
 import ContextDonut from './ContextDonut.vue'
 import LevelPicker from './LevelPicker.vue'
 import ComposerCommandMenu, { type CommandRun } from './ComposerCommandMenu.vue'
+import { commandRange, hasMention, mentionText, type ChatReference } from '../model/chat-references'
 import { assistantMode } from '../model/use-mode'
 import { useAssistantStore } from '../model/assistant.store'
 import { useCaptureReply } from '../model/capture-reply'
@@ -47,8 +48,7 @@ const { t } = useI18n()
 const props = defineProps<{
   sending: boolean
   placeholder: string
-  /** Oldest-first log of this thread's own sent messages, for ArrowUp/Down recall. */
-  history: string[]
+  referencesFor: (message: AssistantMessageInfo) => ChatReference[]
   /** Editors can run Agent mode; everyone else is read-only and the toggle says so. */
   canEdit: boolean
   /** The page the chat is grounded on, which decides whether there are levels to pick (#1128). */
@@ -75,8 +75,15 @@ defineExpose({
   // the page would move the transcript at the exact moment a turn ends.
   focus: () => inputEl.value?.focus({ preventScroll: true }),
   /** Reset hands a rewound message back here, ready to send again or rewrite. */
-  setDraft: (text: string) => {
+  setDraft: (text: string, references?: ChatReference[]) => {
     draft.value = text
+    caret.value = text.length
+    if (references) {
+      mentions.value = references.filter(ref => hasMention(text, ref))
+      const attached = references.filter(ref => !mentions.value.includes(ref))
+      appliedDocs.value = attached.filter(ref => ref.kind === 'page').map(ref => ({ documentId: ref.id, title: ref.label }))
+      skillIds.value = attached.filter(ref => ref.kind === 'skill').map(ref => ref.id)
+    }
     void nextTick(() => inputEl.value?.focus())
   },
 })
@@ -85,22 +92,22 @@ const assistant = useAssistantStore()
 const auth = useAuthStore()
 // Capture this instance's composer. File reads finishing after navigation
 // belong to the chat where they started.
-const { attachments, appliedDocs, skillIds, agentKey, mode, skillProjectId, draft } = toRefs(assistant.view.composer)
-const threadId = assistant.view.id
+const view = assistant.view
+const { attachments, appliedDocs, skillIds, agentKey, mode, skillProjectId, draft, effort, mentions } = toRefs(view.composer)
 onMounted(() => {
-  if (!threadId) return
-  const key = `kn_assistant:${getWorkspaceId()}:${auth.me?.userId}:${threadId}`
+  const prefix = `kn_assistant:${getWorkspaceId()}:${auth.me?.userId}:`
   try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const saved = view.id && JSON.parse(localStorage.getItem(prefix + view.id) ?? 'null')
     if (typeof saved?.agentKey === 'string') agentKey.value = saved.agentKey
     if (saved?.mode === 'ask' || saved?.mode === 'agent') mode.value = saved.mode
     if (saved?.skillProjectId === null || typeof saved?.skillProjectId === 'string') skillProjectId.value = saved.skillProjectId
   } catch {
     // In-memory choices still work when storage is unavailable.
   }
-  watch([agentKey, mode, skillProjectId], ([agentKey, mode, skillProjectId]) => {
+  watch([() => view.id, agentKey, mode, skillProjectId], ([id, agentKey, mode, skillProjectId]) => {
+    if (!id) return
     try {
-      localStorage.setItem(key, JSON.stringify({ agentKey, mode, skillProjectId }))
+      localStorage.setItem(prefix + id, JSON.stringify({ agentKey, mode, skillProjectId }))
     } catch {
       // Private browsing or a full quota.
     }
@@ -116,6 +123,7 @@ const skills = computed(() =>
 )
 watch(skills, (available) => {
   if (!skillQuery.data.value || (props.documentId && !page.data.value)) return
+  mentions.value = mentions.value.filter(ref => ref.kind === 'page' || available.some(s => s.id === ref.id))
   skillIds.value = skillIds.value.filter((id) => available.some((s) => s.id === id))
 })
 // The methodology level (#1128): remembered by the thread, so it opens on the thread's.
@@ -148,7 +156,7 @@ const agentOptions = computed<AiAgentChoice[]>(() => {
 // Drop stale pins after a successful load, never during a mode change's pending request.
 watch([agentKey, agentsQuery.data], ([key, data]) => {
   if (data && key && !agentOptions.value.some(option => option.key === key)) agentKey.value = ''
-}, { immediate: true })
+}, { immediate: true, flush: 'post' })
 watch(
   () => assistant.activeThread?.id,
   () => {
@@ -258,27 +266,25 @@ function insertAtCaret(text: string) {
   })
 }
 
-// --- ArrowUp/Down history recall (shell-style): only kicks in while the
-// caret sits at the very start of an empty-ish draft, so it never fights
-// with normal multi-line cursor movement once you've started typing.
+// Only recall from an empty draft so ArrowUp still moves through multiline text.
 const recallIndex = ref<number | null>(null)
-const recallDraft = ref('')
 
-function canRecall(): boolean {
-  const el = inputEl.value
-  if (!el) return draft.value.length === 0
-  return el.selectionStart === el.selectionEnd && el.selectionStart === 0 && el.selectionEnd === draft.value.length
+// Recall the inline references with the text. Keep current toolbar picks intact.
+function recall(index: number) {
+  const message = assistant.sentHistory[index]
+  if (!message) return
+  recallIndex.value = index
+  draft.value = message.content
+  caret.value = draft.value.length
+  mentions.value = props.referencesFor(message).filter(ref => hasMention(message.content, ref))
 }
 
 onKeyStroke(
   'ArrowUp',
   (e) => {
-    if (menuEl.value?.open || props.history.length === 0 || !canRecall()) return
+    if (menuEl.value?.open || assistant.sentHistory.length === 0 || draft.value) return
     e.preventDefault()
-    if (recallIndex.value === null) recallDraft.value = draft.value
-    const next = recallIndex.value === null ? props.history.length - 1 : Math.max(recallIndex.value - 1, 0)
-    recallIndex.value = next
-    draft.value = props.history[next] ?? ''
+    recall(recallIndex.value === null ? assistant.sentHistory.length - 1 : Math.max(recallIndex.value - 1, 0))
   },
   { target: inputEl },
 )
@@ -288,34 +294,52 @@ onKeyStroke(
     if (menuEl.value?.open || recallIndex.value === null) return
     e.preventDefault()
     const next = recallIndex.value + 1
-    if (next >= props.history.length) {
+    if (next >= assistant.sentHistory.length) {
       recallIndex.value = null
-      draft.value = recallDraft.value
+      draft.value = ''
     } else {
-      recallIndex.value = next
-      draft.value = props.history[next] ?? ''
+      recall(next)
     }
   },
   { target: inputEl },
 )
 
-// --- `/` commands (#1249): the menu reads the draft and takes the keys while
-// it is open; what it emits is applied here, through the same refs and store
-// actions the pickers use. A command never reaches the model.
+// The menu only owns the text between the active prefix and the caret.
 const menuEl = ref<InstanceType<typeof ComposerCommandMenu> | null>(null)
 const captureReply = useCaptureReply()
+const caret = ref(draft.value.length)
+function readCaret(event: Event) {
+  caret.value = (event.target as HTMLTextAreaElement).selectionStart
+}
+const range = computed(() => commandRange(draft.value, caret.value, mentions.value))
+watch(draft, text => {
+  if (mentions.value.length) mentions.value = mentions.value.filter(ref => hasMention(text, ref))
+}, { flush: 'sync' })
 
 function completeCommand(text: string) {
-  draft.value = text
+  const { start, end } = range.value
+  draft.value = draft.value.slice(0, start) + text + draft.value.slice(end)
+  caret.value = start + text.length
   void nextTick(() => {
     const el = inputEl.value
     if (!el) return
     el.focus()
-    el.selectionStart = el.selectionEnd = text.length
+    el.setSelectionRange(caret.value, caret.value)
   })
 }
 
+function insertMention(ref: ChatReference) {
+  const suffix = draft.value.slice(range.value.end)
+  const space = /^[\s.,!?;:)]/.test(suffix) ? '' : ' '
+  completeCommand(mentionText(ref) + space)
+  if (!mentions.value.some(m => m.kind === ref.kind && m.id === ref.id)) mentions.value.push(ref)
+}
+
 async function runCommand({ command, value, label }: CommandRun) {
+  if (command === 'skill' || command === 'page') {
+    if (value && label) insertMention({ kind: command, id: value, label })
+    return
+  }
   draft.value = ''
   if (command === 'help') {
     menuEl.value?.toggleHelp()
@@ -342,14 +366,6 @@ async function runCommand({ command, value, label }: CommandRun) {
     }
     case 'agent-key':
       agentKey.value = value ?? ''
-      break
-    case 'skill':
-      if (value && !skillIds.value.includes(value)) skillIds.value = [...skillIds.value, value]
-      break
-    case 'page':
-      if (value && !appliedDocs.value.some((d) => d.documentId === value)) {
-        appliedDocs.value = [...appliedDocs.value, { documentId: value, title: label ?? value }]
-      }
       break
     case 'capture':
       if (value) await captureReply(value)
@@ -382,10 +398,20 @@ function onKeydown(e: KeyboardEvent) {
   send()
 }
 
+const documentRefs = computed(() => [...new Set([
+  ...mentions.value.filter(ref => ref.kind === 'page').map(ref => ref.id),
+  ...appliedDocs.value.map(doc => doc.documentId),
+])])
+const selectedSkills = computed(() => [...new Set([
+  ...mentions.value.filter(ref => ref.kind === 'skill').map(ref => ref.id),
+  ...skillIds.value,
+])])
+const tooManyRefs = computed(() => documentRefs.value.length > 5 || selectedSkills.value.length > 5)
 const canSend = computed(
   () =>
     assistant.canSend &&
     !tooLong.value &&
+    !tooManyRefs.value &&
     !menuEl.value?.open &&
     (draft.value.trim().length > 0 || attachments.value.length > 0),
 )
@@ -401,8 +427,8 @@ function send() {
   emit('send', {
     content,
     attachments: attachments.value,
-    documentRefs: appliedDocs.value.map((d) => d.documentId),
-    skillIds: skillIds.value,
+    documentRefs: documentRefs.value,
+    skillIds: selectedSkills.value,
     ...(turnLevel !== undefined ? { level: turnLevel } : {}),
   })
   draft.value = ''
@@ -474,7 +500,8 @@ function send() {
           <label class="sr-only" for="chat-input">{{ t('chat.messageAssistant') }}</label>
           <ComposerCommandMenu
             ref="menuEl"
-            :draft="draft"
+            :draft="range.query"
+            :inline="range.start > 0 || range.end < draft.length"
             :agents="agentOptions"
             :default-agent-key="defaultAgent?.key"
             :agents-loading="agentsQuery.isPending.value"
@@ -500,6 +527,9 @@ function send() {
             :aria-describedby="showCount ? 'chat-input-count' : undefined"
             rows="1"
             class="max-h-56 min-h-0 w-full resize-none rounded-none border-0 bg-transparent px-3.5 py-3 text-sm leading-relaxed shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+            @input="readCaret"
+            @click="readCaret"
+            @keyup="readCaret"
             @keydown="onKeydown"
           />
 
@@ -513,8 +543,9 @@ function send() {
             {{ formatNumber(draft.length) }} / {{ formatNumber(ASSISTANT_MESSAGE_MAX_CHARS) }}
           </div>
 
-          <p v-if="assistant.view.effort || assistant.view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
-            {{ assistant.view.effort ? t('chat.reasonCost', { level: t(`chat.effort.${assistant.view.effort}`) }) : t('chat.reasonUnavailable') }}
+          <p v-if="tooManyRefs" role="alert" class="px-3.5 pb-2 text-caption text-destructive">{{ t('chat.referenceLimit') }}</p>
+          <p v-if="effort || view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
+            {{ view.reasoningUnavailable ? t('chat.reasonUnavailable') : t('chat.reasonCost', { level: t(`chat.effort.${effort}`) }) }}
           </p>
           <!-- Keep the mode, microphone and send controls together as the pane narrows. -->
           <div class="flex flex-col gap-1 px-2 pb-2 @xl:flex-row @xl:items-center">

@@ -39,7 +39,7 @@ function chat(rows: AssistantMessage[] = []) {
     // The older-source query itself is covered against Postgres in assistant-threads.e2e-spec.
     $queryRaw: (_sql: unknown, id: string, before: string) => rows.slice(0, rows.findIndex(row => row.id === before))
       .filter(row => row.threadId === id).flatMap(row => (row.sources as object[]).map(source => ({ source }))),
-    document: { findMany },
+    document: { findMany, findUnique: () => null },
   };
   const threads = new AssistantThreadsService(prisma as never, {} as never, {} as never, {} as never);
   const requests: string[] = [];
@@ -91,12 +91,32 @@ function chat(rows: AssistantMessage[] = []) {
     feedback: { recordSignal: vi.fn() }, env: { get: () => 90 },
     provenance: { decorateSources: (_ws: string, sources: unknown[]) => sources },
   });
-  async function send(content: string, frames: AssistantStreamFrame[] = []) {
-    await service.streamMessage(threadId, { content, mode: 'agent', skillProjectId: 'project' }, DEV_PRINCIPAL, frame => frames.push(frame));
+  async function send(content: string, frames: AssistantStreamFrame[] = [], refs: { skillIds?: string[]; documentRefs?: string[] } = {}) {
+    await service.streamMessage(threadId, { content, mode: 'agent', skillProjectId: 'project', ...refs }, DEV_PRINCIPAL, frame => frames.push(frame));
     return frames.find(frame => frame.type === 'done')?.message;
   }
   return { send, threads, rows, requests, denied, findMany, getContent };
 }
+
+it('round-trips requested page and skill IDs without treating them as citations or replaying them on later turns', async () => {
+  const { send, threads, rows, getContent } = chat();
+  const frames: AssistantStreamFrame[] = [];
+  const skillId = '11111111-1111-4111-8111-111111110002';
+  const content = 'Review @Launch checklist with /Style';
+  await send(content, frames, { documentRefs: [documentId, documentId], skillIds: [skillId] });
+  const expected = { role: 'user', content, documentRefs: [documentId], skillIds: [skillId], sources: [] };
+  expect(frames.find(frame => frame.type === 'user-message')?.message).toMatchObject(expected);
+  expect(getContent).not.toHaveBeenCalled();
+  expect(rows[0]?.contextUsage).toEqual({ documentRefs: [documentId], skillIds: [skillId] });
+  const restored = await threads.getThread(threadId);
+  expect(restored.messages[0]).toMatchObject(expected);
+  expect(restored.messages[1]).not.toHaveProperty('skillIds');
+  expect(restored.context).not.toHaveProperty('documentRefs');
+  await send('Next question');
+  const next = (await threads.getThread(threadId)).messages.at(-2);
+  expect(next).not.toHaveProperty('documentRefs');
+  expect(next).not.toHaveProperty('skillIds');
+});
 
 it('restores the final model call after tools and starts a fresh estimate on the next turn (#1873)', async () => {
   const { send, threads, rows } = chat();

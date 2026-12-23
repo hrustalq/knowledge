@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Bot } from 'lucide-vue-next'
 import { BUILT_IN_AGENT_KEYS } from '@knowledge/contracts'
 
 const props = defineProps<{ agentKey?: string | null }>()
@@ -11,11 +10,10 @@ const icon = computed(() => {
   const builtIn = BUILT_IN_AGENT_KEYS.find(key => key === props.agentKey)
   // ownedAgentKey appends the first eight characters of the blueprint id.
   const role = props.agentKey?.replace(/-[0-9a-f]{8}$/, '')
-  return builtIn ?? methodology.find(key => key === role)
+  return builtIn ?? methodology.find(key => key === role) ?? 'bot'
 })
 </script>
 
 <template>
-  <img v-if="icon" :src="`/agents/${icon}.webp`" class="shrink-0 object-contain" alt="" />
-  <Bot v-else class="shrink-0 text-primary" aria-hidden="true" />
+  <img :src="`/agents/${icon}.webp`" class="shrink-0 object-contain dark:invert" alt="" />
 </template>

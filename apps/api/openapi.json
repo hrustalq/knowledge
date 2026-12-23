@@ -283,6 +283,19 @@
                 "ai.skill.updated",
                 "ai.skill.deleted",
                 "ai.skill.imported",
+                "ai.skill.install.confirmed",
+                "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
+                "ai.skill.script.invocation",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -573,6 +586,19 @@
                 "ai.skill.updated",
                 "ai.skill.deleted",
                 "ai.skill.imported",
+                "ai.skill.install.confirmed",
+                "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
+                "ai.skill.script.invocation",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -847,6 +873,19 @@
                 "ai.skill.updated",
                 "ai.skill.deleted",
                 "ai.skill.imported",
+                "ai.skill.install.confirmed",
+                "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
+                "ai.skill.script.invocation",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -1128,6 +1167,19 @@
                 "ai.skill.updated",
                 "ai.skill.deleted",
                 "ai.skill.imported",
+                "ai.skill.install.confirmed",
+                "ai.skill.update.confirmed",
+                "ai.skill.install.disabled",
+                "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
+                "ai.skill.script.invocation",
+                "ai.skill.install.rolled_back",
+                "ai.skill.install.roles_changed",
+                "ai.skill.install.removed",
+                "ai.skill.install.review_requested",
                 "ai.styleguide.updated",
                 "ai.styleguide.deleted",
                 "ai.lint-policy.updated",
@@ -18243,6 +18295,107 @@
           }
         },
         "summary": "Relevant documents for a draft — hybrid search, no LLM required",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/skill-choices": {
+      "get": {
+        "operationId": "AssistantController_skillChoices",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Active view only. Pass nextOffset for the next 100 eligible results. Built-ins appear first.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "threadId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "skillProjectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSkillChoices"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List skills for a new private chat or an existing writable thread.",
         "tags": [
           "assistant"
         ]
@@ -54003,12 +54156,2222 @@
           "ai"
         ]
       }
+    },
+    "/v1/skills/imports/manual": {
+      "post": {
+        "operationId": "SkillImportsController_reserve",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveManualSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveManualSkillImportResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reserve a manual skill upload at a target: returns the handle and presigned PUTs for declared files, or stores the pasted SKILL.md and returns no uploads. Authorizes the target before anything is staged.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/finalize": {
+      "post": {
+        "operationId": "SkillImportsController_finalize",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "description": "The reservation handle the reserve route returned",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinalizeManualSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagedSkillImportResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify the uploaded objects and package tree, store one immutable staged version and return its handle. Rechecks authority and expiry; a staged handle is an immutable replay. Never enables or activates.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/preview": {
+      "post": {
+        "operationId": "SkillImportsController_reservePreview",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue a remote skill preview for this target and installer.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/preview": {
+      "post": {
+        "operationId": "SkillImportsController_manualPreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinalizeSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect a manual upload before staging.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/select": {
+      "post": {
+        "operationId": "SkillImportsController_selectPreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Fetch one offered folder at its pinned revision.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/stage": {
+      "post": {
+        "operationId": "SkillImportsController_stagePreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stage the previewed digest and explicit roles for review without activation.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}": {
+      "get": {
+        "operationId": "SkillImportsController_statusPreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the original installer’s choices, preview or staging result.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/versions/{versionId}/review": {
+      "get": {
+        "operationId": "SkillReviewsController_status",
+        "parameters": [
+          {
+            "name": "versionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageReviewResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect the current policy review of an immutable skill package version.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/versions/{versionId}/review/retry": {
+      "post": {
+        "operationId": "SkillReviewsController_retry",
+        "parameters": [
+          {
+            "name": "versionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinalizeSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageReviewResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue a transiently failed review within its existing backoff and run limit.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/agent-pins": {
+      "get": {
+        "operationId": "SkillLibraryController_agentPins",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Active view only. Pass nextOffset for the next 100 eligible results. Built-ins appear first.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillLibraryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List active installations eligible for shared agent configuration.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations": {
+      "get": {
+        "operationId": "SkillLibraryController_list",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskRole",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "documentation",
+                "handoff-backend",
+                "handoff-frontend",
+                "handoff-ui"
+              ]
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to active, eligible installations.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "management"
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Active view only. Pass nextOffset for the next 100 eligible results. Built-ins appear first.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillLibraryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List eligible active skills or installations the caller can inspect.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}": {
+      "get": {
+        "operationId": "SkillLibraryController_detail",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskRole",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "documentation",
+                "handoff-backend",
+                "handoff-frontend",
+                "handoff-ui"
+              ]
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "description": "Defaults to active, eligible installations.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "management"
+              ]
+            }
+          },
+          {
+            "name": "expand",
+            "required": false,
+            "in": "query",
+            "description": "Include the eligible active file tree, provenance and manifest labels.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "files"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationDetail"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get an eligible skill summary with optional active files or inspect versions, file inventories and activation history.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/files/{index}": {
+      "get": {
+        "operationId": "SkillLibraryController_activePreview",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskRole",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "documentation",
+                "handoff-backend",
+                "handoff-frontend",
+                "handoff-ui"
+              ]
+            }
+          },
+          {
+            "name": "activeVersionId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "activatedAt",
+            "required": false,
+            "in": "query",
+            "description": "Exact library stamp. Omit only for built-ins.",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFilePreview"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Preview a file from the exact eligible active version by zero-based index.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/select": {
+      "post": {
+        "operationId": "SkillLibraryController_select",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectSkillPackageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillPackageBody"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the exact active SKILL.md for one explicitly selected task role.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/versions/{versionId}/files/{index}": {
+      "get": {
+        "operationId": "SkillLibraryController_preview",
+        "parameters": [
+          {
+            "name": "versionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillFilePreview"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect a verified file by zero-based inventory index as bounded text or passive metadata.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/confirm": {
+      "post": {
+        "operationId": "SkillLibraryController_confirm",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmSkillInstallationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm a reviewed install or upgrade against the current activation stamp. Upgrades retain existing roles.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/diff": {
+      "get": {
+        "operationId": "SkillLibraryController_diff",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromVersionId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "toVersionId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Zero-based offset into the changed paths.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillVersionDiff"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Compare two stored versions by path, digest and executable mode with bounded text.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/rollback": {
+      "post": {
+        "operationId": "SkillLibraryController_rollback",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillVersionSelectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Restore an exact previously activated version or request current review.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/enable": {
+      "post": {
+        "operationId": "SkillLibraryController_enable",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillVersionSelectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Re-enable the current version after checking its review.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/disable": {
+      "post": {
+        "operationId": "SkillLibraryController_disable",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillInstallationGuardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Disable this installation and cancel outstanding reviews.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/roles": {
+      "post": {
+        "operationId": "SkillLibraryController_roles",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSkillRolesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm a new task role assignment without changing the version.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/remove": {
+      "post": {
+        "operationId": "SkillLibraryController_remove",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillInstallationGuardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallationRemoval"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove this installation and its version history. The audit trail is retained.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/scripts/policy": {
+      "get": {
+        "operationId": "SkillScriptController_capability",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the effective workspace ceiling and current consent revision.",
+        "tags": [
+          "skills"
+        ]
+      },
+      "put": {
+        "operationId": "SkillScriptController_configure",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptPolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Opt in under the operator ceiling or disable and clear all workspace script consent.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/scripts/inspect/{index}": {
+      "post": {
+        "operationId": "SkillScriptController_inspect",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptInspectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptInspection"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify an active script by inventory position and list consent choices without invoking it.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/scripts/entry": {
+      "put": {
+        "operationId": "SkillScriptController_entry",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptEntryEditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Enable a reviewed script or disable it and clear its grants.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/scripts/grant": {
+      "put": {
+        "operationId": "SkillScriptController_grant",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptGrantEditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Grant or revoke one enabled script for an agent or your own MCP connection and one audience.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/scripts/status": {
+      "post": {
+        "operationId": "SkillScriptController_status",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptConsentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptConsentStatus"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check consent for one exact script, recipient and audience without invoking it.",
+        "tags": [
+          "skills"
+        ]
+      }
     }
   },
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.77.0",
+    "version": "0.77.1",
     "contact": {}
   },
   "tags": [],
@@ -57116,6 +59479,29 @@
           }
         }
       },
+      "AgentScriptRequestDto": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One deliberate invocation. Keep this UUID on all retries and reconnects."
+          },
+          "installationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal entrypoint in the loaded package."
+          }
+        },
+        "required": [
+          "requestId",
+          "installationId",
+          "path"
+        ]
+      },
       "ChatAttachmentDto": {
         "type": "object",
         "properties": {
@@ -57274,6 +59660,14 @@
             ],
             "description": "Effort for this private streamed reply. Takes precedence over reasoning."
           },
+          "skillScript": {
+            "description": "Request a single approved script for this task role.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentScriptRequestDto"
+              }
+            ]
+          },
           "reasoning": {
             "type": "boolean",
             "description": "Request extra reasoning for this streamed private reply on supported models."
@@ -57332,6 +59726,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "taskRole": {
+            "type": "string",
+            "enum": [
+              "documentation",
+              "handoff-backend",
+              "handoff-frontend",
+              "handoff-ui"
+            ],
+            "description": "Required to apply installed packages on this turn."
           },
           "skillProjectId": {
             "type": "string",
@@ -58314,6 +60718,24 @@
             ],
             "description": "Override the agent effort for this manual run only."
           },
+          "skillScript": {
+            "description": "Request a single approved script for this task role.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentScriptRequestDto"
+              }
+            ]
+          },
+          "taskRole": {
+            "type": "string",
+            "enum": [
+              "documentation",
+              "handoff-backend",
+              "handoff-frontend",
+              "handoff-ui"
+            ],
+            "description": "Required to apply shared skill packages on this run."
+          },
           "workspaceId": {
             "type": "string",
             "format": "uuid"
@@ -58541,7 +60963,7 @@
           },
           "skillIds": {
             "nullable": true,
-            "description": "Skills always attached to this agent.",
+            "description": "Legacy skill IDs and shared package installation IDs. Package roles are checked per turn.",
             "type": "array",
             "items": {
               "type": "string"
@@ -64354,6 +66776,798 @@
           "revisionId"
         ]
       },
+      "ReserveManualSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "taskRoles": {
+            "description": "Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "form": {
+            "type": "string",
+            "enum": [
+              "text",
+              "file",
+              "folder",
+              "zip"
+            ],
+            "description": "text = pasted SKILL.md; file = one SKILL.md; folder = its files; zip = one .zip archive."
+          },
+          "text": {
+            "type": "string",
+            "description": "Form `text` only: the pasted SKILL.md, at most 262144 UTF-8 bytes. Forbidden for every other form."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "sizeBytes": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "path",
+                "sizeBytes"
+              ]
+            },
+            "description": "Forms `file`/`folder`: every package file (path relative to the package root and its exact byte size), which must include SKILL.md. Form `zip`: exactly one entry, the `.zip` archive itself."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "taskRoles",
+          "form"
+        ]
+      },
+      "FinalizeManualSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updateInstallationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required to deliberately stage changed content for an existing installation."
+          }
+        },
+        "required": [
+          "workspaceId"
+        ]
+      },
+      "PreviewSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "taskRoles": {
+            "description": "Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "github",
+              "skills-sh",
+              "skills-hub"
+            ]
+          },
+          "locator": {
+            "type": "string",
+            "description": "GitHub repository or URL, skills.sh listing or owner/repo with skill, or Skills Hub listing or slug."
+          },
+          "skill": {
+            "type": "string",
+            "description": "Named skill for a skills.sh owner/repo."
+          },
+          "ref": {
+            "type": "string",
+            "description": "GitHub ref."
+          },
+          "path": {
+            "type": "string",
+            "description": "GitHub package directory."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "taskRoles",
+          "source",
+          "locator"
+        ]
+      },
+      "FinalizeSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "workspaceId"
+        ]
+      },
+      "SelectSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "root": {
+            "type": "string",
+            "description": "Exact root from choices, including the empty string for the repository root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "root"
+        ]
+      },
+      "StageSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskRoles": {
+            "description": "Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique per actor. Reuse for retries of this exact selection."
+          },
+          "digest": {
+            "type": "string",
+            "description": "Tree digest returned by preview."
+          },
+          "updateInstallationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required to deliberately stage changed content for an existing installation."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "taskRoles",
+          "idempotencyKey",
+          "digest"
+        ]
+      },
+      "SelectSkillPackageDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "taskRole": {
+            "type": "string",
+            "enum": [
+              "documentation",
+              "handoff-backend",
+              "handoff-frontend",
+              "handoff-ui"
+            ]
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "taskRole"
+        ]
+      },
+      "ConfirmSkillInstallationDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
+          },
+          "versionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "description": "Exact reviewed tree digest."
+          },
+          "taskRoles": {
+            "description": "Assign on first install. Upgrades preserve current roles.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "expectedActiveVersionId",
+          "expectedActivatedAt",
+          "versionId",
+          "digest",
+          "taskRoles"
+        ]
+      },
+      "SkillVersionSelectionDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
+          },
+          "versionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "digest": {
+            "type": "string",
+            "description": "Exact reviewed tree digest."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "expectedActiveVersionId",
+          "expectedActivatedAt",
+          "versionId",
+          "digest"
+        ]
+      },
+      "SkillInstallationGuardDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "expectedActiveVersionId",
+          "expectedActivatedAt"
+        ]
+      },
+      "ChangeSkillRolesDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "expectedActiveVersionId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Send null for a first install."
+          },
+          "expectedActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact activatedAt from the library. Send null before first activation."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "description": "Explicitly confirm this role change."
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "expectedActiveVersionId",
+          "expectedActivatedAt",
+          "confirmed",
+          "taskRoles"
+        ]
+      },
+      "ScriptPolicyDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact policy revision, including null before the first change."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "expectedRevision",
+          "enabled"
+        ]
+      },
+      "ScriptInspectionDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest"
+        ]
+      },
+      "ScriptEntryEditDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal raw path beneath scripts/."
+          },
+          "expectedRevision": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact policy revision, including null before the first change."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest",
+          "path",
+          "expectedRevision",
+          "enabled"
+        ]
+      },
+      "ScriptGrantEditDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal raw path beneath scripts/."
+          },
+          "grantee": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "agent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "mcp"
+                    ]
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "connectionId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "private"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "workspace"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document"
+                    ]
+                  },
+                  "documentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "documentId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "expectedRevision": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact policy revision, including null before the first change."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest",
+          "path",
+          "grantee",
+          "audience",
+          "expectedRevision",
+          "enabled"
+        ]
+      },
+      "ScriptConsentDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal raw path beneath scripts/."
+          },
+          "grantee": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "agent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "mcp"
+                    ]
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "connectionId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "private"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "workspace"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document"
+                    ]
+                  },
+                  "documentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "documentId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest",
+          "path",
+          "grantee",
+          "audience"
+        ]
+      },
       "ApiErrorResponse": {
         "type": "object",
         "properties": {
@@ -67260,6 +70474,27 @@
               "type": "string"
             }
           },
+          "packagePins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "installationId": {
+                  "type": "string"
+                },
+                "taskRoles": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SkillTaskRole"
+                  }
+                }
+              },
+              "required": [
+                "installationId",
+                "taskRoles"
+              ]
+            }
+          },
           "memoryPolicy": {
             "$ref": "#/components/schemas/AgentMemoryPolicy"
           },
@@ -68520,6 +71755,7 @@
           "memory-recall",
           "memory-reflect",
           "skill-review",
+          "skill-package-review",
           "memory-mental-model",
           "memory-consolidate",
           "memory-consolidate-screen",
@@ -71508,6 +74744,9 @@
               "type": "string"
             }
           },
+          "scriptOutcome": {
+            "$ref": "#/components/schemas/SkillScriptOutcome"
+          },
           "agentKey": {
             "type": "string"
           },
@@ -71806,6 +75045,59 @@
         "enum": [
           "read-only",
           "cowork"
+        ]
+      },
+      "AssistantSkillChoices": {
+        "type": "object",
+        "properties": {
+          "installations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillInstallationSummary"
+            }
+          },
+          "nextOffset": {
+            "type": "number"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "personal",
+                    "workspace",
+                    "project"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "description",
+                "scope"
+              ]
+            }
+          }
+        },
+        "required": [
+          "installations",
+          "shared",
+          "skills"
         ]
       },
       "AssistantSource": {
@@ -78386,6 +81678,9 @@
           "project:manage-settings": {
             "type": "boolean"
           },
+          "project:manage-skills": {
+            "type": "boolean"
+          },
           "project:manage-gates": {
             "type": "boolean"
           },
@@ -78410,6 +81705,7 @@
           "project:edit",
           "project:manage-access",
           "project:manage-settings",
+          "project:manage-skills",
           "project:manage-gates",
           "project:delete",
           "merge-request:contribute",
@@ -85045,6 +88341,12 @@
           },
           "api-test-suites:run": {
             "type": "boolean"
+          },
+          "skill:manage-workspace": {
+            "type": "boolean"
+          },
+          "skill:manage-personal": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -85056,7 +88358,9 @@
           "workspace:history",
           "workspace:publish-direct",
           "api-test-suites:generate",
-          "api-test-suites:run"
+          "api-test-suites:run",
+          "skill:manage-workspace",
+          "skill:manage-personal"
         ]
       },
       "MeResponse": {
@@ -87790,6 +91094,9 @@
           "project:manage-settings": {
             "type": "boolean"
           },
+          "project:manage-skills": {
+            "type": "boolean"
+          },
           "project:manage-gates": {
             "type": "boolean"
           },
@@ -87814,6 +91121,7 @@
           "project:edit",
           "project:manage-access",
           "project:manage-settings",
+          "project:manage-skills",
           "project:manage-gates",
           "project:delete",
           "merge-request:contribute",
@@ -90514,6 +93822,9 @@
           "project:manage-settings": {
             "type": "boolean"
           },
+          "project:manage-skills": {
+            "type": "boolean"
+          },
           "project:manage-gates": {
             "type": "boolean"
           },
@@ -90538,6 +93849,7 @@
           "project:edit",
           "project:manage-access",
           "project:manage-settings",
+          "project:manage-skills",
           "project:manage-gates",
           "project:delete",
           "merge-request:contribute",
@@ -93017,6 +96329,43 @@
           "alreadyVerified"
         ]
       },
+      "ReserveManualSkillImportResponse": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/SkillTargetInput"
+          },
+          "form": {
+            "$ref": "#/components/schemas/SkillManualImportForm"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending-upload"
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillManualUploadTarget"
+            }
+          }
+        },
+        "required": [
+          "importId",
+          "target",
+          "form",
+          "status",
+          "expiresAt",
+          "uploads"
+        ]
+      },
       "ResetPasswordResponse": {
         "type": "object",
         "properties": {
@@ -94822,6 +98171,70 @@
           "archived"
         ]
       },
+      "SkillFileDescriptor": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SkillFileKind"
+          },
+          "size": {
+            "type": "number"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "executable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "size",
+          "sha256",
+          "mediaType",
+          "executable"
+        ]
+      },
+      "SkillFileKind": {
+        "type": "string",
+        "enum": [
+          "skill-md",
+          "license",
+          "reference",
+          "template",
+          "asset",
+          "script",
+          "agent-config",
+          "other"
+        ]
+      },
+      "SkillFilePreview": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/SkillFileDescriptor"
+          },
+          "text": {
+            "type": "string",
+            "nullable": true
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file",
+          "text",
+          "truncated"
+        ]
+      },
       "SkillHistoryResponse": {
         "type": "object",
         "properties": {
@@ -94866,12 +98279,706 @@
           "revisions"
         ]
       },
+      "SkillImportChoice": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "repository",
+          "revision",
+          "root"
+        ]
+      },
+      "SkillImportPreview": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/SkillProvenance"
+          },
+          "repository": {
+            "type": "string",
+            "nullable": true
+          },
+          "advertisedVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "digest": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "license": {
+            "type": "string",
+            "nullable": true
+          },
+          "compatibility": {
+            "type": "string",
+            "nullable": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileDescriptor"
+            }
+          },
+          "scripts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "provenance",
+          "repository",
+          "advertisedVersion",
+          "digest",
+          "sizeBytes",
+          "license",
+          "compatibility",
+          "warnings",
+          "files",
+          "scripts"
+        ]
+      },
+      "SkillImportStatusResponse": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SkillSourceKind"
+          },
+          "locator": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "choices",
+              "selected",
+              "ready",
+              "failed",
+              "staged"
+            ]
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillTaskRole"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillImportChoice"
+            }
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillImportPreview"
+              }
+            ],
+            "nullable": true
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "installationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "versionId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "importId",
+          "source",
+          "locator",
+          "status",
+          "taskRoles",
+          "expiresAt",
+          "choices",
+          "preview",
+          "errorCode",
+          "installationId",
+          "versionId"
+        ]
+      },
+      "SkillInstallationDetail": {
+        "type": "object",
+        "properties": {
+          "invocation": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "explicitOnly": {
+                "type": "boolean"
+              },
+              "trigger": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "description",
+              "explicitOnly"
+            ]
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/SkillTarget"
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillTaskRole"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "activeDigest": {
+            "type": "string",
+            "nullable": true
+          },
+          "activatedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "license": {
+            "type": "string",
+            "nullable": true
+          },
+          "compatibility": {
+            "type": "string",
+            "nullable": true
+          },
+          "declaresTools": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileDescriptor"
+            }
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/SkillProvenance"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "versionId": {
+                  "type": "string"
+                },
+                "digest": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "provenance": {
+                  "$ref": "#/components/schemas/SkillProvenance"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SkillFileDescriptor"
+                  }
+                },
+                "reviewStatus": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillReviewStatus"
+                    }
+                  ],
+                  "nullable": true
+                },
+                "reviewPassed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "versionId",
+                "digest",
+                "createdAt",
+                "provenance",
+                "files",
+                "reviewStatus",
+                "reviewPassed"
+              ]
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "actorId": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "versionId": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "taskRoles": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SkillTaskRole"
+                  }
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "actorId",
+                "versionId",
+                "taskRoles",
+                "createdAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "activatedAt",
+          "activeDigest",
+          "activeVersionId",
+          "enabled",
+          "installationId",
+          "name",
+          "target",
+          "taskRoles"
+        ]
+      },
+      "SkillInstallationRemoval": {
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "installationId"
+        ]
+      },
+      "SkillInstallationSummary": {
+        "type": "object",
+        "properties": {
+          "invocation": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "explicitOnly": {
+                "type": "boolean"
+              },
+              "trigger": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "description",
+              "explicitOnly"
+            ]
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/SkillTarget"
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillTaskRole"
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "activeDigest": {
+            "type": "string",
+            "nullable": true
+          },
+          "activatedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "installationId",
+          "name",
+          "target",
+          "taskRoles",
+          "enabled",
+          "activeVersionId",
+          "activeDigest",
+          "activatedAt"
+        ]
+      },
       "SkillLearningMode": {
         "type": "string",
         "enum": [
           "off",
           "propose",
           "auto"
+        ]
+      },
+      "SkillLibraryResponse": {
+        "type": "object",
+        "properties": {
+          "installations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillInstallationSummary"
+            }
+          },
+          "nextOffset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "installations"
+        ]
+      },
+      "SkillManualImportForm": {
+        "type": "string",
+        "enum": [
+          "text",
+          "file",
+          "folder",
+          "zip"
+        ]
+      },
+      "SkillManualUploadTarget": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "url",
+          "method",
+          "headers",
+          "expiresAt"
+        ]
+      },
+      "SkillPackageBody": {
+        "type": "object",
+        "properties": {
+          "activeVersionId": {
+            "type": "string"
+          },
+          "activatedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "taskRole": {
+            "$ref": "#/components/schemas/SkillTaskRole"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "activatedAt",
+          "activeVersionId",
+          "installationId",
+          "taskRole",
+          "text"
+        ]
+      },
+      "SkillPackageReviewResponse": {
+        "type": "object",
+        "properties": {
+          "versionId": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "policyVersion": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SkillReviewStatus"
+          },
+          "preflight": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillPreflightReport"
+              }
+            ],
+            "nullable": true
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "warning",
+                    "block"
+                  ]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "severity",
+                "reason"
+              ]
+            }
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "passiveImages": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "planned": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/SkillReviewRange"
+                    }
+                  },
+                  "reviewed": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/SkillReviewRange"
+                    }
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "passiveImages",
+                  "planned",
+                  "reviewed",
+                  "complete"
+                ]
+              }
+            ],
+            "nullable": true
+          },
+          "runCount": {
+            "type": "number"
+          },
+          "retryAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "versionId",
+          "digest",
+          "policyVersion",
+          "status",
+          "preflight",
+          "findings",
+          "coverage",
+          "runCount",
+          "retryAt"
+        ]
+      },
+      "SkillPreflightDisposition": {
+        "type": "string",
+        "enum": [
+          "allow",
+          "warn",
+          "block",
+          "unreviewable"
+        ]
+      },
+      "SkillPreflightEntry": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "manifestIndex": {
+            "type": "number"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SkillFileKind"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/SkillPreflightDisposition"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillPreflightFinding"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "manifestIndex",
+          "kind",
+          "disposition",
+          "findings"
+        ]
+      },
+      "SkillPreflightFinding": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/SkillPreflightSeverity"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "severity",
+          "message"
+        ]
+      },
+      "SkillPreflightReport": {
+        "type": "object",
+        "properties": {
+          "policyVersion": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillPreflightEntry"
+            }
+          },
+          "reportFindings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillPreflightFinding"
+            }
+          }
+        },
+        "required": [
+          "policyVersion",
+          "digest",
+          "complete",
+          "blocked",
+          "entries",
+          "reportFindings"
+        ]
+      },
+      "SkillPreflightSeverity": {
+        "type": "string",
+        "enum": [
+          "warning",
+          "block"
         ]
       },
       "SkillProposalSummary": {
@@ -95007,6 +99114,66 @@
           "skillId"
         ]
       },
+      "SkillProvenance": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SkillSourceKind"
+          },
+          "locator": {
+            "type": "string",
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "root": {
+            "type": "string",
+            "nullable": true
+          },
+          "fetchedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "source",
+          "locator",
+          "revision",
+          "root",
+          "fetchedAt"
+        ]
+      },
+      "SkillReviewRange": {
+        "type": "object",
+        "properties": {
+          "manifestIndex": {
+            "type": "number"
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "manifestIndex",
+          "start",
+          "end"
+        ]
+      },
+      "SkillReviewStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "reviewing",
+          "passed",
+          "blocked",
+          "inconclusive"
+        ]
+      },
       "SkillRevisionSummary": {
         "type": "object",
         "properties": {
@@ -95063,6 +99230,388 @@
           "restoredFrom"
         ]
       },
+      "SkillScriptCapability": {
+        "type": "object",
+        "properties": {
+          "operatorEnabled": {
+            "type": "boolean"
+          },
+          "workspaceEnabled": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator-disabled",
+              "workspace-disabled",
+              null
+            ],
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "operatorEnabled",
+          "workspaceEnabled",
+          "effective",
+          "reason",
+          "revision"
+        ]
+      },
+      "SkillScriptConsentStatus": {
+        "type": "object",
+        "properties": {
+          "operatorEnabled": {
+            "type": "boolean"
+          },
+          "workspaceEnabled": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator-disabled",
+              "workspace-disabled",
+              null
+            ],
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "entryEnabled": {
+            "type": "boolean"
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "denial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillScriptDenial"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "denial",
+          "effective",
+          "entryEnabled",
+          "granted",
+          "operatorEnabled",
+          "reason",
+          "revision",
+          "workspaceEnabled"
+        ]
+      },
+      "SkillScriptDenial": {
+        "type": "string",
+        "enum": [
+          "operator-disabled",
+          "workspace-disabled",
+          "explicit-required",
+          "scope-denied",
+          "stale-selection",
+          "role-mismatch",
+          "review-required",
+          "entry-disabled",
+          "grant-required",
+          "invalid-input",
+          "invalid-snapshot",
+          "unsupported-source",
+          "incompatible-shebang"
+        ]
+      },
+      "SkillScriptInspection": {
+        "type": "object",
+        "properties": {
+          "operatorEnabled": {
+            "type": "boolean"
+          },
+          "workspaceEnabled": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator-disabled",
+              "workspace-disabled",
+              null
+            ],
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "entryEnabled": {
+            "type": "boolean"
+          },
+          "interpreter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillScriptInterpreter"
+              }
+            ],
+            "nullable": true
+          },
+          "runnerConfigured": {
+            "type": "boolean"
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "agents",
+          "connections",
+          "effective",
+          "entryEnabled",
+          "interpreter",
+          "operatorEnabled",
+          "path",
+          "reason",
+          "revision",
+          "runnerConfigured",
+          "sha256",
+          "workspaceEnabled"
+        ]
+      },
+      "SkillScriptInterpreter": {
+        "type": "string",
+        "enum": [
+          "python3",
+          "node",
+          "sh"
+        ]
+      },
+      "SkillScriptOutcome": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "cancelled",
+                  "duplicate",
+                  "budget",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          {
+            "$ref": "#/components/schemas/SkillScriptResult%3Cstructure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013%3E"
+          }
+        ]
+      },
+      "SkillScriptResult<structure-340118099-29267-29303-340118099-29248-29304-340118099-29179-29304-340118099-29061-29305-340118099-0-30013>": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "denied"
+                ]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/SkillScriptDenial"
+              }
+            },
+            "required": [
+              "status",
+              "reason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "unavailable"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "runtime-unavailable",
+                  "isolation-unavailable"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "reason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stdout": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "stderr": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "exit"
+                ]
+              },
+              "exitCode": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "exitCode",
+              "status",
+              "stderr",
+              "stdout"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stdout": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "stderr": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text",
+                  "truncated"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "timeout"
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "stderr",
+              "stdout"
+            ]
+          }
+        ]
+      },
+      "SkillSourceKind": {
+        "type": "string",
+        "enum": [
+          "github",
+          "skills-sh",
+          "skills-hub",
+          "manual",
+          "bundled"
+        ]
+      },
       "SkillStackResponse": {
         "type": "object",
         "properties": {
@@ -95101,6 +99650,145 @@
           "files"
         ]
       },
+      "SkillTarget": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "built-in"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "workspace"
+                ]
+              },
+              "workspaceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "workspaceId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "project"
+                ]
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "projectId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "workspaceId",
+              "projectId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "personal"
+                ]
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "ownerId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "workspaceId",
+              "ownerId"
+            ]
+          }
+        ]
+      },
+      "SkillTargetInput": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "workspace"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "project"
+                ]
+              },
+              "projectId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "projectId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "personal"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      },
+      "SkillTaskRole": {
+        "type": "string",
+        "enum": [
+          "documentation",
+          "handoff-backend",
+          "handoff-frontend",
+          "handoff-ui"
+        ]
+      },
       "SkillUsage": {
         "type": "object",
         "properties": {
@@ -95131,6 +99819,68 @@
           "failed",
           "unknown",
           "corrections"
+        ]
+      },
+      "SkillVersionDiff": {
+        "type": "object",
+        "properties": {
+          "fromVersionId": {
+            "type": "string"
+          },
+          "toVersionId": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "removed",
+                    "changed"
+                  ]
+                },
+                "before": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillFilePreview"
+                    }
+                  ],
+                  "nullable": true
+                },
+                "after": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SkillFilePreview"
+                    }
+                  ],
+                  "nullable": true
+                }
+              },
+              "required": [
+                "path",
+                "status",
+                "before",
+                "after"
+              ]
+            }
+          },
+          "nextOffset": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "fromVersionId",
+          "toVersionId",
+          "changes",
+          "nextOffset"
         ]
       },
       "SourceCheckFailure": {
@@ -95739,6 +100489,55 @@
           "enabled",
           "providers",
           "passwordLogin"
+        ]
+      },
+      "StagedSkillImportResponse": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "staged"
+            ]
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "fileCount": {
+            "type": "number"
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillTaskRole"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "importId",
+          "status",
+          "installationId",
+          "versionId",
+          "digest",
+          "name",
+          "fileCount",
+          "taskRoles",
+          "expiresAt"
         ]
       },
       "StaleReportResponse": {

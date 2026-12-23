@@ -1,5 +1,6 @@
 import {
   ASSISTANT_CODE_TOOL_NAMES,
+  ASSISTANT_SKILL_TOOL_NAMES,
   ASSISTANT_TASK_READ_TOOL_NAMES,
   ASSISTANT_WRITE_TOOL_NAMES,
 } from '@knowledge/contracts';
@@ -129,6 +130,7 @@ const CHAT_RULES =
   PAGE_LINK_RULE;
 
 const READ_TOOLS = [
+  ...ASSISTANT_SKILL_TOOL_NAMES,
   'search_knowledge',
   'global_overview',
   'read_document',

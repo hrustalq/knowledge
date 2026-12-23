@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { AgentRun } from '@prisma/client';
+import { isSkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { AGENT_RUN_MAX_DOCUMENTS, type AgentRunInput } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { withAgentRun } from '../ai/agent-run-context.js';
@@ -56,7 +57,11 @@ export class AgentExecutor extends AgentServices {
       { agentKey: agent.key, agentRunId: run.id, projectId, log, effort, tools: agent.tools },
       async () => {
         try {
-          if (projectId) this.ledgerOf(run).project = { projectId, principal };
+          const { taskRole } = (run.input ?? {}) as AgentRunInput;
+          this.ledgerOf(run).context = {
+            projectId, principal, workspaceId: run.workspaceId, audience: WORKSPACE_AUDIENCE, turn: true,
+            taskRole: isSkillTaskRole(taskRole) ? taskRole : undefined,
+          };
           const brief = runBrief(run.input);
           const memory = this.memory;
           if (memory)
@@ -85,7 +90,7 @@ export class AgentExecutor extends AgentServices {
           // delays a run that finished. Same audience as the recall; a private
           // run (a memo's, a restricted project's drift check) is its owner's
           // alone, so it is not copied into a shared bank.
-          const skills = this.ledgers.get(run.id)?.skills ?? [];
+          const skills = this.ledgerOf(run).skills ?? [];
           const remember = () => void memory
             ?.remember({
               principal,

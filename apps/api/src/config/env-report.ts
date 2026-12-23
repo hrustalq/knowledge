@@ -94,6 +94,7 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   WEB_TIMEOUT_: 'ai',
   IMAGE_PROXY_: 'ai',
 
+  SKILL_: 'agents',
   AGENT_: 'agents',
   LEARNER_: 'agents',
   CAPTURE_: 'agents',

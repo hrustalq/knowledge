@@ -17,6 +17,9 @@ An agent working on this codebase — or calling its API, or connected to its MC
 does better with the same orientation a person gets. This page hands it over as plain
 markdown on your clipboard.
 
+For a procedure you want to import and reuse inside Knowledge, see
+[Install and reuse Agent Skills](/settings/docs/skill-packages).
+
 ## What to copy
 
 **Copy SKILL.md** — the whole thing shaped as a skill: frontmatter an agent can trigger

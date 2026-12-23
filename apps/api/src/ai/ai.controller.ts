@@ -552,8 +552,8 @@ export class AiController {
   @Access('admin', 'query')
   @ApiQuery({ name: 'workspaceId', required: true })
   @ApiOperation({ summary: 'Effective agent roster: built-in defaults ∪ this workspace overrides' })
-  async listAgents(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<ListAiAgentsResponse> {
-    return { agents: await this.agents.list(workspaceId) };
+  async listAgents(@Query('workspaceId', ParseUUIDPipe) workspaceId: string, @CurrentPrincipal() principal: Principal): Promise<ListAiAgentsResponse> {
+    return { agents: await this.agents.list(workspaceId, principal) };
   }
 
   // Declared before ':key' or the router would match "choices" as an agent key.
@@ -832,7 +832,7 @@ export class AiController {
     @Body() dto: ApplyAgentRecipeDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<ApplyAgentRecipeResponse> {
-    const applied = await this.recipes.apply(recipe, dto, principal.userId);
+    const applied = await this.recipes.apply(recipe, dto, principal);
     await this.activity.record({
       workspaceId: dto.workspaceId,
       actor: principal?.userId,
@@ -891,6 +891,8 @@ export class AiController {
   ): Promise<AgentRunSummary> {
     return this.runs.start(dto.workspaceId, key, principal, {
       effort: dto.effort,
+      taskRole: dto.taskRole,
+      skillScript: dto.skillScript,
       note: dto.note,
       connectorId: dto.connectorId,
       projectId: dto.projectId,
@@ -1064,7 +1066,7 @@ export class AiController {
     @Body() dto: CreateAiAgentDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<AiAgentSummary> {
-    const agent = await this.agents.create(dto.workspaceId, dto, principal?.userId);
+    const agent = await this.agents.create(dto.workspaceId, dto, principal);
     await this.activity.record({
       workspaceId: dto.workspaceId,
       actor: principal?.userId,
@@ -1084,7 +1086,7 @@ export class AiController {
     @Body() dto: UpdateAiAgentDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<AiAgentSummary> {
-    const agent = await this.agents.update(dto.workspaceId, key, dto, principal?.userId);
+    const agent = await this.agents.update(dto.workspaceId, key, dto, principal);
     await this.activity.record({
       workspaceId: dto.workspaceId,
       actor: principal?.userId,
@@ -1105,7 +1107,7 @@ export class AiController {
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
     @CurrentPrincipal() principal: Principal,
   ): Promise<AiAgentSummary> {
-    const agent = await this.agents.reset(workspaceId, key);
+    const agent = await this.agents.reset(workspaceId, key, principal);
     await this.activity.record({
       workspaceId,
       actor: principal?.userId,

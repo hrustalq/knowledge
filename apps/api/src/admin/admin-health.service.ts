@@ -4,6 +4,8 @@ import { ModuleRef } from '@nestjs/core';
 import { getQueueToken } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import type { AdminDependency, AdminDependencyName, AdminHealthResponse, AdminQueue } from '@knowledge/contracts';
+import { SKILL_PREVIEW_QUEUE } from '../skill-packages/skill-preview.producer.js';
+import { SKILL_REVIEW_QUEUE } from '../skill-packages/skill-review.producer.js';
 import { AGENT_QUEUE } from '../agents/agent.constants.js';
 import { API_TEST_RUN_QUEUE } from '../api-specs/api-test-run.producer.js';
 import type { Env } from '../config/env.js';
@@ -33,6 +35,8 @@ export const MONITORED_QUEUES = [
   CONNECTOR_QUEUE,
   CONNECTOR_SCOPE_QUEUE,
   AGENT_QUEUE,
+  SKILL_PREVIEW_QUEUE,
+  SKILL_REVIEW_QUEUE,
   WORKFLOW_QUEUE,
   MEMORY_QUEUE,
   MEMO_QUEUE,

@@ -23,13 +23,16 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
+import { SKILL_TOOLS, FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability';
 import { currentAgentRun } from '../ai/agent-run-context.js';
 import { deepSeekThinking, effortLevels, providerFetch } from '../ai/provider-endpoint.js';
 import { providerHeaders } from '../ai/provider-headers.js';
+
+/** Safe to propagate across the package review boundary. Never attach the SDK error. */
+export class TransientSkillReviewError extends Error {}
 
 /**
  * Everything one upstream call needs to know beyond its messages: which
@@ -42,6 +45,8 @@ export interface AiCallContext {
   operation: AiUsageOperation;
   contextMeter?: ContextMeter;
   effort?: ReasoningEffort;
+  /** A provider error can echo package instructions or file paths. */
+  sensitive?: boolean;
   threadId?: string;
   /** The project the call is for, when the caller knows it (#927); a run or a thread's page is found without it. */
   projectId?: string | null;
@@ -90,7 +95,7 @@ function withModelWindow(ctx: AiCallContext, model?: AiDiscoveredModel): AiCallC
 // The model and executor need the original arguments. The live and saved
 // tool traces do not need a copy of a web query or an outbound URL.
 function traceArguments(call: { name: string; arguments: string }): string {
-  return WEB_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
+  return WEB_TOOLS.has(call.name) || SKILL_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
 }
 
 /** How many distinct provider configurations keep a live SDK instance. */
@@ -411,7 +416,8 @@ export class AssistantClient {
         : {}),
     });
     const choice = completion.choices[0];
-    if (ctx.operation === 'chat-title' && choice?.finish_reason !== 'stop') return '';
+    if ((ctx.operation === 'chat-title' || ctx.operation === 'skill-package-review') && choice?.finish_reason !== 'stop') return '';
+    if (ctx.operation === 'skill-package-review' && (choice.message.refusal || choice.message.tool_calls?.length)) return '';
     return choice?.message?.content ?? '';
   }
 
@@ -454,6 +460,7 @@ export class AssistantClient {
      * where no tools are offered.
      */
     opts?: {
+      scriptTool?: () => ChatCompletionFunctionTool | undefined;
       jsonFinalRound?: boolean;
       /** Stops the loop before its next round or side effect — a background run that was cancelled (#1247). */
       signal?: AbortSignal;
@@ -479,6 +486,7 @@ export class AssistantClient {
       execute,
       {
         limits: toolLimits(ctx.config, model), locale: ctx.locale,
+        scriptTool: opts?.scriptTool,
         jsonFinalRound: opts?.jsonFinalRound,
         signal: opts?.signal,
         onRefused: opts?.onRefused,
@@ -549,6 +557,7 @@ export class AssistantClient {
     tools: ChatCompletionFunctionTool[],
     execute: ToolExecutor,
     on: {
+      scriptTool?: () => ChatCompletionFunctionTool | undefined;
       summary?: (text: string) => void;
       delta: (text: string) => void;
       toolStart: (tool: string, args: string) => Promise<void> | void;
@@ -607,6 +616,7 @@ export class AssistantClient {
         /** The assistant turn to replay; built from `content` + `toolCalls` when absent. */
         assistant?: ChatCompletionMessageParam;
       }>;
+      scriptTool?: () => ChatCompletionFunctionTool | undefined;
       jsonFinalRound?: boolean;
       signal?: AbortSignal;
       onRefused?: (name: string, args: string) => Promise<void>;
@@ -649,7 +659,10 @@ export class AssistantClient {
       // Spending the budget is no longer the only way to reach the end: the
       // final round offers no tools at all, so a model that would otherwise keep
       // calling has to answer with what it has.
-      const candidates = budgetLeft > 0 ? tools : free;
+      // A successful load in the preceding round may have unlocked one explicit request.
+      const script = loop.scriptTool?.();
+      const available = script ? [...tools, script] : tools;
+      const candidates = budgetLeft > 0 ? available : free;
       if (limits.input !== undefined && !contextFull) {
         const estimate = estimatePrompt(withLocaleDirective(convo, locale), candidates);
         contextFull = Math.max(used, estimate) >= limits.input;
@@ -676,8 +689,6 @@ export class AssistantClient {
         return result;
       }
 
-      if (round.toolCalls.some((c) => PROMPT_TOOLS.has(c.name)) && round.content.trim())
-        asked = round.content.trim();
       loop.roundEnd?.(round.content);
       const continuation = round.continuation ? { reasoning_content: round.continuation } : {};
       convo.push(
@@ -721,6 +732,9 @@ export class AssistantClient {
         if (allowed) callsLeft--;
         return { call, isOffered, allowed };
       });
+      // An unoffered mode switch cannot smuggle an earlier round into the final answer.
+      if (planned.some(({ allowed, call }) => allowed && PROMPT_TOOLS.has(call.name)) && round.content.trim())
+        asked = round.content.trim();
       const results: (ToolExecutionResult | undefined)[] = [];
 
       const runOne = async (
@@ -740,7 +754,7 @@ export class AssistantClient {
           result = await execute(call.name, args, call.id, chars);
         } catch (err) {
           this.logger.warn(
-            `Tool ${call.name} failed: ${err instanceof Error ? err.message : err}`,
+            SKILL_TOOLS.has(call.name) ? 'Skill tool failed' : `Tool ${call.name} failed: ${err instanceof Error ? err.message : err}`,
           );
           result = {
             content: JSON.stringify({ error: 'Tool execution failed' }),
@@ -791,7 +805,7 @@ export class AssistantClient {
       };
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
-        if (!allowed) await loop.onRefused?.(call.name, call.arguments);
+        if (!allowed) await loop.onRefused?.(call.name, SKILL_TOOLS.has(call.name) ? '' : call.arguments);
         if (!isOffered) {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
@@ -818,7 +832,9 @@ export class AssistantClient {
           // no key, which is what older threads look like too.
           ...(result.label ? { label: result.label } : {}),
         });
-        replay(call.id, result.content);
+        // A partial file can split its untrusted wrapper or a base64 payload.
+        const oversized = SKILL_TOOLS.has(call.name) && result.content.length > chars;
+        replay(call.id, oversized ? 'Skill result exceeds the model input limit.' : result.content);
       }
       if (signal?.aborted) return { content: round.content, trace, cancelled: true };
     }
@@ -909,7 +925,7 @@ export class AssistantClient {
           partial.set(call.index, slot);
           // Some providers send the id only on the first fragment and some not
           // at all; the index is stable within a round either way.
-          if (onToolArgs && call.function?.arguments && slot.name) {
+          if (onToolArgs && call.function?.arguments && slot.name && !SKILL_TOOLS.has(slot.name)) {
             onToolArgs({ ...slot, id: slot.id || `call-${call.index}` });
           }
         }
@@ -921,19 +937,20 @@ export class AssistantClient {
       const cancelled = signal?.aborted === true;
       // Provider exceptions can quote the original request or private continuation state.
       const failure = reasoning || deepSeek ? new ServiceUnavailableException(t('error.assistant.upstreamError')) : err;
+      const detail = ctx.sensitive ? 'Provider error' : errorText(failure);
       this.bill(
         ctx,
         reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
         startedAt,
         {
           ok: cancelled,
-          error: cancelled ? 'cancelled by client' : errorText(failure),
+          error: cancelled ? 'cancelled by client' : detail,
           toolCallCount: partial.size,
         },
       );
       if (cancelled) return { content, toolCalls: [], cancelled: true };
       if (reasoning || deepSeek) throw failure;
-      throw this.upstreamError(err);
+      throw this.upstreamError(err, ctx.sensitive);
     }
     // Same id fallback the argument stream used, so a preview and its execution agree.
     const toolCalls = [...partial.entries()]
@@ -963,9 +980,9 @@ export class AssistantClient {
     ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
-    // Neither background call may retry or log an upstream echo of private input.
+    // These background calls must never retry or log an upstream echo of private input.
     const title = ctx.operation === 'chat-title';
-    const singleAttempt = title || ctx.operation === 'skill-review';
+    const singleAttempt = title || ctx.operation === 'skill-review' || ctx.operation === 'skill-package-review';
     const options = singleAttempt ? { maxRetries: 0 } : undefined;
     if (title) params.max_tokens = 48;
     const requested = singleAttempt ? undefined : currentAgentRun()?.effort;
@@ -1016,9 +1033,14 @@ export class AssistantClient {
       if (effort) failure = new Error(t('error.assistant.upstreamError'));
       this.bill(ctx, estimateFor(messages, '', params.tools), startedAt, {
         ok: false,
-        error: errorText(failure),
+        error: ctx.sensitive ? 'Provider error' : errorText(failure),
       });
-      throw this.upstreamError(failure);
+      if (ctx.operation === 'skill-package-review' && err instanceof OpenAI.APIError &&
+          (err instanceof OpenAI.APIConnectionError || err.status === 408 || err.status === 429 ||
+            (err.status !== undefined && err.status >= 500))) {
+        throw new TransientSkillReviewError(message);
+      }
+      throw this.upstreamError(failure, ctx.sensitive);
     }
   }
 
@@ -1070,13 +1092,13 @@ export class AssistantClient {
     );
   }
 
-  private upstreamError(err: unknown): ServiceUnavailableException {
+  private upstreamError(err: unknown, sensitive = false): ServiceUnavailableException {
     return upstreamException(
       this.logger,
       'Assistant',
-      err,
+      sensitive ? 'Provider error' : err,
       err instanceof OpenAI.APIError
-        ? { status: err.status, message: String(err.message) }
+        ? { status: err.status, message: sensitive ? 'Provider error' : String(err.message) }
         : null,
     );
   }

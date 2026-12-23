@@ -140,6 +140,11 @@ export class AiConfigService {
     return (await this.settings(workspaceId)).config;
   }
 
+  /** The explicit workspace route, before tier selection or base fallback. */
+  async routedModelId(workspaceId: string, purpose: AiPurpose): Promise<string | null> {
+    return (await this.settings(workspaceId)).routes[purpose];
+  }
+
   private settings(workspaceId: string) {
     return this.cache.get(workspaceId, () => this.load(workspaceId));
   }

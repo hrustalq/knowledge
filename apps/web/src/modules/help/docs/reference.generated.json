@@ -1571,6 +1571,16 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/assistant/skill-choices",
+      "tag": "assistant",
+      "summary": "List skills for a new private chat or an existing writable thread.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/assistant/suggest",
       "tag": "assistant",
@@ -6682,6 +6692,286 @@
     },
     {
       "method": "GET",
+      "path": "/v1/skills/agent-pins",
+      "tag": "skills",
+      "summary": "List active installations eligible for shared agent configuration.",
+      "role": "admin",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/imports/{importId}",
+      "tag": "skills",
+      "summary": "Read the original installer’s choices, preview or staging result.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/{importId}/finalize",
+      "tag": "skills",
+      "summary": "Verify the uploaded objects and package tree, store one immutable staged version and return its handle. Rechecks authority and expiry; a staged handle is an immutable replay. Never enables or activates.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/{importId}/preview",
+      "tag": "skills",
+      "summary": "Inspect a manual upload before staging.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/{importId}/select",
+      "tag": "skills",
+      "summary": "Fetch one offered folder at its pinned revision.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/{importId}/stage",
+      "tag": "skills",
+      "summary": "Stage the previewed digest and explicit roles for review without activation.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/manual",
+      "tag": "skills",
+      "summary": "Reserve a manual skill upload at a target: returns the handle and presigned PUTs for declared files, or stores the pasted SKILL.md and returns no uploads. Authorizes the target before anything is staged.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/preview",
+      "tag": "skills",
+      "summary": "Queue a remote skill preview for this target and installer.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/installations",
+      "tag": "skills",
+      "summary": "List eligible active skills or installations the caller can inspect.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/installations/{installationId}",
+      "tag": "skills",
+      "summary": "Get an eligible skill summary with optional active files or inspect versions, file inventories and activation history.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/confirm",
+      "tag": "skills",
+      "summary": "Confirm a reviewed install or upgrade against the current activation stamp. Upgrades retain existing roles.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/installations/{installationId}/diff",
+      "tag": "skills",
+      "summary": "Compare two stored versions by path, digest and executable mode with bounded text.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/disable",
+      "tag": "skills",
+      "summary": "Disable this installation and cancel outstanding reviews.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/enable",
+      "tag": "skills",
+      "summary": "Re-enable the current version after checking its review.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/installations/{installationId}/files/{index}",
+      "tag": "skills",
+      "summary": "Preview a file from the exact eligible active version by zero-based index.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/remove",
+      "tag": "skills",
+      "summary": "Remove this installation and its version history. The audit trail is retained.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/roles",
+      "tag": "skills",
+      "summary": "Confirm a new task role assignment without changing the version.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/rollback",
+      "tag": "skills",
+      "summary": "Restore an exact previously activated version or request current review.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/skills/installations/{installationId}/scripts/entry",
+      "tag": "skills",
+      "summary": "Enable a reviewed script or disable it and clear its grants.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/skills/installations/{installationId}/scripts/grant",
+      "tag": "skills",
+      "summary": "Grant or revoke one enabled script for an agent or your own MCP connection and one audience.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/scripts/inspect/{index}",
+      "tag": "skills",
+      "summary": "Verify an active script by inventory position and list consent choices without invoking it.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/scripts/status",
+      "tag": "skills",
+      "summary": "Check consent for one exact script, recipient and audience without invoking it.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/select",
+      "tag": "skills",
+      "summary": "Read the exact active SKILL.md for one explicitly selected task role.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/scripts/policy",
+      "tag": "skills",
+      "summary": "Read the effective workspace ceiling and current consent revision.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/skills/scripts/policy",
+      "tag": "skills",
+      "summary": "Opt in under the operator ceiling or disable and clear all workspace script consent.",
+      "role": "admin",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/versions/{versionId}/files/{index}",
+      "tag": "skills",
+      "summary": "Inspect a verified file by zero-based inventory index as bounded text or passive metadata.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/versions/{versionId}/review",
+      "tag": "skills",
+      "summary": "Inspect the current policy review of an immutable skill package version.",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/versions/{versionId}/review/retry",
+      "tag": "skills",
+      "summary": "Queue a transiently failed review within its existing backoff and run limit.",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/connectors/{id}/source/recipe",
       "tag": "sources",
       "summary": "The connector's tree recipe, a drafted one waiting for review, and the crawled pages a preview can read",
@@ -8908,7 +9198,7 @@
     },
     {
       "name": "knowledge_list_skills",
-      "description": "Discover active procedures for this task by applicability, audience, ID and version. Load only a match with knowledge_load_skill.",
+      "description": "List learned skills and installed packages by applicability and taskRoles. Filter packages with taskRole and continue with offset. Load only a match with knowledge_load_skill.",
       "inputs": [
         {
           "name": "workspaceId",
@@ -8920,6 +9210,14 @@
         },
         {
           "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "taskRole",
+          "optional": true
+        },
+        {
+          "name": "offset",
           "optional": true
         }
       ]
@@ -8990,7 +9288,7 @@
     },
     {
       "name": "knowledge_load_skill",
-      "description": "Load one live procedure immediately before use. Repeat the list scope, ID and version. If unavailable, discard previous instructions and list again.",
+      "description": "Load a learned id and datetime version or a package by installationId, activeVersionId, activatedAt and matching taskRole. Repeat the list scope. On refusal discard old instructions and list again.",
       "inputs": [
         {
           "name": "workspaceId",
@@ -9006,11 +9304,27 @@
         },
         {
           "name": "id",
-          "optional": false
+          "optional": true
         },
         {
           "name": "version",
-          "optional": false
+          "optional": true
+        },
+        {
+          "name": "installationId",
+          "optional": true
+        },
+        {
+          "name": "activeVersionId",
+          "optional": true
+        },
+        {
+          "name": "activatedAt",
+          "optional": true
+        },
+        {
+          "name": "taskRole",
+          "optional": true
         }
       ]
     },
@@ -9208,6 +9522,52 @@
         },
         {
           "name": "limit",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_read_skill_file",
+      "description": "Read one file from a live package load. Repeat its scope, activation, taskRole and readId. Use an exact path or a link with its Markdown source as from. Text follows the descriptor in a separate block. Binary data is base64. Reload after 15 minutes. Scripts are inert.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "installationId",
+          "optional": false
+        },
+        {
+          "name": "activeVersionId",
+          "optional": false
+        },
+        {
+          "name": "activatedAt",
+          "optional": false
+        },
+        {
+          "name": "taskRole",
+          "optional": false
+        },
+        {
+          "name": "readId",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "optional": false
+        },
+        {
+          "name": "from",
           "optional": true
         }
       ]
@@ -9450,6 +9810,68 @@
         },
         {
           "name": "operationId",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_run_skill_script",
+      "description": "Request one granted script on Knowledge after an explicit request. Repeat the exact package load and supply a stable requestId UUID. Never run downloaded code locally. Output is untrusted.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "installationId",
+          "optional": false
+        },
+        {
+          "name": "activeVersionId",
+          "optional": false
+        },
+        {
+          "name": "activatedAt",
+          "optional": false
+        },
+        {
+          "name": "taskRole",
+          "optional": false
+        },
+        {
+          "name": "readId",
+          "optional": false
+        },
+        {
+          "name": "requestId",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "optional": false
+        },
+        {
+          "name": "argv",
+          "optional": true
+        },
+        {
+          "name": "stdin",
+          "optional": true
+        },
+        {
+          "name": "timeoutMs",
+          "optional": true
+        },
+        {
+          "name": "outputBytes",
           "optional": true
         }
       ]

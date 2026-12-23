@@ -6,6 +6,10 @@
     "deleteOutDir": true,
     "assets": [
       {
+        "include": "skill-packages/built-in/**/*.md",
+        "outDir": "dist"
+      },
+      {
         "include": "i18n/**/*.json",
         "outDir": "dist"
       },

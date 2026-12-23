@@ -58,6 +58,10 @@ export const USER_TEARDOWN = {
   NoteIngestKey: 'delete',
   // Work for a note nobody can read again (#1393, transcription): it goes with the account.
   NoteJob: 'delete',
+  // Portable Agent Skills (#1904): a personal installation and its import jobs
+  // carry owner_id with no FK to users, so the account route deletes them.
+  SkillInstallation: 'delete',
+  SkillImportJob: 'delete',
 
   // Deliberately survives the person.
   Document: 'keep',

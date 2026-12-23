@@ -445,6 +445,8 @@
   "assistant": {
     "providerDisabled": "Assistant provider is disabled for this workspace",
     "roundsExhausted": "The assistant ran out of steps before finishing an answer. Try again, or narrow the question.",
+    "briefUnsafe": "The brief included private context or an unverified link. Try again with the task and readable page references.",
+    "privatePackage": "This conversation requires a private audience.",
     "invalidShareMember": "Choose another workspace member with access to the assistant.",
     "threadNotFound": "Assistant thread {id} not found",
     "messageNotFound": "Message {messageId} not found in thread {threadId}",
@@ -1155,5 +1157,30 @@
   "configurator": {
     "notFound": "No configuration proposal {id} that you can see",
     "nothingToApply": "None of those changes is waiting to be applied"
+  },
+  "skill": {
+    "scriptDenied": "Script permission could not be confirmed. Refresh the policy and check the selected skill and recipient.",
+    "import": {
+      "notFound": "Skill import not found",
+      "installationNotFound": "Skill installation not found",
+      "versionNotFound": "Skill package version not found",
+      "roleMismatch": "Choose a task role assigned to this skill.",
+      "installationChanged": "The installation or selected version has changed. Refresh the skill library and try again.",
+      "reviewRequired": "This version needs a complete, passing review under the current policy.",
+      "fileUnavailable": "The skill file is unavailable or failed verification.",
+      "reviewNotRetryable": "This skill review is not eligible for retry.",
+      "previewConflict": "This selection conflicts with the preview or an existing installation. Check the digest, update target and retry key.",
+      "previewQuota": "Too many pending skill previews. Wait for one to finish or expire.",
+      "manageRequired": "You cannot manage skill packages at this scope",
+      "expired": "This skill import reservation has expired — reserve a new upload",
+      "notPending": "This skill import is {status}; only a pending upload can be staged",
+      "invalidTarget": "The skill target is not valid: {reason}",
+      "invalidTaskRoles": "The task roles are not valid: {reason}",
+      "invalidRequest": "The skill import request is not valid: {reason}",
+      "textTooLarge": "The pasted SKILL.md is {bytes} bytes; the limit is {limit} bytes",
+      "invalidPackage": "The uploaded skill package is not valid: {code} ({reason})",
+      "uploadMissing": "No uploaded object for {path} — upload it, then finalize again",
+      "sizeMismatch": "The uploaded {path} is {actual} bytes; the reservation declares {expected}"
+    }
   }
 }

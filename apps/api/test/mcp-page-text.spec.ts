@@ -93,9 +93,9 @@ describe('splitPageText / pageText', () => {
  * someone decides which it is.
  */
 const PLAIN: Record<string, string> = {
+  knowledge_run_skill_script: 'The broker masks and wraps stdout and stderr separately. All other fields are outcome facts.',
   knowledge_propose_agent_learning: 'echoes the proposal the caller wrote',
   knowledge_list_workflows: 'workflow definitions an admin wrote',
-  knowledge_load_skill: 'live instructions explicitly enabled by an admin or private to the owner',
   knowledge_list_agents: 'agent configuration an admin wrote',
   knowledge_document_component: 'the queued run',
   knowledge_list_connectors: 'connector settings an admin wrote',
@@ -136,6 +136,7 @@ const PLAIN: Record<string, string> = {
  * in a wrapped tool fails until it is wrapped or listed here.
  */
 const FACTS_ONLY_EXITS: Record<string, [number, string]> = {
+  knowledge_load_skill: [1, 'legacy learned instructions enabled by an admin or private to the owner, packages always use pageJson'],
   knowledge_flag_document: [1, 'the `requested` branch answers ids, the state the caller set and the owner id'],
   knowledge_get_embed: [1, 'an empty group answers ids, the index and a fixed note'],
 };

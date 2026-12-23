@@ -13,6 +13,194 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Breaking
+
+- Skill installation confirmation now checks the activation timestamp. Manual
+  replacements must identify the installation they update. (#1917)
+  **Migration:** Send `expectedActivatedAt` from the library alongside
+  `expectedActiveVersionId`. Send both as null for a first install. Pass
+  `updateInstallationId` when finalizing changed files for a live installation.
+
+### Added
+
+- Choose a purpose beside the skills in Assistant Chat. For an implementation
+  handoff, choose Backend, Frontend or UI, review the reply and copy its
+  Markdown. The next message starts in ordinary chat. (#1942)
+
+- Request a backend, frontend or UI implementation brief in Assistant Chat.
+  The reply includes constraints, open questions and verification steps.
+  Preparing it cannot edit a page, contact a tracker or run scripts. (#1941)
+
+- The Skill library includes read-only backend, frontend and UI handoff
+  templates. Each pairs a review checklist with a worked Markdown brief
+  for the same project status filter request. (#1940)
+
+- Review script sources in Skills. Admins can set the workspace limit and
+  managers can grant or revoke access for one active script, recipient and
+  audience. Private chat replies can show masked results for the current
+  session. (#1936)
+
+- Choose active packages by scope, version and purpose in chat. Admins can
+  pin the same workspace installation to several agents. (#1935)
+
+- Skill managers can resume reviews, compare files and activate a reviewed
+  version in the Skill library. They can also change purposes, roll back,
+  disable, re-enable or uninstall a package. (#1934)
+
+- The Skill library can preview packages from GitHub, skills.sh, Skills Hub
+  or a manual upload. Choose purposes and send a pinned version for
+  workspace review without activating it. (#1933)
+
+- Members can browse active packages in the Skill library, filter them by
+  project, scope and purpose, and inspect pinned files as plain text. (#1932)
+
+- External agents using a write key or OAuth grant with the agents toolset
+  can request a granted skill script on Knowledge. They must repeat the
+  authorized load and reuse the request ID on retry. Local execution remains
+  forbidden and the runner remains disconnected. (#1931)
+
+- Assistant turns and manual agent runs accept one explicit request for a
+  granted script on a loaded package. When execution is unavailable, package
+  reads still work. The runner remains disconnected. (#1930)
+
+- The internal skill script broker checks the loaded role and consent before
+  dispatch and again before returning masked output. It limits work across
+  runs and prevents a lost reply from causing a second attempt. (#1929)
+
+- Workspace and platform admins can opt a workspace into skill scripts under
+  the operator ceiling. Managers can enable a reviewed path and grant it to
+  one agent or their own MCP connection for one audience. Disabling a path
+  or changing the installation clears consent. No script runs yet. (#1928)
+
+- A standalone runner accepts one authenticated Python 3, Node.js or POSIX
+  sh job and checks the package and gVisor sandbox before starting it.
+  The runner remains disconnected. (#1927)
+
+- The Agent Skills contract defines which reviewed Python 3, Node.js and
+  POSIX sh files qualify for isolated execution. Authorized readers can
+  still inspect unsupported files. (#1926)
+
+- MCP clients can browse installed skill metadata, load a matching version
+  for a task role and read its files on demand. Personal skills require
+  explicit opt-in. Existing learned skill IDs and versions still work. (#1925)
+
+- Assistants and background agents with tools can load relevant skills and
+  follow references to files in the selected version. File reads share a
+  budget across the turn or run. Scripts remain inert. (#1924)
+
+- The package runtime can read individual references, templates and assets
+  from a loaded skill. Each read checks the current role, access and activation.
+  The runtime limits each read to 256 KiB and each turn to 1 MiB or 32 reads.
+  Script files are data only. (#1923)
+
+- Background runs can apply shared skill packages when you supply a matching
+  `taskRole`. Only the run note can trigger a package. Workspace readers never
+  receive personal or restricted project instructions. (#1922)
+
+- Admins can pin the same workspace or built-in installation on multiple
+  agents. Assistant messages accept a per-turn `taskRole` and use the current
+  eligible version of each selected package. Personal packages keep the
+  conversation private. (#1920, #1921)
+
+- Members can browse active and bundled skills by project or task role,
+  preview bundled files and select an exact version by installation ID.
+  Refresh the library after a role change, upgrade or rollback. (#1919)
+
+- The API and worker now include a read-only `release-notes` skill for
+  documentation, with a checklist and Markdown template shared across
+  workspaces. Workspace imports with the same name still require review
+  and confirmation. (#1918)
+
+- Skill managers and personal owners can compare files across versions,
+  roll back a reviewed version, disable, re-enable or remove an installation,
+  and confirm role changes without uploading files again. Upgrades and
+  rollbacks preserve the current roles. (#1917)
+
+- Skill managers and personal owners can inspect staged files and confirm a
+  reviewed version with explicit task roles. The skill library shows consumers
+  only enabled versions that pass the current review policy. (#1916)
+
+- Staging a skill install or update queues a review of that exact version.
+  Managers and personal owners can inspect findings and coverage and request
+  a retry after a transient failure. Review never enables a skill. (#1915)
+
+- Imported skill packages can now be checked with a workspace reviewer pin or
+  review route that supports JSON. Incomplete reviews cannot pass. Usage appears
+  under `skill-package-review` for the actor who staged the attempt. (#1914)
+
+- Skill managers can preview GitHub, skills.sh, Skills Hub and manual packages,
+  inspect files, scripts and compatibility warnings, then stage the selected
+  digest and task roles for review. Staging leaves the live version unchanged.
+  (#1912)
+
+- Define the portable Agent Skills package contract — installation targets,
+  provenance, file descriptors, review statuses, task roles and error codes —
+  with a shared release-notes fixture. (#1901)
+
+### Fixed
+
+- Manual skill imports now enforce the declared upload size, content type and
+  expiry. Retrying a failed import preserves shared versions, and cleanup
+  removes late uploads even when other staging prefixes fail. (#1908)
+
+- Skills Hub imports check files named in commands and embedded HTML, skip
+  generated output files and enforce the same deadline after automatic or
+  manual folder selection. (#1911, #1962)
+
+- Agent Skills preflight now follows JavaScript request options across scopes
+  and reassignments and detects missing Python inputs in chained assignments,
+  parameter defaults, inline blocks and grouped paths. (#1913)
+
+### Operations
+
+- Script previews and access changes require no runner. Keep
+  `SKILL_SCRIPTS_ENABLED=false` and `SKILL_RUNNER_REAL` unset. (#1936)
+
+- Package selection and agent pins need no runner. Keep `SKILL_SCRIPTS_ENABLED=false`
+  and leave `SKILL_RUNNER_REAL` unset. (#1935)
+
+- Apply `20271223170000_skill_script_invocations` before updating the API.
+  It adds an empty table for invocation IDs and budget reservations. Older
+  binaries ignore it. Retain the table through rollbacks to preserve claims.
+  Keep `SKILL_SCRIPTS_ENABLED=false` and `SKILL_RUNNER_REAL` unset. The API
+  ships without a configured runner. Real confinement remains unverified. (#1929)
+
+- Apply `20271223150000_skill_script_consent` before updating the API.
+  Existing workspaces start off with no grants. Older code ignores the three
+  new tables, so a code rollback needs no database rollback. Keep
+  `SKILL_SCRIPTS_ENABLED=false` pending real confinement tests. (#1928)
+
+- Keep script dispatch disabled. The [runner setup notes](docs/architecture/20-skill-script-runner.md)
+  describe a separate Linux host, pinned gVisor binaries and runtime images,
+  a private broker key and a persistent replay ledger. Real confinement
+  testing is outstanding. No API or ingestion worker changes are needed. (#1927)
+
+- Leave `SKILL_SCRIPTS_ENABLED=false` (the default). This operator ceiling
+  is independent of connector plugins. Enabling it alone grants no access
+  and starts no runner. No deployment changes are required. (#1926)
+
+- Apply the additive assistant package migration before restarting the API
+  and worker. Older versions without invocation metadata require a pick or
+  pin. Previous images can run with both columns in place, but cannot
+  enforce the sharing guard on conversations that used private packages.
+  Keep sharing disabled for those conversations during rollback. (#1921)
+
+- Apply the additive skill review migration before restarting the API and
+  worker. Existing staged packages enter review only when linked imports
+  identify one actor. Ambiguous packages remain unavailable. Each review
+  allows three runs in total, with 30-second and two-minute retry delays.
+  Previous images can run with these columns in place. (#1915)
+
+- Apply the additive skill import preview migration before restarting the API
+  and worker. The worker picks up queued fetches from PostgreSQL after a Redis
+  outage. Previous images can run with the new nullable columns in place. (#1912)
+
+- Apply the five additive skill package, manual import and staging migrations
+  before the preview and review migrations. Leave the tables, columns and indexes
+  in place on rollback. Earlier images ignore them. (#1902, #1908, #1912)
+
 ## [0.77.1] — 2026-12-23
 
 ### Changed

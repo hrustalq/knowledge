@@ -17,6 +17,7 @@ import type {
   AssistantDraftEdit,
   AssistantFlowAnswer,
   AssistantMessageInfo,
+  SkillScriptOutcome,
   AssistantPrompt,
   AssistantSource,
   AssistantStreamFrame,
@@ -115,6 +116,7 @@ interface SendOptions {
   attachments?: AssistantChatAttachment[]
   documentRefs?: string[]
   skillIds?: string[]
+  taskRole?: PostAssistantMessageRequest['taskRole']
   agentKey?: string
   /** The methodology level (#1128): a key, null for none, omitted to keep the thread's. */
   level?: string | null
@@ -134,7 +136,8 @@ function turnBody(content: string, documentId: string | undefined, opts: SendOpt
     ...(opts.mode ? { mode: opts.mode } : {}),
     ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
     ...(opts.documentRefs?.length ? { documentRefs: opts.documentRefs } : {}),
-    ...(opts.skillIds?.length ? { skillIds: opts.skillIds } : {}),
+    ...(opts.skillIds?.length ? { skillIds: [...new Set(opts.skillIds)] } : {}),
+    ...(opts.taskRole ? { taskRole: opts.taskRole } : {}),
     // '' means "follow the mode" — the server's own default, so it is
     // simply not sent rather than encoded as an empty string.
     ...(opts.agentKey ? { agentKey: opts.agentKey } : {}),
@@ -235,7 +238,6 @@ function composerState() {
     mentions: [] as ChatReference[],
     attachments: [] as AssistantChatAttachment[],
     appliedDocs: [] as { documentId: string; title: string }[],
-    skillIds: [] as string[],
   }
 }
 
@@ -258,6 +260,8 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
     live: null as LiveTurn | null,
     reasoningUnavailable: false,
     summaries: {} as Record<string, string>,
+    scriptReceipt: null as { messageId: string; outcome: SkillScriptOutcome } | null,
+    receiptEpoch: 0,
     abort: null as AbortController | null,
     creating: false,
     error: null as string | null,
@@ -686,6 +690,8 @@ export const useAssistantStore = defineStore('assistant', {
       if (view && (thread.sharedMode || thread.shares?.length)) {
         view.composer.effort = null
         view.reasoningUnavailable = false
+        view.scriptReceipt = null
+        view.receiptEpoch++
         view.summaries = {}
         if (view.live) view.live.summary = undefined
       }
@@ -715,6 +721,13 @@ export const useAssistantStore = defineStore('assistant', {
       view.read?.abort()
       view.error = null
       const bridge = this.shared ? null : draftBridge
+      const epoch = view.receiptEpoch
+      const appendReply = ({ scriptOutcome, ...message }: AssistantMessageInfo) => {
+        if (scriptOutcome && view === this.view && view.id === message.threadId && !this.shared && epoch === view.receiptEpoch) {
+          view.scriptReceipt = { messageId: message.id, outcome: scriptOutcome }
+        }
+        view.messages.push(message)
+      }
       const body = composerTurn(view, content, documentId, opts, bridge)
       if (view.composer.effort && !this.shared) body.effort = view.composer.effort
       view.reasoningUnavailable = false
@@ -793,7 +806,7 @@ export const useAssistantStore = defineStore('assistant', {
               case 'done': {
                 settled = true
                 if (live?.summary && view === this.view) view.summaries[frame.message.id] = live.summary
-                view.messages.push(completedReply(frame.message, live))
+                appendReply(completedReply(frame.message, live))
                 if (frame.context !== undefined) {
                   view.context = frame.context
                   view.contextSource = 'final-frame'

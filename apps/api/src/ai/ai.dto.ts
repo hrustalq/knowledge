@@ -1,3 +1,5 @@
+import { AgentScriptRequestDto } from '../skill-packages/skill-script.dto.js';
+import { SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
@@ -8,6 +10,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  IsObject,
   IsString,
   IsUUID,
   Matches,
@@ -1090,7 +1093,7 @@ export class UpdateAiAgentDto {
   @IsString({ each: true })
   tools?: string[] | null;
 
-  @ApiPropertyOptional({ type: [String], nullable: true, description: 'Skills always attached to this agent.' })
+  @ApiPropertyOptional({ type: [String], nullable: true, description: 'Legacy skill IDs and shared package installation IDs. Package roles are checked per turn.' })
   @IsOptional()
   @NULLABLE<UpdateAiAgentDto>('skillIds')
   @IsArray()
@@ -1292,6 +1295,18 @@ export class StartAgentRunDto {
   @IsOptional()
   @IsIn(REASONING_EFFORTS)
   effort?: ReasoningEffort;
+
+  @ApiPropertyOptional({ type: AgentScriptRequestDto, description: 'Request a single approved script for this task role.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AgentScriptRequestDto)
+  skillScript?: AgentScriptRequestDto;
+
+  @ApiPropertyOptional({ enum: SKILL_TASK_ROLES, description: 'Required to apply shared skill packages on this run.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(SKILL_TASK_ROLES)
+  taskRole?: SkillTaskRole;
 
   @ApiProperty({ format: 'uuid' })
   @IsUUID()

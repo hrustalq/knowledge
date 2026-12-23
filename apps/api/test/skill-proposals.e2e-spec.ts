@@ -335,6 +335,7 @@ it('delivers an opted-in Claude Code project procedure to fresh Codex and Claude
   const connect = async (name: string, user = owner, projectIds = [projectId]) => {
     const mcp = new McpService(...([] as unknown as ConstructorParameters<typeof McpService>));
     Object.assign(mcp, {
+      packages: { discover: async () => ({ installations: [] }) },
       skills: new AiSkillsService(db, config), aiReadable: { enabled: () => false },
       access: { workspaceExists: async () => workspaceId, requireRole: vi.fn() },
       permissions: { scopeFor: () => ({ ...scopeFor(user), denied }) },

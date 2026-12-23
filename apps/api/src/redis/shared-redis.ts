@@ -15,7 +15,7 @@ import type { Env } from '../config/env.js';
  *   Redis can hold its caller: `publish` sits in request paths through
  *   `ActivityService.record`. The offline queue stays on, because with
  *   `lazyConnect` the first command is what opens the connection.
- * - Every caller handles a rejected command itself (they all fail open), so
+ * - Every caller handles a rejected command itself (MCP file reads fail closed), so
  *   the connection's own `error` events are swallowed rather than printed once
  *   per reconnect attempt.
  */

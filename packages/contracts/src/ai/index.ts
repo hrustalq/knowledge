@@ -9,6 +9,7 @@ import type {
   ScopedSetting,
   SourceVerificationState,
 } from '@knowledge/contracts/core';
+import type { SkillScriptOutcome, SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import type { RelationInput } from '@knowledge/contracts/documents';
 import type { AiActionId } from '@knowledge/contracts/content';
 import type { ApiBreakingChangePolicy, ApiDriftSpec } from '@knowledge/contracts/api';
@@ -448,6 +449,8 @@ export interface AssistantMessageInfo {
   /** Explicit selections on a user turn. These are requests, separate from reply citations. */
   documentRefs?: string[];
   skillIds?: string[];
+  /** Live private reply only. History, broadcasts and agent logs omit the streams. */
+  scriptOutcome?: SkillScriptOutcome;
   /** The agent that answered, absent on user messages and older replies. */
   agentKey?: string;
   /** Legacy user turns belong to the thread owner. */
@@ -567,6 +570,9 @@ export interface TruncateAssistantThreadResponse {
   context: AssistantThreadContext | null;
 }
 
+/** A person requests one exact entrypoint. Reuse requestId on every retry. */
+export type AgentScriptRequest = { requestId: string; installationId: string; path: string };
+
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
@@ -580,10 +586,12 @@ export interface PostAssistantMessageRequest {
   agentKey?: string;
   /** Overrides the legacy reasoning flag for one private streamed reply. */
   effort?: ReasoningEffort;
+  skillScript?: AgentScriptRequest;
   /** Opt into extra reasoning for this streamed private reply only. */
   reasoning?: boolean;
   /** Active project for skills when no page grounds the turn. */
   skillProjectId?: string;
+  taskRole?: SkillTaskRole;
   skillIds?: string[];
   content: string;
   /** Overrides the thread's default grounding document for this turn. */
@@ -1697,6 +1705,8 @@ export type AiUsageOperation =
   | 'memory-reflect'
   /** One background review of retained evidence for a skill draft (#1832). */
   | 'skill-review'
+  /** One isolated review request for an immutable imported package (#1914). */
+  | 'skill-package-review'
   /** Generating a saved mental model, or structured output from its merged delta document (#1160). */
   | 'memory-mental-model'
   /** The `consolidator` folding a bank's new facts into observations (#993). One row per batch, billed to no person (the zeros stub). */
@@ -2023,6 +2033,11 @@ export function isTriggerableAgent(key: string): boolean {
  */
 export interface AgentRunInput {
   effort?: ReasoningEffort;
+  skillScript?: AgentScriptRequest;
+  /** Explicit selection for shared packages. Absent for legacy runs. */
+  taskRole?: SkillTaskRole;
+  /** Internal reference for reauthorizing a queued run. Never a bearer token. */
+  apiKeyId?: string;
   note?: string;
   connectorId?: string;
   /**
@@ -2257,6 +2272,8 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
 
 
 
+export const ASSISTANT_SKILL_TOOL_NAMES = ['load_skill', 'list_skill_files', 'read_skill_file', 'run_skill_script'] as const;
+
 /**
  * The built-in tool vocabulary an agent's allowlist is validated against.
  * Lives here rather than being derived from AssistantToolsService so the API
@@ -2265,6 +2282,7 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
  * from the workspace's enabled plugins, which are discovered at runtime.
  */
 export const ASSISTANT_TOOL_NAMES = [
+  ...ASSISTANT_SKILL_TOOL_NAMES,
   'search_knowledge',
   'global_overview',
   'web_search',
@@ -2431,6 +2449,8 @@ export interface AiAgentSummary {
   instructions: string;
   tools: string[];
   skillIds: string[];
+  /** Live assignments for visible installation pins. */
+  packagePins?: { installationId: string; taskRoles: SkillTaskRole[] }[];
   memoryPolicy: AgentMemoryPolicy;
   /** The model pinned to this agent; null falls through to the purpose route. */
   modelId: string | null;

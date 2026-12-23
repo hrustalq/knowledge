@@ -118,6 +118,7 @@ export const WORKSPACE_TEARDOWN = {
   // workspace_id (a built-in has none and stays); its versions, review
   // attempts and activation events cascade from it. Import jobs go first so
   // no job is left unlinked mid-sweep.
+  SkillScriptInvocation: 'workspace',
   SkillScriptEntry: 'workspace',
   SkillScriptPolicy: 'workspace',
   SkillImportJob: 'workspace',

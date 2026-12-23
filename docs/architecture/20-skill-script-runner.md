@@ -1,11 +1,10 @@
 # One disposable gVisor sandbox per skill invocation
 
 **Status on December 23, 2026.** The standalone job is implemented. Real
-confinement is unverified. Keep dispatch disabled. There is no API, ingestion
-worker or connector integration. Neither the default-off operator ceiling nor a
-valid package digest authorizes a job. The future broker (#1929) must enforce
-the [policy and contract](19-skill-script-contract.md) on every dispatch and
-reauthorize before exposing a result.
+confinement is unverified. Keep dispatch disabled. The API includes the
+[broker](19-skill-script-contract.md#broker-and-reservations-1929) with no
+configured peer. No agent or MCP execution tools are registered. The
+ingestion worker and connector host have no runner integration.
 
 ## Build and test without a guest
 
@@ -27,6 +26,15 @@ compiler and lint commands separately from `make verify`. Vitest includes
 the default specs in the normal suite.
 
 ## Broker wire format
+
+[SkillRunnerClient](../../apps/api/src/skill-packages/skill-runner-client.ts)
+expects a dedicated TLS 1.3 peer authenticated by a server-owned CA and
+hostname. Each connection must forward one job, propagate cancellation and
+close its output after the reply. The client supplies a separate HMAC for
+request authentication. There is no endpoint setting or live TLS adapter
+in this release. The broker spec uses an in-memory duplex stream and the
+production frame receiver with a fake executor. Real TLS and confinement
+still require separate verification.
 
 Use an authenticated, confidential duplex channel with a verified server
 identity, for example a pinned SSH host key and a restricted forced command

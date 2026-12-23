@@ -359,7 +359,7 @@ export class SkillStorageService {
    * recorded object version id is always passed to storage, so a later write
    * at the same key cannot substitute the bytes.
    */
-  async readFile(installationId: string, versionId: string, path: string): Promise<Uint8Array> {
+  async readFile(installationId: string, versionId: string, path: string, signal?: AbortSignal): Promise<Uint8Array> {
     if (!skillStorageSegment(installationId) || !skillStorageSegment(versionId)) {
       throw new SkillStorageTargetError();
     }
@@ -379,7 +379,7 @@ export class SkillStorageService {
 
     let bytes: Uint8Array;
     try {
-      bytes = await this.storage.getObjectBytes(pointer.key, pointer.versionId);
+      bytes = await this.storage.getObjectBytes(pointer.key, pointer.versionId, signal);
     } catch (error) {
       if (isMissingObjectError(error)) throw new SkillStorageMissingError();
       throw error;

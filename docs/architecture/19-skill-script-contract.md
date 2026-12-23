@@ -2,14 +2,14 @@
 
 Issue #1926 defines a decision and a data contract. **No script runs here.**
 The [standalone runner](20-skill-script-runner.md) has its own job boundary.
-Knowledge has consent routes but no runner client or execution tool. Package reads and
+Knowledge has consent routes and a broker with no configured peer or execution tool. Package reads and
 connector QuickJS plugins keep their own policies. Even setting
 `SKILL_SCRIPTS_ENABLED=true` only raises the operator ceiling.
 
 ## Who may ask
 
 [decideSkillScript](../../apps/api/src/skill-packages/skill-script-policy.ts)
-is pure. The future broker (#1929) must collect fresh server facts immediately
+is pure. The broker (#1929) collects fresh server facts immediately
 before each dispatch. A missing or stale fact means denial. Never deserialize
 `SkillScriptFacts` from a tool request.
 
@@ -56,8 +56,8 @@ serializes edits by workspace, then takes the library installation lock.
 It reads bytes outside the transaction and rechecks identity, authorization,
 review and activation after waiting. Every library activation and removal
 deletes the entry rows in its transaction. Grants cascade with the entries.
-The broker must use `consent` with its authenticated caller and real audience,
-then pass its current paths and nullable grant to `decideSkillScript`.
+The broker uses `consent` with its authenticated caller and real audience,
+then passes its current paths and nullable grant to `decideSkillScript`.
 Neither a status response nor a prior lookup authorizes dispatch.
 
 Release entries have no installation timestamp. Assign a fresh catalog
@@ -65,6 +65,54 @@ version UUID to every changed or republished built-in, even when restoring
 identical bytes. Never reuse a historical publication pin. Before rolling
 back a binary containing scripted built-ins, disable workspace policies
 to clear their grants. The current release has no scripted built-in.
+
+## Broker and reservations (#1929)
+
+[SkillScriptBroker](../../apps/api/src/skill-packages/skill-script-broker.service.ts)
+is a controller-free service. The agent and MCP adapters (#1930 and #1931)
+must pass an authenticated server context separately from the untrusted
+input. Use the actual turn destination, the role assigned to the task, the
+selection retained at load, and explicit personal opt-in. The server resolves
+the agent key to an enabled workspace row or checks the principal's own
+live agents key or OAuth grant. A read ID cannot identify a connection.
+
+Assign a stable server UUID to each run and another to each deliberate
+invocation before the first attempt. Preserve both across reconnects and
+retries. Never create a new invocation for a missing response. Do not call
+the broker inside a transaction. Pass the caller's disconnect or cancellation
+signal and suppress tool inputs and results in generic step logs and traces.
+
+| Scope | Attempts | Requested wall time | Requested bytes per stream |
+| --- | ---: | ---: | ---: |
+| One call | 1 | 5,000 ms | 16,384 |
+| One run, across packages | 4 | 15,000 ms | 49,152 |
+| One workspace, rolling 60 seconds | 8 | 30,000 ms | 98,304 |
+
+These ceilings allow three default calls per run, or four smaller ones.
+The workspace can admit two full run budgets in a minute. The broker accepts
+only reductions to the per-call defaults. The larger runner bounds below
+remain independent safety limits.
+
+After checking the selection and exact grant, the broker takes a PostgreSQL
+workspace advisory lock. Using database time after the wait, it checks both
+budgets and inserts one unique invocation claim in the same transaction.
+A committed claim charges the full requested limits even if storage,
+authorization, transport or cleanup subsequently fails. The time window
+expires for workspace accounting only. The claim stays until workspace
+deletion. The additive migration starts empty and grants no permissions.
+Keep the rows through code rollback.
+
+Verified reads happen outside locks. After the TLS handshake the broker
+rechecks authorization and validates the complete tree under the consent
+locks. It queues the single authenticated frame before releasing those locks
+and waits for the reply outside the transaction. A separate deadline allows
+25 seconds beyond the requested guest time for reservation, storage, TLS,
+framing and teardown. Cancellation closes the channel and discards output.
+Only a valid runner timeout can carry partial streams. A lost or invalid
+reply yields `unknown`. Duplicates check access and return no cached data.
+Results require a successful outcome audit and fresh authorization. The
+audit contains IDs, the authorized path, duration and outcome. Claims never
+store payloads. Both streams are masked and wrapped as untrusted data.
 
 ## Request
 

@@ -8500,6 +8500,7 @@
         "ai_skill_script_entry": "Skill script availability changed",
         "ai_skill_script_granted": "Skill script access granted",
         "ai_skill_script_revoked": "Skill script access revoked",
+        "ai_skill_script_invocation": "Skill script invocation",
         "ai_skill_install_rolled_back": "Skill version rolled back",
         "ai_skill_install_roles_changed": "Skill task roles changed",
         "ai_skill_install_removed": "Skill installation removed",

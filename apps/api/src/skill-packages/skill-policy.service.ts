@@ -200,6 +200,12 @@ export class SkillPolicyService {
     return { scope, project };
   }
 
+  async executionFacts(principal: Principal, target: SkillTarget, context: SkillPolicyContext): Promise<SkillPolicyFacts> {
+    const loaded = await this.loadFacts(principal, target, context);
+    const projectManage = target.kind === 'project' && await this.canManageProject(principal, target.projectId, 'execute');
+    return { ...loaded, projectManage };
+  }
+
   /**
    * Run the pure rule. `requireProjectManage` is asked only for a project
    * target the earlier rules let through to the manage/execute branch (the

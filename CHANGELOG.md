@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The internal skill script broker checks the loaded role and consent before
+  dispatch and again before returning masked output. It limits work across
+  runs and prevents a lost reply from causing a second attempt. Agent and
+  MCP execution tools remain unavailable. (#1929)
+
 - Workspace and platform admins can opt a workspace into skill scripts under
   the operator ceiling. Managers can enable a reviewed path and grant it to
   one agent or their own MCP connection for one audience. Disabling a path
@@ -44,7 +49,7 @@ in the pull request that introduces them — see
 
 - A standalone runner accepts one authenticated Python 3, Node.js or POSIX
   sh job and checks the package and gVisor sandbox before starting it.
-  Knowledge has no dispatch path yet. (#1927)
+  The runner remains disconnected. (#1927)
 
 - The Agent Skills contract defines which reviewed Python 3, Node.js and
   POSIX sh files qualify for isolated execution. Authorized readers can
@@ -169,6 +174,12 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Apply `20271223170000_skill_script_invocations` before updating the API.
+  It adds an empty table for invocation IDs and budget reservations. Older
+  binaries ignore it. Retain the table through rollbacks to preserve claims.
+  Keep `SKILL_SCRIPTS_ENABLED=false` and `SKILL_RUNNER_REAL` unset. The API
+  ships without a configured runner. Real confinement remains unverified. (#1929)
 
 - Apply `20271223150000_skill_script_consent` before updating the API.
   Existing workspaces start off with no grants. Older code ignores the three

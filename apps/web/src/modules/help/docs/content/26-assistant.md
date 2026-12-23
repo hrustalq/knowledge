@@ -36,10 +36,10 @@ search.
 
 ## Skills
 
-Skills are operator-authored instruction packs appended to the system prompt — either
-picked explicitly in the composer, or matched by trigger words. At most 3 per turn, capped
-in total length. They are trusted text, unlike page content, but the prompt states plainly
-that a skill can never widen access.
+Choose a purpose to use [installed packages](/settings/docs/skill-packages).
+Their instructions and files are untrusted reference material. Ordinary chat
+can still use [manual and learned procedures](/settings/ai/skills).
+Selecting a skill never widens access.
 
 ## Providers
 

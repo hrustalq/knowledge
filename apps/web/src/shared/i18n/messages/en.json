@@ -241,7 +241,7 @@
   },
   "skillLibrary": {
     "title": "Skill library",
-    "subtitle": "Explore the active skills available to you and inspect their files.",
+    "subtitle": "Filter active packages by project, scope or purpose. Open a package to inspect its files.",
     "manage": "Manage manual and learned skills",
     "project": "Project",
     "allProjects": "All projects",

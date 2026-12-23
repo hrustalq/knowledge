@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The Agent Skills contract defines which reviewed Python 3, Node.js and
+  POSIX sh files qualify for isolated execution. Authorized readers can
+  still inspect unsupported files. No scripts run in this version. (#1926)
+
 - MCP clients can browse installed skill metadata, load a matching version
   for a task role and read its files on demand. Personal skills require
   explicit opt-in. Existing learned skill IDs and versions still work. (#1925)
@@ -156,6 +160,10 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Leave `SKILL_SCRIPTS_ENABLED=false` (the default). This operator ceiling
+  is independent of connector plugins. Enabling it alone grants no access
+  and starts no runner. No deployment changes are required. (#1926)
 
 - Apply the additive assistant package migration before restarting the API
   and worker. Older versions without invocation metadata require a pick or

@@ -366,6 +366,8 @@ export const envSchema = z.object({
   LLMS_FULL_MAX_BYTES: z.coerce.number().int().positive().default(20_000_000),
   /** Parallel S3 reads while streaming llms-full.txt. */
   AI_READABLE_FETCH_CONCURRENCY: z.coerce.number().int().positive().default(8),
+  // Operator ceiling only. Workspace opt-in and exact consent are separate.
+  SKILL_SCRIPTS_ENABLED: boolish(false),
   // Background agent schedules (docs/features/20). Off by default: the failure
   // mode of unattended AI is an avalanche, not a slow queue.
   AGENT_SCHEDULE_ENABLED: boolish(false),

@@ -46,6 +46,7 @@ describe('env report (#1237)', () => {
   });
 
   it('files keys by their longest prefix', () => {
+    expect(envGroupOf('SKILL_SCRIPTS_ENABLED')).toBe('agents');
     expect(envGroupOf('AI_READABLE_ENABLED')).toBe('publishing');
     expect(envGroupOf('AI_PLUGINS_ALLOW_PRIVATE_URLS')).toBe('ai');
     expect(envGroupOf('WEB_SOURCES_ENABLED')).toBe('connectors');

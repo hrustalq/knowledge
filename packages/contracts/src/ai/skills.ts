@@ -635,3 +635,47 @@ export interface SkillVersionDiff {
   }[];
   nextOffset: number | null;
 }
+
+// Isolated script protocol (#1926). Only Knowledge constructs a runner request.
+export const SKILL_SCRIPT_INTERPRETERS = ['python3', 'node', 'sh'] as const;
+export type SkillScriptInterpreter = (typeof SKILL_SCRIPT_INTERPRETERS)[number];
+
+export const SKILL_SCRIPT_LIMITS = {
+  maxArgs: 32, maxArgBytes: 4096, maxArgvBytes: 16_384, maxStdinBytes: 65_536,
+  defaultTimeoutMs: 5000, maxTimeoutMs: 30_000,
+  defaultOutputBytes: 16_384, maxOutputBytes: 65_536,
+} as const;
+
+export interface SkillScriptRequest {
+  interpreter: SkillScriptInterpreter;
+  digest: string;
+  entry: SkillFileDescriptor;
+  /** Complete, read-only package in manifest order, including entry. */
+  resources: readonly { file: SkillFileDescriptor; bytes: Uint8Array }[];
+  argv: readonly string[];
+  stdin: string;
+  timeoutMs: number;
+  /** Independent byte budget for each stream. */
+  outputBytes: number;
+}
+
+export const SKILL_SCRIPT_DENIALS = [
+  'operator-disabled', 'workspace-disabled', 'explicit-required', 'scope-denied', 'stale-selection',
+  'role-mismatch', 'review-required', 'entry-disabled', 'grant-required', 'invalid-input',
+  'invalid-snapshot', 'unsupported-source', 'incompatible-shebang',
+] as const;
+export type SkillScriptDenial = (typeof SKILL_SCRIPT_DENIALS)[number];
+
+export interface SkillScriptStream {
+  /** Untrusted prefix. The marker never consumes payload bytes. */
+  bytes: Uint8Array;
+  truncated: boolean;
+}
+
+export type SkillScriptResult =
+  | { status: 'denied'; reason: SkillScriptDenial }
+  | { status: 'unavailable'; reason: 'runtime-unavailable' | 'isolation-unavailable' }
+  | ({ status: 'exit'; exitCode: number } | { status: 'timeout' }) & {
+      stdout: SkillScriptStream;
+      stderr: SkillScriptStream;
+    };

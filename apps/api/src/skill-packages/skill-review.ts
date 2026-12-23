@@ -113,7 +113,7 @@ export const reviewEvidence = z.object({
   }),
 });
 
-type ReviewVersion = Pick<SkillPackageVersion, 'id' | 'digest' | 'manifest'>;
+type ReviewVersion = Pick<SkillPackageVersion, 'id' | 'digest'> & { manifest: unknown };
 
 /** Confirm and discover use the same test. A status alone cannot authorize a legacy or partial review. */
 export function hasPassingReview(version: ReviewVersion, attempt: SkillReviewAttempt | null | undefined): boolean {

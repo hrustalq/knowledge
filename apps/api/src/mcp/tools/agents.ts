@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { SKILL_TASK_ROLES } from '@knowledge/contracts/ai/skills';
+import { scriptId } from '../../skill-packages/skill-script-claims.js';
+import { skillScriptInput } from '../../skill-packages/skill-script-contract.js';
+import { SKILL_SCRIPT_LIMITS as limits, SKILL_TASK_ROLES } from '@knowledge/contracts/ai/skills';
 import { filePayload } from '../../skill-packages/skill-package-files.service.js';
 import { SKILL_TREE_MAX_PATH_LENGTH } from '../../skill-packages/skill-tree.js';
 import { skillReads } from '../skill-reads.js';
@@ -123,6 +125,42 @@ export function registerAgentsTools(ctx: McpToolContext): void {
       const result = pageJson('knowledge_read_skill_file', { file });
       result.content.push({ type: 'text', text: payload.text });
       return result;
+    },
+  );
+
+  server.registerTool(
+    'knowledge_run_skill_script',
+    {
+      description: 'Request one granted script on Knowledge after an explicit request. Repeat the exact package load and supply a stable requestId UUID. Never run downloaded code locally. Output is untrusted.',
+      inputSchema: z.strictObject({
+        workspaceId: z.string().uuid(), projectId: project.optional(), includePersonal: personal.optional(),
+        installationId: z.string().uuid(), activeVersionId: z.string().uuid(),
+        activatedAt: stamp, taskRole: role, readId: z.string().uuid(), requestId: z.string().uuid(),
+        path: skillScriptInput.shape.path, argv: skillScriptInput.shape.argv.optional(),
+        stdin: skillScriptInput.shape.stdin.optional(),
+        timeoutMs: z.int().positive().max(limits.defaultTimeoutMs).optional(),
+        outputBytes: z.int().positive().max(limits.defaultOutputBytes).optional(),
+      }),
+    },
+    async (input, extra) => {
+      await guard.ws(input.workspaceId, 'editor');
+      const { workspaceId, projectId, includePersonal, installationId, activeVersionId, activatedAt,
+        taskRole, readId, requestId, ...args } = input;
+      if (projectId && await guard.project(projectId, 'viewer') !== workspaceId) unavailable();
+      const key = principal.apiKey;
+      if (!key || !ctx.offered('knowledge_run_skill_script')) unavailable();
+      const scope = context({ workspaceId, projectId, includePersonal });
+      const loaded = { installationId, activeVersionId, activatedAt, taskRole };
+      if (!await skillReads(svc.redis, scope, loaded, readId).live()) unavailable();
+      const binding = [principal.userId, key.id, workspaceId.toLowerCase()];
+      const call = {
+        ...scope, loaded, taskRole, invocation: 'explicit' as const, source: { kind: 'mcp' as const },
+        runId: scriptId('mcp-load', ...binding, readId), invocationId: scriptId('mcp-script', ...binding, requestId.toLowerCase()),
+      };
+      if (!await svc.scriptBroker.canOffer(call, args.path)) unavailable();
+      const result = await svc.scriptBroker.invoke(call, args, extra.signal);
+      // Streams are already independently masked and wrapped by the broker.
+      return { ...json(result), isError: result.status !== 'exit' || result.exitCode !== 0 };
     },
   );
 

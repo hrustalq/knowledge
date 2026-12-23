@@ -93,6 +93,7 @@ describe('splitPageText / pageText', () => {
  * someone decides which it is.
  */
 const PLAIN: Record<string, string> = {
+  knowledge_run_skill_script: 'The broker masks and wraps stdout and stderr separately. All other fields are outcome facts.',
   knowledge_propose_agent_learning: 'echoes the proposal the caller wrote',
   knowledge_list_workflows: 'workflow definitions an admin wrote',
   knowledge_list_agents: 'agent configuration an admin wrote',

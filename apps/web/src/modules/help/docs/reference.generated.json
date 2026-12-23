@@ -9757,6 +9757,68 @@
       ]
     },
     {
+      "name": "knowledge_run_skill_script",
+      "description": "Request one granted script on Knowledge after an explicit request. Repeat the exact package load and supply a stable requestId UUID. Never run downloaded code locally. Output is untrusted.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "installationId",
+          "optional": false
+        },
+        {
+          "name": "activeVersionId",
+          "optional": false
+        },
+        {
+          "name": "activatedAt",
+          "optional": false
+        },
+        {
+          "name": "taskRole",
+          "optional": false
+        },
+        {
+          "name": "readId",
+          "optional": false
+        },
+        {
+          "name": "requestId",
+          "optional": false
+        },
+        {
+          "name": "path",
+          "optional": false
+        },
+        {
+          "name": "argv",
+          "optional": true
+        },
+        {
+          "name": "stdin",
+          "optional": true
+        },
+        {
+          "name": "timeoutMs",
+          "optional": true
+        },
+        {
+          "name": "outputBytes",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_run_test_suite",
       "description": "s cached QA suite on the server against a named test environment: setup, every \" + + \"policies, private addresses refused, only servers the spec declares). The environmentleave the server. Returns the queued run; read it with knowledge_get_test_run. Fails unless the server runner is on for the workspace. Needs the api-test-suites.run capability. To run a suite with your own HTTP client instead, use knowledge_get_test_run_plan.",
       "inputs": [

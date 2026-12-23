@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- External agents using a write key or OAuth grant with the agents toolset
+  can request a granted skill script on Knowledge. They must repeat the
+  authorized load and reuse the request ID on retry. Local execution remains
+  forbidden and the runner remains disconnected. (#1931)
+
 - Assistant turns and manual agent runs accept one explicit request for a
   granted script on a loaded package. When execution is unavailable, package
   reads still work. The runner remains disconnected. (#1930)

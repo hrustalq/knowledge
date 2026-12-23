@@ -223,7 +223,7 @@ function readDescription(config) {
 
 /** Top-level keys of `inputSchema: { … }`, with optionality from the zod chain. */
 function readInputs(config) {
-  const at = config.match(/inputSchema:\s*\{/)
+  const at = config.match(/inputSchema:\s*(?:z\.strictObject\()?\{/)
   if (!at) return []
   const body = balanced(config, config.indexOf('{', at.index + at[0].length - 1))
   if (body === null) return []

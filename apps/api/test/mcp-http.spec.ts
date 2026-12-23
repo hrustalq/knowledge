@@ -635,7 +635,7 @@ describe('list tools that fit a tool result (#743)', () => {
 describe('McpService over a principal', () => {
   it('names only tools that exist in WRITE_TOOLS and CAPTURE_TOOLS', () => {
     const { mcp } = service(accessWith('admin'));
-    const names = new Set(mcp.toolsFor(DEV_PRINCIPAL, { drafts: fakeDrafts() }).map((t) => t.name));
+    const names = new Set(mcp.toolsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A }), { drafts: fakeDrafts() }).map((t) => t.name));
     for (const name of WRITE_TOOLS) expect(names, name).toContain(name);
     for (const name of CAPTURE_TOOLS) expect(names, name).toContain(name);
     for (const tools of Object.values(FEATURE_TOOLS)) for (const name of tools ?? []) expect(names, name).toContain(name);
@@ -643,12 +643,13 @@ describe('McpService over a principal', () => {
 
   it('files every registered tool in exactly one toolset, and the catalogue names no other (#945)', () => {
     // Registered, before `settleTools` drops what it cannot file.
-    const { server } = service(accessWith('admin')).mcp.buildServer(DEV_PRINCIPAL, { drafts: fakeDrafts() });
-    const offered = mcpToolNames(service(accessWith('admin')).mcp, DEV_PRINCIPAL);
+    const principal = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A });
+    const { server } = service(accessWith('admin')).mcp.buildServer(principal, { drafts: fakeDrafts() });
+    const offered = mcpToolNames(service(accessWith('admin')).mcp, principal);
     const filed = MCP_TOOLSET_KEYS.flatMap((key) => [...MCP_TOOLSETS[key].tools]);
     expect(new Set(filed).size, 'a tool is filed in two toolsets').toBe(filed.length);
     expect([...filed].sort()).toEqual(offered);
-    // 94 registered: nothing was dropped for want of a toolset.
+    // Nothing was dropped for want of a toolset.
     expect(Object.keys((server as unknown as { _registeredTools: object })._registeredTools).sort()).toEqual(offered);
   });
 

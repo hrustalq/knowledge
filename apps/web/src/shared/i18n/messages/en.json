@@ -1,4 +1,68 @@
 {
+  "skillInstall": {
+    "open": "Import skill",
+    "back": "Back to library",
+    "target": "Install for",
+    "pick": "Choose a target",
+    "denied": "You need permission to manage skills here. Choose another target if access is unavailable.",
+    "setup": "Set up the import",
+    "purposes": "Choose at least one purpose",
+    "write": "Write documentation",
+    "handoff": "Prepare implementation handoff",
+    "handoff-backend": "Backend",
+    "handoff-frontend": "Frontend",
+    "handoff-ui": "UI",
+    "method": "Import method",
+    "form": {
+      "text": "Paste SKILL.md",
+      "file": "SKILL.md file",
+      "folder": "Package folder",
+      "zip": "ZIP archive"
+    },
+    "locator": {
+      "github": "GitHub repository URL",
+      "skills-sh": "Listing URL or owner/repository",
+      "skills-hub": "Listing URL or slug"
+    },
+    "ref": "Branch, tag or commit (optional)",
+    "path": "Folder path (optional)",
+    "skill": "Skill name for this repository",
+    "preview": "Preview package",
+    "choose": "Choose a folder at the pinned revision",
+    "root": "Repository root",
+    "script": "Script or executable",
+    "disclosure": "Staging sends the package contents to the workspace reviewer, even for personal skills. Activation requires a separate confirmation.",
+    "stage": "Stage for review",
+    "retryStage": "Check status and retry",
+    "edit": "Edit import",
+    "loading": "Preparing preview…",
+    "staging": "Sending for review…",
+    "staged": "Staged for review.",
+    "live": "This version is already active.",
+    "disabled": "This version is disabled.",
+    "review": {
+      "pending": "Awaiting review",
+      "reviewing": "Review in progress",
+      "passed": "Review passed",
+      "blocked": "Blocked",
+      "inconclusive": "Review inconclusive"
+    },
+    "warning": {
+      "folder-name-mismatch": "The declared name differs from the folder name.",
+      "explicit-only-invocation": "This skill requires an explicit request.",
+      "experimental-allowed-tools": "Knowledge ignores the requested tool permissions.",
+      "unknown-frontmatter-key": "Some metadata fields are unsupported.",
+      "completeness-warning": "Only SKILL.md is available. Companion files may be missing."
+    },
+    "error": {
+      "upload": "Upload failed or expired. Start a new preview.",
+      "expired": "The import expired. Start a new preview.",
+      "conflict": "The package already exists or the source changed. Check the installation and preview again.",
+      "archive": "ZIP rejected. Check the archive and its SKILL.md file.",
+      "missing": "Check that all files are present and SKILL.md is valid.",
+      "failed": "Could not verify the package. Check the source and try again."
+    }
+  },
   "skillLibrary": {
     "title": "Skill library",
     "subtitle": "Explore the active skills available to you and inspect their files.",
@@ -28,6 +92,9 @@
       "bundled": "Included with Knowledge"
     },
     "field": {
+      "repository": "Repository",
+      "size": "Package size",
+      "digest": "Tree digest",
       "source": "Source",
       "locator": "Location",
       "root": "Folder",

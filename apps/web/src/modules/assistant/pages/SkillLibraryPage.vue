@@ -9,12 +9,17 @@ import { Button } from '@knowledge/ui/button'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { useProjectsStore } from '@/stores/projects'
-import { usePermission } from '@/stores/permissions'
+import { useAuthStore } from '@/stores/auth'
+import SkillManager from '../components/SkillManager.vue'
+import { usePermission, usePermissionsStore } from '@/stores/permissions'
 import SkillPackageDetail from '../components/SkillPackageDetail.vue'
 
 const { t } = useI18n()
 const projects = useProjectsStore()
 const admin = usePermission('workspace:admin')
+const auth = useAuthStore()
+const permissions = usePermissionsStore()
+const managing = ref(false)
 const project = ref('')
 const scope = ref('')
 const purpose = ref<SkillTaskRole | ''>('')
@@ -31,6 +36,7 @@ const list = useQuery(computed(() => ({
   queryKey: ['/v1/skills/installations', query.value],
   enabled: !import.meta.env.SSR,
   gcTime: 0,
+  refetchOnWindowFocus: !managing.value,
   retry: false,
   queryFn: async ({ signal }: { signal: AbortSignal }) => {
     const params = query.value
@@ -52,10 +58,14 @@ const forbidden = computed(() => {
 
 // Permission invalidation also refetches the list. Unmount private detail and
 // abort previews immediately, including while a fresh roster is pending.
-watch([project, purpose, scope, list.isFetching], () => { expanded.value = '' })
+watch([project, purpose, scope], () => { expanded.value = '' })
 watch([project, purpose], () => { refused.value = false })
 watch(() => projects.items, items => {
   if (project.value && !items.some(p => p.projectId === project.value)) project.value = ''
+})
+watch([getWorkspaceId, () => auth.me?.userId, () => permissions.loadedFor, () => permissions.grants, list.isFetching, forbidden], () => {
+  managing.value = false
+  expanded.value = ''
 })
 function retry() {
   refused.value = false
@@ -71,15 +81,20 @@ function scopeLabel(target: SkillTarget) {
 
 <template>
   <div class="space-y-6">
-    <PageHeader :title="t('skillLibrary.title')" :subtitle="t('skillLibrary.subtitle')">
-      <template v-if="admin && !forbidden" #actions>
-        <RouterLink to="/settings/ai/skills" class="rounded-sm text-ui text-primary hover:underline outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3">
+    <PageHeader :title="t('skillLibrary.title')" :subtitle="t(managing ? 'skillInstall.open' : 'skillLibrary.subtitle')">
+      <template v-if="!forbidden" #actions>
+        <Button v-if="list.isSuccess.value && !list.isFetching.value" :variant="managing ? 'outline' : 'default'"
+          @click="managing = !managing; expanded = ''">
+          {{ t(managing ? 'skillInstall.back' : 'skillInstall.open') }}
+        </Button>
+        <RouterLink v-if="admin" to="/settings/ai/skills" class="rounded-sm text-ui text-primary hover:underline outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3">
           {{ t('skillLibrary.manage') }}
         </RouterLink>
       </template>
     </PageHeader>
 
-    <div class="grid gap-3 text-ui sm:grid-cols-3">
+    <SkillManager v-if="managing" @unavailable="refused = true" />
+    <div v-else class="grid gap-3 text-ui sm:grid-cols-3">
       <label class="min-w-0">{{ t('skillLibrary.project') }}
         <select v-model="project" :class="field">
           <option value="">{{ t('skillLibrary.allProjects') }}</option>
@@ -108,9 +123,9 @@ function scopeLabel(target: SkillTarget) {
       :title="forbidden ? t('skillLibrary.lost') : t('skillLibrary.failed')" :description="forbidden ? t('skillLibrary.refresh') : undefined" role="alert">
       <template #actions><Button variant="outline" @click="retry">{{ t('common.retry') }}</Button></template>
     </PageState>
-    <PageState v-else-if="!rows.length" state="empty" :title="t('skillLibrary.empty')" role="status"
+    <PageState v-else-if="!managing && !rows.length" state="empty" :title="t('skillLibrary.empty')" role="status"
       :description="project || scope || purpose ? t('skillLibrary.changeFilters') : t('skillLibrary.noActive')" />
-    <ul v-else class="divide-y border-y">
+    <ul v-else-if="!managing" class="divide-y border-y">
       <li v-for="row in rows" :key="row.installationId">
         <button type="button" class="flex w-full items-center gap-3 rounded-sm border border-transparent px-2 py-3 text-left hover:bg-muted/60 outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3"
           :aria-expanded="expanded === row.installationId" @click="expanded = expanded === row.installationId ? '' : row.installationId">

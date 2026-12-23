@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 import type { SkillInstallationSummary, SkillTaskRole } from '@knowledge/contracts'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
 
-const projects = ['Atlas', 'Orbit'].map((name, i) => ({ projectId: 'p' + i, name, workspaceId }))
+import { projects, skillGrants } from './fixtures/skill-library'
+
 const roles: SkillTaskRole[] = ['documentation', 'handoff-backend', 'handoff-frontend', 'handoff-ui']
 const stamp = '2026-12-23T10:00:00.000Z'
 const files = ['SKILL.md', 'assets/logo.png', 'scripts/example', 'agents/openai.yaml'].map((path, i) => ({
@@ -20,30 +21,7 @@ const entries: SkillInstallationSummary[] = [
 }))
 
 async function library(page: Page, actor: 'member' | 'manager' | 'admin' = 'member') {
-  // Supply the same roster and caller grants to hydration and subsequent reads.
-  const grants = { 'workspace:admin': actor === 'admin' }
-  await page.addInitScript(({ projects, grants }) => {
-    let state: unknown
-    Object.defineProperty(window, '__PINIA__', { configurable: true, get: () => state, set: value => {
-      Object.assign(value.projects, { items: projects, activeId: projects[0].projectId })
-      value.permissions.grants = grants
-      if (!grants['workspace:admin']) Object.assign(value.auth.me, {
-        mode: 'session', isAdmin: false, memberships: [{ workspaceId: projects[0].workspaceId, role: 'viewer' }],
-      })
-      state = value
-    } })
-    let cache: unknown
-    Object.defineProperty(window, '__QUERIES__', { configurable: true, get: () => cache, set: value => {
-      for (const q of value.queries) {
-        if (q.queryKey[0] === '/v1/projects') q.state.data = { projects }
-        if (q.queryKey[0] === '/v1/me/permissions') q.state.data = grants
-      }
-      cache = value
-    } })
-  }, { projects, grants })
-  await page.route('**/v1/me/permissions?*', route => route.fulfill({ json: grants }))
-  await page.route('**/v1/projects?*', route => route.fulfill({ json: { projects } }))
-  await page.route('**/v1/projects/p0', route => route.fulfill({ json: { permissions: { 'project:manage-skills': actor === 'manager' } } }))
+  await skillGrants(page, actor)
   const requests: URL[] = []
   const state = { status: 200, requests }
   await page.route('**/v1/skills/**', route => {

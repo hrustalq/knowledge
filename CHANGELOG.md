@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The Skill library can preview packages from GitHub, skills.sh, Skills Hub
+  or a manual upload. Choose purposes and send a pinned version for
+  workspace review without activating it. (#1933)
+
 - Members can browse active packages in the Skill library, filter them by
   project, scope and purpose, and inspect pinned files as plain text. (#1932)
 

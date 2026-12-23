@@ -1,0 +1,222 @@
+<script setup lang="ts">
+import { computed, onUnmounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import {
+  SKILL_MANUAL_IMPORT_FORMS, type SkillImportStatusResponse, type SkillManualImportForm,
+  type SkillTargetInput, type SkillTaskRole,
+} from '@knowledge/contracts'
+import { Button } from '@knowledge/ui/button'
+import { api, isApiRequestError } from '@/shared/api/queries'
+import { presignedPut, UploadError } from '@/shared/api/presigned-put'
+import { getWorkspaceId } from '@/shared/api/api'
+import SkillPurposes from './SkillPurposes.vue'
+import SkillImportPreview from './SkillImportPreview.vue'
+
+const props = defineProps<{ target: SkillTargetInput }>()
+const emit = defineEmits<{
+  staged: [selection: { installationId: string; versionId: string; digest: string }]
+  unavailable: []
+}>()
+const { t } = useI18n()
+const workspaceId = getWorkspaceId()
+const controller = new AbortController()
+const { signal } = controller
+onUnmounted(() => controller.abort())
+const roles = ref<SkillTaskRole[]>([])
+const sources = ['github', 'skills-sh', 'skills-hub', 'manual'] as const
+const source = ref<typeof sources[number]>('github')
+const locator = ref('')
+const revision = ref('')
+const path = ref('')
+const skill = ref('')
+const form = ref<SkillManualImportForm>('text')
+const text = ref('')
+const files = shallowRef<File[]>([])
+const job = shallowRef<SkillImportStatusResponse>()
+const busy = ref(false)
+const error = ref('')
+const heading = useTemplateRef('heading')
+const field = 'mt-1 block h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3'
+const valid = computed(() => {
+  if (!roles.value.length) return false
+  if (source.value === 'manual') return form.value === 'text' ? !!text.value.trim() : files.value.length > 0
+  return !!locator.value && (source.value !== 'skills-sh' || locator.value.startsWith('https://') || !!skill.value)
+})
+
+watch([form, source], () => {
+  locator.value = revision.value = path.value = skill.value = text.value = error.value = ''
+  files.value = []
+})
+watch(() => job.value?.status, () => heading.value?.focus(), { flush: 'post' })
+
+function pick(event: Event) {
+  files.value = Array.from((event.target as HTMLInputElement).files ?? [])
+}
+
+async function reserve() {
+  const common = { workspaceId, target: props.target, taskRoles: [...roles.value] }
+  if (source.value !== 'manual') {
+    return api.post('/v1/skills/imports/preview', { signal, body: {
+      ...common, source: source.value, locator: locator.value,
+      ref: revision.value || undefined, path: path.value || undefined, skill: locator.value.startsWith('https://') ? undefined : skill.value || undefined,
+    } })
+  }
+  const byPath = new Map(files.value.map(file => [file.webkitRelativePath || file.name, file]))
+  const content = form.value === 'text' ? { text: text.value } : {
+    files: Array.from(byPath, ([path, file]) => ({ path, sizeBytes: file.size })),
+  }
+  const result = await api.post('/v1/skills/imports/manual', { signal, body: { ...common, form: form.value, ...content } })
+  for (const upload of result.uploads) {
+    signal.throwIfAborted()
+    const file = byPath.get(upload.path)
+    if (!file) throw new Error()
+    await presignedPut(upload, file, undefined, signal)
+    byPath.delete(upload.path)
+  }
+  if (byPath.size) throw new Error()
+  return api.post('/v1/skills/imports/{importId}/preview', { signal, path: { importId: result.importId }, body: { workspaceId } })
+}
+
+function status(importId: string) {
+  return api.get('/v1/skills/imports/{importId}', { signal, path: { importId }, query: { workspaceId } })
+}
+
+let stageBody: { workspaceId: string; taskRoles: SkillTaskRole[]; digest: string; idempotencyKey: string } | undefined
+async function stage() {
+  const current = job.value!
+  const { importId } = current
+  if (stageBody) {
+    // A lost response may already have committed. Never replay a changed selection.
+    const latest = await status(importId)
+    if (latest.status === 'staged') return latest
+    if (latest.status !== 'ready' || latest.preview?.digest !== stageBody.digest) {
+      return { ...latest, status: 'failed' as const }
+    }
+  } else {
+    stageBody = { workspaceId, taskRoles: [...roles.value], digest: current.preview!.digest, idempotencyKey: crypto.randomUUID() }
+  }
+  return api.post('/v1/skills/imports/{importId}/stage', { signal, path: { importId }, body: stageBody })
+}
+
+function select(root: string) {
+  return run(() => api.post('/v1/skills/imports/{importId}/select', {
+    signal, path: { importId: job.value!.importId }, body: { workspaceId, root },
+  }))
+}
+
+function failure(e: unknown) {
+  if (e instanceof UploadError) return 'upload'
+  if (!isApiRequestError(e)) return 'failed'
+  if ([401, 403, 404].includes(e.status)) emit('unavailable')
+  if (e.status === 410) return 'expired'
+  if (e.status === 409) return 'conflict'
+  if (e.status === 400 && source.value === 'manual') return form.value === 'zip' ? 'archive' : 'missing'
+  return 'failed'
+}
+
+async function run(request: () => Promise<SkillImportStatusResponse>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    let result = await request()
+    while (result.status === 'queued' || result.status === 'selected') {
+      signal.throwIfAborted()
+      job.value = result
+      await new Promise(resolve => setTimeout(resolve, 1200))
+      signal.throwIfAborted()
+      result = await status(result.importId)
+    }
+    signal.throwIfAborted()
+    job.value = result
+    if (result.status === 'failed') error.value = result.errorCode === 'missing-skill-md' ? 'missing' : 'failed'
+    if (result.status === 'staged') {
+      const { installationId, versionId } = result
+      if (!installationId || !versionId || !stageBody) throw new Error()
+      emit('staged', { installationId, versionId, digest: stageBody.digest })
+    }
+  } catch (e) {
+    if (!signal.aborted) error.value = failure(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+function edit() {
+  stageBody = undefined
+  job.value = undefined
+  error.value = ''
+  files.value = []
+}
+</script>
+
+<template>
+  <div class="space-y-4 [overflow-wrap:anywhere]">
+    <h2 ref="heading" tabindex="-1" class="w-fit rounded-sm text-sm font-semibold focus-visible:ring-3 focus-visible:ring-ring">
+      {{ t(job ? 'skillInstall.preview' : 'skillInstall.setup') }}
+    </h2>
+    <form v-if="!job" @submit.prevent="valid && run(reserve)">
+      <fieldset :disabled="busy" class="min-w-0 space-y-4">
+        <SkillPurposes v-model="roles" />
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label>{{ t('skillLibrary.field.source') }}
+            <select v-model="source" :class="field">
+              <option v-for="s in sources" :key="s" :value="s">{{ t(`skillLibrary.source.${s}`) }}</option>
+            </select>
+          </label>
+          <template v-if="source === 'manual'">
+            <label>{{ t('skillInstall.method') }}
+              <select v-model="form" :class="field">
+                <option v-for="f in SKILL_MANUAL_IMPORT_FORMS" :key="f" :value="f">{{ t(`skillInstall.form.${f}`) }}</option>
+              </select>
+            </label>
+            <label v-if="form === 'text'" class="sm:col-span-2">{{ t('skillInstall.form.text') }}
+              <textarea v-model="text" :class="field" class="min-h-40 py-2 font-mono" spellcheck="false" required />
+            </label>
+            <label v-else class="min-w-0 sm:col-span-2">{{ t(`skillInstall.form.${form}`) }}
+              <input :key="form" type="file" :class="field" class="py-1" :webkitdirectory="form === 'folder' ? '' : undefined"
+                :accept="form === 'folder' ? undefined : form === 'zip' ? '.zip' : '.md'" required @change="pick" />
+            </label>
+          </template>
+          <template v-else>
+            <label>{{ t(`skillInstall.locator.${source}`) }}
+              <input v-model.trim="locator" :class="field" required maxlength="2048" autocomplete="off" />
+            </label>
+            <template v-if="source === 'github'">
+              <label>{{ t('skillInstall.ref') }}<input v-model.trim="revision" :class="field" maxlength="255" /></label>
+              <label>{{ t('skillInstall.path') }}<input v-model.trim="path" :class="field" maxlength="255" /></label>
+            </template>
+            <label v-if="source === 'skills-sh' && !locator.startsWith('https://')">{{ t('skillInstall.skill') }}
+              <input v-model.trim="skill" :class="field" required maxlength="100" />
+            </label>
+          </template>
+        </div>
+        <Button type="submit" :disabled="!valid || busy">{{ t('skillInstall.preview') }}</Button>
+      </fieldset>
+    </form>
+    <template v-else>
+      <p>{{ roles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</p>
+      <fieldset v-if="job.status === 'choices'" :disabled="busy" class="min-w-0 divide-y">
+        <legend class="mb-2">{{ t('skillInstall.choose') }}</legend>
+        <button v-for="choice in job.choices" :key="choice.root" type="button"
+          class="block w-full rounded-sm px-2 py-3 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
+          @click="select(choice.root)">
+          <strong>{{ choice.name }}</strong> · {{ choice.repository }} · {{ choice.root || t('skillInstall.root') }}
+          <code class="block text-xs">{{ choice.revision }}</code>
+        </button>
+      </fieldset>
+      <template v-if="job.status === 'ready' && job.preview">
+        <SkillImportPreview :preview="job.preview" />
+        <p class="kn-measure">{{ t('skillInstall.disclosure') }}</p>
+      </template>
+      <div class="flex flex-wrap gap-2">
+        <Button v-if="job.status === 'ready' && job.preview && !['conflict', 'expired'].includes(error)" :disabled="busy" @click="run(stage)">
+          {{ t(error ? 'skillInstall.retryStage' : 'skillInstall.stage') }}
+        </Button>
+        <Button v-if="!busy" variant="outline" @click="edit">{{ t('skillInstall.edit') }}</Button>
+      </div>
+    </template>
+    <p v-if="busy" role="status">{{ t(stageBody ? 'skillInstall.staging' : 'skillInstall.loading') }}</p>
+    <p v-if="error" role="alert">{{ t(`skillInstall.error.${error}`) }}</p>
+  </div>
+</template>

@@ -3,8 +3,8 @@
 **Status on December 23, 2026.** The standalone job is implemented. Real
 confinement is unverified. Keep dispatch disabled. The API includes the
 [broker](19-skill-script-contract.md#broker-and-reservations-1929) with no
-configured peer. No agent or MCP execution tools are registered. The
-ingestion worker and connector host have no runner integration.
+configured peer. The assistant and agent worker hide execution without a peer.
+The connector host has no runner integration.
 
 ## Build and test without a guest
 

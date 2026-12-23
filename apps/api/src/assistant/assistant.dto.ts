@@ -1,3 +1,4 @@
+import { AgentScriptRequestDto } from '../skill-packages/skill-script.dto.js';
 import { SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -307,6 +308,13 @@ export class A2uiActionDto implements A2uiActionMessage {
 }
 
 export class PostAssistantMessageDto {
+  @ApiPropertyOptional({ type: AgentScriptRequestDto, description: 'Request a single approved script for this task role.' })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => AgentScriptRequestDto)
+  skillScript?: AgentScriptRequestDto;
+
   @ApiPropertyOptional({ description: 'Request extra reasoning for this streamed private reply on supported models.' })
   @IsOptional()
   @IsBoolean()

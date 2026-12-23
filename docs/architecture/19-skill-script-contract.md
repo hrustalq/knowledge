@@ -2,7 +2,7 @@
 
 Issue #1926 defines a decision and a data contract. **No script runs here.**
 The [standalone runner](20-skill-script-runner.md) has its own job boundary.
-Knowledge has consent routes and a broker with no configured peer or execution tool. Package reads and
+Knowledge has consent routes and a broker with no configured peer. Package reads and
 connector QuickJS plugins keep their own policies. Even setting
 `SKILL_SCRIPTS_ENABLED=true` only raises the operator ceiling.
 
@@ -113,6 +113,24 @@ reply yields `unknown`. Duplicates check access and return no cached data.
 Results require a successful outcome audit and fresh authorization. The
 audit contains IDs, the authorized path, duration and outcome. Claims never
 store payloads. Both streams are masked and wrapped as untrusted data.
+
+## Assistant and background requests (#1930)
+
+Send `skillScript` with `taskRole` on an assistant message or a manual
+agent run. Supply `installationId`, a literal `path` and a fresh UUID
+`requestId` for one deliberate request. Reuse it on every reconnect and
+retry. The server derives the claim ID from the authenticated user,
+workspace and request ID. Changing model calls, steps or worker attempts
+cannot create another claim. A new request requires a new deliberate act.
+
+The package must load through normal selection. Personal scripts require
+an explicit `skillIds` pick on the owner's private thread. Private script
+results seal the thread. Background runs always use the workspace audience.
+A matching tool allowlist, model capability, configured peer and exact grant
+are required to offer `run_skill_script`. The broker checks again on use.
+The tool accepts only the selected path and optional arguments, input and
+reduced limits. It consumes a normal tool call and never schedules a write.
+Keep `SKILL_SCRIPTS_ENABLED=false` and `SKILL_RUNNER_REAL` unset.
 
 ## Request
 

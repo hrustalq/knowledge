@@ -44,10 +44,15 @@ function harness() {
   args[27] = memory;
   args[28] = resolver;
   args[29] = packageFiles.service(resolver);
+  const broker = {
+    canOffer: vi.fn(async () => true),
+    invoke: vi.fn(async () => ({ status: 'exit', exitCode: 0, stdout: { text: 'sensitive output' } })),
+  };
+  args[30] = broker;
   const executor = new AgentExecutor(...(args as ConstructorParameters<typeof AgentExecutor>));
   const log: AgentRunLog & { step: ReturnType<typeof vi.fn> } = { step: vi.fn(), live: async () => true, signal: new AbortController().signal };
-  async function run(input: object, skillIds = pins, between = () => {}) {
-    const row = { id: 'run', workspaceId: 'ws', input, attempt: 2 } as AgentRun;
+  async function run(input: object, skillIds = pins, between = () => {}, trigger = 'manual') {
+    const row = { id: 'run', workspaceId: 'ws', input, trigger, attempt: 2 } as AgentRun;
     const agent = { key: 'reviewer', instructions: 'Review', config: {}, skillIds, memoryPolicy: {} } as never;
     vi.spyOn(executor as unknown as { dispatch(): Promise<unknown> }, 'dispatch').mockImplementation(async () => {
       const messages = async () => [
@@ -62,7 +67,7 @@ function harness() {
     await executor.run(row, agent, principal, vi.fn(), log);
     log.remember?.();
   }
-  return { run, docs, resolver, client, log, updateMany, memory };
+  return { run, docs, resolver, client, log, updateMany, memory, broker };
 }
 
 describe('shared package guidance (#1922)', () => {
@@ -111,6 +116,26 @@ describe('shared package guidance (#1922)', () => {
       { installationId: 'docs', activeVersionId: 'a', activatedAt: 'first', projectId: null, taskRole },
     ]);
     expect(JSON.stringify(log.step.mock.calls)).not.toMatch(/Remote|nested|template|docs/);
+  });
+
+  it('keeps manual execution bound to the background owner, workspace, run and cancellation signal', async () => {
+    const { run, client, log, broker } = harness();
+    const path = 'scripts/example.py';
+    const input = { taskRole, skillScript: { requestId: 'retry', installationId: 'docs', path } };
+    client.runWithTools.mockImplementationOnce(async (_call, _messages, _tools, execute, opts) => {
+      expect(opts.scriptTool().function.name).toBe('run_skill_script');
+      const result = await execute('run_skill_script', { path, stdin: 'sensitive input' }, 'provider-call');
+      expect(result.content).toContain('sensitive output');
+      return { content: 'ok' };
+    });
+    await run(input);
+    expect(broker.invoke).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      principal, runId: 'run', audience: { kind: 'workspace' }, source: { kind: 'agent', agentKey: 'reviewer' },
+      loaded: { installationId: 'docs', activeVersionId: 'a', activatedAt: 'first', taskRole },
+    }), expect.objectContaining({ path }), log.signal);
+    expect(JSON.stringify(log.step.mock.calls)).not.toMatch(/sensitive|example.py|provider-call/);
+    await run(input, pins, () => {}, 'event');
+    expect(broker.canOffer).toHaveBeenCalledOnce();
   });
 
   it('triggers only from a trusted note with an explicit role', async () => {

@@ -72,8 +72,10 @@ import type { Principal } from '../auth/principal.js';
 import type { SkillRoleRequest } from '@knowledge/contracts/ai/skills';
 import { SkillPackageResolver, type SkillPackageContext } from '../skill-packages/skill-package-resolver.service.js';
 import { READ_TOOL_NAMES, SKILL_TOOLS } from '../assistant/assistant-tool-types.js';
+import { capabilitiesFor } from './model-capabilities.js';
+import { SkillScriptBroker } from '../skill-packages/skill-script-broker.service.js';
 import { SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
-import { selectTurnSkills } from '../ai/turn-skills.js';
+import { SCRIPT_GUIDANCE, selectTurnSkills } from '../ai/turn-skills.js';
 import { appliedSkills } from '../memory/session-evidence.js';
 import { currentAgentRun } from '../ai/agent-run-context.js';
 export type { AgentRunLog, AgentRunStepInput } from '../ai/agent-run-context.js';
@@ -249,6 +251,7 @@ export class AgentServices {
     @Optional() @Inject(MemoryRuntimeService) readonly memory: MemoryRuntimeService | undefined,
     private readonly packages: SkillPackageResolver,
     private readonly packageFiles: SkillPackageFilesService,
+    private readonly scriptBroker: SkillScriptBroker,
   ) {
     // The same wrapper is where a run's step log is written (#1247): a step per
     // model call (per round of a tool loop) and per tool call, each asked
@@ -285,9 +288,10 @@ export class AgentServices {
         // list (e.g. note audit) retains its own ceiling.
         if (selection && [...READ_TOOL_NAMES].every(name => name === 'search_chat' || tools.some(t => t.function.name === name))) {
           tools = [...tools, ...selection.tools];
+          opts = { ...opts, scriptTool: selection.scriptTool };
           const runTool = execute;
           execute = (name, args, id) => SKILL_TOOLS.has(name)
-            ? selection.execute(name, args, ledger?.context?.taskRole)
+            ? selection.execute(name, args, ledger?.context?.taskRole, log?.signal ?? opts?.signal)
             : runTool(name, args, id);
         }
         const grounded = await this.withMemoryGrounding(messages, tools.some(t => t.function.name === 'read_skill_file'));
@@ -379,7 +383,7 @@ export class AgentServices {
     agent: ResolvedAgent,
     ledger: RunLedger,
   ): Promise<string> {
-    const { note } = (run.input ?? {}) as AgentRunInput;
+    const { note, skillScript } = (run.input ?? {}) as AgentRunInput;
     const message = typeof note === 'string' ? note : '';
     const context = ledger.context;
     const pins = context?.principal.apiKey?.projectIds;
@@ -388,6 +392,9 @@ export class AgentServices {
       ? { scope: await this.runScope(run, context.principal), projectId } : undefined;
     const selection = context?.taskRole ? await selectTurnSkills({
       resolver: this.packages, files: this.packageFiles, allowedTools: agent.tools, context, taskRole: context.taskRole, message, picks: [], pins: agent.skillIds,
+      ...(run.trigger === 'manual' && skillScript && capabilitiesFor(agent.config.model, agent.config.capabilities).has('tools') && {
+        script: { broker: this.scriptBroker, request: skillScript, agentKey: agent.key, runId: run.id },
+      }),
       legacy: await this.skills.activeSkills(run.workspaceId, legacyScope),
     }) : undefined;
     const skills = selection?.skills ?? await this.skills.forTurn(run.workspaceId, message, agent.skillIds, legacyScope);
@@ -411,7 +418,8 @@ export class AgentServices {
     // The dismissed block is not hashed: its titles are the agent's earlier
     // words written from page content, quoted as data, and they change with
     // every dismissal. Hashing them would split one prompt into many.
-    return skillText + learnings.prompt + dismissed;
+    const limitation = skillScript ? '\n' + SCRIPT_GUIDANCE : '';
+    return skillText + learnings.prompt + dismissed + limitation;
   }
 
   /** The ledger of one run, created on first use. */

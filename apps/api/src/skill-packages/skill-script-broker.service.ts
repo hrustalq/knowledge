@@ -97,6 +97,21 @@ export class SkillScriptBroker {
     return { ...consent, grant: consent.grant };
   }
 
+  /** Discovery only. No claim or byte reads, and invoke repeats all checks. */
+  async canOffer(ctx: ScriptInvocation, path: string) {
+    if (!this.runner.configured || ctx.taskRole !== ctx.loaded.taskRole) return false;
+    try {
+      const caller = await this.caller(ctx);
+      const current = await this.resolver.verify(ctx, ctx.loaded.installationId, ctx.loaded);
+      if (!current.activeDigest || (current.target.kind === 'personal' && !ctx.includePersonal) ||
+          !current.files.some(file => file.kind === 'script' && file.path === path)) return false;
+      await this.consent(ctx, path, current.activeDigest, caller);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Only input is model-controlled. No raw exception or stream crosses the audit boundary. */
   async invoke(context: ScriptInvocation, input: unknown, signal: AbortSignal) {
     if (signal.aborted) return cancelled;

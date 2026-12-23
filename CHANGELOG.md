@@ -37,10 +37,13 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Assistant turns and manual agent runs accept one explicit request for a
+  granted script on a loaded package. When execution is unavailable, package
+  reads still work. The runner remains disconnected. (#1930)
+
 - The internal skill script broker checks the loaded role and consent before
   dispatch and again before returning masked output. It limits work across
-  runs and prevents a lost reply from causing a second attempt. Agent and
-  MCP execution tools remain unavailable. (#1929)
+  runs and prevents a lost reply from causing a second attempt. (#1929)
 
 - Workspace and platform admins can opt a workspace into skill scripts under
   the operator ceiling. Managers can enable a reviewed path and grant it to

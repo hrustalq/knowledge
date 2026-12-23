@@ -1,4 +1,5 @@
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
+import { SkillScriptsCoreModule } from '../skill-packages/skill-scripts-core.module.js';
 import { SkillImportsCoreModule } from '../skill-packages/skill-imports-core.module.js';
 import { forwardRef, Module } from '@nestjs/common';
 import { AgentCoreModule } from '../agents/agent-core.module.js';
@@ -37,6 +38,7 @@ import { MemoryCoreModule } from '../memory/memory-core.module.js';
     // every injection site for no gain (docs/features/25).
     AiCoreModule,
     SkillImportsCoreModule,
+    SkillScriptsCoreModule,
     AssistantClientModule,
     // The citation support check after every answer (#530).
     DecisionClientModule,

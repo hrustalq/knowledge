@@ -763,12 +763,12 @@ const WEBP_MAGIC = [0x57, 0x45, 0x42, 0x50];
 const OPAQUE_TEXT_MARKER = /-----BEGIN PGP (?:MESSAGE|SIGNATURE)-----|-----BEGIN AGE ENCRYPTED FILE-----/;
 
 /** Whether the bytes start with an executable magic (ELF, Mach-O, PE, wasm, JVM class). */
-function hasExecutableMagic(bytes: Uint8Array): boolean {
+export function hasExecutableMagic(bytes: Uint8Array): boolean {
   return EXECUTABLE_MAGICS.some((magic) => startsWithBytes(bytes, magic));
 }
 
 /** Whether the bytes carry a known archive, encrypted-payload or database magic. */
-function hasOpaqueMagic(bytes: Uint8Array): boolean {
+export function hasOpaqueMagic(bytes: Uint8Array): boolean {
   if (OPAQUE_MAGICS.some((magic) => startsWithBytes(bytes, magic))) return true;
   return matchesBytesAt(bytes, 257, TAR_USTAR);
 }

@@ -1,0 +1,145 @@
+# Isolated skill scripts
+
+Issue #1926 defines a decision and a data contract. **No script runs here.**
+There is no runner client, route, process launch or tool. Package reads and
+connector QuickJS plugins keep their own policies. Even setting
+`SKILL_SCRIPTS_ENABLED=true` only raises the operator ceiling.
+
+## Who may ask
+
+[decideSkillScript](../../apps/api/src/skill-packages/skill-script-policy.ts)
+is pure. The future broker (#1929) must collect fresh server facts immediately
+before each dispatch. A missing or stale fact means denial. Never deserialize
+`SkillScriptFacts` from a tool request.
+
+| Source | Required facts |
+| --- | --- |
+| Validated environment and workspace configuration (#1928) | The default-off operator switch and an explicit workspace or platform admin opt-in for this tenant. Neither enables an entrypoint. |
+| Auth and permissions | Current principal, workspace, turn project, membership scope for that principal, project row and management decision. Apply the existing `execute` policy including key pins and write scope. Workspace and built-in execution require bypass, project execution requires visibility and management, and personal execution requires the non-guest owner in private. |
+| Turn or MCP server | A deliberate invocation for this call, real agent ID or verified MCP connection/key ID and authenticated user ID, and actual destination (private, workspace or exact document). For MCP, use the key or OAuth grant row ID and check the agents toolset. Refuse unverifiable connections. A client name, model suggestion, install, discovery, import, approval, metadata, package load or MCP read ID cannot request execution. |
+| Loaded selection and `SkillPackageResolver.verify` | Retain installation, version, activation and role from the authorized load. Resolve again with fresh token, project and audience checks, including personal opt-in. Only a successful check for this destination supplies `audienceAllowed`. Match the trusted task role to both the load and current assignment. A role selects work and grants no rights. |
+| Installation and review services | Enabled installation, current raw manifest, digest, role assignment and matching review attempt. `hasPassingReview` checks the current policy and complete evidence. For built-ins supply the release catalog's installation, version and digest instead. Only release entries have a null activation. Today's `release-notes` contains no scripts. |
+| Grant service (#1928) | Supply enabled paths for this activation and a live grant from a target manager. Bind workspace even for built-ins, exact target including project or owner, installation, active version, canonical activation timestamp, digest, literal path, discriminated grantee and exact audience. Return null on revocation. Invalidate grants on disable and every activation, including A → B → A with identical bytes. |
+| Storage or release catalog | Obtain the complete immutable tree for that version using verified file reads. Never use display paths, wrapped model text, an upload URL or a read budget as evidence. |
+
+## Request
+
+The broker accepts only a raw manifest path, optional string array `argv`,
+UTF-8 string `stdin` and optional lower budgets `timeoutMs` and `outputBytes`.
+Reject unknown fields. Tools (#1930 and #1931) may expose a narrower subset.
+Use literal NFC paths below `scripts/`, with no glob, traversal, link
+resolution, normalization or case folding for lookup.
+
+[prepareSkillScript](../../apps/api/src/skill-packages/skill-script-contract.ts)
+checks compatibility independently of permission. It copies each resource
+once, reconstructs the manifest with `validateSkillTree`, checks all six
+descriptor fields and compares the versioned SHA-256 tree digest. The only
+accepted source types are Python 3 (`.py`), Node.js (`.js`, `.mjs`, `.cjs`)
+and POSIX sh (`.sh`), using canonical package media types. The executable bit
+is part of the digest and never a grant. Require nonblank UTF-8 text and
+reject binary controls and known executable, archive and image signatures.
+A shebang is optional. If present, allow only `#!/bin/NAME`,
+`#!/usr/bin/NAME` or `#!/usr/bin/env NAME` matching the selected interpreter
+without flags. A Bash shebang fails even when review recognized shell code.
+These checks cannot prove syntax, portability or safety.
+
+The [shared contract](../../packages/contracts/src/ai/skills.ts) carries
+decoded byte arrays. The authenticated transport must preserve bytes exactly.
+This example uses UTF-8 literals for the three small files, without final
+newlines. The digest covers all three. Only a successful **policy** decision
+may authorize this request.
+
+```ts
+const bytes = (s: string) => new TextEncoder().encode(s)
+const entry = {
+  path: 'scripts/example.py', kind: 'script', mediaType: 'text/x-python',
+  executable: false, size: 8,
+  sha256: 'd287bb7f9d15abdc5b6e98536263815744b6ef21c8f3c839fc434ca70d8efe99'
+} as const
+const request: SkillScriptRequest = {
+  interpreter: 'python3', entry,
+  digest: 'f459889e3878f5cb96c204a11a26be231f6fd7b2674240a6a790be04ecbd1103',
+  argv: ['one argument'], stdin: '', timeoutMs: 5000, outputBytes: 16384,
+  resources: [
+    { file: { path: 'SKILL.md', kind: 'skill-md', mediaType: 'text/markdown',
+      executable: false, size: 7,
+      sha256: 'd029f87e3d80f8fd9b1be67c7426b4cc1ff47b4a9d0a8461c826a59d8c5eb6cd'
+    }, bytes: bytes('Example') },
+    { file: entry, bytes: bytes('print(1)') },
+    { file: { path: 'templates/demo.md', kind: 'template', mediaType: 'text/markdown',
+      executable: false, size: 5,
+      sha256: '185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969'
+    }, bytes: bytes('Hello') }
+  ]
+}
+```
+
+## Limits and results
+
+All bounds are inclusive integers. Apply defaults only to omitted inputs.
+Reject invalid or oversized inputs before dispatch, without clipping them.
+The broker may impose smaller budgets. The runner must independently refuse
+missing or invalid resolved limits.
+
+| Field | Default | Hard bound and behavior |
+| --- | --- | --- |
+| `argv` | `[]` | 0–32 strings, 4,096 UTF-8 bytes each, 16,384 bytes total excluding separators. Reject NUL and unpaired surrogates. |
+| `stdin` | Empty | 0–65,536 UTF-8 bytes, no unpaired surrogates. Write exactly once and close input. |
+| `resources` | Required | Current tree limits of 1,000 files, 2,097,152 bytes each and 16,777,216 bytes total. Reject omitted, duplicate, extra or conflicting files. |
+| `timeoutMs` | 5,000 | 1–30,000 wall milliseconds. At the deadline terminate the entire sandbox and report timeout with bounded partial output. |
+| `outputBytes` | 16,384 | 1–65,536 bytes **per stream**. Retain the prefix, mark that stream truncated on the first excess byte and discard further bytes while draining under deadline. Exactly full output has no marker unless more bytes arrived. |
+
+Examples below show decoded replies for a four-byte stream limit. The
+truncation flag is separate from bytes and can accompany any exit or timeout.
+
+```ts
+const empty = { bytes: bytes(''), truncated: false }
+const full = { bytes: bytes('abcd'), truncated: true }
+const replies: SkillScriptResult[] = [
+  { status: 'exit', exitCode: 0, stdout: { bytes: bytes('1\n'), truncated: false }, stderr: empty },
+  { status: 'exit', exitCode: 1, stdout: empty, stderr: full },
+  { status: 'timeout', stdout: full, stderr: empty },
+  { status: 'denied', reason: 'incompatible-shebang' },
+  { status: 'unavailable', reason: 'runtime-unavailable' },
+  { status: 'unavailable', reason: 'isolation-unavailable' }
+]
+```
+
+Exit codes range from 0 (success) through 255. `unsupported-source` covers
+data, binary and unsupported formats. `incompatible-shebang` identifies an
+unsupported or conflicting interpreter declaration. Preserve existing
+authorized inspection in either case. `runtime-unavailable` means a supported
+interpreter is missing. Never suggest local execution. Reject malformed
+replies via `parseSkillScriptResult` and expose only a generic failure.
+
+## Threat model and enforcement
+
+Assume hostile package authors, model input, connected clients and guest
+output, even after review. The broker owns authorization. The runner (#1927)
+owns confinement. A matching hash alone cannot establish either.
+
+- **Substitution and cross-tenant access.** Authenticate the service channel.
+  Bind a unique invocation ID to one immutable request. Reject replays and
+  stale grants, including during concurrent changes. Recompute the tree,
+  paths, file hashes, exact entry, interpreter and limits before materializing
+  any file. Accept regular files only, with no symlinks, host paths or
+  caller-selected mounts. Keep the verified tree read-only.
+- **Argument injection.** Select a pinned image and absolute interpreter
+  from a fixed runner table. Pass a fixed absolute guest entry path followed
+  by individual argv elements. Never interpolate, evaluate a command string,
+  honor shebang options or let arguments precede the entry.
+- **Secrets and isolation failure.** Use a fresh non-root gVisor sandbox on
+  a separate host, private scratch space, no inherited environment, Knowledge
+  credentials, storage access, runtime sockets, network, package installs or
+  privilege escalation. Fail closed if isolation cannot be verified. Never
+  fall back to a host process or the connector host.
+- **Exhaustion.** Bound the incoming frame before decoding, CPU, memory,
+  processes, disk, wall time and both streams. Destroy the sandbox on every
+  exit, failure, deadline, disconnect or cancellation. The broker must also
+  enforce per-run and workspace budgets and deduplicate retries.
+- **Disclosure and output injection.** Reauthorize before returning results.
+  Treat both streams as untrusted bytes, handle split UTF-8 sequences, mask
+  secrets and wrap model text with `wrapUntrusted`. Allow no automatic writes.
+  Audit only authorized identifiers, version, path, duration and outcome.
+  Keep source, stdin, argv, streams, credentials and raw exceptions out of
+  errors and traces.

@@ -1,7 +1,8 @@
 # Isolated skill scripts
 
 Issue #1926 defines a decision and a data contract. **No script runs here.**
-There is no runner client, route, process launch or tool. Package reads and
+The [standalone runner](20-skill-script-runner.md) has its own job boundary.
+Knowledge has no runner client, route or execution tool. Package reads and
 connector QuickJS plugins keep their own policies. Even setting
 `SKILL_SCRIPTS_ENABLED=true` only raises the operator ceiling.
 

@@ -37,9 +37,13 @@ in the pull request that introduces them — see
 
 ### Added
 
+- A standalone runner accepts one authenticated Python 3, Node.js or POSIX
+  sh job and checks the package and gVisor sandbox before starting it.
+  Knowledge has no dispatch path yet. (#1927)
+
 - The Agent Skills contract defines which reviewed Python 3, Node.js and
   POSIX sh files qualify for isolated execution. Authorized readers can
-  still inspect unsupported files. No scripts run in this version. (#1926)
+  still inspect unsupported files. (#1926)
 
 - MCP clients can browse installed skill metadata, load a matching version
   for a task role and read its files on demand. Personal skills require
@@ -160,6 +164,11 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Keep script dispatch disabled. The [runner setup notes](docs/architecture/20-skill-script-runner.md)
+  describe a separate Linux host, pinned gVisor binaries and runtime images,
+  a private broker key and a persistent replay ledger. Real confinement
+  testing is outstanding. No API or ingestion worker changes are needed. (#1927)
 
 - Leave `SKILL_SCRIPTS_ENABLED=false` (the default). This operator ceiling
   is independent of connector plugins. Enabling it alone grants no access

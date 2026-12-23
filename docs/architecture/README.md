@@ -44,6 +44,7 @@ applies everywhere, the manual states it and this directory holds the full versi
 | 17  | [Following one agent run](17-agent-run-activity.md) | Finding a run, reading live and saved steps, retry gaps and what viewers may see |
 | 18  | [Optional reasoning in chat](18-reasoning-summaries.md) | Provider capabilities, per-reply controls, streamed summaries and what survives a reconnect |
 | 19  | [Isolated skill scripts](19-skill-script-contract.md) | Runner contract, execution permissions, limits and threat model |
+| 20  | [Disposable gVisor runner](20-skill-script-runner.md) | Authenticated job, image pins, confinement, setup and test evidence |
 
 Two reference documents sit beside the layer docs, outside their numbering:
 

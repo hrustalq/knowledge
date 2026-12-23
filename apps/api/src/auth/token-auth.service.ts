@@ -157,15 +157,28 @@ export class TokenAuthService {
     };
   }
 
+  private async ownedKey(owner: Principal, id: string) {
+    const row = await this.prisma.apiKey.findUnique({ where: { id, userId: owner.userId }, include: { user: true } });
+    if (!row || row.revokedAt || (row.expiresAt && row.expiresAt <= new Date())) return null;
+    return row;
+  }
+
   /** A queued REST run carries only the key ID. Rebuild its limits from the live owner-bound row. */
   async runPrincipal(owner: Principal, id: string): Promise<Principal> {
-    const row = await this.prisma.apiKey.findUnique({ where: { id, userId: owner.userId }, include: { user: true } });
-    const now = new Date();
-    if (!row || row.revokedAt || (row.expiresAt && row.expiresAt <= now) ||
-        row.oauthClientId || row.purpose === 'install' || row.toolsets) {
+    const row = await this.ownedKey(owner, id);
+    if (!row || row.oauthClientId || row.purpose === 'install' || row.toolsets) {
       throw new UnauthorizedException(t('error.auth.unknownApiKey'));
     }
-    return { ...this.keyPrincipal(row, now), locale: owner.locale };
+    return { ...this.keyPrincipal(row, new Date()), locale: owner.locale };
+  }
+
+  /** Resolve a caller-owned MCP grant for a consent check. This is not a sign-in or a key use. */
+  async mcpConnection(owner: Principal, id: string): Promise<Principal | null> {
+    const row = await this.ownedKey(owner, id);
+    if (!row || row.user.disabledAt || row.purpose || row.scope !== 'write' ||
+        (row.oauthClientId ? !oauthEnabled(this.config) : !row.keyHash) ||
+        (row.toolsets !== null && !keyToolsetsOf(row.toolsets)?.includes('agents'))) return null;
+    return this.keyPrincipal(row);
   }
 
   private async resolveApiKey(key: string): Promise<Principal> {
@@ -180,10 +193,10 @@ export class TokenAuthService {
     return this.keyPrincipal(row, now);
   }
 
-  private keyPrincipal(row: ApiKey & { user: User }, now: Date): Principal {
+  private keyPrincipal(row: ApiKey & { user: User }, now?: Date): Principal {
     const { user } = row;
     if (user.disabledAt) throw new UnauthorizedException(t('error.auth.accountDisabled'));
-    this.touch(row.id, now);
+    if (now) this.touch(row.id, now);
     return {
       userId: user.id,
       email: user.email,
@@ -199,6 +212,12 @@ export class TokenAuthService {
         workspaceId: row.workspaceId,
         projectIds: projectPinOf(row.projectIds),
         toolsets: keyToolsetsOf(row.toolsets),
+        ...(row.oauthClientId && { oauth: {
+          clientId: row.oauthClientId,
+          signInMethod: row.signInMethod ? authMethodOf(row.signInMethod) : null,
+          signInProviderId: row.signInProviderId,
+          grantedAt: row.createdAt.toISOString(),
+        } }),
         ...(row.purpose === 'install' ? { install: true as const } : {}),
       },
     };
@@ -222,14 +241,7 @@ export class TokenAuthService {
     if (!row || row.kind !== 'access' || row.expiresAt <= now || !grant?.oauthClientId || grant.revokedAt || (grant.expiresAt && grant.expiresAt <= now)) {
       throw new UnauthorizedException(t('error.auth.unknownApiKey'));
     }
-    const principal = this.keyPrincipal(grant, now);
-    principal.apiKey!.oauth = {
-      clientId: grant.oauthClientId,
-      signInMethod: grant.signInMethod ? authMethodOf(grant.signInMethod) : null,
-      signInProviderId: grant.signInProviderId,
-      grantedAt: grant.createdAt.toISOString(),
-    };
-    return principal;
+    return this.keyPrincipal(grant, now);
   }
 
   /**

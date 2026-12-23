@@ -6841,11 +6841,61 @@
       "platformAdmin": false
     },
     {
+      "method": "PUT",
+      "path": "/v1/skills/installations/{installationId}/scripts/entry",
+      "tag": "skills",
+      "summary": "Enable a reviewed script or disable it and clear its grants.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/skills/installations/{installationId}/scripts/grant",
+      "tag": "skills",
+      "summary": "Grant or revoke one enabled script for an agent or your own MCP connection and one audience.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/scripts/status",
+      "tag": "skills",
+      "summary": "Check consent for one exact script, recipient and audience without invoking it.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/skills/installations/{installationId}/select",
       "tag": "skills",
       "summary": "Read the exact active SKILL.md for one explicitly selected task role.",
       "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/scripts/policy",
+      "tag": "skills",
+      "summary": "Read the effective workspace ceiling and current consent revision.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/skills/scripts/policy",
+      "tag": "skills",
+      "summary": "Opt in under the operator ceiling or disable and clear all workspace script consent.",
+      "role": "admin",
       "source": "body",
       "public": false,
       "platformAdmin": false

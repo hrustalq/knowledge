@@ -287,6 +287,10 @@
                 "ai.skill.update.confirmed",
                 "ai.skill.install.disabled",
                 "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
                 "ai.skill.install.rolled_back",
                 "ai.skill.install.roles_changed",
                 "ai.skill.install.removed",
@@ -585,6 +589,10 @@
                 "ai.skill.update.confirmed",
                 "ai.skill.install.disabled",
                 "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
                 "ai.skill.install.rolled_back",
                 "ai.skill.install.roles_changed",
                 "ai.skill.install.removed",
@@ -867,6 +875,10 @@
                 "ai.skill.update.confirmed",
                 "ai.skill.install.disabled",
                 "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
                 "ai.skill.install.rolled_back",
                 "ai.skill.install.roles_changed",
                 "ai.skill.install.removed",
@@ -1156,6 +1168,10 @@
                 "ai.skill.update.confirmed",
                 "ai.skill.install.disabled",
                 "ai.skill.install.enabled",
+                "ai.skill.script.policy",
+                "ai.skill.script.entry",
+                "ai.skill.script.granted",
+                "ai.skill.script.revoked",
                 "ai.skill.install.rolled_back",
                 "ai.skill.install.roles_changed",
                 "ai.skill.install.removed",
@@ -55603,6 +55619,357 @@
           "skills"
         ]
       }
+    },
+    "/v1/skills/scripts/policy": {
+      "get": {
+        "operationId": "SkillScriptController_capability",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the effective workspace ceiling and current consent revision.",
+        "tags": [
+          "skills"
+        ]
+      },
+      "put": {
+        "operationId": "SkillScriptController_configure",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptPolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Opt in under the operator ceiling or disable and clear all workspace script consent.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/scripts/entry": {
+      "put": {
+        "operationId": "SkillScriptController_entry",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptEntryEditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Enable a reviewed script or disable it and clear its grants.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/scripts/grant": {
+      "put": {
+        "operationId": "SkillScriptController_grant",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptGrantEditDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptCapability"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Grant or revoke one enabled script for an agent or your own MCP connection and one audience.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/installations/{installationId}/scripts/status": {
+      "post": {
+        "operationId": "SkillScriptController_status",
+        "parameters": [
+          {
+            "name": "installationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScriptConsentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillScriptConsentStatus"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check consent for one exact script, recipient and audience without invoking it.",
+        "tags": [
+          "skills"
+        ]
+      }
     }
   },
   "info": {
@@ -66336,6 +66703,365 @@
           "expectedActivatedAt",
           "confirmed",
           "taskRoles"
+        ]
+      },
+      "ScriptPolicyDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact policy revision, including null before the first change."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "expectedRevision",
+          "enabled"
+        ]
+      },
+      "ScriptEntryEditDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal raw path beneath scripts/."
+          },
+          "expectedRevision": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact policy revision, including null before the first change."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest",
+          "path",
+          "expectedRevision",
+          "enabled"
+        ]
+      },
+      "ScriptGrantEditDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal raw path beneath scripts/."
+          },
+          "grantee": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "agent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "mcp"
+                    ]
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "connectionId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "private"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "workspace"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document"
+                    ]
+                  },
+                  "documentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "documentId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "expectedRevision": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Exact policy revision, including null before the first change."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest",
+          "path",
+          "grantee",
+          "audience",
+          "expectedRevision",
+          "enabled"
+        ]
+      },
+      "ScriptConsentDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Exact library stamp, null for built-ins."
+          },
+          "activeDigest": {
+            "type": "string",
+            "description": "Exact digest of the selected activation."
+          },
+          "path": {
+            "type": "string",
+            "description": "Literal raw path beneath scripts/."
+          },
+          "grantee": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "agent"
+                    ]
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "agentId"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "mcp"
+                    ]
+                  },
+                  "connectionId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "connectionId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "audience": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "private"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "workspace"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "document"
+                    ]
+                  },
+                  "documentId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "documentId"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeVersionId",
+          "activatedAt",
+          "activeDigest",
+          "path",
+          "grantee",
+          "audience"
         ]
       },
       "ApiErrorResponse": {
@@ -97825,6 +98551,109 @@
           "agentKey",
           "proposalId",
           "restoredFrom"
+        ]
+      },
+      "SkillScriptCapability": {
+        "type": "object",
+        "properties": {
+          "operatorEnabled": {
+            "type": "boolean"
+          },
+          "workspaceEnabled": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator-disabled",
+              "workspace-disabled",
+              null
+            ],
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "operatorEnabled",
+          "workspaceEnabled",
+          "effective",
+          "reason",
+          "revision"
+        ]
+      },
+      "SkillScriptConsentStatus": {
+        "type": "object",
+        "properties": {
+          "operatorEnabled": {
+            "type": "boolean"
+          },
+          "workspaceEnabled": {
+            "type": "boolean"
+          },
+          "effective": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "operator-disabled",
+              "workspace-disabled",
+              null
+            ],
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "entryEnabled": {
+            "type": "boolean"
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "denial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillScriptDenial"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "denial",
+          "effective",
+          "entryEnabled",
+          "granted",
+          "operatorEnabled",
+          "reason",
+          "revision",
+          "workspaceEnabled"
+        ]
+      },
+      "SkillScriptDenial": {
+        "type": "string",
+        "enum": [
+          "operator-disabled",
+          "workspace-disabled",
+          "explicit-required",
+          "scope-denied",
+          "stale-selection",
+          "role-mismatch",
+          "review-required",
+          "entry-disabled",
+          "grant-required",
+          "invalid-input",
+          "invalid-snapshot",
+          "unsupported-source",
+          "incompatible-shebang"
         ]
       },
       "SkillSourceKind": {

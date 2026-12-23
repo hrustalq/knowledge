@@ -233,6 +233,7 @@ export class SkillLibraryService {
       });
       const deleted = await this.prisma.skillInstallation.deleteMany({ where: snapshot(row) });
       if (!deleted.count) throw changed();
+      await this.prisma.skillScriptEntry.deleteMany({ where: { workspaceId, installationId: row.id } });
       await this.audit.recordRequired({
         workspaceId, actor: actor.userId, target: row.id, ok: true, action: 'ai.skill.install.removed',
         params: { target, versionId: row.activeVersionId, activatedAt: row.activatedAt?.toISOString() ?? null, taskRoles: rolesOf(row.taskRoles) },
@@ -253,6 +254,8 @@ export class SkillLibraryService {
     const transition = { enabled, activeVersionId: versionId, activatedAt, taskRoles };
     const updated = await this.prisma.skillInstallation.updateMany({ where: snapshot(row), data: transition });
     if (updated.count !== 1) throw changed();
+    // Every new stamp retires all paths and their grants, including role edits and rollback.
+    await this.prisma.skillScriptEntry.deleteMany({ where: { workspaceId, installationId: row.id } });
     const actions = {
       update: { action: 'ai.skill.update.confirmed', decision: 'activated' },
       confirm: { action: 'ai.skill.install.confirmed', decision: 'activated' },

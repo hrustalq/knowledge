@@ -31425,6 +31425,109 @@
       "restoredFrom"
     ]
   },
+  "SkillScriptCapability": {
+    "type": "object",
+    "properties": {
+      "operatorEnabled": {
+        "type": "boolean"
+      },
+      "workspaceEnabled": {
+        "type": "boolean"
+      },
+      "effective": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "operator-disabled",
+          "workspace-disabled",
+          null
+        ],
+        "nullable": true
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "operatorEnabled",
+      "workspaceEnabled",
+      "effective",
+      "reason",
+      "revision"
+    ]
+  },
+  "SkillScriptConsentStatus": {
+    "type": "object",
+    "properties": {
+      "operatorEnabled": {
+        "type": "boolean"
+      },
+      "workspaceEnabled": {
+        "type": "boolean"
+      },
+      "effective": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string",
+        "enum": [
+          "operator-disabled",
+          "workspace-disabled",
+          null
+        ],
+        "nullable": true
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "entryEnabled": {
+        "type": "boolean"
+      },
+      "granted": {
+        "type": "boolean"
+      },
+      "denial": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SkillScriptDenial"
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "denial",
+      "effective",
+      "entryEnabled",
+      "granted",
+      "operatorEnabled",
+      "reason",
+      "revision",
+      "workspaceEnabled"
+    ]
+  },
+  "SkillScriptDenial": {
+    "type": "string",
+    "enum": [
+      "operator-disabled",
+      "workspace-disabled",
+      "explicit-required",
+      "scope-denied",
+      "stale-selection",
+      "role-mismatch",
+      "review-required",
+      "entry-disabled",
+      "grant-required",
+      "invalid-input",
+      "invalid-snapshot",
+      "unsupported-source",
+      "incompatible-shebang"
+    ]
+  },
   "SkillSourceKind": {
     "type": "string",
     "enum": [

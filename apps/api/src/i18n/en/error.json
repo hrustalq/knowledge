@@ -1157,6 +1157,7 @@
     "nothingToApply": "None of those changes is waiting to be applied"
   },
   "skill": {
+    "scriptDenied": "Script permission could not be confirmed. Refresh the policy and check the selected skill and recipient.",
     "import": {
       "notFound": "Skill import not found",
       "installationNotFound": "Skill installation not found",

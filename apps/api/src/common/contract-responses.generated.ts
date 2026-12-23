@@ -415,6 +415,8 @@ import type {
   SkillPackageBody,
   SkillPackageReviewResponse,
   SkillProposalSummary,
+  SkillScriptCapability,
+  SkillScriptConsentStatus,
   SkillStackResponse,
   SkillVersionDiff,
   SourcePolicy,
@@ -881,6 +883,8 @@ export interface ContractResponses {
   SkillPackageBody: SkillPackageBody;
   SkillPackageReviewResponse: SkillPackageReviewResponse;
   SkillProposalSummary: SkillProposalSummary;
+  SkillScriptCapability: SkillScriptCapability;
+  SkillScriptConsentStatus: SkillScriptConsentStatus;
   SkillStackResponse: SkillStackResponse;
   SkillVersionDiff: SkillVersionDiff;
   SourcePolicy: SourcePolicy;

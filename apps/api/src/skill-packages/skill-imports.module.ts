@@ -9,14 +9,16 @@ import { SkillImportsCoreModule } from './skill-imports-core.module.js';
 import { SkillImportsController, SkillReviewsController } from './skill-imports.controller.js';
 import { SkillLibraryController } from './skill-library.controller.js';
 import { SkillLibraryService } from './skill-library.service.js';
+import { SkillScriptController } from './skill-script.controller.js';
+import { SkillScriptService } from './skill-script.service.js';
 import { SkillStagingSweeper } from './skill-staging.sweeper.js';
 
 @Module({
   imports: [AuthCoreModule, AuthTokensModule, PrismaModule, StorageModule, SkillImportsCoreModule],
-  exports: [SkillImportsCoreModule],
-  controllers: [SkillImportsController, SkillReviewsController, SkillLibraryController],
+  exports: [SkillImportsCoreModule, SkillScriptService],
+  controllers: [SkillImportsController, SkillReviewsController, SkillLibraryController, SkillScriptController],
   providers: [
-    SkillLibraryService,
+    SkillLibraryService, SkillScriptService,
     {
       provide: SkillStagingSweeper,
       useFactory: (prisma: PrismaService, storage: StorageService) =>

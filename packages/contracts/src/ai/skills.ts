@@ -666,6 +666,25 @@ export const SKILL_SCRIPT_DENIALS = [
 ] as const;
 export type SkillScriptDenial = (typeof SKILL_SCRIPT_DENIALS)[number];
 
+/** Tenant ceiling only. Neither a path nor an invocation is authorized by this response. */
+export interface SkillScriptCapability {
+  operatorEnabled: boolean;
+  workspaceEnabled: boolean;
+  effective: boolean;
+  reason: 'operator-disabled' | 'workspace-disabled' | null;
+  /** Compare on every consent edit. Null until the first policy change. */
+  revision: string | null;
+}
+
+export interface SkillScriptConsentStatus extends SkillScriptCapability {
+  entryEnabled: boolean;
+  granted: boolean;
+  denial: SkillScriptDenial | null;
+}
+
+export type SkillScriptAudience = { kind: 'private' } | { kind: 'workspace' } | { kind: 'document'; documentId: string };
+export type SkillScriptRecipient = { kind: 'agent'; agentId: string } | { kind: 'mcp'; connectionId: string };
+
 export interface SkillScriptStream {
   /** Untrusted prefix. The marker never consumes payload bytes. */
   bytes: Uint8Array;

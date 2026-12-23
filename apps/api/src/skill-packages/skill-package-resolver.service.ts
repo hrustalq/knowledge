@@ -72,10 +72,15 @@ export class SkillPackageResolver {
     return entry ?? null;
   }
 
-  async verify(context: SkillPackageContext, id: string, pin: SkillPackageSelection) {
+  async inventory(context: SkillPackageContext, id: string) {
     // Raw installed paths are internal. Public detail and discovery never request them.
     const [entry] = await this.resolve(context, {}, { id: id.toLowerCase(), inventory: true });
     if (!entry?.files) throw installationNotFound();
+    return { ...entry, files: entry.files };
+  }
+
+  async verify(context: SkillPackageContext, id: string, pin: SkillPackageSelection) {
+    const entry = await this.inventory(context, id);
     const { installationId, activeVersionId, activatedAt, taskRoles } = entry;
     if (!activeVersionId || activeVersionId !== pin.activeVersionId?.toLowerCase() || activatedAt !== pin.activatedAt) {
       throw new ConflictException(t('error.skill.import.installationChanged'));

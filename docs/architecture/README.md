@@ -45,6 +45,7 @@ applies everywhere, the manual states it and this directory holds the full versi
 | 18  | [Optional reasoning in chat](18-reasoning-summaries.md) | Provider capabilities, per-reply controls, streamed summaries and what survives a reconnect |
 | 19  | [Isolated skill scripts](19-skill-script-contract.md) | Runner contract, execution permissions, limits and threat model |
 | 20  | [Disposable gVisor runner](20-skill-script-runner.md) | Authenticated job, image pins, confinement, setup and test evidence |
+| 21  | [Operate and recover Agent Skills](21-skill-operations.md) | Workspace review, script permissions, incident response, audit and storage cleanup |
 
 Two reference documents sit beside the layer docs, outside their numbering:
 

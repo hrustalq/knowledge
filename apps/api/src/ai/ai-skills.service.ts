@@ -41,9 +41,15 @@ export class SkillBudget {
   get full() { return this.count >= MAX_SKILLS_PER_TURN || this.remaining <= 0; }
 
   take(text: string) {
-    if (this.full || text.length > this.remaining) return false;
-    this.remaining -= text.length;
+    if (this.full || !this.takeResource(text)) return false;
     this.count++;
+    return true;
+  }
+
+  /** Linked instructions spend characters without counting as another skill. */
+  takeResource(text: string) {
+    if (text.length > this.remaining) return false;
+    this.remaining -= text.length;
     return true;
   }
 }

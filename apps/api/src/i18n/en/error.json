@@ -444,6 +444,7 @@
   "assistant": {
     "providerDisabled": "Assistant provider is disabled for this workspace",
     "roundsExhausted": "The assistant ran out of steps before finishing an answer. Try again, or narrow the question.",
+    "briefUnsafe": "The brief included private context or an unverified link. Try again with the task and readable page references.",
     "privatePackage": "This conversation requires a private audience.",
     "invalidShareMember": "Choose another workspace member with access to the assistant.",
     "threadNotFound": "Assistant thread {id} not found",

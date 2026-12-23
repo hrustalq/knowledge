@@ -96,6 +96,26 @@ instruction }` → `{ enabled, suggestion }` (outline, continuation,
   Suggest appends the model's text below the cursor. Disabled-provider state
   shows a hint about `ASSISTANT_PROVIDER`.
 
+## Implementation briefs (#1941)
+
+For one message, send `taskRole` as `handoff-backend`, `handoff-frontend` or
+`handoff-ui`. The assistant returns a Markdown brief for review in the reply.
+Include the full objective in this message and use `documentRefs` for supporting
+pages. The brief uses the current page and applied pages under the conversation’s
+access rules. It skips old turns, memory, unsaved drafts and attachments.
+Missing facts go in the open questions.
+
+Select a matching installed package with `skillIds`. With no matching pick
+or pin, the assistant uses the role’s built-in package when available.
+An invalid explicit pick fails. Linked Markdown resources share the turn’s
+instruction budget. A personal package keeps the conversation private.
+
+In Ask and Agent mode, brief preparation has no model tools. It ignores script
+requests and rejects accepted mode switches and form answers on the same
+message. Streaming delivers the checked reply in the final `done` frame.
+The next message has its own role choice. Omit the role for ordinary chat
+or choose `documentation` for the usual authoring workflow.
+
 ## Extra reasoning for one reply
 
 In a private chat, choose **Reason more for this reply** beside the model

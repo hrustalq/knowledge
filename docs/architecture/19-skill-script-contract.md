@@ -132,6 +132,24 @@ The tool accepts only the selected path and optional arguments, input and
 reduced limits. It consumes a normal tool call and never schedules a write.
 Keep `SKILL_SCRIPTS_ENABLED=false` and `SKILL_RUNNER_REAL` unset.
 
+## MCP requests (#1931)
+
+Use `knowledge_run_skill_script` only for a deliberate invocation. A write
+key or OAuth grant with the agents toolset identifies the external caller.
+The unbound development stdio server cannot execute. Never install,
+interpolate or run downloaded package code locally.
+
+Repeat the workspace, project, personal opt-in, installation, version,
+activation, role and `readId` from `knowledge_load_skill`. The server checks
+the exact Redis binding within its original 15 minutes. It never extends
+the load or spends a file read. Each load has a server-derived run budget.
+Choose one `requestId` UUID per explicit invocation and retain it even across
+reloads and reconnects. The server binds it to the user, key and workspace.
+Send a literal path and only the optional inputs below. A refused or
+disconnected call gives no permission to retry with a new ID.
+The private response preserves the broker's untrusted stream wrappers.
+Keep the operator ceiling off and the runner disconnected.
+
 ## Request
 
 The broker accepts only a raw manifest path, optional string array `argv`,

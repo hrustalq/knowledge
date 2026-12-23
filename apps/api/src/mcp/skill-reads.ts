@@ -17,6 +17,8 @@ export function skillReads(
   ]);
   const key = 'mcp:skill:' + createHash('sha256').update(binding).digest('hex');
   return {
+    // Prove the exact authorized load without consuming a file read or extending its lifetime.
+    live: async () => await redis.client.exists(key) === 1,
     open: () => redis.client.set(key, '[0,0]', 'EX', 900, 'NX'),
     reserve: async (size: number, bytes: number, reads: number) => await redis.client.eval(`
       local value = redis.call('GET', KEYS[1])

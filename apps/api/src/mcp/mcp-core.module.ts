@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { RedisModule } from '../redis/redis.module.js';
+import { SkillScriptsCoreModule } from '../skill-packages/skill-scripts-core.module.js';
 import { SkillImportsCoreModule } from '../skill-packages/skill-imports-core.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { StorageModule } from '../storage/storage.module.js';
@@ -66,6 +67,7 @@ import { McpService } from './mcp.service.js';
     PrismaModule,
     RedisModule,
     SkillImportsCoreModule,
+    SkillScriptsCoreModule,
     AuthCoreModule,
     // Every tool call, and the page reads among them, is recorded (#79).
     AnalyticsCoreModule,

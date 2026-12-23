@@ -229,6 +229,8 @@
     "retryFailed": "Could not queue another review. Check the current status and retry limit."
   },
   "skillChoice": {
+    "recipient": "Recipient",
+    "chooseRecipient": "Choose a recipient",
     "choose": "Choose a purpose",
     "none": "Ordinary chat",
     "mismatch": "Choose a purpose supported by all selected packages.",
@@ -2980,7 +2982,8 @@
     "showStepsN": "Show steps ({n})",
     "deleteChatButton": "Delete chat",
     "copyMessage": "Copy message",
-    "copyReply": "Copy reply",
+    "copyReply": "Copy Markdown",
+    "copyFailed": "Could not copy. Allow clipboard access and try again.",
     "dictateMessage": "Dictate a message",
     "modelDefault": "Default",
     "fromChat": "From chat",

@@ -37,6 +37,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Choose active packages by scope, version and purpose in chat. Admins can
+  pin the same workspace installation to several agents. (#1935)
+
 - Skill managers can resume reviews, compare files and activate a reviewed
   version in the Skill library. They can also change purposes, roll back,
   disable, re-enable or uninstall a package. (#1934)
@@ -193,6 +196,9 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Package selection and agent pins need no runner. Keep `SKILL_SCRIPTS_ENABLED=false`
+  and leave `SKILL_RUNNER_REAL` unset. (#1935)
 
 - Apply `20271223170000_skill_script_invocations` before updating the API.
   It adds an empty table for invocation IDs and budget reservations. Older

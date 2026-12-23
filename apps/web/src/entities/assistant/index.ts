@@ -11,3 +11,5 @@ export { answersOf, answerText, roundComplete, seedOf } from './model/interview-
 export { blankValues, submitOnEnter, type PromptValues } from './model/prompt-values'
 export { threadLabel } from './model/thread-label'
 export { toolVocabulary } from './model/tool-vocabulary'
+export { default as SkillChoices } from './components/SkillChoices.vue'
+export { useSkillChoices } from './model/skill-choices'

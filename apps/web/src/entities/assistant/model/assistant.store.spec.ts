@@ -26,10 +26,12 @@ describe('project skills', () => {
       const thread = { id: documentId ?? 'standalone', documentId }
       fetchApi.mockResolvedValueOnce({ thread, messages: [] })
       await store.openThread(thread.id)
-      await store.sendMessage('test', undefined, { skillIds: ['picked'] })
+      await store.sendMessage('test', undefined, { skillIds: ['picked', 'picked'], taskRole: 'handoff-ui' })
       const body = stream.mock.calls.at(-1)![0].body
       expect(body.skillProjectId).toBe(documentId ? undefined : 'active-project')
       expect(body.skillIds).toEqual(['picked'])
+      expect(body.taskRole).toBe('handoff-ui')
+      expect(body).not.toHaveProperty('skillScript')
     }
   })
 })

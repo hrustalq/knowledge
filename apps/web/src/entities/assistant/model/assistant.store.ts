@@ -113,6 +113,7 @@ interface SendOptions {
   attachments?: AssistantChatAttachment[]
   documentRefs?: string[]
   skillIds?: string[]
+  taskRole?: PostAssistantMessageRequest['taskRole']
   agentKey?: string
   /** The methodology level (#1128): a key, null for none, omitted to keep the thread's. */
   level?: string | null
@@ -132,7 +133,8 @@ function turnBody(content: string, documentId: string | undefined, opts: SendOpt
     ...(opts.mode ? { mode: opts.mode } : {}),
     ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
     ...(opts.documentRefs?.length ? { documentRefs: opts.documentRefs } : {}),
-    ...(opts.skillIds?.length ? { skillIds: opts.skillIds } : {}),
+    ...(opts.skillIds?.length ? { skillIds: [...new Set(opts.skillIds)] } : {}),
+    ...(opts.taskRole ? { taskRole: opts.taskRole } : {}),
     // '' means "follow the mode" — the server's own default, so it is
     // simply not sent rather than encoded as an empty string.
     ...(opts.agentKey ? { agentKey: opts.agentKey } : {}),
@@ -224,7 +226,6 @@ function composerState() {
     draft: '',
     attachments: [] as AssistantChatAttachment[],
     appliedDocs: [] as { documentId: string; title: string }[],
-    skillIds: [] as string[],
   }
 }
 

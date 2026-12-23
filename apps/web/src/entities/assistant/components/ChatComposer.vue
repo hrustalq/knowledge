@@ -20,12 +20,14 @@ import {
 import { toast } from 'vue-sonner'
 import { useQuery } from '@tanstack/vue-query'
 import { documentDetailQuery } from '@/entities/document'
+import { useProjectsStore } from '@/stores/projects'
+import { useSkillChoices } from '../model/skill-choices'
 import { useAuthStore } from '@/stores/auth'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
 import type { AiAgentChoice, AssistantChatAttachment, ListAiAgentChoicesResponse } from '@knowledge/contracts'
-import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
+import { ASSISTANT_MESSAGE_MAX_CHARS, SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
 import { Textarea } from '@knowledge/ui/textarea'
@@ -60,6 +62,7 @@ export interface ComposerMessage {
   attachments: AssistantChatAttachment[]
   documentRefs: string[]
   skillIds: string[]
+  taskRole?: SkillTaskRole
   /** Omitted when there are no levels to pick: the thread's own then holds. */
   level?: string | null
 }
@@ -70,6 +73,7 @@ const emit = defineEmits<{
 }>()
 
 defineExpose({
+  taskRole: computed(() => taskRole.value),
   selectedAgent: computed(() => agentKey.value || defaultAgent.value?.key),
   // preventScroll: the composer is already in view, and letting focus scroll
   // the page would move the transcript at the exact moment a turn ends.
@@ -85,7 +89,7 @@ const assistant = useAssistantStore()
 const auth = useAuthStore()
 // Capture this instance's composer. File reads finishing after navigation
 // belong to the chat where they started.
-const { attachments, appliedDocs, skillIds, agentKey, mode, skillProjectId, draft } = toRefs(assistant.view.composer)
+const { attachments, appliedDocs, agentKey, mode, skillProjectId, draft } = toRefs(assistant.view.composer)
 const threadId = assistant.view.id
 onMounted(() => {
   if (!threadId) return
@@ -109,15 +113,38 @@ onMounted(() => {
 
 const page = useQuery(computed(() => ({ ...documentDetailQuery(props.documentId ?? ''), enabled: !!props.documentId })))
 const pageProject = computed(() => props.documentId ? page.data.value?.document.projectId : undefined)
-const skillProject = computed(() => props.documentId ? pageProject.value : skillProjectId.value)
-const skillQuery = useQuery(apiQueryOptions('/v1/ai/skills', { query: { workspaceId: getWorkspaceId() } }))
-const skills = computed(() =>
-  (skillQuery.data.value?.skills ?? []).filter((s) => s.enabled && (!s.projectId || s.projectId === skillProject.value)),
-)
-watch(skills, (available) => {
-  if (!skillQuery.data.value || (props.documentId && !page.data.value)) return
-  skillIds.value = skillIds.value.filter((id) => available.some((s) => s.id === id))
+const projects = useProjectsStore()
+const skillIds = ref<string[]>([])
+const taskRole = ref<SkillTaskRole | ''>('')
+const checking = ref(false)
+const { rows: skills, pending, failed, refresh, reset } = useSkillChoices(() => {
+  if (assistant.readOnly || assistant.view.id !== threadId) return
+  return {
+    threadId, shared: assistant.shared, documentId: props.documentId,
+    skillProjectId: props.documentId ? undefined : skillProjectId.value ?? undefined,
+  }
+}, clearSkills)
+function clearSkills() {
+  skillIds.value = []
+  taskRole.value = ''
+}
+watch(() => projects.activeId, id => {
+  if (!props.documentId) skillProjectId.value = id
 })
+watch([pageProject, () => assistant.activeThread?.sharedMode,
+  () => JSON.stringify(assistant.activeThread?.shares ?? [])], reset, { flush: 'sync' })
+watch(skills, (rows, previous) => {
+  const valid = skillIds.value.filter(id => {
+    const current = rows.find(s => s.id === id)
+    return current && current.stamp === previous.find(s => s.id === id)?.stamp
+  })
+  if (valid.length === skillIds.value.length) return
+  skillIds.value = valid
+  taskRole.value = ''
+  toast.error(t('skillChoice.changed'))
+}, { flush: 'sync' })
+const pickedPackages = computed(() => skills.value.filter(s => s.roles && skillIds.value.includes(s.id)))
+const mismatch = computed(() => pickedPackages.value.some(s => !taskRole.value || !s.roles?.includes(taskRole.value)))
 // The methodology level (#1128): remembered by the thread, so it opens on the thread's.
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
@@ -344,7 +371,10 @@ async function runCommand({ command, value, label }: CommandRun) {
       agentKey.value = value ?? ''
       break
     case 'skill':
-      if (value && !skillIds.value.includes(value)) skillIds.value = [...skillIds.value, value]
+      if (value && skills.value.some(s => s.id === value) && !skillIds.value.includes(value)) {
+        if (skillIds.value.length >= 5) toast.error(t('skillChoice.limit', { limit: 5 }))
+        else skillIds.value = [...skillIds.value, value]
+      }
       break
     case 'page':
       if (value && !appliedDocs.value.some((d) => d.documentId === value)) {
@@ -384,31 +414,41 @@ function onKeydown(e: KeyboardEvent) {
 
 const canSend = computed(
   () =>
-    assistant.canSend &&
+    assistant.canSend && !checking.value && !mismatch.value &&
     !tooLong.value &&
     !menuEl.value?.open &&
     (draft.value.trim().length > 0 || attachments.value.length > 0),
 )
 const contextCount = computed(() => attachments.value.length + appliedDocs.value.length)
 
-function send() {
+async function send() {
   const content = draft.value.trim()
   // canSend, not just the old `!content || sending`: Enter reaches this directly
   // (see onKeydown above), so a disabled button alone would not stop an
   // over-length message from being sent and refused by the server.
   if (!content || !canSend.value) return
+  if (skillIds.value.length || taskRole.value) {
+    const selected = skillIds.value
+    const role = taskRole.value
+    checking.value = true
+    const current = await refresh()
+    checking.value = false
+    if (!current && failed.value) toast.error(t('chat.slash.skillsFailed'))
+    if (!current || selected !== skillIds.value || role !== taskRole.value || draft.value.trim() !== content || !canSend.value) return
+  }
   const turnLevel = levelPicker.value?.turnLevel()
   emit('send', {
     content,
     attachments: attachments.value,
     documentRefs: appliedDocs.value.map((d) => d.documentId),
     skillIds: skillIds.value,
+    taskRole: taskRole.value || undefined,
     ...(turnLevel !== undefined ? { level: turnLevel } : {}),
   })
   draft.value = ''
   attachments.value = []
   appliedDocs.value = []
-  skillIds.value = []
+  clearSkills()
   recallIndex.value = null
   void nextTick(() => inputEl.value?.focus())
 }
@@ -470,6 +510,15 @@ function send() {
           </span>
         </div>
 
+        <div v-if="pickedPackages.length || taskRole" class="flex flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
+          <label>{{ t('skillLibrary.purpose') }}
+            <select v-model="taskRole" class="ml-1 h-9 rounded-md border bg-background px-2 focus-visible:ring-3 focus-visible:ring-ring">
+              <option value="">{{ t('skillChoice.choose') }}</option>
+              <option v-for="role in SKILL_TASK_ROLES" :key="role" :value="role">{{ t(`skillLibrary.role.${role}`) }}</option>
+            </select>
+          </label>
+          <span v-if="mismatch" role="status">{{ t('skillChoice.mismatch') }}</span>
+        </div>
         <form @submit.prevent="send">
           <label class="sr-only" for="chat-input">{{ t('chat.messageAssistant') }}</label>
           <ComposerCommandMenu
@@ -480,8 +529,8 @@ function send() {
             :agents-loading="agentsQuery.isPending.value"
             :agents-error="agentsQuery.isError.value"
             :skills="skills"
-            :skills-loading="skillQuery.isPending.value || (!!documentId && page.isPending.value)"
-            :skills-error="skillQuery.isError.value || (!!documentId && page.isError.value)"
+            :skills-loading="pending"
+            :skills-error="failed"
             @focus="inputEl?.focus()"
             :can-edit="canEdit"
             :sending="sending"
@@ -559,7 +608,7 @@ function send() {
                 </Tooltip>
                 <DocumentPickerWidget v-model="appliedDocs" />
 
-                <SkillPicker v-model="skillIds" :skills="skills" />
+                <SkillPicker v-model="skillIds" v-model:task-role="taskRole" :skills="skills" :pending="pending" :failed="failed" @retry="refresh" />
                 <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :agents="agents" :project-id="pageProject" />
                 <AgentPicker v-model="agentKey" :options="agentOptions" :default-agent="defaultAgent" :from-level="!!levelPicker?.levelAgent" />
               </div>

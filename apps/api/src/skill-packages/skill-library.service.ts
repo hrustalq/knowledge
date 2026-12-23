@@ -19,7 +19,7 @@ import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SkillBuiltInCatalog } from './skill-built-in-catalog.service.js';
 import { SkillPackageResolver, type SkillPackageContext } from './skill-package-resolver.service.js';
-import type { SelectSkillPackageDto, SkillActivePreviewDto, SkillDiffQueryDto, SkillLibraryDetailQueryDto, SkillLibraryListQueryDto, SkillLibraryQueryDto } from './skill-imports.dto.js';
+import type { AgentPinQueryDto, SelectSkillPackageDto, SkillActivePreviewDto, SkillDiffQueryDto, SkillLibraryDetailQueryDto, SkillLibraryListQueryDto, SkillLibraryQueryDto } from './skill-imports.dto.js';
 import { canonicalPrincipal, invalidRequest, invalidTaskRoles, manageRequired, serverTarget, skillDisplayLabel } from './skill-imports.service.js';
 import { parseSkillManifest } from './skill-manifest.js';
 import { manifestLabel } from './skill-preview.js';
@@ -278,6 +278,10 @@ export class SkillLibraryService {
       },
     });
     return summary({ ...row, ...transition }, target, digest);
+  }
+
+  agentPins(principal: Principal, { workspaceId, offset }: AgentPinQueryDto) {
+    return this.resolver.discover({ principal, workspaceId, audience: { kind: 'workspace' } }, {}, Number(offset ?? 0));
   }
 
   async list(principal: Principal, query: SkillLibraryListQueryDto): Promise<SkillLibraryResponse> {

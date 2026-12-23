@@ -272,3 +272,22 @@ export class SkillLibraryListQueryDto extends SkillLibraryQueryDto {
   @Matches(/^\d{1,9}$/)
   offset?: string;
 }
+
+export class AgentPinQueryDto extends PickType(SkillLibraryListQueryDto, ['workspaceId', 'offset']) {}
+
+export class AssistantSkillQueryDto extends AgentPinQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @Matches(UUID_RE)
+  threadId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @Matches(UUID_RE)
+  documentId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @Matches(UUID_RE)
+  skillProjectId?: string;
+}

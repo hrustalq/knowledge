@@ -37,6 +37,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The Skill library includes read-only backend, frontend and UI handoff
+  templates. Each pairs a review checklist with a worked Markdown brief
+  for the same project status filter request. (#1940)
+
 - Review script sources in Skills. Admins can set the workspace limit and
   managers can grant or revoke access for one active script, recipient and
   audience. Private chat replies can show masked results for the current

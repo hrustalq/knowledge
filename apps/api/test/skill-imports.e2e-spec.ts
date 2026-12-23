@@ -1941,7 +1941,8 @@ describe('manual skill imports (e2e, #1908)', () => {
         const reads = storage.counts.gets;
         expect(await ids()).toEqual(expect.arrayContaining([project.installationId, workspace.installationId]));
         await prisma.accessGrant.create({ data: { ...grant, resourceType: 'document', resourceId: documentId } });
-        expect((await resolver.discover(reply)).installations.map(s => s.target.kind)).toEqual(['built-in']);
+        const bundled = await (await catalogFor(admin)).list();
+        expect(await ids()).toEqual(bundled.map(s => s.installationId));
         await expect(load(projectLive)).rejects.toMatchObject({ status: 404 });
         await expect(load(workspaceLive)).rejects.toMatchObject({ status: 404 });
         await prisma.accessGrant.create({ data: { ...grant, resourceType: 'project', resourceId: projectId } });
@@ -1969,10 +1970,12 @@ describe('manual skill imports (e2e, #1908)', () => {
         const member = await catalogFor(writer);
         const guest = await catalogFor(writer, second.id);
         const counts = { ...storage.counts };
-        const [entry] = await member.list();
-        expect(await guest.list()).toEqual([entry]);
+        const entries = await member.list();
+        const [entry] = entries;
+        expect(await guest.list()).toEqual(entries);
         const { installationId, activeVersionId: versionId } = entry;
-        expect((await libraryForGuest().expect(ok(200))).body.installations).toMatchObject([{ installationId }]);
+        expect((await libraryForGuest().expect(ok(200))).body.installations)
+          .toMatchObject(entries.map(({ installationId, taskRoles }) => ({ installationId, taskRoles })));
         expect((await http().get(library + '/' + installationId).set(as(writer)).query(query).expect(200)).body).toEqual(entry);
         const file = (version: string) => http().get('/v1/skills/versions/' + version + '/files/0').set(as(writer)).query(query);
         expect((await file(versionId).expect(ok(200))).body).toMatchObject({ file: entry.files[0], truncated: false });
@@ -2004,7 +2007,8 @@ describe('manual skill imports (e2e, #1908)', () => {
       await prisma.user.update({ where: { id: platform.id }, data: { isAdmin: true } });
       expect((await app.get(TokenAuthService).resolve(platform.key)).isAdmin).toBe(true);
       const catalog = await catalogFor(admin);
-      const [live] = await catalog.list();
+      const entries = await catalog.list();
+      const [live] = entries;
       const { installationId, activeVersionId: versionId, activeDigest: digest } = live;
       const taskRoles = ['handoff-ui'];
       const select = { versionId, digest };
@@ -2030,13 +2034,14 @@ describe('manual skill imports (e2e, #1908)', () => {
       }
       expect(await prisma.skillReviewAttempt.count({ where: { versionId } })).toBe(0);
       expect(await prisma.skillActivationEvent.count({ where: { installationId } })).toBe(0);
-      expect(await catalog.list()).toEqual([live]);
+      expect(await catalog.list()).toEqual(entries);
     });
 
     it('keeps a same-name legacy skill and even a byte-identical manual import separate from the release', async () => {
       const actor = await person('viewer', 'catalog-owner');
       const catalog = await catalogFor(actor);
-      const [live] = await catalog.list();
+      const entries = await catalog.list();
+      const [live] = entries;
       const { installationId, activeVersionId: versionId, name } = live;
       const legacy = await prisma.aiSkill.create({ data: { workspaceId, name, description: 'Legacy', instructions: 'Legacy' } });
       try {
@@ -2089,7 +2094,7 @@ describe('manual skill imports (e2e, #1908)', () => {
           await expect(catalog.readFile(id, versionId, 'SKILL.md')).rejects.toThrow(SkillStorageMissingError);
         }
         await expect(catalog.readFile(installationId, candidate.versionId, 'SKILL.md')).rejects.toThrow(SkillStorageMissingError);
-        expect(await catalog.list()).toEqual([live]);
+        expect(await catalog.list()).toEqual(entries);
       } finally {
         await prisma.aiSkill.delete({ where: { id: legacy.id } });
       }

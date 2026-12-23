@@ -16,7 +16,12 @@ vi.mock('node:fs/promises', { spy: true });
 const installationId = '30d3afe6-c928-4d43-a25e-f8776b0b7a89';
 const versionId = 'c8bc7c87-d345-89ec-86c9-de35eafae860';
 const digest = 'c8bc7c87d34599ecd6c9de35eafae8602f3e9a4eccdf9a600eab7e4cff602e94';
-const root = join(import.meta.dirname, '../src/skill-packages/built-in/release-notes');
+const verification = {
+  'handoff-backend': 'server tests',
+  'handoff-frontend': 'integration tests',
+  'handoff-ui': 'screen reader',
+};
+const handoffs = Object.keys(verification);
 const principal: Principal = {
   userId: 'writer', email: 'writer@example.test', displayName: 'Writer', avatarUrl: null,
   locale: 'en', mode: 'session', isAdmin: false,
@@ -33,7 +38,8 @@ function workspace(workspaceId = 'member', user = principal) {
   return new SkillBuiltInCatalog(policy).forWorkspace(user, { workspaceId });
 }
 
-function packageFiles() {
+function packageFiles(name = 'release-notes') {
+  const root = join(import.meta.dirname, '../src/skill-packages/built-in', name);
   return readdirSync(root, { recursive: true }).flatMap(path => {
     const file = join(root, path);
     const stat = lstatSync(file);
@@ -54,7 +60,10 @@ describe('release-owned skill catalog (#1918)', () => {
 
   it('discovers only release metadata without reading files and isolates returned values', async () => {
     const member = workspace();
-    const [entry] = await member.list();
+    const entries = await member.list();
+    const [entry] = entries;
+    expect(entries.map(e => e.name)).toEqual(['release-notes', ...handoffs]);
+    expect(new Set(entries.flatMap(e => [e.installationId, e.activeVersionId])).size).toBe(entries.length * 2);
     expect(entry).toEqual({
       installationId, activeVersionId: versionId, activeDigest: digest, name: 'release-notes',
       target: { kind: 'built-in' }, taskRoles: ['documentation'], enabled: true, activatedAt: null,
@@ -62,18 +71,19 @@ describe('release-owned skill catalog (#1918)', () => {
       invocation: { description: expect.any(String), explicitOnly: false, trigger: 'release notes' },
       files: expect.any(Array),
     });
-    const original = structuredClone(entry);
+    const original = structuredClone(entries);
     entry.taskRoles.push('handoff-ui');
     entry.files[0].path = 'unlisted';
     entry.provenance.source = 'manual';
-    expect(await workspace('guest').list()).toEqual([original]);
+    expect(await workspace('guest').list()).toEqual(original);
     expect(fs.readFile).not.toHaveBeenCalled();
   });
 
-  it('pins the complete on-disk tree and serves identical, fresh bytes to members and guests', async () => {
+  it.each(['release-notes', ...handoffs])('pins and validates the complete %s tree for members and guests', async name => {
     const member = workspace();
-    const [entry] = await member.list();
-    const entries = packageFiles();
+    const entry = (await member.list()).find(e => e.name === name)!;
+    const { installationId, activeVersionId: versionId, activeDigest: digest } = entry;
+    const entries = packageFiles(name);
     expect(tree(entries)).toEqual({ files: entry.files, digest });
     expect(skillTreeDigest(entry.files)).toBe(digest);
     const readFile = (path: string) => member.readFile(installationId, versionId, path);
@@ -89,12 +99,30 @@ describe('release-owned skill catalog (#1918)', () => {
     expect(entry.invocation).toMatchObject({
       description: parsed.manifest.metadata.description, explicitOnly: parsed.manifest.explicitOnly,
     });
-    for (const path of ['references/checklist.md', 'templates/release-notes.md']) {
+    const template = name === 'release-notes' ? 'templates/release-notes.md' : 'assets/brief.md';
+    for (const path of ['references/checklist.md', template]) {
       expect(parsed.manifest.body).toContain(`](${path})`);
     }
     const report = await runSkillPreflight({ manifest: entry.files, digest, readFile });
     expect(report).toMatchObject({ complete: true, blocked: false, digest });
     expect(report.entries).toHaveLength(3);
+  });
+
+  it.each(Object.entries(verification))('bundles a read-only brief with checks for %s', async (role, check) => {
+    const member = workspace();
+    const entry = (await member.list()).find(e => e.name === role)!;
+    expect(entry.taskRoles).toEqual([role]);
+    expect(entry.files.map(f => [f.path, f.executable])).toEqual([
+      ['SKILL.md', false], ['assets/brief.md', false], ['references/checklist.md', false],
+    ]);
+    const brief = Buffer.from(await member.readFile(entry.installationId, entry.activeVersionId, 'assets/brief.md')).toString();
+    expect(brief).toContain('Add a project status filter');
+    expect(brief).toContain('unknown');
+    expect(brief.split('## Verification')[1]).toContain(check);
+    expect(brief.match(/^## .+$/gm)).toEqual([
+      '## Goal', '## Constraints', '## Verified sources', '## Dependencies', '## Open questions',
+      '## Acceptance criteria', '## Verification',
+    ]);
   });
 
   it('detects malformed frontmatter and rejects changed bytes even at the same length', async () => {

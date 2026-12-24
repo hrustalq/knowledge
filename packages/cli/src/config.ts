@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import type { SkillLearningMode } from '@knowledge/contracts';
 import type { HarnessScope, Os } from '@knowledge/setup/harness';
 import { CliError } from './errors.js';
-import { configPath } from './paths.js';
+import { canonicalDirectory, configPath } from './paths.js';
 
 /**
  * `~/.config/knowledge/config.json` (0600): profiles, directory bindings
@@ -81,6 +81,59 @@ export interface DirectoryBinding {
   profile: string;
   workspaceId: string;
   projectId: string;
+}
+
+export type DirectoryMatch =
+  | { kind: 'matched'; binding: DirectoryBinding }
+  | { kind: 'stale'; binding: DirectoryBinding }
+  | { kind: 'invalid-directory' }
+  | { kind: 'unmatched' };
+
+export function isStaleBinding({ root }: DirectoryBinding): boolean {
+  const real = canonicalDirectory(root);
+  return real === null || path.relative(root, real) !== '';
+}
+
+function ancestors(directory: string): string[] {
+  const dirs = [directory];
+  for (;;) {
+    const parent = path.dirname(directory);
+    if (parent === directory) return dirs;
+    dirs.push(parent);
+    directory = parent;
+  }
+}
+
+export function matchDirectoryBinding(bindings: readonly DirectoryBinding[], directory: string): DirectoryMatch {
+  if (!path.isAbsolute(directory)) return { kind: 'invalid-directory' };
+  const real = canonicalDirectory(directory);
+  const at = (dir: string) => bindings.find(({ root }) => path.relative(root, dir) === '');
+
+  // A single realpath can skip a stale root in the middle of a chain of aliases.
+  // Check each spelling before following its first link. Only the final path can select a target.
+  let route = directory;
+  for (let hops = 0; bindings.length && route !== real; hops++) {
+    const dirs = ancestors(route);
+    for (const dir of dirs) {
+      const binding = at(dir);
+      if (binding && isStaleBinding(binding)) return { kind: 'stale', binding };
+    }
+    // Bound the walk even if links form a cycle or change during lookup.
+    if (hops >= 40) return { kind: 'invalid-directory' };
+    try {
+      const link = dirs.reverse().find(dir => fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink());
+      if (!link) break;
+      route = path.resolve(path.dirname(link), fs.readlinkSync(link), path.relative(link, route));
+    } catch {
+      return { kind: 'invalid-directory' };
+    }
+  }
+  if (!real) return { kind: 'invalid-directory' };
+  for (const dir of ancestors(real)) {
+    const binding = at(dir);
+    if (binding) return { kind: isStaleBinding(binding) ? 'stale' : 'matched', binding };
+  }
+  return { kind: 'unmatched' };
 }
 
 export interface ConfigFile {

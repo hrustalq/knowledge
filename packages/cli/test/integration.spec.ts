@@ -691,6 +691,110 @@ describe('cli knowledge scope and auth', () => {
   });
 });
 
+describe('hook event directories', () => {
+  async function setupHooks() {
+    const { repo, env } = throwaway();
+    const root = fs.realpathSync(repo);
+    const docs = path.join(root, 'docs');
+    fs.mkdirSync(docs);
+    const transcript = path.join(root, 'session.jsonl');
+    fs.writeFileSync(transcript, '{"role":"user","content":"decision"}');
+    const { url, state, close } = await startFixture();
+    onTestFinished(close);
+    const { workspaceId, projectId } = state;
+    const parent = '33333333-3333-4333-8333-333333333333';
+    const row = '66666666-6666-4666-8666-666666666666';
+    state.keys[0]!.workspaceId = workspaceId;
+    state.sessionProjects.set(parent, null);
+    state.sessionProjects.set(projectId, row);
+    state.banks.push({ id: row, bankId: 'project:' + projectId, projectId });
+    state.memories.push({ bankId: 'project:' + projectId, content: 'docs only' });
+    const cfg = emptyConfig();
+    cfg.profiles.default = { url, apiKey: KEY, workspaceId, projectId: parent, defaults: { memory: 'auto' } };
+    cfg.profiles.docs = { url, apiKey: KEY, defaults: { memory: 'auto' } };
+    cfg.bindings = [
+      { root, profile: 'default', workspaceId, projectId: parent },
+      { root: docs, profile: 'docs', workspaceId, projectId },
+    ];
+    const file = configPath(env);
+    writeConfig(cfg, file);
+    const verify = (id: string) => [
+      'GET /v1/mcp/connection', `GET /v1/memory/session?workspaceId=${workspaceId}&agentKey=external&projectId=${id}`,
+    ];
+    async function hook(event: string, cwd: string, eventDir?: unknown, ...args: string[]) {
+      const before = fs.readFileSync(file, 'utf8');
+      const stdin = JSON.stringify({ cwd: eventDir, session_id: 's', transcript_path: transcript, prompt: 'query' });
+      const result = await run(['hook', event, '--harness', 'codex', ...args], { cwd, env, stdin });
+      expect(result).toMatchObject({ code: 0, err: '' });
+      expect(result.out).not.toContain(KEY);
+      expect(fs.readFileSync(file, 'utf8')).toBe(before);
+      return result.out;
+    }
+    return { state, root, docs, parent, projectId, row, verify, hook, cfg, file, env };
+  }
+
+  it('uses the event directory in either direction and the launch directory only when absent', async () => {
+    const { state, root, docs, parent, projectId, row, hook, verify } = await setupHooks();
+    const personal = `POST /v1/memory/banks/${state.banks[0]!.id}/recall`;
+    const shared = `POST /v1/memory/banks/${row}/recall`;
+    for (const [cwd, eventDir, project] of [[root, docs, projectId], [docs, root, parent], [docs, undefined, projectId]] as const) {
+      const start = state.requests.length;
+      const output = await hook('session-start', cwd, eventDir);
+      expect(output.includes('docs only')).toBe(project === projectId);
+      expect(state.requests.slice(start, start + 2)).toEqual(verify(project));
+      expect(state.requests.slice(start + 2).sort()).toEqual(project === projectId ? [personal, shared].sort() : [personal]);
+    }
+    expect(state.recalls.map(r => r.query)).toEqual(Array(5).fill('query'));
+  });
+
+  it.each(['stop', 'session-end', 'pre-compact'])('verifies %s independently before an owner-only replacement', async event => {
+    const { state, root, docs, projectId, hook, verify } = await setupHooks();
+    expect(await hook(event, root, docs, '--share-with-project')).toBe('');
+    expect(state.requests).toEqual([...verify(projectId), 'POST /v1/memory/session/retain']);
+    expect(state.lastRetain).toEqual({
+      workspaceId: state.workspaceId, projectId, agentKey: 'external',
+      items: [{ documentId: 'session:codex:s', updateMode: 'replace', context: 'session s',
+        content: `Harness: codex; working directory: ${docs}\nLast messages:\n- decision` }],
+    });
+    expect(state.memories.at(-1)?.bankId).toBe('agent:external:user:alice');
+  });
+
+  it('only verifies after revocation, even when the parent still works', async () => {
+    const { state, root, docs, parent, projectId, hook, verify } = await setupHooks();
+    expect(await hook('session-start', root, docs)).toContain('docs only');
+    state.keys[0]!.projectIds = [parent];
+    for (const event of ['stop', 'pre-compact', 'session-end', 'session-start']) {
+      const start = state.requests.length;
+      expect(await hook(event, root, docs)).toBe('');
+      expect(state.requests.slice(start)).toEqual(verify(projectId));
+    }
+    state.keys[0]!.scope = 'read';
+    expect(await hook('stop', docs, root)).toBe('');
+    expect(state.requests.at(-1)).toBe('GET /v1/mcp/connection');
+    expect(state.lastRetain).toBeUndefined();
+  });
+
+  it('selects the mode after profile overrides and refuses invalid or redirected directories locally', async () => {
+    const { state, root, docs, cfg, env, file, hook } = await setupHooks();
+    cfg.profiles.docs!.defaults = { memory: 'off' };
+    cfg.profiles.reminder = { url: fixture.url, agentKey: 'other', defaults: { memory: 'nudge' } };
+    writeConfig(cfg, file);
+    expect(await hook('session-start', root, docs)).toBe('');
+    expect(await hook('stop', root, docs)).toBe('');
+    env.KNOWLEDGE_PROFILE = 'reminder';
+    expect(await hook('session-start', root, docs)).toContain('other');
+    expect(await hook('session-start', root, docs, '--profile', 'docs')).toBe('');
+    delete env.KNOWLEDGE_PROFILE;
+    fs.rmdirSync(docs);
+    fs.symlinkSync(root, docs, 'dir');
+    for (const dir of [docs, null, 42, '', '.', file, path.join(root, 'missing')]) {
+      expect(await hook('session-start', root, dir)).toBe('');
+      expect(await hook('stop', root, dir)).toBe('');
+    }
+    expect(state.requests).toEqual([]);
+  });
+});
+
 describe('directory inspection', () => {
   function directoryConfig() {
     const { repo, home, env } = throwaway();

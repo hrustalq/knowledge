@@ -739,11 +739,7 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
   if (!event) throw new CliError('usage: knowledge hook <event>', 2);
   const input = ctx.stdin ?? (await readStdin());
   const outcome = await runHook(event, input, {
-    env: ctx.env ?? process.env,
-    ...(ctx.env?.KNOWLEDGE_PROFILE ? { profileName: ctx.env.KNOWLEDGE_PROFILE } : {}),
-    ...(parsed.flags.profile ? { profileName: parsed.flags.profile } : {}),
-    ...(parsed.flags.harness?.[0] ? { harness: parsed.flags.harness[0] } : {}),
-    ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
+    env: ctx.env, cwd: ctx.cwd, fetch: ctx.fetch, flags: parsed.flags, harness: parsed.flags.harness?.[0],
   });
   if (outcome.stdout) (ctx.stdout ?? process.stdout).write(outcome.stdout);
   return outcome.exitCode;

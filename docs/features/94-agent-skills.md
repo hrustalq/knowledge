@@ -42,7 +42,7 @@ as a file never runs it.
 
 | Import method | What to supply | What to check |
 | --- | --- | --- |
-| GitHub | Public repository URL, optional branch, tag or commit and folder path | Choose the correct root if several appear. Discovery pins a commit. |
+| GitHub | Public repository URL, optional branch, tag or commit and folder path | After you choose a purpose and enter the repository, Knowledge automatically lists up to 500 searchable folder paths at a pinned commit. For larger collections, enter the exact folder containing `SKILL.md`. Knowledge fetches and validates the selected package before showing its declared name. |
 | skills.sh | `https://skills.sh/OWNER/REPO/NAME` or `OWNER/REPO` and the declared skill name | Knowledge resolves the name in the pinned GitHub tree. Check for duplicate names. |
 | Skills Hub | `https://skills-hub.ai/skills/SLUG` or a slug | Check the linked repository and companions. A standalone listing needs the actual downloadable `SKILL.md` and must work without missing companions. A badge cannot approve it. |
 | Manual import | Paste text or upload one `SKILL.md` for a self-contained procedure. Choose a folder or ZIP for companions. | Keep one package root. Folder uploads clear executable bits. A ZIP can preserve them, changing the digest even for identical text. |

@@ -138,13 +138,18 @@ export async function resolvePreview(
       : await fetchGitHubSkill({ repository: match.repository, sha: match.revision, path: match.root }, context);
     if (!result.ok) return result;
     const pkg = result.value;
-    if (pkg.skill.virtualRoot !== match.name || pkg.sha !== match.revision || pkg.path !== match.root) return invalid;
+    if (pkg.sha !== match.revision || pkg.path !== match.root || !safeLabel(pkg.skill.virtualRoot)) return invalid;
+    // GitHub offers folder labels. Only registry choices promise a declared name.
+    if (source !== 'github' && pkg.skill.virtualRoot !== match.name) return invalid;
     const provenance = { source, locator, revision: pkg.sha, root: pkg.path, fetchedAt };
     const summary = summarize(pkg.skill, pkg.manifest, provenance, match.repository, selection.hub?.advertisedVersion);
     return { ok: true, value: { summary, entries: pkg.entries } };
   }
   if (source === 'github') {
-    const result = await discoverGitHubSkill({ repository: locator, ref: remote.ref, path: remote.path }, context);
+    const result = await discoverGitHubSkill(
+      { repository: locator, ref: remote.ref, path: remote.path, foldersOnly: true },
+      context,
+    );
     return result.ok ? choices(result.value) : result;
   }
   const result =

@@ -1,4 +1,4 @@
-import { type McpMemoryAccess } from '@knowledge/contracts';
+import { type McpMemoryAccess, type MemorySessionResponse } from '@knowledge/contracts';
 import * as fs from 'node:fs';
 import { harnessOf, type HarnessDescriptor, type HarnessScope, type Os } from '@knowledge/setup/harness';
 import type { ApiClient } from './api.js';
@@ -180,13 +180,13 @@ export function memoryRefusalReason({ access, profileWorkspaceId, mode }: Pick<M
   return null;
 }
 
-export async function memoryDestination(api: ApiClient, access: McpMemoryAccess | undefined, profile: Profile, cwd: string) {
+export async function memoryDestination(api: ApiClient, access: McpMemoryAccess | undefined, profile: Profile, cwd: string, verified?: MemorySessionResponse) {
   const mode = profile.defaults?.memory ?? 'nudge';
   if (mode !== 'auto') return { message: `${mode} — no automatic reads or saves. MCP defaults to owner-only memory.` };
   const reason = memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode });
   if (reason) return { reason };
   try {
-    const session = await new MemoryApi(api).session(profile, cwd);
+    const session = verified ?? await new MemoryApi(api).session(profile, cwd);
     const shared = session.project ? `${session.project.bankId} (project readers, explicit sharing only)` : 'no eligible project';
     return { message: `Automatic saves to ${session.personal.bankId} (owner only). Project recall: ${shared}.`, session };
   } catch {

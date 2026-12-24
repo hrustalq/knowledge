@@ -25,6 +25,19 @@ export function configPath(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(homeDir(env), '.config', 'knowledge', 'config.json');
 }
 
+/** Binding roots and lookups must name an existing, readable and traversable directory. */
+export function canonicalDirectory(directory: string): string | null {
+  if (!path.isAbsolute(directory)) return null;
+  try {
+    const real = fs.realpathSync.native(directory);
+    if (!fs.statSync(real).isDirectory()) return null;
+    fs.accessSync(real, fs.constants.R_OK | fs.constants.X_OK);
+    return real;
+  } catch {
+    return null;
+  }
+}
+
 /** `~/x` → `/home/me/x`; anything else is unchanged. */
 export function expandHome(input: string, env: NodeJS.ProcessEnv = process.env): string {
   if (input === '~') return homeDir(env);

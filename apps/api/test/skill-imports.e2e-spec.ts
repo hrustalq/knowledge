@@ -3345,7 +3345,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         await processJob(id);
         if (source === 'github') {
           const offered = (await status(id, actor).expect(ok(200))).body;
-          expect(offered.choices).toContainEqual({ name: 'release-notes', root: 'skills/a', revision: built.commitSha, repository: REPO_SLUG });
+          expect(offered.choices).toContainEqual({ name: 'a', root: 'skills/a', revision: built.commitSha, repository: REPO_SLUG });
           await post(id + '/select', { root: 'forged' }, actor).expect(409);
           await post(id + '/select', { root: 'skills/a' }, actor).expect(ok(201));
           repo.refs.clear();
@@ -3354,7 +3354,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         const { body, text } = await status(id, actor).expect(ok(200));
         expect(body).toMatchObject({
           status: 'ready', taskRoles: ['documentation'],
-          preview: { digest: V1_DIGEST, scripts: ['scripts/format.py'], provenance: { source, revision: built.commitSha, root: 'skills/a' } },
+          preview: { name: 'release-notes', digest: V1_DIGEST, scripts: ['scripts/format.py'], provenance: { source, revision: built.commitSha, root: 'skills/a' } },
         });
         expect(text).not.toMatch(/bucket-v|objectPointers|companionPaths|allowedTools|---\\nname:/);
         expect(body.preview.sizeBytes).toBe(fixture.reduce((n, file) => n + file.sizeBytes, 0));
@@ -3393,6 +3393,25 @@ describe('manual skill imports (e2e, #1908)', () => {
         const reads = storage.counts.gets;
         await detail(admin, installationId).query({ expand: 'files', taskRole: 'documentation' }).expect(404);
         expect(storage.counts.gets).toBe(reads);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+
+    it('returns an actionable folder limit and accepts an exact path in the same repository', async () => {
+      const actor = await person('editor', 'large-collection');
+      const { repo } = multiSkillRepo();
+      const files = Array.from({ length: 501 }, (_, i) => ({ path: `skill-${i}/SKILL.md`, bytes: syntheticSkill(`skill-${i}`) }));
+      repo.refs.set('main', addVersion(repo, files, 'large').commitSha);
+      const fetch = vi.spyOn(transport, 'safeFetch').mockImplementation(createApi({ repo }).fetchImpl);
+      try {
+        const preview = async (path?: string) => {
+          const { importId } = (await post('preview', { ...remote, path }, actor).expect(ok(201))).body;
+          await processJob(importId);
+          return (await status(importId, actor).expect(ok(200))).body;
+        };
+        expect(await preview()).toMatchObject({ status: 'failed', errorCode: 'too-many-candidates' });
+        expect(await preview('skill-500')).toMatchObject({ status: 'choices', choices: [{ root: 'skill-500' }] });
       } finally {
         fetch.mockRestore();
       }

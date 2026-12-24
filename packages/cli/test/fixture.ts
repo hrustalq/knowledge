@@ -2,10 +2,8 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 /**
- * A tiny stand-in for a Knowledge deployment: the seven endpoints the CLI
- * reads (`/healthz`, `/v1/me`, `/v1/me/api-keys`, `/v1/workspaces`,
- * `/v1/projects`, `/v1/mcp/connection`, `/v1/mcp/skills|skill|capture-kit`),
- * with the state the integration test needs to inspect.
+ * A stand-in deployment for CLI discovery, setup and memory requests.
+ * The request log records methods and URLs without authorization headers.
  */
 export interface Fixture {
   url: string;
@@ -16,8 +14,11 @@ export interface Fixture {
     serverVersion: string;
     workspaceId: string;
     projectId: string;
+    sessionProjects: Map<string, string | null>;
+    repositories: Map<string, string>;
+    banks: { id: string; bankId: string; projectId: string | null }[];
     createdKeys: { name: string; workspaceId?: string; apiKey: string }[];
-    keys: { apiKey: string; prefix: string; scope: string; workspaceId: string | null; toolsets?: string[] | null }[];
+    keys: { apiKey: string; prefix: string; scope: string; access?: string; workspaceId: string | null; projectIds?: string[]; toolsets?: string[] | null }[];
     /** What memory `retain` stored, and the queries `recall` was asked (#1783). */
     memories: { bankId: string; content: string; documentId?: string; updateMode?: string; tags?: string[]; context?: string }[];
     recalls: { bankId: string; query: string }[];
@@ -29,13 +30,17 @@ export interface Fixture {
 
 export const KEY = 'kn_test_key_1a2b3c4d5e6f';
 
-export async function startFixture(): Promise<Fixture> {
+export async function startFixture(ids?: Pick<Fixture['state'], 'workspaceId' | 'projectId'>): Promise<Fixture> {
+  const rowId = '55555555-5555-4555-8555-555555555555';
   const state: Fixture['state'] = {
     stamp: 'abc123def456',
     kitVersion: 5,
     serverVersion: '0.69.0',
-    workspaceId: '11111111-1111-4111-8111-111111111111',
-    projectId: '22222222-2222-4222-8222-222222222222',
+    workspaceId: ids?.workspaceId ?? '11111111-1111-4111-8111-111111111111',
+    projectId: ids?.projectId ?? '22222222-2222-4222-8222-222222222222',
+    sessionProjects: new Map(),
+    repositories: new Map(),
+    banks: [{ id: rowId, bankId: 'default', projectId: null }],
     createdKeys: [],
     keys: [{ apiKey: KEY, prefix: KEY.slice(0, 11), scope: 'write', workspaceId: null, toolsets: null }],
     memories: [],
@@ -43,6 +48,7 @@ export async function startFixture(): Promise<Fixture> {
     requests: [],
   };
 
+  state.sessionProjects.set(state.projectId, null);
   let url = '';
   const server = http.createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
@@ -88,7 +94,7 @@ export async function startFixture(): Promise<Fixture> {
           prefix: k.prefix,
           scope: k.scope,
           workspaceId: k.workspaceId,
-          projectIds: null,
+          projectIds: k.projectIds ?? null,
           toolsets: k.toolsets ?? null,
           oauth: false,
           install: false,
@@ -135,24 +141,25 @@ export async function startFixture(): Promise<Fixture> {
         nextCursor: null,
       });
     }
+    const current = state.keys.find((k) => bearer === k.apiKey);
     if (path === '/v1/mcp/connection') {
-      const current = state.keys.find((k) => bearer === k.apiKey);
-      const access = current?.workspaceId ? current.scope : null;
-      const mcpOnly = !!current?.toolsets;
+      if (!current) return json(401, { message: 'Unrecognized key' });
+      const access = current.workspaceId ? current.access ?? current.scope : null;
+      const mcpOnly = !!current.toolsets;
       return json(200, {
         url: `${url}/v1/mcp`,
         serverName: 'knowledge',
         authMode: 'api-key',
         oauth: true,
         version: state.serverVersion,
-        memory: current && {
+        memory: {
           workspaceId: current.workspaceId, scope: current.scope, mcpOnly, access,
           reason: access ? null : 'workspace-required', auto: !!access && access !== 'read' && !mcpOnly,
         },
         tools: [
           { name: 'knowledge_whoami', description: 'Who am I', toolset: 'core', readOnly: true },
           { name: 'knowledge_search', description: 'Search', toolset: 'core', readOnly: true },
-          ...(!current?.toolsets || current.toolsets.includes('agents')
+          ...(!current.toolsets || current.toolsets.includes('agents')
             ? ['knowledge_list_skills', 'knowledge_load_skill', 'knowledge_read_skill_file'].map(name => ({ name, toolset: 'agents', readOnly: true })) : []),
           ...(access && access !== 'read' ? [{ name: 'knowledge_retain_memory', description: 'Retain', toolset: 'memory', readOnly: false }] : []),
           ...(access ? [{ name: 'knowledge_recall_memory', description: 'Recall', toolset: 'memory', readOnly: true }] : []),
@@ -187,23 +194,36 @@ export async function startFixture(): Promise<Fixture> {
       const client = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('client');
       return json(200, { ...kitOf(client ?? '', state.kitVersion), version: state.kitVersion });
     }
-    const rowId = '55555555-5555-4555-8555-555555555555';
     if (path === '/v1/memory/session' && req.method === 'GET') {
-      return json(200, { workspaceId: state.workspaceId, personal: { id: rowId, bankId: 'agent:external:user:alice', projectId: null }, project: null });
+      if (!current) return json(401, { message: 'Unrecognized key' });
+      const query = new URL(req.url!, url).searchParams;
+      const projectId = query.get('projectId') ?? state.repositories.get(query.get('repo') ?? '') ?? null;
+      if (projectId && current.projectIds?.length && !current.projectIds.includes(projectId)) {
+        return json(403, { message: 'Project is forbidden' });
+      }
+      const id = projectId && state.sessionProjects.get(projectId);
+      const project = projectId && id !== undefined ? { id, bankId: 'project:' + projectId, projectId } : null;
+      const agent = query.get('agentKey') ?? 'external';
+      const personal = { id: rowId, bankId: 'agent:' + agent + ':user:alice', projectId: null };
+      return json(200, { workspaceId: state.workspaceId, personal, project });
     }
     if (path === '/v1/memory/banks' && req.method === 'GET') {
-      return json(200, { banks: [{ id: rowId, bankId: 'default' }] });
+      return json(200, { banks: state.banks });
     }
     const memoryRoute = /^\/v1\/memory\/banks\/([^/]+)\/(retain|recall)$/.exec(path);
     if ((memoryRoute || path === '/v1/memory/session/retain') && req.method === 'POST') {
-      if (memoryRoute && memoryRoute[1] !== rowId) return json(400, { message: 'expected bank row UUID' });
-      const bankId = 'agent:external:user:alice';
+      const row = memoryRoute?.[1];
+      const named = state.banks.find(b => b.id === row);
+      if (row && !named) return json(400, { message: 'expected bank row UUID' });
       const action = memoryRoute?.[2] ?? 'retain';
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (c: string) => (body += c));
       req.on('end', () => {
         const input = body ? (JSON.parse(body) as Record<string, unknown>) : {};
+        let bankId = 'agent:external:user:alice';
+        if (input.shareWithProject) bankId = 'project:' + String(input.projectId);
+        else if (named && row !== rowId) bankId = named.bankId;
         if (action === 'retain') {
           state.lastRetain = input;
           const items = (input.items as Record<string, unknown>[]) ?? [];

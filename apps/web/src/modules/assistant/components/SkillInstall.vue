@@ -17,6 +17,7 @@ import { presignedPut, UploadError } from '@/shared/api/presigned-put'
 import { getWorkspaceId } from '@/shared/api/api'
 import { plain } from '../lib/skill-management'
 import SkillPurposes from './SkillPurposes.vue'
+import SkillFolderPicker from './SkillFolderPicker.vue'
 import SkillImportPreview from './SkillImportPreview.vue'
 
 const props = defineProps<{ target: SkillTargetInput; replacement?: SkillInstallationDetail }>()
@@ -43,11 +44,16 @@ const text = ref('')
 const files = shallowRef<File[]>([])
 const upload = useTemplateRef('upload')
 const job = shallowRef<SkillImportStatusResponse>()
+const configuring = computed(() => !job.value || (source.value === 'github' && job.value.status === 'choices'))
+const discovering = ref(false)
+const retry = ref(0)
 const busy = ref(false)
 const error = ref('')
 const heading = useTemplateRef('heading')
+const repository = /^(?:https:\/\/(?:www\.)?github\.com\/)?[\w.-]+\/[\w.-]+(?:\/(?:tree|blob)\/[^\s?#]+)?\/?(?:[?#].*)?$/i
 const valid = computed(() => {
   if (!roles.value.length) return false
+  if (source.value === 'github') return repository.test(locator.value)
   if (source.value === 'manual') return form.value === 'text' ? !!text.value.trim() : files.value.length > 0
   return !!locator.value && (source.value !== 'skills-sh' || locator.value.startsWith('https://') || !!skill.value)
 })
@@ -55,14 +61,34 @@ const valid = computed(() => {
 watch([form, source], () => {
   locator.value = revision.value = path.value = skill.value = text.value = error.value = ''
   files.value = []
+  job.value = undefined
 })
-watch(() => job.value?.status, () => heading.value?.focus(), { flush: 'post' })
+watch(configuring, () => heading.value?.focus(), { flush: 'post' })
+
+// Wait for a complete locator and the required purpose. Search and role edits
+// that keep the form valid reuse the same pinned listing.
+watch([source, locator, revision, path, valid, retry], (_, __, onCleanup) => {
+  if (source.value !== 'github') return
+  job.value = undefined
+  error.value = ''
+  if (!valid.value) return
+  const lookup = new AbortController()
+  discovering.value = true
+  const timer = setTimeout(() => {
+    void run(() => reserve(lookup.signal), lookup.signal)
+  }, 800)
+  onCleanup(() => {
+    clearTimeout(timer)
+    lookup.abort()
+    discovering.value = false
+  })
+})
 
 function pick(event: Event) {
   files.value = Array.from((event.target as HTMLInputElement).files ?? [])
 }
 
-async function reserve() {
+async function reserve(signal = controller.signal) {
   const common = { workspaceId, target: props.target, taskRoles: [...roles.value] }
   if (source.value !== 'manual') {
     return api.post('/v1/skills/imports/preview', { signal, body: {
@@ -86,7 +112,7 @@ async function reserve() {
   return api.post('/v1/skills/imports/{importId}/preview', { signal, path: { importId: result.importId }, body: { workspaceId } })
 }
 
-function status(importId: string) {
+function status(importId: string, signal = controller.signal) {
   return api.get('/v1/skills/imports/{importId}', { signal, path: { importId }, query: { workspaceId } })
 }
 
@@ -117,37 +143,50 @@ function failure(e: unknown) {
   if (e instanceof UploadError) return 'upload'
   if (!isApiRequestError(e)) return 'failed'
   if ([401, 403, 404].includes(e.status)) emit('unavailable')
+  if (e.status === 429) return 'quota'
   if (e.status === 410) return 'expired'
   if (e.status === 409) return 'conflict'
   if (e.status === 400 && source.value === 'manual') return form.value === 'zip' ? 'archive' : 'missing'
   return 'failed'
 }
 
-async function run(request: () => Promise<SkillImportStatusResponse>) {
+function previewError(code: string | null) {
+  if (code === 'missing-skill-md') return source.value === 'github' ? 'folder' : 'missing'
+  if (code === 'too-many-candidates') return source.value === 'github' ? 'folders' : 'collection'
+  if (code === 'rate-limited') return 'rate'
+  if (code === 'tree-truncated' || code === 'too-many-entries') return 'tree'
+  if (code === 'source-unavailable') return 'unavailable'
+  if (code?.startsWith('invalid-') && code !== 'invalid-source') return 'missing'
+  return 'failed'
+}
+
+async function run(request: () => Promise<SkillImportStatusResponse>, lookup?: AbortSignal) {
   if (busy.value) return
-  busy.value = true
+  const pending = lookup ?? signal
+  if (!lookup) busy.value = true
   error.value = ''
   try {
     let result = await request()
     while (result.status === 'queued' || result.status === 'selected') {
-      signal.throwIfAborted()
-      job.value = result
+      pending.throwIfAborted()
+      if (!lookup) job.value = result
       await new Promise(resolve => setTimeout(resolve, 1200))
-      signal.throwIfAborted()
-      result = await status(result.importId)
+      pending.throwIfAborted()
+      result = await status(result.importId, pending)
     }
-    signal.throwIfAborted()
-    job.value = result
-    if (result.status === 'failed') error.value = result.errorCode === 'missing-skill-md' ? 'missing' : 'failed'
+    pending.throwIfAborted()
+    if (!lookup || result.status === 'choices') job.value = result
+    if (result.status === 'failed') error.value = previewError(result.errorCode)
     if (result.status === 'staged') {
       const { installationId, versionId } = result
       if (!installationId || !versionId || !stageBody || (update && update.installationId !== installationId)) throw new Error()
       emit('staged', { installationId, versionId, digest: stageBody.digest })
     }
   } catch (e) {
-    if (!signal.aborted) error.value = failure(e)
+    if (!pending.aborted) error.value = failure(e)
   } finally {
-    busy.value = false
+    if (!lookup) busy.value = false
+    else if (!lookup.aborted) discovering.value = false
   }
 }
 
@@ -162,10 +201,10 @@ function edit() {
 <template>
   <div class="space-y-4 [overflow-wrap:anywhere]">
     <h2 ref="heading" tabindex="-1" class="w-fit rounded-sm text-sm font-semibold focus-visible:ring-3 focus-visible:ring-ring">
-      {{ t(job ? 'skillInstall.preview' : 'skillInstall.setup') }}
+      {{ t(configuring ? 'skillInstall.setup' : 'skillInstall.preview') }}
     </h2>
     <p v-if="update">{{ t('skillManage.replacing', { name: update.name }) }}</p>
-    <form v-if="!job" @submit.prevent="valid && run(reserve)">
+    <form v-if="configuring" @submit.prevent="valid && source !== 'github' && run(reserve)">
       <fieldset :disabled="busy" class="min-w-0 space-y-4">
         <p v-if="update">{{ roles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</p>
         <SkillPurposes v-else v-model="roles" />
@@ -206,20 +245,19 @@ function edit() {
             </Label>
           </template>
         </div>
-        <Button type="submit" :disabled="!valid || busy">{{ t('skillInstall.preview') }}</Button>
+        <template v-if="source === 'github'">
+          <p v-if="discovering" role="status">{{ t('skillInstall.discovering') }}</p>
+          <p v-else-if="!valid" class="text-ui text-muted-foreground">{{ t('skillInstall.discoverHint') }}</p>
+          <Button v-if="valid && !job && !discovering" type="button" variant="outline" @click="retry++">
+            {{ t('skillInstall.loadFolders') }}
+          </Button>
+        </template>
+        <Button v-else type="submit" :disabled="!valid || busy">{{ t('skillInstall.preview') }}</Button>
       </fieldset>
     </form>
-    <template v-else>
-      <p>{{ roles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</p>
-      <fieldset v-if="job.status === 'choices'" :disabled="busy" class="min-w-0 divide-y">
-        <legend class="mb-2">{{ t('skillInstall.choose') }}</legend>
-        <Button variant="ghost" v-for="choice in job.choices" :key="choice.root" type="button"
-          class="block h-auto w-full px-2 py-3 text-left font-normal whitespace-normal"
-          @click="select(choice.root)">
-          <strong>{{ choice.name }}</strong> · {{ choice.repository }} · {{ choice.root || t('skillInstall.root') }}
-          <code class="block text-xs">{{ choice.revision }}</code>
-        </Button>
-      </fieldset>
+    <p v-else>{{ roles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</p>
+    <SkillFolderPicker v-if="job?.status === 'choices'" :job="job" :busy="busy" @select="select" />
+    <template v-if="job && !configuring">
       <template v-if="job.status === 'ready' && job.preview">
         <SkillImportPreview :preview="job.preview" />
         <p class="kn-measure">{{ t('skillInstall.disclosure') }}</p>

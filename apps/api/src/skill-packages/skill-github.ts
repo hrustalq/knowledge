@@ -37,6 +37,9 @@ export type GitHubFetch = (url: string, init: RequestInit) => Promise<Response>;
 /** The one origin this adapter may ever call. */
 export const GITHUB_SKILL_API_ORIGIN = 'https://api.github.com';
 
+// Bound the picker and its persisted snapshot independently of the per-manifest network budget.
+const MAX_FOLDER_CHOICES = 500;
+
 /** Budgets enforced per discovery or fetch call unless the context overrides them. */
 export interface GitHubSkillLimits {
   /** Largest response body read; a body over this is refused as `response-too-large`. Default 4 MiB. */
@@ -49,7 +52,7 @@ export interface GitHubSkillLimits {
   totalDeadlineMs: number;
   /** Most entries one git tree listing may carry before `too-many-entries`. Default 20 000. */
   maxTreeEntries: number;
-  /** Most candidate skill roots discovery may return. Default 20. */
+  /** Most manifests a name-based discovery may inspect. Default 20. */
   maxCandidates: number;
 }
 
@@ -94,7 +97,7 @@ export interface ParsedGitHubLocator {
 export interface GitHubSkillCandidate {
   /** Candidate directory relative to the repository root; `''` for the repository root. */
   path: string;
-  /** Declared manifest name parsed from that root's SKILL.md, or null when the file was refused. */
+  /** Folder label for folder-only discovery, otherwise the declared name or null on refusal. */
   name: string | null;
   /** Parser reason when `name` is null; null for a valid SKILL.md. */
   reason: string | null;
@@ -1025,7 +1028,9 @@ async function resolveDefaultBranch(
  * (`mode` `100644`/`100755`, `type: 'blob'` — trees, symlinks and submodules
  * are ignored) as candidate root = its directory; filter to the locator's
  * path when one was given (`missing-skill-md` when that leaves none); sort by
- * path and refuse more than `maxCandidates`; then fetch each candidate's
+ * path. The Library lists folders from this tree alone, bounding the stored
+ * choices separately from the manifest fetch budget. Registries need declared
+ * names, so refuse more than `maxCandidates` and fetch each candidate's
  * SKILL.md blob, verify its base64, listed size and git blob SHA-1, and parse
  * it with `parseSkillManifest`. A candidate the listing already reports over
  * `SKILL_MD_MAX_BYTES` is not fetched: it is reported with `name: null` and
@@ -1036,7 +1041,7 @@ async function resolveDefaultBranch(
  * selected tree is not snapshotted here.
  */
 export async function discoverGitHubSkill(
-  input: { repository: string; ref?: string; path?: string },
+  input: { repository: string; ref?: string; path?: string; foldersOnly?: boolean },
   context?: GitHubSkillContext,
 ): Promise<GitHubSkillSourceResult<GitHubSkillDiscovery>> {
   const details = parseLocatorDetails(input);
@@ -1087,17 +1092,20 @@ export async function discoverGitHubSkill(
     else if (entry.path.endsWith('/SKILL.md')) root = entry.path.slice(0, -'/SKILL.md'.length);
     else continue;
     if (pathFilter !== null && root !== pathFilter) continue;
+    if (input.foldersOnly && normalizePathInput(root) !== root) continue;
     candidateEntries.set(root, entry);
   }
   if (candidateEntries.size === 0) return failure('missing-skill-md', 'skill-md-missing');
 
-  const roots = [...candidateEntries.keys()].sort(compareUtf8);
-  if (roots.length > client.limits.maxCandidates) {
-    return failure('limit-exceeded', 'too-many-candidates');
-  }
+  const limit = input.foldersOnly ? MAX_FOLDER_CHOICES : client.limits.maxCandidates;
+  if (candidateEntries.size > limit) return failure('limit-exceeded', 'too-many-candidates');
 
   const candidates: GitHubSkillCandidate[] = [];
-  for (const root of roots) {
+  for (const root of [...candidateEntries.keys()].sort(compareUtf8)) {
+    if (input.foldersOnly) {
+      candidates.push({ path: root, name: root.split('/').at(-1) || repo, reason: null });
+      continue;
+    }
     const entry = candidateEntries.get(root);
     if (entry === undefined) continue;
     if (entry.size !== null && entry.size > SKILL_MD_MAX_BYTES) {

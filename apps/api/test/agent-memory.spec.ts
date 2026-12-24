@@ -263,6 +263,7 @@ describe('background agent memory', () => {
 describe('mention reply memory (#1167)', () => {
   it('recalls and retains under the page audience, never the personal bank', async () => {
     const PAGE = '55555555-5555-4555-8555-555555555555';
+    const question = `Is the retry limit right? <span ${AGENT_MENTION_ATTR}="curator">@curator</span>`;
     const prisma = {
       document: { findUnique: vi.fn(async () => ({ workspaceId: WS, projectId: PROJECT, category: null, title: 'Billing' })) },
       $queryRawUnsafe: vi.fn(async () => [{ id: 'comment-1' }]),
@@ -272,7 +273,10 @@ describe('mention reply memory (#1167)', () => {
           // #1208: by the time the thread is read, `claim()` has already inserted the
           // agent's own pending, empty placeholder — the question is the comment before it.
           comments: [
-            { body: 'Is the retry limit right? @curator', pending: false, agentKey: null },
+            { body: 'Please check retry rules.', authorId: USER, pending: false, agentKey: null },
+            { body: 'Unrelated request', authorId: 'other', pending: false, agentKey: null },
+            { body: question, authorId: USER, pending: false, agentKey: null },
+            { body: 'Another response', authorId: USER, pending: false, agentKey: 'other' },
             { body: '', pending: true, agentKey: 'curator' },
           ],
         })),
@@ -302,7 +306,7 @@ describe('mention reply memory (#1167)', () => {
     await s.handleMention({
       subject: { kind: 'document', documentId: PAGE },
       threadId: 'thread-1',
-      body: `<span ${AGENT_MENTION_ATTR}="curator">@curator</span>`,
+      body: question,
       documentId: PAGE,
       actorId: USER,
       locale: 'en',
@@ -311,9 +315,14 @@ describe('mention reply memory (#1167)', () => {
 
     const audience = { kind: 'document', documentId: PAGE };
     expect(memory.ground).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: PROJECT, userId: USER, audience, query: 'Is the retry limit right? @curator' }),
+      expect.objectContaining({ projectId: PROJECT, userId: USER, audience, query: question }),
     );
-    expect(skills.forTurn).toHaveBeenCalledWith(WS, 'Is the retry limit right? @curator', []);
+    expect(skills.forTurn).toHaveBeenCalledWith(WS, question, [], undefined, expect.any(Function));
+    const match = skills.forTurn.mock.calls[0][4];
+    await match([{ name: 'Retries', description: 'Retry rules' }]);
+    const selector = client.chat.mock.calls.at(-1)![1][1].content;
+    expect(selector).toContain('please check retry rules.');
+    expect(selector).not.toMatch(/Unrelated request|Another response|Retry three times/i);
     const [, messages] = client.chat.mock.calls[0]! as unknown as [unknown, Array<{ role: string; content: string }>];
     expect(messages.at(-1)!.content).toMatch(/^<memories>Retries are capped at 3.<\/memories>\n\n/);
     expect(memory.remember).toHaveBeenCalledWith(
@@ -321,7 +330,7 @@ describe('mention reply memory (#1167)', () => {
         audience,
         sourceKind: 'mention-reply',
         sourceId: 'comment-1',
-        question: 'Is the retry limit right? @curator',
+        question,
         answer: 'Yes, three retries.',
         shareWithProject: true,
       }),

@@ -164,6 +164,7 @@ test('project manager combines project and purpose and sees all labels once in R
 
 test('admin can reach existing management and loses all content when the session expires', async ({ page }) => {
   const state = await library(page, 'admin')
+  await page.route('**/v1/ai/skills?*', route => route.fulfill({ json: { skills: [] } }))
   state.status = 500
   await page.goto('/skills')
   await hydrated(page)
@@ -173,10 +174,16 @@ test('admin can reach existing management and loses all content when the session
   await expect(page.getByRole('button', { name: 'Workspace script settings' })).toBeVisible()
   await page.getByRole('tab', { name: 'Instructions' }).click()
   await expect(page).toHaveURL(/\/settings\/ai\/skills$/)
+  await page.getByRole('button', { name: 'New skill', exact: true }).click()
+  await expect(page.getByPlaceholder('release notes, draft changelog')).toBeVisible()
+  await expect(page.getByText(/In conversation, the assistant checks your intent/)).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.getByRole('tab', { name: 'Skill library' }).click()
   await page.getByRole('button', { name: /release-notes.*Atlas/ }).click()
   await page.getByRole('button', { name: 'SKILL.md' }).click()
   await expect(page.locator('pre')).toBeVisible()
+  const fileMenu = page.getByRole('button', { name: 'Package files' })
+  if (await fileMenu.isVisible()) await fileMenu.click()
   state.status = 401
   await page.getByRole('button', { name: 'assets/logo.png' }).click()
   await expect(page.getByText(/Access or the active version/)).toBeVisible()

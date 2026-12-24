@@ -251,6 +251,10 @@ also check for exact current titles, case-insensitively. A matching indexed
 page can supply its opening passage when its body missed both search legs.
 Historical searches skip this lookup.
 
+The assistant can [match skills to your recent requests](12-ai-settings.md#automatic-selection-in-conversations).
+For a direct match, send a unique trigger phrase on its own or put a colon
+after it, as in `release notes: summarize this version`.
+
 Use `@` or `$` to find a page and `/` to find a skill at the start of a
 message or after whitespace. Choosing a result inserts `@Page title` or
 `/Skill name` at the cursor and keeps the text on both sides. The message

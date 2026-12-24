@@ -73,6 +73,7 @@ import { SkillPackageFilesService } from '../skill-packages/skill-package-files.
 import type { AssistantSkillQueryDto } from '../skill-packages/skill-imports.dto.js';
 import { SkillPackageResolver } from '../skill-packages/skill-package-resolver.service.js';
 import { SCRIPT_GUIDANCE, selectTurnSkills } from '../ai/turn-skills.js';
+import { conversationSkillMatcher } from './conversation-skills.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AiPluginsService } from '../ai/ai-plugins.service.js';
@@ -2125,8 +2126,18 @@ export class AssistantService {
     const pins = principal.apiKey?.projectIds;
     const outsideKey = skillProjectId && pins?.length && !pins.includes(skillProjectId.toLowerCase());
     const skillScope = { scope, projectId: outsideKey ? null : skillProjectId, privateTurn };
+    // Read history once for both selection and the answer. Only the caller's own
+    // recent requests can select a skill. Briefs keep their single-message scope.
+    const extend = paneUi && !dto.answer && !brief;
+    const saved = brief ? [] : (await this.threads.recentHistory(threadId, extend ? 65 : 16)).filter(
+      (m) => m.id !== userMessageId,
+    );
+    const mine = (m: AssistantMessageInfo) => (m.authorId ?? thread.createdBy) === principal.userId;
+    const matchConversation = brief || dto.skillIds?.length || dto.answer || dto.a2uiAction ? undefined :
+      conversationSkillMatcher(this.client, { config: agent.config, userId: principal.userId, threadId, projectId },
+        dto.content, saved.slice(-12).filter(m => m.role === 'user' && mine(m)).map(m => m.content));
     const selection = dto.taskRole || dto.skillIds?.length ? await selectTurnSkills({
-      brief, resolver: this.packages, files: this.packageFiles, allowedTools: agent.tools, sealed: thread.privatePackage,
+      brief, matchConversation, resolver: this.packages, files: this.packageFiles, allowedTools: agent.tools, sealed: thread.privatePackage,
       ...(!brief && dto.skillScript && (!agent.builtIn || agent.tools.length) && capabilitiesFor(agent.config.model, agent.config.capabilities).has('tools') && {
         script: { broker: this.scriptBroker, request: dto.skillScript, agentKey: agent.key },
       }),
@@ -2141,7 +2152,7 @@ export class AssistantService {
         thread.privatePackage = true;
       },
     }) : undefined;
-    const skills = selection?.skills ?? await this.skills.forTurn(thread.workspaceId, dto.content, agent.skillIds, skillScope);
+    const skills = selection?.skills ?? await this.skills.forTurn(thread.workspaceId, dto.content, agent.skillIds, skillScope, matchConversation);
     if (brief && (unavailableRefs || (groundingDocumentId && !groundingDoc))) {
       grounding.push('Some requested pages are unavailable. Mark any facts depending on them as unknown.');
     }
@@ -2242,12 +2253,6 @@ export class AssistantService {
         })
       ).prompt;
 
-    // The provider reads saved history independently of the visible transcript.
-    // Structured answers and external chat keep their existing short window.
-    const extend = paneUi && !dto.answer && !brief;
-    const saved = brief ? [] : (await this.threads.recentHistory(threadId, extend ? 65 : 16)).filter(
-      (m) => m.id !== userMessageId,
-    );
     const window = extend
       ? paneHistory(saved, agent.config.contextLimit,
           system.length + dto.content.length + grounding.reduce((n, block) => n + block.length + 2, 0))
@@ -2276,7 +2281,6 @@ export class AssistantService {
     }
     // Other participants' turns are context, never the caller's instructions
     // or a source of trusted URLs, even after a grant is revoked or a fork.
-    const mine = (m: AssistantMessageInfo) => (m.authorId ?? thread.createdBy) === principal.userId;
     const history = chatHistory(priorTurns, room);
     history.forEach((m, i) => {
       if (m.role === 'user' && !mine(priorTurns[i])) {

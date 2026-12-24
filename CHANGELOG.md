@@ -15,12 +15,22 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- Assistant chats and agent mentions can use your recent requests in the
+  same conversation to choose one relevant skill. Send a unique trigger
+  alone or followed by a colon to apply it directly. Mentions can use
+  workspace instructions only. (#2161)
+
 ### Changed
 
 - The default glossarist reads English and Russian definition tables and
   entity definitions directly. Custom instructions and pages without
   recognized definitions still use the model. You review each proposed
   term before adding it. (#2159)
+- Skill matching skips conflicting triggers, quoted examples, code, links
+  and common English and Russian negations. Leave instruction triggers
+  empty for manual use or pin the skill to an agent. (#2161)
 
 ### Fixed
 
@@ -33,6 +43,12 @@ in the pull request that introduces them — see
   warns you and keeps your choice for the next turn. Hover over a level in
   the picker for time and cost guidance. Changing the model yourself still
   clears the selection. (#2160)
+
+### Operations
+
+- Checking intent can add one billed model call per turn, with a three-second
+  timeout and no retry. Direct commands skip that call. If the check fails,
+  the turn continues without the automatic choice. (#2161)
 
 ## [0.81.0] — 2026-12-24
 

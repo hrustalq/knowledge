@@ -23,7 +23,6 @@ const expanded = ref(false)
 const current = computed(() => ({
   running: props.showProgress ? props.live.running : [],
   finished: props.live.finished,
-  text: props.live.phase === 'responding' ? '' : props.live.text,
 }))
 
 /** Every call that has closed, oldest first — across closed legs and this one. */
@@ -41,6 +40,8 @@ const stepCount = computed(() => doneCalls.value.length + current.value.running.
 const latest = computed(() => {
   const running = props.live.running.at(-1)
   if (running) return { tool: running, running: true, ok: true }
+  // A pause in new prose doesn't make the previous tool current again.
+  if (props.live.text) return null
   const done = doneCalls.value.at(-1)
   return done ? { tool: done.tool, running: false, ok: done.ok } : null
 })
@@ -53,11 +54,12 @@ const latestKey = computed(() =>
 const headline = computed(() => {
   const running = props.live.running.at(-1)
   if (running) return `${t(toolVocabulary(running).running)}…`
-  return props.live.phase === 'responding' ? t('chat.writingAnswer') : t('assistant.thinking')
+  if (props.live.phase === 'thinking') return t('assistant.thinking')
+  return props.live.text ? t('chat.working') : t('chat.writingAnswer')
 })
 
 const hasTrail = computed(
-  () => props.live.steps.length > 0 || current.value.finished.length > 0 || current.value.text.length > 0,
+  () => props.live.steps.length > 0 || current.value.finished.length > 0,
 )
 </script>
 
@@ -128,8 +130,7 @@ const hasTrail = computed(
         </div>
       </li>
 
-      <li v-if="current.finished.length || current.running.length || current.text" class="space-y-1.5">
-        <p v-if="current.text" class="text-muted-foreground/90 italic">{{ current.text }}</p>
+      <li v-if="current.finished.length || current.running.length" class="space-y-1.5">
         <div class="flex flex-wrap gap-1.5">
           <span
             v-for="(tc, j) in current.finished"

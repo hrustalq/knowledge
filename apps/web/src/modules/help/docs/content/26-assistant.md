@@ -7,6 +7,10 @@ route: /assistant
 
 A chat grounded in the workspace. It answers from pages it actually read, and cites them.
 
+If a reply pauses, **Working…** appears below the text. When the assistant
+uses a tool, the status names the action. Open **Show steps** to review
+what it has done so far.
+
 ## The tools it has
 
 The assistant can search the knowledge base, read documents and explore the

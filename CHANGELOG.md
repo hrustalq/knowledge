@@ -13,6 +13,13 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- Review merge requests in unified or split view with syntax highlighting,
+  highlighted word changes and arrows to reveal surrounding lines. (#2147)
+
 ## [0.80.0] — 2026-12-24
 
 ### Breaking

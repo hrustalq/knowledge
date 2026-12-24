@@ -58,7 +58,7 @@ function commonSuffix(before: string[], after: string[], head: number): number {
 }
 
 /** The edit script, as a flat run of lines with no hunking yet. */
-function editScript(before: string[], after: string[]): DiffLine[] {
+export function diffSequence(before: string[], after: string[], maxCells = MAX_CELLS): DiffLine[] {
   const out: DiffLine[] = []
   let oldNo = 1
   let newNo = 1
@@ -75,7 +75,7 @@ function editScript(before: string[], after: string[]): DiffLine[] {
   const a = before.slice(head, before.length - tail)
   const b = after.slice(head, after.length - tail)
 
-  if (a.length * b.length > MAX_CELLS || !a.length || !b.length) {
+  if (a.length * b.length > maxCells || !a.length || !b.length) {
     // Too big to align meaningfully: report the block as replaced.
     for (const text of a) out.push({ kind: 'deleted', old: oldNo++, text })
     for (const text of b) out.push({ kind: 'added', new: newNo++, text })
@@ -118,7 +118,7 @@ function editScript(before: string[], after: string[]): DiffLine[] {
 
 /** Group the edit script into hunks with `context` unchanged lines around each change. */
 export function lineDiff(before: string, after: string, context = 3): LineDiff {
-  const lines = editScript(splitLines(before), splitLines(after))
+  const lines = diffSequence(splitLines(before), splitLines(after))
 
   const additions = lines.filter((l) => l.kind === 'added').length
   const deletions = lines.filter((l) => l.kind === 'deleted').length

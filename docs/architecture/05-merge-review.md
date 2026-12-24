@@ -479,6 +479,7 @@ a time.
 | `POST /v1/merge-requests/:id/reopen`                   | editor ·merge-request| closed → open; merged is terminal              |
 | `PUT /v1/merge-requests/:id/reviewers`                 | editor ·merge-request| replace-set, members only                      |
 | `GET /v1/merge-requests/:id/diff?semantic=`            | viewer ·merge-request| merge-base compare, structural always          |
+| `GET /v1/documents/:id/diff-context?revision=&lines=` | viewer ·document | inclusive range of raw revision lines |
 | `GET /v1/merge-requests/:id/impact`                    | viewer ·merge-request| changed tags/relations + visible one-hop dependents per changed page |
 | `POST /v1/merge-requests/:id/approve`                  | editor ·merge-request| records the calling principal                  |
 | `POST /v1/merge-requests/:id/merge`                    | editor ·merge-request| 409 `draft` \| `approvals` \| `lint` \| `conflict` \| `diverged` \| `breaking-api` |
@@ -511,8 +512,18 @@ before it is proposed.
 (`MergeRequestDetailPage.vue`, tabs overview/changes/structure/impact per
 [plan.md §8](../../plan.md), plus review mode and, on a spec only, **API
 changes** from `entities/api-operation/components/ApiChangesPanel.vue`) were the first consumers of the generated
-vue-query client. `modules/documents/components/DiffView.vue` was extracted from the
-revisions view and takes inline threads through a slot;
+vue-query client. `entities/document/components/DiffView.vue` is shared with
+the revisions view and takes inline threads through a slot.
+
+**Changes** keeps one unified or split layout across all visible pages.
+`diff-rows.ts` pairs edits between unchanged lines and combines word changes
+with syntax tokens from `diff-syntax.ts`. Gutter arrows load up to 20 lines
+at a time from the page's pinned `to` revision. The range counts the raw
+source, including YAML frontmatter. `diff-context.ts` derives gaps from hunk
+coordinates and the last hunk's optional `trailingContext` count, cached in
+`revision_diffs` under `unified-json-v2`. Joined hunks retain both sets of
+line numbers so comments stay on the proposed side.
+
 `components/merge-requests/` holds `MergeRequestCard.vue`,
 `MergeRequestList.vue`, `MergeRequestSearchBar.vue`, `MrSidebar.vue` (assignee +
 reviewers with approval ticks), `AiCheckPane.vue` (a `/v1/assistant/review` run

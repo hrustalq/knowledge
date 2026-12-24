@@ -13555,6 +13555,20 @@
       "drafted"
     ]
   },
+  "DiffContextResponse": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "lines"
+    ]
+  },
   "DiffHunk": {
     "type": "object",
     "properties": {
@@ -13575,6 +13589,9 @@
         "items": {
           "$ref": "#/components/schemas/DiffLine"
         }
+      },
+      "trailingContext": {
+        "type": "number"
       }
     },
     "required": [

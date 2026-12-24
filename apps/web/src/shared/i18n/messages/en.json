@@ -2703,6 +2703,16 @@
     "toolArguments": "Arguments"
   },
   "review": {
+    "layout": "Diff layout",
+    "unified": "Unified",
+    "split": "Split",
+    "syntax": "Syntax highlighting",
+    "autoSyntax": "Auto-detect",
+    "expandUp": "Show {n} line above | Show {n} lines above",
+    "expandDown": "Show {n} line below | Show {n} lines below",
+    "expandBoth": "Show {n} hidden line | Show {n} hidden lines",
+    "hiddenLines": "{n} hidden line | {n} hidden lines",
+    "contextFailed": "Couldn’t load lines. Select the arrow to retry.",
     "noLineChanges": "No line changes.",
     "commentOnLine": "Comment on this line",
     "commentOnLineN": "Comment on line {n}",

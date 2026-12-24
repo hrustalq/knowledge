@@ -1417,6 +1417,12 @@ export class DocumentsService {
     return { workspaceId: document.workspaceId, kind: document.kind, revision };
   }
 
+  /** Both the page reader and the diff read the same immutable revision bytes. */
+  readSource({ workspaceId, revision }: { workspaceId: string; revision: DocumentRevision }) {
+    const family = READ_CACHE_FAMILIES.content;
+    return this.cache.wrap(workspaceId, family.key(revision.id), () => this.storage.getObjectText(revision.s3Key, revision.s3VersionId), family.ttlMs);
+  }
+
   /** The object-storage half of `getContent`. */
   async readContent({
     workspaceId,
@@ -1427,9 +1433,7 @@ export class DocumentsService {
     kind: string;
     revision: DocumentRevision;
   }): Promise<DocumentContentResponse> {
-    // A finalized revision's bytes never change (contentRevision refuses a draft).
-    const family = READ_CACHE_FAMILIES.content;
-    const raw = await this.cache.wrap(workspaceId, family.key(revision.id), () => this.storage.getObjectText(revision.s3Key, revision.s3VersionId), family.ttlMs);
+    const raw = await this.readSource({ workspaceId, revision });
     const parsed = readPageSource(raw, kind);
     return {
       documentId: revision.documentId,

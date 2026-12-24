@@ -373,6 +373,12 @@ export interface DiffHunk {
   newStart: number;
   newLines: number;
   lines: DiffLine[];
+  /** Unchanged lines omitted after the last hunk, when the source continues. */
+  trailingContext?: number;
+}
+export interface DiffContextResponse {
+  /** Raw revision lines in diff coordinates (including any YAML frontmatter). */
+  lines: string[];
 }
 export interface CompareRevisionRef {
   revisionId: string;

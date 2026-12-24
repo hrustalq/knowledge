@@ -3532,6 +3532,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/documents/{id}/diff-context",
+      "tag": "documents",
+      "summary": "Read unchanged context in raw revision line numbers, including frontmatter",
+      "role": "viewer",
+      "source": "document",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/documents/{id}/facts",
       "tag": "documents",
       "summary": "Facts asserted as of a revision (Phase 5 historical queries, plan.md §11)",

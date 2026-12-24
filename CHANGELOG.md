@@ -13,6 +13,16 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Private chats keep your reasoning effort through pauses, agent handoffs
+  and refreshed replies. If a reply needs the model default, the composer
+  warns you and keeps your choice for the next turn. Hover over a level in
+  the picker for time and cost guidance. Changing the model yourself still
+  clears the selection. (#2160)
+
 ## [0.81.0] — 2026-12-24
 
 ### Added

@@ -17,7 +17,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 
 async function open(page: Page, source: string, target = 'personal') {
   await skillGrants(page, 'manager')
-  const state = { stages: [] as object[], reads: 0, failure: 0, live: false, uploads: [] as string[], forbidden: [] as string[] }
+  const state = { previewError: '', stages: [] as object[], reads: 0, failure: 0, live: false, uploads: [] as string[], forbidden: [] as string[] }
   const response = { importId: 'job', source, taskRoles, status: 'ready',
     preview: { ...preview, provenance: { source, revision, locator: 'org/repo', root: '' } } }
   const scope = target === 'p0' ? { kind: 'project', projectId: 'p0' } : { kind: 'personal' }
@@ -53,6 +53,7 @@ async function open(page: Page, source: string, target = 'personal') {
         return reply({ importId: 'job', uploads })
       }
       expect(body.source).toBe(source)
+      if (state.previewError) return reply({ ...response, status: 'failed', errorCode: state.previewError, preview: null })
       if (source === 'github') return reply({ ...response, status: 'queued', preview: null })
       return reply(response)
     }
@@ -61,7 +62,8 @@ async function open(page: Page, source: string, target = 'personal') {
       state.reads++
       if (source !== 'github' || state.reads > 1) return reply(response)
       return reply({ ...response, status: 'choices', preview: null,
-        choices: ['', 'skills/two'].map(root => ({ root, revision, repository: 'org/repo', name: 'guide' })) })
+        choices: ['', 'skills/two', 'skills/' + 'a'.repeat(120), ...Array.from({ length: 36 }, (_, i) => 'skills/group/' + i)]
+          .map(root => ({ root, revision, repository: 'org/repo', name: root.split('/').at(-1) || 'repo' })) })
     }
     if (path === 'imports/job/select') {
       expect(body).toEqual({ workspaceId, root: '' })
@@ -96,7 +98,7 @@ async function choose(page: Page, source: string) {
   await chooseSkillOption(page, 'Source', new Map([
     ['github', 'GitHub'], ['skills-sh', 'skills.sh'], ['skills-hub', 'Skills Hub'], ['manual', 'Manual import'],
   ]).get(source)!)
-  await expect(button(page, 'Preview package')).toBeDisabled()
+  if (source !== 'github') await expect(button(page, 'Preview package')).toBeDisabled()
   await page.getByRole('checkbox', { name: 'Frontend', exact: true }).check()
   await page.getByRole('checkbox', { name: 'UI', exact: true }).check()
 }
@@ -111,6 +113,7 @@ for (const source of ['github', 'skills-sh', 'skills-hub', 'manual']) {
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1360, height: 980 })
     const state = await open(page, source, source === 'github' ? 'p0' : 'personal')
     await choose(page, source)
+    const reservation = page.waitForRequest(r => /imports\/(manual|preview)$/.test(r.url()))
     if (source === 'manual') {
       await chooseSkillOption(page, 'Import method', 'Package folder')
       const dir = info.outputPath('guide')
@@ -118,12 +121,13 @@ for (const source of ['github', 'skills-sh', 'skills-hub', 'manual']) {
       await writeFile(dir + '/SKILL.md', 'text')
       await writeFile(dir + '/references/a.md', 'Я')
       await page.locator('input[type=file]').setInputFiles(dir)
+    } else if (source === 'github') {
+      await page.getByLabel('GitHub repository URL').fill('https://github.com/org/repo')
     } else {
       await page.getByRole('textbox').first().fill(source === 'skills-hub' ? 'guide' : 'org/repo')
       if (source === 'skills-sh') await page.getByLabel('Skill name').fill('guide')
     }
-    const reservation = page.waitForRequest(r => /imports\/(manual|preview)$/.test(r.url()))
-    await button(page, 'Preview package').click()
+    if (source !== 'github') await button(page, 'Preview package').click()
     const body = (await reservation).postDataJSON()
     if (source === 'manual') {
       expect(body.files).toEqual(expect.arrayContaining([
@@ -132,7 +136,17 @@ for (const source of ['github', 'skills-sh', 'skills-hub', 'manual']) {
     }
     if (source === 'skills-sh') expect(body.skill).toBe('guide')
     if (source === 'github') {
-      await expect(page.getByRole('button', { name: /skills\/two/ })).toContainText(revision)
+      expect(body.locator).toBe('https://github.com/org/repo')
+      await expect(page.getByText(revision, { exact: true })).toBeVisible()
+      await expect(page.getByLabel('GitHub repository URL')).toBeFocused()
+      await expect(page.getByRole('status').filter({ hasText: '39 of 39' })).toBeVisible()
+      const search = page.getByRole('searchbox', { name: 'Search folders' })
+      await search.fill('GROUP/35')
+      await expect(button(page, 'skills/group/35')).toBeVisible()
+      await expect(button(page, 'skills/two')).toHaveCount(0)
+      await search.fill('none')
+      await expect(page.getByText(/No matching folders/)).toBeVisible()
+      await search.clear()
       await page.getByRole('button', { name: /Repository root/ }).press('Enter')
     }
     await expect(page.getByText(/ignores the requested/)).toBeVisible()
@@ -149,6 +163,49 @@ for (const source of ['github', 'skills-sh', 'skills-hub', 'manual']) {
     expect(state.forbidden).toEqual([])
   })
 }
+
+test('editing a GitHub link cancels stale discovery without selecting a folder', async ({ page }) => {
+  const state = await open(page, 'github')
+  await choose(page, 'github')
+  const url = page.getByLabel('GitHub repository URL')
+  const requests: string[] = []
+  await page.route('**/v1/skills/imports/preview', async route => {
+    const { locator } = route.request().postDataJSON()
+    requests.push(locator)
+    if (locator !== 'org/old') return route.fallback()
+    return route.fulfill({ json: { importId: 'old', status: 'queued', source: 'github' } })
+  })
+  const first = page.waitForResponse(r => r.url().endsWith('/imports/preview'))
+  await url.fill('https://github.com/org/')
+  await url.fill('org/old')
+  await first
+  await url.fill('org/new')
+  await expect(button(page, 'skills/two')).toBeVisible()
+  expect(requests).toEqual(['org/old', 'org/new'])
+  expect(state.forbidden).toEqual([])
+  expect(state.stages).toEqual([])
+})
+
+test('mobile GitHub import explains limits and lets users edit the folder', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const state = await open(page, 'github')
+  await choose(page, 'github')
+  state.previewError = 'too-many-candidates'
+  await page.getByLabel('GitHub repository URL').fill('org/repo')
+  await expect(page.getByRole('alert')).toContainText('exact folder path')
+  await expect(page.getByLabel('GitHub repository URL')).toHaveValue('org/repo')
+  state.previewError = ''
+  await button(page, 'Load folders').click()
+  const search = page.getByRole('searchbox', { name: 'Search folders' })
+  await search.fill('aaa')
+  const longPath = button(page, 'skills/' + 'a'.repeat(120))
+  await expect(longPath).toBeVisible()
+  expect(await longPath.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await page.getByLabel('Folder path').fill('skills/two')
+  await expect(longPath).toHaveCount(0)
+  await expect(page.getByLabel('Folder path')).toBeEditable()
+})
 
 test('checks status before identical retry and identifies an existing active version', async ({ page }) => {
   const state = await open(page, 'manual')

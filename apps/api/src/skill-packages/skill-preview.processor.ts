@@ -86,7 +86,11 @@ export class SkillPreviewProcessor extends WorkerHost {
       await this.previews.authorize(actor, targetOfInstallation(job));
       if (!job.expiresAt || job.expiresAt <= new Date()) return;
       const result = await resolvePreview(data.remote, data.selection);
-      if (!result.ok) return fail(result.reason === 'source-unavailable' ? result.reason : result.code);
+      if (!result.ok) {
+        // Only these stable reasons are suitable for an installer-facing response.
+        const actionable = ['source-unavailable', 'too-many-candidates', 'rate-limited', 'tree-truncated', 'too-many-entries'];
+        return fail(actionable.includes(result.reason) ? result.reason : result.code);
+      }
       if ('choices' in result.value) {
         const selection = result.value;
         // A tree link, a branch URL and owner/repo can identify the same root.

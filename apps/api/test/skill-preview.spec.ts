@@ -4,6 +4,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { remoteSource, resolvePreview } from '../src/skill-packages/skill-preview.js';
 import { SkillPreviewProducer } from '../src/skill-packages/skill-preview.producer.js';
 import {
+  addVersion,
   ambiguousRepo,
   ambiguousRepoMissingBeta,
   createApi,
@@ -15,6 +16,9 @@ import {
   MULTI_LISTING_URL,
   MULTI_SLUG,
   multiSkillRepo,
+  newFakeRepo,
+  requestPaths,
+  syntheticSkill,
   readHubFixture,
   REPO_SLUG,
   selfContainedSkillMd,
@@ -44,6 +48,38 @@ describe('skill preview outbox and source projections', () => {
     expect(findMany.mock.calls[1][0].where).toMatchObject({
       status: 'pending-upload',
       previewState: { in: ['queued', 'selected'] },
+    });
+  });
+
+  it.each([21, 39, 100])('lists %i GitHub folders without reading blobs and validates only the pinned choice', async (count) => {
+    const repo = newFakeRepo();
+    const files = Array.from({ length: count }, (_, index) => ({
+      path: `skills/group/folder-${index}/SKILL.md`,
+      bytes: syntheticSkill(index ? `declared-${index}` : 'invalid name'),
+    }));
+    const { commitSha } = addVersion(repo, files, 'collection');
+    repo.refs.set('main', commitSha);
+    const api = createApi({ repo });
+    const context = fixContext(api);
+    const remote = { source: 'github' as const, locator: REPO_SLUG };
+    const offered = expectSuccess(await resolvePreview(remote, undefined, context));
+    if (!('choices' in offered)) throw new Error('expected choices');
+    expect(offered.choices).toHaveLength(count);
+    expect(api.requests).toHaveLength(4);
+    const blobs = () => requestPaths(api).filter((path) => path.includes('/git/blobs/'));
+    expect(blobs()).toEqual([]);
+    const root = `skills/group/folder-${count - 1}`;
+    const exact = expectSuccess(await resolvePreview({ ...remote, path: root }, undefined, context));
+    expect(exact).toMatchObject({ choices: [{ root, revision: commitSha }] });
+    expect(blobs()).toEqual([]);
+    repo.refs.clear();
+    const selected = expectSuccess(await resolvePreview(remote, { ...offered, root }, context));
+    expect(selected).toMatchObject({
+      summary: { name: `declared-${count - 1}`, provenance: { revision: commitSha, root }, warnings: ['folder-name-mismatch'] },
+    });
+    expect(blobs()).toHaveLength(1);
+    expect(await resolvePreview(remote, { ...offered, root: 'skills/group/folder-0' }, context)).toMatchObject({
+      ok: false, code: 'invalid-name',
     });
   });
 

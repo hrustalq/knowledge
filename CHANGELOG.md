@@ -45,6 +45,12 @@ in the pull request that introduces them — see
 - The CLI preserves private directory bindings across config edits and keeps
   the config file after the last uninstall when bindings remain. (#2001)
 
+### Fixed
+
+- The skill library can preview GitHub repositories with more than 20 skill
+  folders. Paste a repository URL after choosing a purpose to load the folder
+  list automatically. Search by path and select a package to verify it. (#2142)
+
 ### Operations
 
 - Check automation that runs CLI memory commands with `knowledge doctor`

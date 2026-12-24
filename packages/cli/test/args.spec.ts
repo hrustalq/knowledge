@@ -11,6 +11,15 @@ describe('argument parsing', () => {
     expect(parsed.flags.profile).toBe('work');
   });
 
+  it('parses binding targets, previews, confirmation and literal roots', () => {
+    expect(parseArgs(['bind', 'set', 'my repo', '--workspace=W', '--project', 'P', '--profile', 'work', '-y', '--json'])).toEqual({
+      command: 'bind', positionals: ['set', 'my repo'], flags: { workspace: 'W', project: 'P', profile: 'work', yes: true, json: true },
+    });
+    expect(parseArgs(['bind', 'remove', '--dry-run', '--', '-repo'])).toEqual({
+      command: 'bind', positionals: ['remove', '-repo'], flags: { dryRun: true },
+    });
+  });
+
   it('covers every documented flag', () => {
     const parsed = parseArgs([
       'init',

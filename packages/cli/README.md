@@ -20,6 +20,9 @@ opencode, Zed).
 | `knowledge install` | Idempotent re-apply of the saved profile: prints `add` / `replace` / `unchanged` / `skipped` per harness. |
 | `knowledge skills lock --harness <id>` | Print a JSON lock for the generated skills offered to this connection. |
 | `knowledge install --lock <file> --skills project\|global` | Verify and install only the listed skills. |
+| `knowledge bind set <path> --profile <name> --workspace <id> --project <id>` | Verify and save a directory target. Preview with `--dry-run`. Replacing an existing target requires confirmation or `--yes`. |
+| `knowledge bind remove <path>` | Remove just that root offline, even if the directory moved or the profile disappeared. |
+| `knowledge bind show [path]` / `knowledge bind list` | Inspect the effective target or list private bindings and stale roots offline. |
 | `knowledge doctor [--json]` | Config permissions, server reachability, auth, connection, key scope, memory availability, and per harness the installed MCP entry, skill stamp and capture kit version. Exits non-zero for CI. |
 | `knowledge uninstall [--harness <id>] [--keep-config]` | Removes only what the CLI wrote. |
 | `knowledge config` (`profile`) | `list`, `use`, `get`, `set`, `path` — named server profiles. |

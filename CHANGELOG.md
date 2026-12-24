@@ -24,6 +24,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Use `knowledge bind set` to verify and save a directory target without
+  changing the active profile. Preview replacements with `--dry-run` and
+  remove stale roots offline with `knowledge bind remove`. (#2009)
 - Inspect directory targets offline with `knowledge bind show [path]` and
   `knowledge bind list`. Both support `--json`. `doctor` checks project access
   and installed files for the selected profile. `version` uses the same server. (#2005)

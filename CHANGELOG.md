@@ -13,6 +13,28 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- Agents mentioned on documents and merge requests can use permitted
+  read tools to check supporting pages within the discussion’s audience.
+  The requester gets an inbox notification when the reply is ready.
+  Document notifications open the relevant thread. (#2162)
+- Choose **Discuss a fix in chat** on an agent’s reply to a document
+  passage to open a private draft with the original wording and feedback.
+  Review suggested replacements before sending. Opening the draft sends
+  nothing and leaves the page untouched. (#2162)
+
+### Fixed
+
+- Agent replies could show raw tool calls in document and merge request
+  discussions. New and older replies now show the readable answer or
+  invite you to retry. Human comments stay unchanged. (#2162)
+- Pending document replies refresh automatically if a live update is
+  missed. A fast reply can reach your inbox even before your subscription
+  is recorded, subject to access and mute settings. (#2162)
+
 ## [0.81.0] — 2026-12-24
 
 ### Added

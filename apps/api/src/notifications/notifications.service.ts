@@ -36,6 +36,11 @@ export interface NotificationDelivery {
   notification: NotificationEntry;
 }
 
+export interface CommentReplyTarget {
+  userId: string;
+  threadId: string;
+}
+
 export interface DirectNotifyInput {
   workspaceId: string;
   /** Who to tell. Filtered against workspace membership by the caller's own lookups. */
@@ -107,7 +112,7 @@ export class NotificationsService {
    * Returns one delivery per person written, so the publisher can push a
    * targeted `notification.created` frame to each of them and nobody else.
    */
-  async fanOut(event: KnowledgeEvent): Promise<NotificationDelivery[]> {
+  async fanOut(event: KnowledgeEvent, reply?: CommentReplyTarget): Promise<NotificationDelivery[]> {
     const category = notificationCategoryFor(event.type);
     // The gate that keeps this cheap: the great majority of events (every
     // revision lifecycle step, every settings write, every connector link)
@@ -119,7 +124,7 @@ export class NotificationsService {
       const subject = watchSubjectOf(event);
 
       if (subject) {
-        for (const [userId, reason] of await this.watchersOf(subject)) {
+        for (const [userId, reason] of await this.watchersOf(subject, reply?.userId)) {
           claim(recipients, userId, reason);
         }
       }
@@ -133,7 +138,7 @@ export class NotificationsService {
         workspaceId: event.workspaceId,
         subjectType: subject?.type ?? null,
         subjectId: subject?.id ?? event.subjectId ?? null,
-      });
+      }, reply ? { threadId: reply.threadId } : undefined);
     } catch (e) {
       this.logger.warn(`Notification fan-out failed (non-fatal): ${(e as Error).message}`);
       return [];
@@ -450,6 +455,7 @@ export class NotificationsService {
    */
   private async watchersOf(
     subject: { type: NotificationSubjectType; id: string },
+    requester?: string,
   ): Promise<Map<string, NotificationReason>> {
     const scopes: { type: NotificationSubjectType; id: string }[] = [subject];
     if (subject.type === 'document') {
@@ -475,6 +481,8 @@ export class NotificationsService {
       if (state.muted) continue;
       out.set(userId, reasonForSubscription(state.reason));
     }
+    // A reply can beat auto-subscription. Respect explicit page and project mutes.
+    if (requester && !byUser.has(requester)) out.set(requester, 'participant');
     // The author of the page is not treated as an implicit watcher here: they
     // are subscribed when they create it, so unwatching their own page works.
     return out;

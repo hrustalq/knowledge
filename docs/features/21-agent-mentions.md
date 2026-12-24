@@ -55,26 +55,35 @@ rather than a second `.created`: the card is already on screen, and a second
 was recorded when the mention was written, and an agent finishing its sentence is
 not a separate thing that happened.
 
-## Why there is no tool loop
+The same event delivers an inbox notification to the requester, even when
+the reply finishes before the original comment subscribes them. Notification
+fan-out deduplicates watchers and checks access and preferences. The inbox
+link carries the thread id. The requester id stays off the workspace broadcast.
 
-The curator's reasoning (feature 20) applied to a narrower case: what an agent
-needs to answer *"is this right?"* is the passage, the discussion and the page,
-all of which are known exactly without asking a model to go and look. The call is
-spent on the judgement rather than the retrieval.
+## Reading additional context
 
-It is also the only shape that does not distort the module graph.
-`AssistantToolsService` needs `DocumentsService` and `MergeRequestsService`, so
-`AssistantModule` imports `DocumentsModule` — and this service lives *in*
-`DocumentsModule`. Reaching for tools from here means either a `forwardRef` that
-claims the dependency runs both ways when it does not, or a second copy of the
-three read tools, which is the duplication feature 20 deleted. If a reply ever
-genuinely needs to search, the honest fix is extracting those tools over
-`DocumentsCoreModule`.
+The agent gets the passage, discussion and page up front. When the model
+supports tools, `MentionRepliesService` intersects the agent's allowlist with
+`AssistantReadToolsService.definitions()`. The shared `runWithTools` loop
+checks each call against that set and the remaining budget. The read service
+runs as the commenter with the page's audience, including in a merge request.
+Only the final answer fills the pending comment. A model without tools or
+an agent without permitted reads answers from the supplied context.
 
-`DocumentsModule` therefore imports `AgentCoreModule`, `AiCoreModule`,
-`AssistantClientModule` and `EventsModule` — all Core/Client splits with no
-controllers and no reach for `AccessService`, so none of them imports
-`DocumentsModule` back.
+The default Researcher and Author chat prompts advertise forms and other
+actions unavailable here. Discussion replies use their role in place of those
+defaults. Workspace overrides and specialist instructions still apply.
+
+## Discussing a suggested change
+
+On a document text or line anchor, the agent can propose replacement wording.
+A specialist can return a `suggestion` string alongside its summary and issues.
+The stored Markdown ends with a fenced `suggestion` block. `ThreadCard` shows
+it as a clickable change only on agent replies. Other agent replies offer a
+link to discuss the feedback. Both open a new private chat for that document
+with the passage and feedback in an editable draft. The composer keeps the
+agent when available in chat and uses the normal chat default for specialists.
+Opening the chat sends no message and makes no edit.
 
 ## Specialists answer in their own shape
 
@@ -90,7 +99,10 @@ transformation `AiCheckPane.asMarkdown()` already performs client-side on the
 same agent's output, moved to the way *in* because a comment body has to be
 markdown by the time it is stored: every later reader of it (the thread card, the
 search index, the next agent to read the discussion) sees the stored text, not a
-renderer. Prose passes through untouched.
+renderer. The same cleanup as chat removes leaked tool calls before formatting
+and memory retention. A reply with no answer left gets a localized retry message
+and skips memory retention. Both thread APIs also clean older agent replies on
+read, leaving human comments and stored history intact.
 
 Every gate is checked by name and reported in the reply — unknown agent, agent
 disabled, no provider, not conversational, model missing a capability. This path
@@ -104,14 +116,11 @@ its own `@` targets. A chip that inserted on both and worked on one would be
 worse than no chip, so `MentionRepliesService` is written against a
 `MentionSubject` union and both thread services call it.
 
-## Not the `'event'` run trigger
+## Triggered runs
 
-`20-agents-todo.md` §A reserves `AGENT_RUN_TRIGGERS` `'event'` for whenever
-something real asks for it. This is deliberately **not** that. A mention is a
-person addressing an agent in a conversation; it produces a comment, not an
-`agent_runs` row with findings, and it has an owner by construction. §A still
-wants the five `WorkflowTriggerService` guards and a real workload to hang them
-on.
+An enabled `comment.mention` trigger can start a background run for an editor.
+The API settles the same placeholder from the finished run, including a link
+to the run and its first findings. Other mentions follow the conversation path.
 
 ## Files
 

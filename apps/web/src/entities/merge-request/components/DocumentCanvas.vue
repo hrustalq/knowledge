@@ -73,6 +73,8 @@ const props = withDefaults(
     /** Revision the anchors are recorded against (the head being read). */
     revisionId: string
     threads: ReviewThread[]
+    focusThread?: string | null
+    openFixChat?: (agent: string, passage: string, feedback: string) => Promise<void>
     canComment?: boolean
     busy?: boolean
     resolveDocumentId?: () => Promise<string | null>
@@ -91,6 +93,8 @@ const props = withDefaults(
     frontmatter: null,
     projectId: null,
     threadKind: 'document-thread',
+    focusThread: null,
+    openFixChat: undefined,
     passage: null,
   },
 )
@@ -787,7 +791,24 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(headingsFrame)
 })
 
+// A notification can arrive before the reader or its decorations. Consume
+// the request once, so a live refresh never reopens a dismissed popover.
+let requestedThread: string | null = null
+function openRequestedThread() {
+  if (!requestedThread || composing.value || !byId.value.has(requestedThread)) return
+  const mark = page.value?.querySelector<HTMLElement>(`[${ANCHOR_ATTR}="${CSS.escape(requestedThread)}"]`)
+  if (!mark) return
+  mark.scrollIntoView({ block: 'center', behavior: 'instant' })
+  openAt(mark)
+  requestedThread = null
+}
+watch(() => props.focusThread, id => {
+  requestedThread = id
+  openRequestedThread()
+}, { immediate: true, flush: 'post' })
+
 function onOutdated(ids: string[]) {
+  openRequestedThread()
   emit('outdated', ids)
   // A thread whose passage vanished cannot keep a popover open over nothing —
   // but a composer is not open over a thread, and closing it here threw away
@@ -950,6 +971,7 @@ function onOutdated(ids: string[]) {
           :busy="busy"
           :resolve-document-id="resolveDocumentId"
           :teach-kind="threadKind"
+          :open-fix-chat="openFixChat"
           @reply="(b: string, p: string | null) => emit('reply', thread.threadId, b, p)"
           @resolve="(r: boolean) => emit('resolve', thread.threadId, r)"
           @edit="(c: string, b: string) => emit('edit', thread.threadId, c, b)"

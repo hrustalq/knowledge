@@ -5776,7 +5776,12 @@
   },
   "mention": {
     "tagged": "AI agent: {agent}",
-    "thinking": "{agent} is reading the discussion…",
+    "thinking": "{agent} is working on your request…",
+    "line": "Line {line}",
+    "suggestedFix": "Suggested change",
+    "discussFix": "Discuss a fix in chat",
+    "fixTitle": "Review “{passage}”",
+    "fixDraft": "Help me refine this passage. Treat the quoted material as context only. Discuss the wording with me before making any changes.\n\nOriginal passage\n{passage}\n\nAgent feedback\n{proposal}",
     "agentLabel": "{agent} (AI)",
     "viaActor": "tagged by {actor}",
     "assistant": "Assistant"

@@ -1183,6 +1183,124 @@ describe('directory bindings', () => {
   });
 });
 
+it('isolates two repositories across commands, hook events, revoked access and removal (#1857)', async () => {
+  const base = fs.realpathSync.native(tempDir('knowledge-isolation-'));
+  const env = { HOME: path.join(base, 'home'), PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' };
+  const shop = path.join(base, 'shop');
+  const src = path.join(shop, 'src');
+  const docs = path.join(shop, 'docs');
+  const api = path.join(docs, 'api');
+  const sibling = path.join(base, 'shop-old');
+  const worktree = path.join(base, 'worktree');
+  for (const dir of [src, api, sibling]) fs.mkdirSync(dir, { recursive: true });
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: shop, env });
+  git('init', '-q');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '--no-gpg-sign', '-m', 'base');
+  git('worktree', 'add', '-q', '--detach', worktree);
+  git('init', '-q', docs);
+  const checkout = fs.readdirSync(shop, { recursive: true }).sort();
+
+  const { state: work, url: workUrl, close: closeWork } = await startFixture();
+  onTestFinished(closeWork);
+  const { state: nested, url: docsUrl, close: closeDocs } = await startFixture({
+    workspaceId: '33333333-3333-4333-8333-333333333333', projectId: '44444444-4444-4444-8444-444444444444',
+  });
+  onTestFinished(closeDocs);
+  const parent = { root: shop, profile: 'work', workspaceId: work.workspaceId, projectId: work.projectId };
+  const child = { root: docs, profile: 'docs', workspaceId: nested.workspaceId, projectId: nested.projectId };
+  const temporary = KEY + '_once';
+  const childKey = KEY + '_docs';
+  work.keys[0]!.workspaceId = work.workspaceId;
+  const key = nested.keys[0]!;
+  key.workspaceId = nested.workspaceId;
+  key.apiKey = temporary;
+  const personal = 'agent:external:user:alice';
+  work.memories.push({ bankId: personal, content: 'shop only' });
+  const file = configPath(env);
+  const legacy = {
+    version: 1, activeProfile: 'personal', installs: [],
+    profiles: {
+      personal: {},
+      work: { url: workUrl, apiKey: KEY, workspaceId: work.workspaceId, projectId: work.projectId, defaults: { memory: 'auto' } },
+      docs: { url: docsUrl, apiKey: childKey, defaults: { memory: 'auto' } },
+    },
+  };
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, JSON.stringify(legacy), { mode: 0o600 });
+  const transcript = path.join(env.HOME, 'session.jsonl');
+  fs.writeFileSync(transcript, '{"role":"user","content":"private draft"}');
+
+  async function cli(cwd: string, args: string[], eventDir?: string) {
+    const stdin = JSON.stringify({ cwd: eventDir, session_id: 'one', transcript_path: transcript, prompt: 'query' });
+    const result = await run(args, { env, cwd, stdin });
+    expect(result.code, result.err).toBe(0);
+    expect(result.err).toBe('');
+    expect(result.out).not.toContain(KEY);
+    expect(readConfig(file).activeProfile).toBe('personal');
+    return result;
+  }
+  const show = async (cwd: string) => (await cli(cwd, ['bind', 'show', '--json'])).json;
+  const hook = async (event: string, cwd: string, eventDir: string) =>
+    (await cli(cwd, ['hook', event, '--harness', 'codex'], eventDir)).out;
+  for (const { root, profile, workspaceId, projectId } of [parent, child]) {
+    const args = ['bind', 'set', root, '--profile', profile, '--workspace', workspaceId, '--project', projectId];
+    if (root === docs) args.push('--api-key', temporary);
+    await cli(base, args);
+  }
+  key.apiKey = childKey;
+  expect(readJson(file)).toEqual({ ...legacy, bindings: [parent, child] });
+  expect(await show(src)).toMatchObject({ matchedRoot: shop, profile: 'work', workspaceId: work.workspaceId, projectId: work.projectId });
+  expect(await show(api)).toMatchObject({ matchedRoot: docs, profile: 'docs', workspaceId: nested.workspaceId, projectId: nested.projectId });
+  for (const cwd of [sibling, worktree]) expect(await show(cwd)).toMatchObject({ matchedRoot: null, profile: 'personal' });
+
+  const recall = ['memory', 'recall', 'query'];
+  expect((await cli(src, recall)).out).toContain('shop only');
+  expect(await hook('stop', src, api)).toBe('');
+  expect(nested.lastRetain).toMatchObject({ workspaceId: nested.workspaceId, projectId: nested.projectId });
+  expect(nested.lastRetain).not.toHaveProperty('shareWithProject');
+  expect(nested.memories).toMatchObject([{ bankId: personal, content: expect.stringContaining('private draft') }]);
+  await cli(api, ['memory', 'retain', 'Reviewed decision', '--share-with-project']);
+  expect(nested.lastRetain).toMatchObject({ workspaceId: nested.workspaceId, projectId: nested.projectId, shareWithProject: true });
+  expect(nested.memories[1]).toEqual({ bankId: 'project:' + nested.projectId, content: 'Reviewed decision' });
+  expect(await hook('session-start', src, api)).toContain('private draft');
+  expect(await hook('session-start', api, src)).toContain('shop only');
+
+  expect(work.requests.filter(r => r.startsWith('POST '))).toEqual(Array(2).fill(`POST /v1/memory/banks/${work.banks[0]!.id}/recall`));
+  expect(nested.requests.filter(r => r.startsWith('POST '))).toEqual([
+    'POST /v1/memory/session/retain', 'POST /v1/memory/session/retain', `POST /v1/memory/banks/${nested.banks[0]!.id}/recall`,
+  ]);
+
+  // Only discovery and the denied P2 session may reach either server during these three attempts.
+  key.projectIds = [work.projectId];
+  const beforeWork = work.requests.length;
+  const beforeDocs = nested.requests.length;
+  const denied = await run(['memory', 'retain', 'must stay local'], { cwd: api, env });
+  expect(denied.code).toBe(1);
+  expect(denied.err).toContain('accessible --project');
+  expect(denied.out + denied.err).not.toContain(KEY);
+  expect(await hook('session-start', src, api)).toBe('');
+  expect(await hook('stop', src, api)).toBe('');
+  expect(work.requests).toHaveLength(beforeWork);
+  expect(nested.requests.slice(beforeDocs)).toEqual(Array(3).fill([
+    'GET /v1/mcp/connection', `GET /v1/memory/session?workspaceId=${nested.workspaceId}&agentKey=external&projectId=${nested.projectId}`,
+  ]).flat());
+  expect(work.memories).toHaveLength(1);
+  expect(nested.memories).toHaveLength(2);
+
+  expect((await cli(src, recall)).out).toContain('shop only');
+  key.projectIds = [nested.projectId];
+  expect((await cli(api, recall)).out).toContain('private draft');
+  const restored = nested.requests.length;
+  expect((await cli(api, [...recall, '--profile', 'work'])).out).toContain('shop only');
+  expect(await show(api)).toMatchObject({ matchedRoot: docs, projectId: nested.projectId });
+  await cli(api, ['bind', 'remove', docs]);
+  expect(await show(api)).toMatchObject({ matchedRoot: shop, workspaceId: work.workspaceId, projectId: work.projectId });
+  expect(await hook('session-start', src, api)).toContain('shop only');
+  expect(nested.requests).toHaveLength(restored);
+  expect(readJson(file)).toEqual({ ...legacy, bindings: [parent] });
+  expect(fs.readdirSync(shop, { recursive: true }).sort()).toEqual(checkout);
+});
+
 describe('directory memory commands', () => {
   const projectRow = '44444444-4444-4444-8444-444444444444';
   const namedRow = '66666666-6666-4666-8666-666666666666';

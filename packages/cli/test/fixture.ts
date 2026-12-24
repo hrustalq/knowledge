@@ -30,14 +30,14 @@ export interface Fixture {
 
 export const KEY = 'kn_test_key_1a2b3c4d5e6f';
 
-export async function startFixture(): Promise<Fixture> {
+export async function startFixture(ids?: Pick<Fixture['state'], 'workspaceId' | 'projectId'>): Promise<Fixture> {
   const rowId = '55555555-5555-4555-8555-555555555555';
   const state: Fixture['state'] = {
     stamp: 'abc123def456',
     kitVersion: 5,
     serverVersion: '0.69.0',
-    workspaceId: '11111111-1111-4111-8111-111111111111',
-    projectId: '22222222-2222-4222-8222-222222222222',
+    workspaceId: ids?.workspaceId ?? '11111111-1111-4111-8111-111111111111',
+    projectId: ids?.projectId ?? '22222222-2222-4222-8222-222222222222',
     sessionProjects: new Map(),
     repositories: new Map(),
     banks: [{ id: rowId, bankId: 'default', projectId: null }],

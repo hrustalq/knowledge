@@ -1,4 +1,4 @@
-# 93 — `@hrustalq/knowledge-cli`: init, install, doctor, config
+# 93 — `@hrustalq/knowledge-cli` setup, directory bindings and memory
 
 Issue [#1781](https://github.com/hrustalq/knowledge/issues/1781) — issue 2 of the
 Connect AI milestone ([#1784](https://github.com/hrustalq/knowledge/issues/1784)
@@ -116,6 +116,33 @@ is malformed or two roots coincide, the CLI identifies the entries to fix
 and leaves the file untouched. Removing the last install keeps the config
 while any bindings remain.
 
+### Migrate an existing v1 config to directory bindings
+
+Keep your existing config and credentials. Until you add a binding, the CLI
+continues to use your active profile and any explicit overrides. Bindings let
+you switch repositories without running `knowledge config use`.
+
+Start with `knowledge config list` and note the active profile. This example
+uses existing profiles `work` and `docs`. Replace W1, P1, W2 and P2 with
+workspace and project IDs from the corresponding servers. If you need a new
+profile, run `knowledge init --profile docs --knowledge workspace --workspace W2`
+outside bound directories and restore the previous active profile with
+`knowledge config use <name>`. Clear any shell-wide `KNOWLEDGE_PROFILE`
+override before testing directory selection. Check that URL and key overrides
+are appropriate for each server.
+
+```sh
+knowledge bind set ~/src/shop --profile work --workspace W1 --project P1
+knowledge bind set ~/src/shop/docs --profile docs --workspace W2 --project P2
+knowledge bind show ~/src/shop/src
+knowledge bind show ~/src/shop/docs/api
+(cd ~/src/shop/docs/api && knowledge doctor)
+```
+
+The two inspections should show W1/P1 and W2/P2 respectively. `bind show`
+explains local selection offline. Run `doctor` from the chosen directory to
+check live access. The CLI writes no binding file to either repository.
+
 Run `bind set` with an existing profile and a readable directory. The CLI
 resolves symlinks and checks the profile's server, workspace-pinned REST key
 and project online, including during `--dry-run`. Automatic memory requires
@@ -128,20 +155,43 @@ at the same root, review the old and new values before confirming. Use
 Without a terminal or with `--json`, replacement exits nonzero unless you
 pass `--yes` or request a dry run. Cancelling leaves the old binding in place.
 
-Use `bind list` to find the exact root for `bind remove`. Removal works
-offline and supports `--dry-run`. Removing a child reveals the parent binding.
-An unbound subdirectory cannot remove its parent.
+### Selection and repair
 
-The local matcher selects the deepest bound ancestor of the physical directory.
-Nested Git repositories inherit a binding. A separate worktree outside the root
-does not. A missing, inaccessible or redirected root is stale. A lookup through
-that root stops before it can select a parent.
+| Priority | How the CLI chooses a target |
+| --- | --- |
+| 1 | `--profile`, then `KNOWLEDGE_PROFILE`. Either replaces the entire binding, including its workspace and project. `bind show` still reports the matched root. |
+| 2 | The deepest matching canonical directory. A nested Git repository inherits the parent until it gets its own binding. |
+| 3 | The active profile. With no project pin, session memory can use the Git origin to infer a project. |
 
-`bind show`, `doctor`, `version`, `memory` and `hook` prefer `--profile`, then `KNOWLEDGE_PROFILE`,
-then the directory binding, then the active profile. A profile override replaces
-the entire binding. The matched root remains visible in `bind show`. Changing
-a workspace with a project pin requires an explicit `--project`. Inspection
-leaves the active profile unchanged.
+This order applies to `bind show`, `doctor`, `version`, `memory` and `hook`.
+Hooks use the event's `cwd` when present. A path such as `shop-old` or a
+linked worktree outside `shop` needs its own binding to select the same target.
+Symlinks to a live directory follow its physical path.
+
+Explicit `--workspace` and `--project` options override the selected IDs.
+Changing workspace with a project pin requires an explicit project too.
+The CLI checks `--url` and `--api-key` first, then `KNOWLEDGE_URL` and
+`KNOWLEDGE_API_KEY`, then the stored connection. A binding requires its profile's server. The CLI
+refuses to forward a stored key to a different server.
+
+If a target stops working, check `knowledge bind list` for stale roots and
+missing profiles. A missing, inaccessible or redirected root blocks lookup
+through that path. Restore the directory or remove the exact stored root
+offline, then bind the new location. Restore a missing profile or replace
+the target with `bind set`. For revoked project access, check the key's
+workspace pin and project permissions with `doctor`. A failed check stops
+the command. Automatic hooks exit quietly without trying a parent.
+
+```sh
+knowledge bind remove ~/src/shop/docs --dry-run
+knowledge bind remove ~/src/shop/docs
+knowledge bind show ~/src/shop/docs/api
+```
+
+If the directory still exists, this last command now shows W1/P1.
+Removing an unbound descendant leaves its ancestor intact.
+
+### Command scope and memory sharing
 
 In a bound directory, `init`, `install`, `skills lock` and `install --lock` follow
 the same selection rules. They verify the existing key, workspace and project
@@ -173,17 +223,25 @@ quietly without using another target. `nudge` and `off` stay offline.
 Memory commands verify the selected server, workspace pin, access level and
 project before sending content. A binding takes precedence over Git inference.
 An unmatched path can still use the Git origin when the profile has no project.
-Use `--project <id>` for project recall and `--share-with-project` to share a
-reviewed decision. Retain defaults to personal memory. Imports stay personal.
+A project binding alone grants no sharing permission. Manual recall and
+retain default to personal memory. Imports and automatic session saves stay
+owner-only. Automatic startup recall can include both personal and accessible
+project memory. To read project memory manually, supply `--project <id>`.
 An explicit bank name or row UUID must be visible in the selected workspace
-and match the bound project. Use `--profile` to select a different target.
+and match the bound project.
 
-Environment overrides, never written back: `KNOWLEDGE_URL`, `KNOWLEDGE_API_KEY`,
-`KNOWLEDGE_PROFILE`. The **ledger** (`installs`) is what makes `uninstall`
-trustworthy and `doctor` able to name what drifted: per file — where it is, its
-action (write / merge-json / upsert-toml), the marker proving it is ours, the
-skill stamp and kit version it was installed from, and the CLI version that
-wrote it.
+To share a reviewed, standalone decision, run the following from the intended
+directory. Keep private drafts, files and transcript context out of the decision.
+
+```sh
+knowledge bind show
+knowledge memory retain "Use UTC for order timestamps" --share-with-project
+```
+
+Binding edits never save environment overrides. The **ledger** (`installs`) records
+the path, action, ownership marker, skill stamp and kit and CLI versions for
+each installed file. `doctor` uses it to name drift and `uninstall` uses it to
+identify files the CLI owns.
 
 ### Auth
 
@@ -315,7 +373,11 @@ through **npm trusted publishing** (OIDC, no stored token) with `--provenance`.
   stamp, kit version) → reinstall → clean doctor → uninstall removes only what
   was written, `--keep-config`, `--dry-run` writes nothing, workspace pinning
   mints and stores a pinned key, env overrides are never persisted, config /
-  profile, `--version`, `hook`.
+  profile, `--version`, `hook`. The #1857 regression starts with a v1 config,
+  binds two repositories against separate HTTP servers and checks both
+  request logs during revocation, recovery, override and removal.
+- `directory-bindings.spec.ts` and `target.spec.ts` cover canonical roots,
+  stale paths, override precedence, key restrictions and server validation.
 - `args.spec.ts` — every documented flag, unknown flag, missing value, closed
   sets.
 - `fileops.spec.ts` — JSON/TOML merge planning (add / unchanged / replace /

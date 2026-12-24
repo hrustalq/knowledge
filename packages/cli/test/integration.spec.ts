@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -181,7 +182,7 @@ describe('cli install, doctor, uninstall', () => {
   it('requires explicit project sharing and profile consent for a Claude Code procedure', async () => {
     const { repo, env } = throwaway();
     const ctx = { cwd: repo, env };
-    await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--api-key', KEY, '--kit', 'no', '--yes'], ctx);
+    await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--api-key', KEY, '--workspace', fixture.state.workspaceId, '--kit', 'no', '--yes'], ctx);
     const args = ['memory', 'retain', 'Check the schema. Run the import. Row counts match.',
       '--workspace', fixture.state.workspaceId, '--project', fixture.state.projectId, '--propose-skill'];
     expect((await run([...args, '--share-with-project'], ctx)).code).toBe(1);
@@ -797,6 +798,136 @@ describe('directory inspection', () => {
     expect(conflict.code).toBe(1);
     for (const result of [healthy, denied, conflict, version]) expect(result.out + result.err).not.toContain(key.prefix);
     checkReadOnly();
+  });
+});
+
+describe('directory memory commands', () => {
+  const projectRow = '44444444-4444-4444-8444-444444444444';
+  const namedRow = '66666666-6666-4666-8666-666666666666';
+  const other = '77777777-7777-4777-8777-777777777777';
+
+  async function setup() {
+    const { repo, env } = throwaway();
+    const { state, url, close } = await startFixture();
+    onTestFinished(close);
+    const root = fs.realpathSync(repo);
+    const cwd = path.join(root, 'src');
+    fs.mkdirSync(cwd);
+    const { workspaceId, projectId } = state;
+    const key = { apiKey: KEY + '_bound', prefix: KEY.slice(0, 11), workspaceId, scope: 'capture', projectIds: [projectId] };
+    state.keys.push(key);
+    state.sessionProjects.set(projectId, projectRow);
+    state.banks.push(
+      { id: projectRow, bankId: 'project:' + projectId, projectId },
+      { id: namedRow, bankId: 'team', projectId },
+      { id: other, bankId: 'elsewhere', projectId: other },
+    );
+    const cfg = emptyConfig();
+    cfg.profiles.default = { url: fixture.url, apiKey: KEY };
+    cfg.profiles.unbound = { url, apiKey: key.apiKey, workspaceId };
+    cfg.profiles.bound = { url, apiKey: key.apiKey, bankId: 'elsewhere', projectId: other, defaults: { skillLearning: 'propose' } };
+    cfg.bindings = [{ root, profile: 'bound', workspaceId, projectId }];
+    const file = configPath(env);
+    writeConfig(cfg, file);
+    const before = fs.readFileSync(file, 'utf8');
+    const start = fixture.state.requests.length;
+    async function memory(...args: string[]) {
+      const result = await run(['memory', ...args], { cwd, env });
+      expect(result.out + result.err).not.toContain(key.prefix);
+      expect(fs.readFileSync(file, 'utf8')).toBe(before);
+      expect(fixture.state.requests).toHaveLength(start);
+      return result;
+    }
+    return { cwd, env, memory, state, key, workspaceId, projectId };
+  }
+
+  it('keeps retain, import and recall personal and requires explicit sharing and project reads', async () => {
+    const { cwd, memory, state, key, workspaceId, projectId } = await setup();
+    fs.writeFileSync(path.join(cwd, 'AGENTS.md'), 'Private setup');
+    expect((await memory('retain', 'Private note', '--project', projectId)).code).toBe(0);
+    expect(state.lastRetain).toEqual({ workspaceId, projectId, agentKey: 'external', items: [{ content: 'Private note' }] });
+    expect((await memory('import', 'AGENTS.md')).code).toBe(0);
+    expect(state.lastRetain).not.toHaveProperty('shareWithProject');
+    expect((await memory('retain', 'Reviewed', '--share-with-project', '--propose-skill')).code).toBe(0);
+    expect(state.lastRetain).toMatchObject({ workspaceId, projectId, shareWithProject: true, skillLearning: 'propose' });
+    const personal = 'agent:external:user:alice';
+    const shared = 'project:' + projectId;
+    expect(state.memories.map(m => m.bankId)).toEqual([personal, personal, shared]);
+    key.scope = 'read';
+    expect((await memory('recall', 'private')).code).toBe(0);
+    expect((await memory('recall', 'public', '--project', projectId)).code).toBe(0);
+    expect(state.recalls).toEqual([{ bankId: personal, query: 'private' }, { bankId: shared, query: 'public' }]);
+    const session = `GET /v1/memory/session?workspaceId=${workspaceId}&agentKey=external&projectId=${projectId}`;
+    expect(state.requests.filter(r => r.startsWith('GET '))).toEqual(Array(5).fill(['GET /v1/mcp/connection', session]).flat());
+  });
+
+  it('ignores Git for a binding and verifies the inferred project once outside the binding', async () => {
+    const { cwd, env, memory, state, key, projectId } = await setup();
+    const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { ...env, GIT_CONFIG_NOSYSTEM: '1' } });
+    git('init', '-q');
+    git('remote', 'add', 'origin', 'https://user:private@example.test/other.git?token=secret');
+    state.repositories.set('https://example.test/other.git', other);
+    state.sessionProjects.set(other, null);
+    key.projectIds.push(other);
+    const args = ['retain', 'Decision', '--share-with-project'];
+    expect((await memory(...args)).code).toBe(0);
+    expect(state.lastRetain?.projectId).toBe(projectId);
+    expect(state.requests.join(' ')).not.toContain('repo=');
+    const outside = tempDir('knowledge-unbound-');
+    fs.renameSync(path.join(cwd, '.git'), path.join(outside, '.git'));
+    const result = await run(['memory', ...args, '--profile', 'unbound'], { cwd: outside, env });
+    expect(result.code, result.err).toBe(0);
+    expect(state.requests.at(-2)).toContain('&repo=' + encodeURIComponent('https://example.test/other.git'));
+    expect(state.lastRetain).toMatchObject({ projectId: other, shareWithProject: true });
+    expect(state.lastRetain).not.toHaveProperty('repo');
+    state.repositories.clear();
+    const start = state.requests.length;
+    const denied = await run(['memory', ...args, '--profile', 'unbound'], { cwd: outside, env });
+    expect(denied.err).toContain('eligible project');
+    expect(state.requests.slice(start).every(r => r.startsWith('GET '))).toBe(true);
+  });
+
+  it('checks visible bank names and UUIDs against the selected project before sending content', async () => {
+    const { memory, state } = await setup();
+    for (const bank of ['team', namedRow]) {
+      expect((await memory('retain', 'Reviewed', '--bank', bank)).code).toBe(0);
+      expect(state.requests.at(-1)).toBe('POST /v1/memory/banks/' + namedRow + '/retain');
+    }
+    const start = state.requests.length;
+    for (const bank of ['elsewhere', other, 'default', projectRow]) {
+      const result = await memory('retain', 'Private', '--bank', bank);
+      expect(result.code).toBe(1);
+      expect(result.err).toMatch(/bank/i);
+    }
+    expect(state.requests.slice(start).every(r => r.startsWith('GET '))).toBe(true);
+    expect(state.memories.map(m => m.bankId)).toEqual(['team', 'team']);
+  });
+
+  it('stops before reading or writing memory on conflicting overrides, insufficient rights and revoked projects', async () => {
+    const { cwd, memory, state, key, projectId } = await setup();
+    fs.writeFileSync(path.join(cwd, 'CLAUDE.md'), 'private');
+    expect((await memory('retain', 'note', '--workspace', 'other')).err).toContain('--project');
+    expect((await memory('retain', 'note', '--url', fixture.url)).err).toContain('--profile');
+    expect((await memory('retain', 'note', '--share-with-project', '--context', 'private')).err).toContain('standalone');
+    expect((await memory('import', 'CLAUDE.md', '--bank', 'team')).code).toBe(1);
+    expect((await memory('banks', 'bind', namedRow, '--project', 'none')).code).toBe(1);
+    expect(state.requests).toEqual([]);
+    expect((await memory('retain', 'note', '--api-key', KEY)).err).toContain('pinned');
+    expect((await memory('retain', 'note', '--project', other)).err).toContain('project');
+    expect((await memory('forget', 'list')).err).toContain('write');
+    key.scope = 'read';
+    expect((await memory('retain', 'note')).err).toContain('capture');
+    key.scope = 'write';
+    state.sessionProjects.delete(projectId);
+    for (const args of [['retain', 'note'], ['import', 'CLAUDE.md'], ['recall', 'secret'], ['retain', 'note', '--bank', namedRow],
+      ['banks', 'create', 'new', '--project', projectId], ['banks', 'delete', namedRow, '--confirm', 'team']]) {
+      const result = await memory(...args);
+      expect(result.code).toBe(1);
+      expect(result.err).toContain('project');
+    }
+    expect(state.requests.every(r => r.startsWith('GET '))).toBe(true);
+    expect(state.memories).toEqual([]);
+    expect(state.recalls).toEqual([]);
   });
 });
 

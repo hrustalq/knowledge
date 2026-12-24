@@ -119,12 +119,20 @@ Nested Git repositories inherit a binding. A separate worktree outside the root
 does not. A missing, inaccessible or redirected root is stale. A lookup through
 that root stops before it can select a parent.
 
-`bind show`, `doctor` and `version` prefer `--profile`, then `KNOWLEDGE_PROFILE`,
+`bind show`, `doctor`, `version` and `memory` prefer `--profile`, then `KNOWLEDGE_PROFILE`,
 then the directory binding, then the active profile. A profile override replaces
 the entire binding. The matched root remains visible in `bind show`. Changing
 a workspace with a project pin requires an explicit `--project`. Inspection
-leaves the active profile unchanged. Memory, hooks and setup still use their
-existing profile selection.
+leaves the active profile unchanged. Hooks and setup still use their existing
+profile selection.
+
+Memory commands verify the selected server, workspace pin, access level and
+project before sending content. A binding takes precedence over Git inference.
+An unmatched path can still use the Git origin when the profile has no project.
+Use `--project <id>` for project recall and `--share-with-project` to share a
+reviewed decision. Retain defaults to personal memory. Imports stay personal.
+An explicit bank name or row UUID must be visible in the selected workspace
+and match the bound project. Use `--profile` to select a different target.
 
 Environment overrides, never written back: `KNOWLEDGE_URL`, `KNOWLEDGE_API_KEY`,
 `KNOWLEDGE_PROFILE`. The **ledger** (`installs`) is what makes `uninstall`
@@ -227,7 +235,7 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | id | what |
 | --- | --- |
 | `config` | exists (fail when absent), mode must not be group/world readable (fail with the `chmod 600` fix) |
-| `profile` | the active profile has a url |
+| `profile` | the selected profile has a URL |
 | `server` | `GET /healthz` answers |
 | `auth` | MCP-only credentials authenticate through the connection response. Other keys use `GET /v1/me` |
 | `target` | For a selected workspace, check the key pin and read access with `GET /v1/mcp/connection` and project eligibility with `GET /v1/memory/session`, even when automatic memory is off. Only the effective profile’s ledger is checked. |

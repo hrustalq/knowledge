@@ -15,6 +15,8 @@ export interface Fixture {
     workspaceId: string;
     projectId: string;
     sessionProjects: Map<string, string | null>;
+    repositories: Map<string, string>;
+    banks: { id: string; bankId: string; projectId: string | null }[];
     createdKeys: { name: string; workspaceId?: string; apiKey: string }[];
     keys: { apiKey: string; prefix: string; scope: string; access?: string; workspaceId: string | null; projectIds?: string[]; toolsets?: string[] | null }[];
     /** What memory `retain` stored, and the queries `recall` was asked (#1783). */
@@ -29,6 +31,7 @@ export interface Fixture {
 export const KEY = 'kn_test_key_1a2b3c4d5e6f';
 
 export async function startFixture(): Promise<Fixture> {
+  const rowId = '55555555-5555-4555-8555-555555555555';
   const state: Fixture['state'] = {
     stamp: 'abc123def456',
     kitVersion: 5,
@@ -36,6 +39,8 @@ export async function startFixture(): Promise<Fixture> {
     workspaceId: '11111111-1111-4111-8111-111111111111',
     projectId: '22222222-2222-4222-8222-222222222222',
     sessionProjects: new Map(),
+    repositories: new Map(),
+    banks: [{ id: rowId, bankId: 'default', projectId: null }],
     createdKeys: [],
     keys: [{ apiKey: KEY, prefix: KEY.slice(0, 11), scope: 'write', workspaceId: null, toolsets: null }],
     memories: [],
@@ -189,11 +194,10 @@ export async function startFixture(): Promise<Fixture> {
       const client = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('client');
       return json(200, { ...kitOf(client ?? '', state.kitVersion), version: state.kitVersion });
     }
-    const rowId = '55555555-5555-4555-8555-555555555555';
     if (path === '/v1/memory/session' && req.method === 'GET') {
       if (!current) return json(401, { message: 'Unrecognized key' });
       const query = new URL(req.url!, url).searchParams;
-      const projectId = query.get('projectId');
+      const projectId = query.get('projectId') ?? state.repositories.get(query.get('repo') ?? '') ?? null;
       if (projectId && current.projectIds?.length && !current.projectIds.includes(projectId)) {
         return json(403, { message: 'Project is forbidden' });
       }
@@ -204,18 +208,22 @@ export async function startFixture(): Promise<Fixture> {
       return json(200, { workspaceId: state.workspaceId, personal, project });
     }
     if (path === '/v1/memory/banks' && req.method === 'GET') {
-      return json(200, { banks: [{ id: rowId, bankId: 'default' }] });
+      return json(200, { banks: state.banks });
     }
     const memoryRoute = /^\/v1\/memory\/banks\/([^/]+)\/(retain|recall)$/.exec(path);
     if ((memoryRoute || path === '/v1/memory/session/retain') && req.method === 'POST') {
-      if (memoryRoute && memoryRoute[1] !== rowId) return json(400, { message: 'expected bank row UUID' });
-      const bankId = 'agent:external:user:alice';
+      const row = memoryRoute?.[1];
+      const named = state.banks.find(b => b.id === row);
+      if (row && !named) return json(400, { message: 'expected bank row UUID' });
       const action = memoryRoute?.[2] ?? 'retain';
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (c: string) => (body += c));
       req.on('end', () => {
         const input = body ? (JSON.parse(body) as Record<string, unknown>) : {};
+        let bankId = 'agent:external:user:alice';
+        if (input.shareWithProject) bankId = 'project:' + String(input.projectId);
+        else if (named && row !== rowId) bankId = named.bankId;
         if (action === 'retain') {
           state.lastRetain = input;
           const items = (input.items as Record<string, unknown>[]) ?? [];

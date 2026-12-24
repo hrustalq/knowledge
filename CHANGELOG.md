@@ -13,6 +13,21 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Changed
+
+- Find the skill library under **Settings → AI → Skills → Skill library**.
+  Existing `/skills` links open that tab.
+- The assistant toolbar now groups skills, purpose and handoff recipient under
+  **Apply skills**. Skill library entries open in a fullscreen dialog with a
+  folder tree and a read-only source viewer.
+
+### Fixed
+
+- Sending a message keeps the current chat's purpose and handoff recipient
+  for follow-up messages. Explicit skill picks still apply to one message.
+
 ## [0.78.0] — 2026-12-24
 
 ### Breaking

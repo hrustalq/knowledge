@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import type {
   SkillInstallationSummary, SkillScriptAudience, SkillScriptConsentStatus, SkillScriptInspection, SkillScriptRecipient,
 } from '@knowledge/contracts'
+import { SelectItem } from '@knowledge/ui/select'
+import SkillSelect from './SkillSelect.vue'
 import { Button } from '@knowledge/ui/button'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
@@ -126,7 +128,6 @@ async function edit(kind: 'entry' | 'grant') {
   }
   if (!signal.aborted) await inspect()
 }
-const field = 'mt-1 h-10 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:ring-3 focus-visible:ring-ring'
 </script>
 
 <template>
@@ -156,24 +157,23 @@ const field = 'mt-1 h-10 w-full rounded-md border border-input bg-background px-
       <template v-if="inspection.entryEnabled && inspection.effective">
         <p v-if="!inspection.agents.length && !inspection.connections.length">{{ t('scriptAccess.empty') }}</p>
         <fieldset v-else class="grid min-w-0 gap-3 sm:grid-cols-2" :disabled="busy">
-          <label class="min-w-0">{{ t('scriptAccess.recipient') }}
-            <select v-model="recipient" :class="field">
-              <option value="">{{ t('scriptAccess.choose') }}</option>
-              <option v-for="a in inspection.agents" :key="a.id" :value="a.id">{{ t('scriptAccess.agent') }} · {{ a.name }} · {{ a.id.slice(0, 8) }}</option>
-              <option v-for="c in inspection.connections" :key="c.id" :value="c.id">{{ t('scriptAccess.mcp') }} · {{ c.name }} · {{ c.id.slice(0, 8) }}</option>
-            </select>
-            <span v-if="grantee" class="block pt-1 font-mono text-xs text-muted-foreground">{{ recipient }}</span>
-          </label>
-          <label v-if="target.kind !== 'personal'" class="min-w-0">{{ t('scriptAccess.audience') }}
-            <select v-model="destination" :class="field">
-              <option value="private">{{ t('scriptAccess.private') }}</option>
-              <option value="workspace">{{ t('scriptAccess.workspace') }}</option>
-              <option v-for="doc in documents" :key="doc.documentId" :value="doc.documentId">{{ doc.title }} · {{ doc.documentId }}</option>
-            </select>
-            <span v-if="selectedPage" class="block pt-1 text-xs text-muted-foreground">{{ selectedPage.title }} · {{ selectedPage.documentId }}</span>
-            <span v-if="projectId && loading">{{ t('common.loading') }}</span>
-            <span v-else-if="projectId && pagesFailed">{{ t('skillLibrary.failed') }}</span>
-          </label>
+          <SkillSelect v-model="recipient" :label="t('scriptAccess.recipient')" :reset-label="t('scriptAccess.choose')" :disabled="busy">
+            <SelectItem v-for="a in inspection.agents" :key="a.id" :value="a.id">{{ t('scriptAccess.agent') }} · {{ a.name }} · {{ a.id.slice(0, 8) }}</SelectItem>
+            <SelectItem v-for="c in inspection.connections" :key="c.id" :value="c.id">{{ t('scriptAccess.mcp') }} · {{ c.name }} · {{ c.id.slice(0, 8) }}</SelectItem>
+            <template #hint>
+              <span v-if="grantee" class="font-mono text-xs text-muted-foreground">{{ recipient }}</span>
+            </template>
+          </SkillSelect>
+          <SkillSelect v-if="target.kind !== 'personal'" v-model="destination" :label="t('scriptAccess.audience')" :disabled="busy">
+            <SelectItem value="private">{{ t('scriptAccess.private') }}</SelectItem>
+            <SelectItem value="workspace">{{ t('scriptAccess.workspace') }}</SelectItem>
+            <SelectItem v-for="doc in documents" :key="doc.documentId" :value="doc.documentId">{{ doc.title }} · {{ doc.documentId }}</SelectItem>
+            <template #hint>
+              <span v-if="selectedPage" class="text-xs text-muted-foreground">{{ selectedPage.title }} · {{ selectedPage.documentId }}</span>
+              <span v-if="projectId && loading">{{ t('common.loading') }}</span>
+              <span v-else-if="projectId && pagesFailed">{{ t('skillLibrary.failed') }}</span>
+            </template>
+          </SkillSelect>
           <p v-else class="pt-2 sm:pt-8">{{ t('scriptAccess.personal') }}</p>
         </fieldset>
         <template v-if="consent">

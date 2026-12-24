@@ -4,7 +4,7 @@ section: Administration
 summary: Resolve a held review, restore a trusted version and stop access to a suspect package.
 ---
 
-Open [Manage packages in the Skill library](/skills) to check the exact
+Open [Manage packages in the Skill library](/settings/ai/skills?tab=library) to check the exact
 installation, target, version and digest. Workspace admins manage workspace
 packages. Project management requires project access and management rights.
 Only a personal owner can open their candidate. Built-ins are release-managed.

@@ -115,8 +115,10 @@ instruction budget. A personal package keeps the conversation private.
 In Ask and Agent mode, brief preparation has no model tools. It ignores script
 requests and rejects accepted mode switches and form answers on the same
 message. Streaming delivers the checked reply in the final `done` frame.
-The next message has its own role choice. Omit the role for ordinary chat
-or choose `documentation` for the usual authoring workflow.
+The composer reuses the purpose and recipient on subsequent sends in the
+open chat. Individual skill picks apply once. Open **Apply skills** to change
+the purpose or select **Ordinary chat** to omit the role. API clients supply
+the role on each request.
 
 ## Reasoning effort in private chat
 

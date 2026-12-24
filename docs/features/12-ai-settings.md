@@ -307,7 +307,7 @@ turn keeps that conversation and its forks private, including after rewind.
 **Instruction authority.** In **Skills → Skill learning**, admins choose
 whether each agent can propose changes or apply eligible personal updates.
 Owners review personal drafts in **Proposals**. Admins decide shared changes.
-Open **All skills → History** to inspect and restore earlier instructions.
+Open **Instructions → History** to inspect and restore earlier instructions.
 See the [review workflow](80-memory-banks.md#review-in-the-web-app-1834).
 Only active instructions enter the system prompt. They can shape how the
 assistant answers and never widen what it may access. An MCP server is a third

@@ -3,12 +3,15 @@ import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import type { SkillInstallationDetail, SkillVersionDiff } from '@knowledge/contracts'
+import { SelectItem } from '@knowledge/ui/select'
+import SkillSelect from './SkillSelect.vue'
 import { Button } from '@knowledge/ui/button'
 import { api, apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { formatBytes } from '@/shared/utils/format'
 import { accessLost, plain, privateRead, type SkillVersion } from '../lib/skill-management'
 import SkillFileText from './SkillFileText.vue'
+import SkillDisclosure from './SkillDisclosure.vue'
 
 const props = defineProps<{ entry: SkillInstallationDetail; version: SkillVersion }>()
 const emit = defineEmits<{ unavailable: [] }>()
@@ -16,7 +19,8 @@ const { t } = useI18n()
 const workspaceId = getWorkspaceId()
 const { versionId, provenance } = props.version
 const { installationId, activeVersionId } = props.entry
-const index = ref<number>()
+const selectedFile = ref<number | ''>('')
+const index = computed(() => selectedFile.value === '' ? undefined : selectedFile.value)
 const comparing = ref(false)
 const file = useQuery(computed(() => ({
   ...apiQueryOptions('/v1/skills/versions/{versionId}/files/{index}', {
@@ -50,14 +54,11 @@ watch([file.error, diff.error], errors => { if (errors.some(accessLost)) emit('u
     <p>{{ t(`skillLibrary.source.${provenance.source}`) }}
       <span v-for="(part, i) in [provenance.locator, provenance.root, provenance.revision].filter(Boolean)" :key="i"> · {{ plain(part!) }}</span>
     </p>
-    <label class="block">{{ t('skillLibrary.choose') }}
-      <select v-model="index" class="mt-1 block h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3">
-        <option :value="undefined">{{ t('skillLibrary.files') }}</option>
-        <option v-for="(item, i) in version.files" :key="i" :value="i">
+    <SkillSelect v-model="selectedFile" :label="t('skillLibrary.choose')" :reset-label="t('skillLibrary.files')">
+      <SelectItem v-for="(item, i) in version.files" :key="i" :value="i">
           {{ i + 1 }} · {{ plain(item.path) }} · {{ formatBytes(item.size) }} {{ item.kind === 'script' || item.executable ? t('skillInstall.script') : '' }}
-        </option>
-      </select>
-    </label>
+      </SelectItem>
+    </SkillSelect>
     <div v-if="index !== undefined" class="min-w-0 rounded-md bg-muted/50 p-3">
       <p v-if="file.isFetching.value" role="status">{{ t('common.loading') }}</p>
       <div v-else-if="file.error.value" role="alert">
@@ -66,8 +67,8 @@ watch([file.error, diff.error], errors => { if (errors.some(accessLost)) emit('u
       </div>
       <SkillFileText v-else-if="file.data.value" :file="file.data.value" />
     </div>
-    <details v-if="activeVersionId && activeVersionId !== versionId" @toggle="comparing = ($event.target as HTMLDetailsElement).open">
-      <summary class="cursor-pointer py-2 font-medium">{{ t('skillManage.compare') }}</summary>
+    <SkillDisclosure v-if="activeVersionId && activeVersionId !== versionId" @toggle="comparing = $event">
+      <template #title>{{ t('skillManage.compare') }}</template>
       <p v-if="diff.isPending.value" role="status">{{ t('common.loading') }}</p>
       <div v-else-if="diff.error.value" role="alert">
         {{ t('skillLibrary.failed') }}
@@ -87,6 +88,6 @@ watch([file.error, diff.error], errors => { if (errors.some(accessLost)) emit('u
           </div>
         </li>
       </ul>
-    </details>
+    </SkillDisclosure>
   </section>
 </template>

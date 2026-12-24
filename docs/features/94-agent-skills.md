@@ -6,8 +6,10 @@ Two agents can use the same reviewed version. A third client can read it over MC
 
 ## Pick the right place
 
-- **Skill library** (`/skills`) holds built-ins and imported packages. Use **Manage packages** for candidates, history and changes.
-- **AI settings → Skills** (`/settings/ai/skills`) holds manual text instructions and learned procedures with their own proposals and history. Pasting a complete `SKILL.md` into the library still creates a package.
+Open **Settings → AI → Skills**.
+
+- **Skill library** (`/settings/ai/skills?tab=library`) holds built-ins and imported packages. Existing `/skills` links open this tab. Use **Manage packages** for candidates, history and changes.
+- **Instructions** (`/settings/ai/skills`) holds manual text instructions and learned procedures with their own proposals and history. Pasting a complete `SKILL.md` into the library still creates a package.
 - The [CLI lock](../../packages/cli/README.md#pin-generated-skills) describes generated instructions for a local coding harness. It contains the source, harness, stamp, names and hashes. It cannot install an imported package into Knowledge.
 
 ## Try a package with two agents

@@ -2,12 +2,13 @@
 title: Install and reuse Agent Skills
 section: Using the app
 summary: Review one package, use it with two agents and read its files over MCP.
-route: /skills
+route: /settings/ai/skills?tab=library
 ---
 
-Open the [Skill library](/skills) for installed packages. Each package
+Open the [Skill library](/settings/ai/skills?tab=library) for installed packages. Each package
 contains a `SKILL.md` procedure and can include checklists, templates and
-assets. A file preview never runs a script.
+assets. Open a package to see its overview and folder tree in a fullscreen
+dialog. Select a file to read its source. A preview never runs a script.
 
 ## Try a personal import
 
@@ -51,6 +52,10 @@ purpose. Pins follow updates. Some packages require an explicit pick.
 Agents can read a checklist and follow a link to a template when needed.
 
 ## Choose a purpose
+
+In the assistant toolbar, open **Apply skills**. The purpose and recipient
+carry over to follow-up messages in the open chat. Individual skill picks
+apply to one message.
 
 For “Add a project status filter”, choose **Write documentation** to explain
 how to use it. For a coding brief choose **Prepare implementation handoff**

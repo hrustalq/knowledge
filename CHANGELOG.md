@@ -25,6 +25,8 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- The assistant keeps the caret beside streaming text and shows progress
+  when a reply pauses to think or run a tool.
 - Sending a message keeps the current chat's purpose and handoff recipient
   for follow-up messages. Explicit skill picks still apply to one message.
 

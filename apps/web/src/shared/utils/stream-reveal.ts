@@ -58,7 +58,9 @@ export function wrapRuns(root: HTMLElement, runs: RevealRun[], now = Date.now())
     const start = offset
     const end = offset + text.length
     offset = end
-    if (!text || node.parentElement?.closest('pre, code')) continue
+    // Markdown leaves newlines between and after blocks. Wrapping those
+    // would make the final newline an element that can receive the caret.
+    if (!text.trim() || node.parentElement?.closest('pre, code')) continue
     const hits = runs.filter((run) => run.start < end && run.end > start)
     if (hits.length === 0) continue
 

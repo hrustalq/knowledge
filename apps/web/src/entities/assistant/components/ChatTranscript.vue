@@ -148,10 +148,21 @@ watch(liveProse, (text) => {
   if (!props.live && displayed.value?.text === text) displayed.value = null
 })
 
-// A responding frame can precede the first paint, and the reveal can outlast the stream.
-const showProgress = computed(() =>
-  !!props.live && !props.live.stopped && (!liveProse.value || props.live.running.length > 0),
-)
+// A model can spend time preparing a tool call before its start frame.
+// Wait through ordinary gaps between tokens and reset on each visible paint.
+const paused = ref(false)
+watch([liveProse, () => props.live, () => props.live?.stopped], ([text, live], _, onCleanup) => {
+  paused.value = false
+  if (!text || !live || live.stopped) return
+  const timer = setTimeout(() => { paused.value = true }, 1500)
+  onCleanup(() => clearTimeout(timer))
+}, { immediate: true })
+
+const showProgress = computed(() => {
+  const live = props.live
+  if (!live || live.stopped) return false
+  return !liveProse.value || live.phase === 'thinking' || live.running.length > 0 || paused.value
+})
 
 const rows = computed<Row[]>(() => {
   const messages = !props.live && displayed.value ? props.messages.slice(0, -1) : props.messages
@@ -513,6 +524,7 @@ defineExpose({ scrollToEnd })
                     untrusted
                     :streaming="!displayed.stopped"
                     class="max-w-[72ch]"
+                    :class="{ 'is-waiting': showProgress }"
                     @rendered="decorateCitations($event, new Set())"
                   />
                   <!-- Keep progress below the prose, in the space used by reply actions after completion. -->

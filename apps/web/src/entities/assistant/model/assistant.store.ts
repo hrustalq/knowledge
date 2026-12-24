@@ -424,6 +424,20 @@ export const useAssistantStore = defineStore('assistant', {
 
     // ---- Thread lifecycle -------------------------------------------------
 
+    /** Keep quoted discussion text in an editable draft. Opening the chat never sends a turn. */
+    async createDiscussionChat(documentId: string, agentKey: string, title: string, draft: string) {
+      const { thread } = await api.post('/v1/assistant/threads', {
+        body: { workspaceId: getWorkspaceId(), documentId, title },
+      })
+      const composer = composerState()
+      composer.mode = agentKey === 'author' ? 'agent' : 'ask'
+      composer.agentKey = agentKey
+      composer.draft = draft
+      this.composers[thread.id] = composer
+      this.syncSummary(thread)
+      return thread.id
+    },
+
     /**
      * The editor's opening move: the most recent chat about this page, or none
      * yet — a thread is created when the first message is sent, so opening the
@@ -558,6 +572,10 @@ export const useAssistantStore = defineStore('assistant', {
      */
     async setThreadModel(threadId: string, modelId: string | null) {
       const res = await api.patch('/v1/assistant/threads/{id}', { path: { id: threadId }, body: { modelId } })
+      // Only an explicit model change resets effort. Turn and model-list
+      // refreshes can change the effective model without a new choice.
+      const composer = this.view.id === threadId ? this.view.composer : this.composers[threadId]
+      if (composer) composer.effort = null
       this.syncSummary(res.thread)
       // The window is the model's, so switching models re-sizes the context use (#1790).
       if (this.activeThread?.id === threadId) await this.reloadActive()

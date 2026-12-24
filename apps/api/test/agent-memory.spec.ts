@@ -3,6 +3,8 @@ import type { AgentRun } from '@prisma/client';
 import type { BuiltInAgentKey } from '@knowledge/contracts';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { AgentExecutor } from '../src/agents/agent.executor.js';
+import { AssistantClient } from '../src/assistant/assistant.client.js';
+import { BUILT_IN_AGENT_DEFAULTS } from '../src/agents/built-in-agents.js';
 import { AGENT_RUNNERS } from '../src/agents/agent-runners.js';
 import { MentionRepliesService } from '../src/documents/mention-replies.service.js';
 import { AGENT_MENTION_ATTR } from '@knowledge/contracts';
@@ -261,25 +263,44 @@ describe('background agent memory', () => {
 });
 
 describe('mention reply memory (#1167)', () => {
-  it('recalls and retains under the page audience, never the personal bank', async () => {
-    const PAGE = '55555555-5555-4555-8555-555555555555';
+  const PAGE = '55555555-5555-4555-8555-555555555555';
+
+  const question = (key: string) => `Is the retry limit right? <span ${AGENT_MENTION_ATTR}="${key}">@${key}</span>`;
+
+  async function replyToMention(answer: string, agent = { ...BUILT_IN_AGENT_DEFAULTS.curator, tools: [] as string[] }) {
     const prisma = {
       document: { findUnique: vi.fn(async () => ({ workspaceId: WS, projectId: PROJECT, category: null, title: 'Billing' })) },
       $queryRawUnsafe: vi.fn(async () => [{ id: 'comment-1' }]),
       documentThread: {
         findUnique: vi.fn(async () => ({
-          anchor: null,
+          anchor: { type: 'text', quote: 'Retry three times.' },
           // #1208: by the time the thread is read, `claim()` has already inserted the
           // agent's own pending, empty placeholder — the question is the comment before it.
           comments: [
-            { body: 'Is the retry limit right? @curator', pending: false, agentKey: null },
-            { body: '', pending: true, agentKey: 'curator' },
+            { body: 'Please check retry rules.', authorId: USER, pending: false, agentKey: null },
+            { body: 'Unrelated request', authorId: 'other', pending: false, agentKey: null },
+            { body: question(agent.key), authorId: USER, pending: false, agentKey: null },
+            { body: 'Another response', authorId: USER, pending: false, agentKey: 'other' },
+            { body: '', pending: true, agentKey: agent.key },
           ],
         })),
       },
       documentComment: { updateMany: vi.fn(async () => ({ count: 1 })) },
     };
-    const client = { chat: vi.fn(async () => 'Yes, three retries.') };
+    const client = new AssistantClient({} as never);
+    const create = vi.fn().mockResolvedValue({ choices: [{ message: { content: answer } }] });
+    if (agent.tools.length) {
+      const calls = ['search_knowledge', 'read_document'].map((name, id) => ({
+        type: 'function', id: String(id), function: { name, arguments: '{"query":"retries"}' },
+      }));
+      create.mockResolvedValueOnce({ choices: [{ message: { role: 'assistant', content: 'Checking…', tool_calls: calls } }] });
+    }
+    Object.assign(client, { create });
+    const readTools = {
+      definitions: () => ['search_knowledge', 'read_document'].map(name => ({ type: 'function', function: { name } })),
+      execute: vi.fn(async () => ({ content: 'Private tool payload', ok: true })),
+    };
+    const events = { publish: vi.fn(async () => undefined) };
     const skills = { forTurn: vi.fn(async () => []), renderPrompt: () => '' };
     const memory = {
       ground: vi.fn(async () => ({ text: '<memories>Retries are capped at 3.</memories>', personal: false })),
@@ -287,41 +308,86 @@ describe('mention reply memory (#1167)', () => {
     };
     const s = new MentionRepliesService(
       prisma as never,
-      { resolve: vi.fn(async () => ({ key: 'curator', name: 'Curator', enabled: true, config: { enabled: true }, surfaces: ['interactive'], missing: [], skillIds: [], instructions: '' })) } as never,
+      { resolve: vi.fn(async () => ({ ...agent, enabled: true, config: { enabled: true, model: 'fake', maxToolCalls: 3 }, surfaces: ['interactive'], missing: [], skillIds: [] })) } as never,
       skills as never,
       { assertWithinBudget: vi.fn(async () => undefined) } as never,
       client as never,
       { getContent: vi.fn(async () => ({ markdown: 'Retry three times.' })) } as never,
-      { publish: vi.fn(async () => undefined) } as never,
+      events as never,
       {} as never,
       { principalFor: vi.fn(async (userId: string) => ({ userId })) } as never,
       { get: () => false } as never,
       { promptFor: async () => ({ prompt: '', learningIds: [] }) } as never,
+      readTools as never,
       memory as never,
     );
     await s.handleMention({
       subject: { kind: 'document', documentId: PAGE },
       threadId: 'thread-1',
-      body: `<span ${AGENT_MENTION_ATTR}="curator">@curator</span>`,
+      body: question(agent.key),
       documentId: PAGE,
       actorId: USER,
       locale: 'en',
     });
-    await vi.waitFor(() => expect(memory.remember).toHaveBeenCalled());
+    await vi.waitFor(() => expect(prisma.documentComment.updateMany).toHaveBeenCalled());
+    return { create, readTools, events, skills, memory, update: prisma.documentComment.updateMany };
+  }
+
+  it('executes only permitted reads under the page audience, publishes once and retains only the answer', async () => {
+    const { create, readTools, events, memory, update } = await replyToMention(
+      '<|DSML|calls></|DSML|calls>Yes, three retries.', { ...BUILT_IN_AGENT_DEFAULTS.researcher, tools: ['search_knowledge', 'create_document'] },
+    );
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[0][1].messages[0].content).toContain('suggestion');
+    expect(create.mock.calls[0][1].tools).toEqual([{ type: 'function', function: { name: 'search_knowledge' } }]);
+    expect(readTools.execute).toHaveBeenCalledExactlyOnceWith('search_knowledge', { query: 'retries' }, expect.objectContaining({
+      workspaceId: WS, principal: { userId: USER }, audience: { kind: 'document', documentId: PAGE },
+    }));
+    expect(events.publish).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: 'document.comment.updated', actor: 'researcher' }),
+      { userId: USER, threadId: 'thread-1' },
+    );
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      data: { body: 'Yes, three retries.', pending: false },
+    }));
+    expect(memory.remember).toHaveBeenCalledWith(expect.objectContaining({ answer: 'Yes, three retries.' }));
+  });
+
+  it('never publishes or remembers a tool-only reply', async () => {
+    const { update, memory } = await replyToMention(
+      '<｜DSML｜calls><｜DSML｜invoke name="search_knowledge">' +
+      '<｜DSML｜parameter name="query" string="true">временная линия тревоги</｜DSML｜parameter>' +
+      '</｜DSML｜invoke><｜DSML｜invoke name="list_document_tree"></｜DSML｜invoke></｜DSML｜calls>',
+    );
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      data: { body: 'mention.failed', pending: false },
+    }));
+    expect(memory.remember).not.toHaveBeenCalled();
+  });
+
+  it('recalls and retains under the page audience, never the personal bank', async () => {
+    const { create, skills, memory } = await replyToMention('Yes, three retries.');
 
     const audience = { kind: 'document', documentId: PAGE };
     expect(memory.ground).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: PROJECT, userId: USER, audience, query: 'Is the retry limit right? @curator' }),
+      expect.objectContaining({ projectId: PROJECT, userId: USER, audience, query: question('curator') }),
     );
-    expect(skills.forTurn).toHaveBeenCalledWith(WS, 'Is the retry limit right? @curator', []);
-    const [, messages] = client.chat.mock.calls[0]! as unknown as [unknown, Array<{ role: string; content: string }>];
+    expect(skills.forTurn).toHaveBeenCalledWith(WS, question('curator'), [], undefined, expect.any(Function));
+    const match = skills.forTurn.mock.calls[0][4];
+    await match([{ name: 'Retries', description: 'Retry rules' }]);
+    const selector = create.mock.calls.at(-1)![1].messages[1].content;
+    expect(selector).toContain('please check retry rules.');
+    expect(selector).not.toMatch(/Unrelated request|Another response|Retry three times/i);
+    const { messages } = create.mock.calls[0][1];
+    expect(create.mock.calls[0][1].tools).toBeUndefined();
     expect(messages.at(-1)!.content).toMatch(/^<memories>Retries are capped at 3.<\/memories>\n\n/);
     expect(memory.remember).toHaveBeenCalledWith(
       expect.objectContaining({
         audience,
         sourceKind: 'mention-reply',
         sourceId: 'comment-1',
-        question: 'Is the retry limit right? @curator',
+        question: question('curator'),
         answer: 'Yes, three retries.',
         shareWithProject: true,
       }),

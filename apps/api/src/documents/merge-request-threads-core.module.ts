@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AgentCoreModule } from '../agents/agent-core.module.js';
 import { AgentTriggerCoreModule } from '../agents/agent-trigger-core.module.js';
 import { AiCoreModule } from '../ai/ai-core.module.js';
+import { AssistantReadToolsModule } from '../assistant/assistant-read-tools.module.js';
 import { AssistantClientModule } from '../assistant/assistant-client.module.js';
 import { AuthCoreModule } from '../auth/auth-core.module.js';
 import { EventsModule } from '../events/events.module.js';
@@ -28,6 +29,7 @@ import { MergeRequestThreadsService } from './merge-request-threads.service.js';
     AgentTriggerCoreModule,
     AiCoreModule,
     AssistantClientModule,
+    AssistantReadToolsModule,
     EventsModule,
     MemoryCoreModule,
     NotificationsCoreModule,

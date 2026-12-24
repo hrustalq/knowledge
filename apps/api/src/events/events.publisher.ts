@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import type { KnowledgeEvent } from '@knowledge/contracts';
 import { SharedRedis } from '../redis/shared-redis.js';
 import { EVENTS_CHANNEL } from './events.constants.js';
-import { NotificationsService, type NotificationDelivery } from '../notifications/notifications.service.js';
+import { NotificationsService, type CommentReplyTarget, type NotificationDelivery } from '../notifications/notifications.service.js';
 import { MailProducer } from '../mail/mail.producer.js';
 import { isMailedReason } from '../mail/mail.types.js';
 
@@ -42,7 +42,8 @@ export class EventsPublisher {
     this.redis = redis.client;
   }
 
-  async publish(event: Omit<KnowledgeEvent, 'at'>): Promise<void> {
+  /** A reply's addressee is for inbox delivery only, never part of the workspace broadcast. */
+  async publish(event: Omit<KnowledgeEvent, 'at'>, reply?: CommentReplyTarget): Promise<void> {
     const payload: KnowledgeEvent = { ...event, at: new Date().toISOString() };
     try {
       await this.redis.publish(EVENTS_CHANNEL, JSON.stringify(payload));
@@ -51,7 +52,7 @@ export class EventsPublisher {
     }
     // After the broadcast, never before: an inbox write must not be able to
     // delay or swallow the live update everybody else is waiting for.
-    await this.fanOut(payload);
+    await this.fanOut(payload, reply);
   }
 
   /**
@@ -63,9 +64,9 @@ export class EventsPublisher {
    * every notification to every peer in the workspace, telling them who is
    * watching what.
    */
-  private async fanOut(event: KnowledgeEvent): Promise<void> {
+  private async fanOut(event: KnowledgeEvent, reply?: CommentReplyTarget): Promise<void> {
     try {
-      await this.announce(event.workspaceId, await this.notifications.fanOut(event));
+      await this.announce(event.workspaceId, await this.notifications.fanOut(event, reply));
     } catch (e) {
       this.logger.warn(`Notification fan-out failed (non-fatal): ${(e as Error).message}`);
     }

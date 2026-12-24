@@ -41,14 +41,6 @@ const pinned = computed(() => choices.value.find((c) => c.id === view.thread?.mo
 const label = computed(() => pinned.value?.code ?? data.value?.defaultModel ?? t('chat.modelDefault'))
 const DEFAULT = 'default'
 const levels = computed(() => pinned.value ? pinned.value.effortLevels : data.value?.defaultEffortLevels)
-// The first send assigns a thread id, but it still uses the same default model.
-watch(() => pinned.value?.id ?? data.value?.defaultModel, (model, previous) => {
-  if (previous !== undefined && model !== undefined) view.composer.effort = null
-})
-watch(levels, (available) => {
-  const effort = view.composer.effort
-  if (data.value && effort && !available?.includes(effort)) view.composer.effort = null
-}, { immediate: true })
 watch(() => view.composer.effort, () => { view.reasoningUnavailable = false })
 
 async function pick(value: string) {
@@ -109,10 +101,10 @@ async function pick(value: string) {
     </ComboboxGroup>
   </ChatChoicePicker>
   <EffortPicker
-    v-if="!assistant.shared && levels?.length"
+    v-if="!assistant.shared && (levels?.length || view.composer.effort)"
     v-model="view.composer.effort"
     scope="reply"
-    :levels="levels"
+    :levels="levels ?? []"
     :disabled="assistant.sending"
   />
 </template>

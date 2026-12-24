@@ -47,6 +47,8 @@ export interface AiCallContext {
   effort?: ReasoningEffort;
   /** A provider error can echo package instructions or file paths. */
   sensitive?: boolean;
+  /** Short, best-effort routing call before the assistant answers. */
+  skillSelection?: true;
   threadId?: string;
   /** The project the call is for, when the caller knows it (#927); a run or a thread's page is found without it. */
   projectId?: string | null;
@@ -151,15 +153,16 @@ const LAST_ROUND_NUDGE: ChatCompletionMessageParam = {
  * calling them an answer. Deliberately narrow: it only removes the leaked
  * block, never rewrites the model's actual words.
  */
-function stripToolMarkup(content: string): string {
+export function stripToolMarkup(content: string): string {
   if (!content.includes('DSML') && !content.includes('tool_calls'))
     return content;
   return content
     .replace(
-      /<[|｜\s]*DSML[\s\S]*?(?:<\/[|｜\s]*DSML[|｜\s]*tool_calls>|$)/g,
+      /<[|｜\s]*DSML[\s\S]*?(?:<\/[|｜\s]*DSML[|｜\s]*(?:tool_)?calls\s*>|$)/g,
       '',
     )
-    .replace(/<\/?\s*tool_calls\s*>/g, '')
+    .replace(/<\s*tool_calls\s*>[\s\S]*?(?:<\/\s*tool_calls\s*>|$)/g, '')
+    .replace(/<\/\s*tool_calls\s*>/g, '')
     .trim();
 }
 
@@ -416,7 +419,7 @@ export class AssistantClient {
         : {}),
     });
     const choice = completion.choices[0];
-    if ((ctx.operation === 'chat-title' || ctx.operation === 'skill-package-review') && choice?.finish_reason !== 'stop') return '';
+    if ((ctx.skillSelection || ctx.operation === 'chat-title' || ctx.operation === 'skill-package-review') && choice?.finish_reason !== 'stop') return '';
     if (ctx.operation === 'skill-package-review' && (choice.message.refusal || choice.message.tool_calls?.length)) return '';
     return choice?.message?.content ?? '';
   }
@@ -982,16 +985,18 @@ export class AssistantClient {
     const startedAt = Date.now();
     // These background calls must never retry or log an upstream echo of private input.
     const title = ctx.operation === 'chat-title';
-    const singleAttempt = title || ctx.operation === 'skill-review' || ctx.operation === 'skill-package-review';
+    const short = title || ctx.skillSelection;
+    const singleAttempt = short || ctx.operation === 'skill-review' || ctx.operation === 'skill-package-review';
     const options = singleAttempt ? { maxRetries: 0 } : undefined;
     if (title) params.max_tokens = 48;
+    if (ctx.skillSelection) params.max_tokens = 16;
     const requested = singleAttempt ? undefined : currentAgentRun()?.effort;
     const effort = requested && effortLevels(ctx.config, ctx.config.model).includes(requested) ? requested : undefined;
     const sampling = effort ? { reasoning_effort: effort } : { temperature: ctx.config.temperature };
     const providerOptions: { thinking?: { type: 'enabled' | 'disabled' } } = {};
     if (deepSeekThinking(ctx.config, ctx.config.model)) {
-      // A short title's entire output budget can otherwise go to internal reasoning.
-      if (title) providerOptions.thinking = { type: 'disabled' };
+      // A short response's entire output budget can otherwise go to internal reasoning.
+      if (short) providerOptions.thinking = { type: 'disabled' };
       if (effort) providerOptions.thinking = { type: 'enabled' };
     }
     try {
@@ -1001,7 +1006,7 @@ export class AssistantClient {
         ...providerOptions,
         ...params,
         messages,
-      }, title ? { ...options, timeout: Math.min(ctx.config.timeoutMs, 5000) } : options);
+      }, short ? { ...options, timeout: Math.min(ctx.config.timeoutMs, ctx.skillSelection ? 3000 : 5000) } : options);
       const choice = completion.choices[0];
       // Count unusable title calls in usage without storing any provider or chat text.
       let titleError: string | undefined;
@@ -1027,7 +1032,7 @@ export class AssistantClient {
       );
       return completion;
     } catch (err) {
-      const message = title ? 'Chat title unavailable' : 'Skill review unavailable';
+      const message = title ? 'Chat title unavailable' : ctx.skillSelection ? 'Skill selection unavailable' : 'Skill review unavailable';
       let failure = err;
       if (singleAttempt) failure = new Error(message);
       if (effort) failure = new Error(t('error.assistant.upstreamError'));

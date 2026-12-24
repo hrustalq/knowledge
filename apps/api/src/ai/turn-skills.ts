@@ -8,7 +8,8 @@ import type { AssistantToolResult } from '../assistant/assistant-tool-types.js';
 import { filePayload, type SkillPackageFilesService } from '../skill-packages/skill-package-files.service.js';
 import { BadRequestException } from '@nestjs/common';
 import { SKILL_SCRIPT_LIMITS as limits, type SkillInstallationSummary, type SkillScriptOutcome, type SkillTaskRole } from '@knowledge/contracts/ai/skills';
-import { matchesTrigger, SkillBudget, type TurnSkill } from './ai-skills.service.js';
+import { skillTriggers } from './skill-triggers.js';
+import { automaticSkill, SkillBudget, type SkillMatcher, type TurnSkill } from './ai-skills.service.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { t } from '../i18n/t.js';
 import { appliedSkills } from '../memory/session-evidence.js';
@@ -48,6 +49,7 @@ export async function selectTurnSkills(input: {
   picks: string[];
   pins: string[];
   message: string;
+  matchConversation?: SkillMatcher;
   files?: SkillPackageFilesService;
   allowedTools?: readonly string[];
   sealed?: boolean;
@@ -77,21 +79,27 @@ export async function selectTurnSkills(input: {
     candidates.push(entry);
   }
 
-  const message = input.message.toLowerCase();
-  candidates.push(...legacy.filter(s => !ordered.has(s.id) && matchesTrigger(s, message)));
+  const check = skillTriggers(input.message);
+  const interactive = !brief && !selected.size && input.matchConversation;
+  const available = legacy.filter(s => !ordered.has(s.id) && check(s.triggers) !== 'blocked');
+  const triggered = available.filter(s => check(s.triggers) === 'direct' || (!selected.size && check(s.triggers) === 'match'));
   const page = taskRole ? await resolver.discover(context, { taskRole }) : { installations: [] };
-  const roster = page.installations.filter(entry => entry.invocation?.explicitOnly === false);
+  const roster = page.installations.filter(entry => entry.invocation?.explicitOnly === false &&
+    (brief || check([entry.invocation.trigger]) !== 'blocked'));
   // An unseen page might contain the same trigger. Never break a tie by name or catalog order.
-  const matches = roster.filter(entry => entry.invocation?.trigger &&
-    matchesTrigger({ triggers: [entry.invocation.trigger] }, message));
-  const match = matches[0];
+  const matches = roster.filter(entry => entry.invocation?.trigger && check([entry.invocation.trigger]) !== 'absent');
+  const unique = (entry: SkillInstallationSummary) => page.nextOffset === undefined &&
+    !ordered.has(entry.installationId) && page.installations.filter(other => other.name === entry.name).length === 1;
+  const match = matches.length === 1 && unique(matches[0]) ? matches[0] : undefined;
+  if (!interactive) candidates.push(...triggered);
   if (brief && !candidates.some(candidate => 'installationId' in candidate)) {
     // Only a release-owned installation is a default. A same-name import is never a substitute.
     const builtin = roster.find(entry => entry.target.kind === 'built-in' && entry.name === taskRole);
     if (builtin) candidates.push(builtin);
   }
-  if (!brief && match && matches.length === 1 && page.nextOffset === undefined && !ordered.has(match.installationId) &&
-      page.installations.filter(entry => entry.name === match.name).length === 1) candidates.push(match);
+  if (!brief && !interactive && match && (!selected.size || check([match.invocation?.trigger]) === 'direct')) {
+    candidates.push(match);
+  }
 
   const files = input.files?.forTurn(context, []);
   const tools = taskRole && !brief ? definitions.filter(t => !input.allowedTools?.length || input.allowedTools.includes(t.function.name)) : [];
@@ -149,8 +157,7 @@ export async function selectTurnSkills(input: {
     evidence.push({ ...pin, projectId: target.kind === 'project' ? target.projectId : null });
     return block + preview;
   }
-  for (const candidate of candidates) {
-    if (budget.full) break;
+  async function apply(candidate: TurnSkill | SkillInstallationSummary) {
     if ('installationId' in candidate) {
       const block = await load(candidate);
       if (block) blocks.push(block);
@@ -160,13 +167,22 @@ export async function selectTurnSkills(input: {
       evidence.push(...appliedSkills([candidate]));
     }
   }
+  for (const candidate of candidates) {
+    if (budget.full) break;
+    await apply(candidate);
+  }
 
   // Personal and restricted project metadata belongs only on an already sealed thread.
+  const mayDescribe = (entry: SkillInstallationSummary) =>
+    (input.sealed && markPrivate && context.audience?.kind === 'private') ||
+    (entry.target.kind !== 'personal' && (entry.target.kind !== 'project' || context.audience?.kind !== 'private'));
+  if (interactive && !budget.full && (!matches.length || match)) {
+    const choice = await automaticSkill(check, [...available, ...roster.filter(unique)], interactive,
+      skill => !('installationId' in skill) || !!mayDescribe(skill));
+    if (choice) await apply(choice);
+  }
   const offered = budget.full || !tools.some(t => t.function.name === 'load_skill') ? [] :
-    roster.filter(entry => !attempted.has(entry.installationId) && (
-      (input.sealed && markPrivate && context.audience?.kind === 'private') ||
-      (entry.target.kind !== 'personal' && (entry.target.kind !== 'project' || context.audience?.kind !== 'private'))
-    )).slice(0, 12);
+    roster.filter(entry => !attempted.has(entry.installationId) && !matches.includes(entry) && mayDescribe(entry)).slice(0, 12);
   function grounding() {
     const available = offered.filter(entry => !attempted.has(entry.installationId)).map(({ installationId, name, invocation }) =>
       ({ installationId, name, description: invocation?.description.slice(0, 160) }));

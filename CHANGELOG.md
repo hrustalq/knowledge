@@ -13,6 +13,57 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.82.0] — 2026-12-24
+
+### Added
+
+- Assistant chats and agent mentions can use your recent requests in the
+  same conversation to choose one relevant skill. Send a unique trigger
+  alone or followed by a colon to apply it directly. Mentions can use
+  workspace instructions only. (#2161)
+- Agents mentioned on documents and merge requests can use permitted
+  read tools to check supporting pages within the discussion’s audience.
+  The requester gets an inbox notification when the reply is ready.
+  Document notifications open the relevant thread. (#2162)
+- Choose **Discuss a fix in chat** on an agent’s reply to a document
+  passage to open a private draft with the original wording and feedback.
+  Review suggested replacements before sending. Opening the draft sends
+  nothing and leaves the page untouched. (#2162)
+
+### Changed
+
+- The default glossarist reads English and Russian definition tables and
+  entity definitions directly. Custom instructions and pages without
+  recognized definitions still use the model. You review each proposed
+  term before adding it. (#2159)
+- Skill matching skips conflicting triggers, quoted examples, code, links
+  and common English and Russian negations. Leave instruction triggers
+  empty for manual use or pin the skill to an agent. (#2161)
+
+### Fixed
+
+- A busy page could fill all 20 glossary suggestions and hide other sources.
+  Workspace scans now prioritize glossary and entity pages, share slots
+  across sources and resume unfinished tables on the next run. Selecting a
+  page explicitly starts from the beginning. (#2159)
+- Private chats keep your reasoning effort through pauses, agent handoffs
+  and refreshed replies. If a reply needs the model default, the composer
+  warns you and keeps your choice for the next turn. Hover over a level in
+  the picker for time and cost guidance. Changing the model yourself still
+  clears the selection. (#2160)
+- Agent replies could show raw tool calls in document and merge request
+  discussions. New and older replies now show the readable answer or
+  invite you to retry. Human comments stay unchanged. (#2162)
+- Pending document replies refresh automatically if a live update is
+  missed. A fast reply can reach your inbox even before your subscription
+  is recorded, subject to access and mute settings. (#2162)
+
+### Operations
+
+- Checking intent can add one billed model call per turn, with a three-second
+  timeout and no retry. Direct commands skip that call. If the check fails,
+  the turn continues without the automatic choice. (#2161)
+
 ## [0.81.0] — 2026-12-24
 
 ### Added
@@ -10154,7 +10205,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.81.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.82.0...HEAD
+[0.82.0]: https://github.com/hrustalq/knowledge/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/hrustalq/knowledge/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/hrustalq/knowledge/compare/v0.79.0...v0.80.0
 [0.79.0]: https://github.com/hrustalq/knowledge/compare/v0.78.0...v0.79.0

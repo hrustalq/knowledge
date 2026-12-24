@@ -339,7 +339,8 @@ async function remove(skill: AiSkillSummary) {
           </label>
           <label class="block space-y-1">
             <span class="text-muted-foreground text-xs font-medium">{{ t('ai.triggersCsv') }}</span>
-            <Input v-model="form.triggers" placeholder="release, changelog, notes" />
+            <Input v-model="form.triggers" :placeholder="t('ai.skills.triggerPlaceholder')" />
+            <span class="text-muted-foreground block text-xs">{{ t('ai.skills.triggerHelp') }}</span>
           </label>
           <label class="block space-y-1">
             <span class="text-muted-foreground text-xs font-medium">{{ t('ai.skills.instructions') }}</span>

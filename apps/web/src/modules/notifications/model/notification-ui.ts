@@ -106,6 +106,9 @@ function accessOrDocumentLink(entry: NotificationEntry): string | null {
   if (entry.type === 'access.granted' && entry.metadata.resourceType === 'branch' && typeof entry.metadata.branch === 'string' && entry.documentId) {
     return `/documents/${entry.documentId}?branch=${encodeURIComponent(entry.metadata.branch)}`
   }
+  if (entry.type === 'document.comment.updated' && entry.documentId && typeof entry.metadata.threadId === 'string') {
+    return `/documents/${entry.documentId}?thread=${encodeURIComponent(entry.metadata.threadId)}`
+  }
   if (entry.documentId) return `/documents/${entry.documentId}`
   return null
 }

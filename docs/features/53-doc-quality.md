@@ -269,13 +269,28 @@ together with the issue that names it.
 one implementation behind `POST /v1/assistant/lint` and
 `knowledge_lint_draft`.
 
-**The glossarist's watermark is derived.** Each run records the heads it read
-in `agent_runs.details.glossaryScanned`; the next run skips a page whose head
-is in any earlier succeeded run's list. `details`, not `input`, because
-`input` is written before the run reads anything. No migration. A page named
-on the run is always read, and a page `suggest` failed on is not recorded, so
-it is read again. Each run still reads at most 15 pages, most recently active
-first.
+**The glossarist reads definitions first.** Each pass considers up to 15
+visible pages. Titles beginning with “Glossary” or “Глоссарий” come first,
+then entity pages (category `erd`), then other pages. Recent activity breaks
+ties within each group. The runner finishes selected glossary and entity
+pages and explicit selections even when one page proposes 20 terms. It
+stops spending calls on general pages once the review is full. It takes
+each source's first suggestion before its second, up to 20 distinct terms.
+When two pages in the same project define a term, the higher-priority
+definition wins and both pages are cited.
+
+On glossary and entity pages, the default background agent reads Markdown
+term/definition tables and entity definition paragraphs directly in English
+or Russian. A page without recognized definitions or a workspace with
+custom extraction instructions uses the model. The occurrence and existing
+vocabulary checks apply to both paths. No term is published automatically.
+
+**Progress follows the revision.** The runner reads the selected revision.
+It saves completed revision IDs in `agent_runs.details.glossaryScanned` and
+the first remaining row of a partially reviewed table in `glossaryOffsets`.
+A workspace run skips completed revisions and resumes partial ones using
+successful runs only. Explicitly named pages start at the beginning.
+Failures leave progress unchanged.
 
 **Add to glossary is a claim.** `POST
 /v1/ai/agents/runs/:id/findings/:index/add-term` writes through
@@ -298,7 +313,7 @@ does not take.
 | Gate and override | `MergeRequestsService.merge`, `overrideLintCheck` |
 | Scoring | `agents/quality.ts`, `runners/auditor.ts` (`audit`), `GraphService.meanRevisionEmbeddings` |
 | Reading scores | `QualityService` (`QualityCoreModule`, imported by MCP), `QualityController` (`QualityModule`) |
-| Glossary | `runners/glossarist.ts` (`buildGlossary` / `glossaryScanned`), `AgentFindingsService.addTerm` |
+| Glossary | `runners/glossarist.ts` (`buildGlossary` / `glossaryProgress`), `glossary/declared-terms.ts`, `AgentFindingsService.addTerm` |
 
 | Route | Access |
 | --- | --- |

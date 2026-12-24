@@ -17,6 +17,8 @@ import { ActivityService } from '../activity/activity.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { AssistantClient } from '../assistant/assistant.client.js';
+import { BUILT_IN_AGENT_DEFAULTS } from '../agents/built-in-agents.js';
+import { declaredTerms, glossaryPriority } from './declared-terms.js';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import type { Principal } from '../auth/principal.js';
@@ -299,8 +301,12 @@ export class GlossaryService {
    * the extraction stayed grounded in the page rather than in the model's
    * background knowledge.
    */
-  async suggest(dto: SuggestGlossaryTermsDto, principal: Principal): Promise<SuggestGlossaryTermsResponse> {
-    const { text: source, projectId } = await this.suggestSource(dto);
+  async suggest(
+    dto: SuggestGlossaryTermsDto,
+    principal: Principal,
+    scan?: { revisionId: string; category: string; offset: number },
+  ): Promise<SuggestGlossaryTermsResponse & { rows?: number[]; nextRow?: number }> {
+    const { text: source, projectId } = await this.suggestSource(dto, scan?.revisionId);
 
     // Term extraction is an authoring job, not a conversation, so it routes
     // through the workspace's `review` provider profile like the other
@@ -308,7 +314,6 @@ export class GlossaryService {
     const agent = await this.agents.resolve(dto.workspaceId, 'glossarist');
     const config = agent.config;
     if (!agent.enabled || !config.enabled) return { enabled: false, projectId, suggestions: [] };
-    await this.aiUsage.assertWithinBudget(dto.workspaceId, principal.userId);
 
     // "Already defined" is a question about the project the term would land
     // in, not about the workspace: the same word may be defined next door and
@@ -323,6 +328,28 @@ export class GlossaryService {
       for (const alias of readAliases(row.aliases)) known.set(alias.toLowerCase(), row.id);
     }
 
+    // Only the built-in background pass can use declared meanings directly.
+    // An operator's extraction instructions still go to the model.
+    const title = dto.title ?? '';
+    if (scan && glossaryPriority(title, scan.category) < 2 && agent.instructions === BUILT_IN_AGENT_DEFAULTS.glossarist.instructions) {
+      const entries = declaredTerms(source.slice(0, MAX_SOURCE_CHARS), title, scan.category);
+      if (entries.length) {
+        const suggestions: GlossaryTermSuggestion[] = [];
+        const rows: number[] = [];
+        let row = scan.offset;
+        for (; row < entries.length && suggestions.length < MAX_SUGGESTIONS; row++) {
+          const { term, definition } = entries[row];
+          if (known.has(term.toLowerCase())) continue;
+          const occurrences = countOccurrences(source, term);
+          if (!occurrences) continue;
+          suggestions.push({ term, definition, aliases: [], occurrences, existingTermId: null });
+          rows.push(row);
+        }
+        return { enabled: true, projectId, suggestions, rows, nextRow: row < entries.length ? row : undefined };
+      }
+    }
+
+    await this.aiUsage.assertWithinBudget(dto.workspaceId, principal.userId);
     const raw = await this.client.chat(
       { config, userId: principal.userId, operation: 'glossary', locale: principal.locale, projectId },
       [
@@ -383,6 +410,7 @@ export class GlossaryService {
    */
   private async suggestSource(
     dto: SuggestGlossaryTermsDto,
+    revisionId?: string,
   ): Promise<{ text: string; projectId: string | null }> {
     if (dto.projectId) await this.projects.requireProjectInWorkspace(dto.projectId, dto.workspaceId);
     if (!dto.documentId) {
@@ -392,6 +420,11 @@ export class GlossaryService {
     // before reading, so a page id from another tenant cannot be summarized.
     const document = await this.assertDocumentInWorkspace(dto.documentId, dto.workspaceId);
     if (dto.markdown?.trim()) return { text: dto.markdown, projectId: document.projectId };
+    // A failed background read must not advance the revision watermark.
+    if (revisionId) {
+      const content = await this.documents.getContent(dto.documentId, revisionId);
+      return { text: content.markdown, projectId: document.projectId };
+    }
     try {
       const content = await this.documents.getContent(dto.documentId);
       return { text: content.markdown, projectId: document.projectId };

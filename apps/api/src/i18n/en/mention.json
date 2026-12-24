@@ -1,5 +1,5 @@
 {
-  "failed": "{agent} could not answer this — the request to the model failed. Mention it again to retry.",
+  "failed": "{agent} could not answer this. Mention it again to retry.",
   "timedOut": "This reply never arrived. The server restarted while the agent was answering, or the model took too long. Mention it again to retry.",
   "unknownAgent": "There is no agent called “{agent}” in this workspace.",
   "agentDisabled": "{agent} is switched off for this workspace. A workspace admin can enable it in AI settings.",

@@ -3,6 +3,7 @@ import { stringArray } from '@knowledge/utils/string-array';
 import { projectScope, scopeWhere, shadowByScope } from '../projects/methodology-scope.js';
 import { ConfigService } from '@nestjs/config';
 import type { AiSkill, PersonalSkill } from '@prisma/client';
+import type { SkillInstallationSummary } from '@knowledge/contracts/ai/skills';
 import {
   AI_SKILL_INSTRUCTIONS_MAX,
   type AiSkillSummary,
@@ -16,10 +17,51 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { readStyleRules } from '../agents/lint.js';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
+import { skillTriggers } from './skill-triggers.js';
 
 type SkillContext = { scope: AccessScope; projectId?: string | null; privateTurn?: boolean };
 
 export type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers' | 'source' | 'blueprintId'> & { ownerId?: string };
+
+/** A matcher can only return a member of this turn's authorized roster. */
+export type SkillMatcher = <T extends TurnSkill | SkillInstallationSummary>(roster: T[]) => Promise<T | undefined>;
+
+// A literal in prose narrows the choice but can still be incidental. Only an
+// unambiguous command bypasses classification. Pins have already spent their budget.
+export async function automaticSkill<T extends TurnSkill | SkillInstallationSummary>(
+  check: ReturnType<typeof skillTriggers>,
+  roster: T[],
+  match: SkillMatcher,
+  mayDescribe: (skill: T) => boolean = () => true,
+): Promise<T | undefined> {
+  const options: T[] = [];
+  let literal: T | undefined;
+  let direct = false;
+  for (const skill of roster) {
+    // An empty trigger list is the Instructions editor's manual-only setting.
+    if ('triggers' in skill && !readTriggers(skill.triggers).some(trigger => /[\p{L}\p{N}]/u.test(trigger))) continue;
+    const status = check('installationId' in skill ? [skill.invocation?.trigger] : skill.triggers);
+    if (status === 'blocked') continue;
+    if (status === 'absent') {
+      if (mayDescribe(skill)) options.push(skill);
+      continue;
+    }
+    if (literal) return;
+    literal = skill;
+    direct = status === 'direct';
+  }
+  if (literal) {
+    if (direct) return literal;
+    return mayDescribe(literal) ? match([literal]) : undefined;
+  }
+  if (options.length) return match(options);
+}
+
+export function skillApplicability(skill: TurnSkill) {
+  // Learned procedures open with their applicability, followed by numbered steps.
+  const when = skill.source === 'generated' ? /^([^\n]+)\n1\. /.exec(skill.instructions)?.[1] : undefined;
+  return skill.description || when || readTriggers(skill.triggers).join(', ') || skill.name;
+}
 
 function personalSummary(row: PersonalSkill): AiSkillSummary {
   return {
@@ -343,6 +385,7 @@ export class AiSkillsService {
     message: string,
     skillIds?: string[],
     context?: SkillContext,
+    match?: SkillMatcher,
   ): Promise<TurnSkill[]> {
     const enabled = await this.activeSkills(workspaceId, context);
     if (enabled.length === 0) return [];
@@ -351,14 +394,22 @@ export class AiSkillsService {
     const explicit = enabled.filter((s) => picked.has(s.id));
     // Composer picks precede agent pins. Unscoped workflow steps retain roster order.
     if (context && skillIds) explicit.sort((a, b) => skillIds.indexOf(a.id) - skillIds.indexOf(b.id));
-    const haystack = message.toLowerCase();
-    const triggered = enabled.filter((s) => !picked.has(s.id) && matchesTrigger(s, haystack));
+    const check = skillTriggers(message);
+    const available = enabled.filter(s => !picked.has(s.id));
+    const triggered = match ? [] : available.filter(s => {
+      const status = check(s.triggers);
+      return status === 'direct' || status === 'match';
+    });
 
     const chosen: TurnSkill[] = [];
     const budget = new SkillBudget();
     for (const skill of [...explicit, ...triggered]) {
       if (budget.full) break;
       if (budget.take(skill.instructions)) chosen.push(skill);
+    }
+    if (match && !budget.full) {
+      const skill = await automaticSkill(check, available, match);
+      if (skill && budget.take(skill.instructions)) chosen.push(skill);
     }
     return chosen;
   }
@@ -390,24 +441,6 @@ export class AiSkillsService {
     const rows = await this.prisma.connector.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
     return new Map(rows.map((r) => [r.id, r.name]));
   }
-}
-
-/**
- * Whole-word-ish match so "release" does not fire on "released-by-accident".
- * The boundary test is `\p{L}\p{N}`, not `[a-z0-9]`: under the ASCII class a
- * Cyrillic neighbour read as a boundary, so «релиз» fired inside «релизный».
- */
-export function matchesTrigger(skill: Pick<TurnSkill, 'triggers'>, haystack: string): boolean {
-  for (const trigger of readTriggers(skill.triggers)) {
-    const t = trigger.toLowerCase();
-    if (!t) continue;
-    const at = haystack.indexOf(t);
-    if (at === -1) continue;
-    const before = at === 0 ? '' : haystack[at - 1];
-    const after = haystack[at + t.length] ?? '';
-    if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) return true;
-  }
-  return false;
 }
 
 /** `triggers` is Json (the schema uses no Postgres arrays) — read it defensively. */

@@ -249,6 +249,7 @@ describe('MentionRepliesService — a mention answered by a run', () => {
       access as never,
       config as never,
       { promptFor: async () => ({ prompt: '', learningIds: [] }) } as never,
+      {} as never,
     );
     const mention = () =>
       s.handleMention({
@@ -289,7 +290,10 @@ describe('MentionRepliesService — a mention answered by a run', () => {
     // The agent's display name is looked up for the message; a failing lookup falls back to its key.
     await mention();
     expect(comments[0]).toMatchObject({ pending: false, body: 'mention.run.inFlight', agentRunId: null });
-    expect(events.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'document.comment.updated' }));
+    expect(events.publish).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'document.comment.updated' }),
+      { userId: COMMENTER, threadId: 'th-1' },
+    );
   });
 
   it.each([

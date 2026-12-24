@@ -815,7 +815,7 @@ Two local workflows sit on top of retains and deletes:
   `memory-bank/` folder (one item per `.md`/`.txt`, the relative path as
   `documentId`), or a bounded extract of `CLAUDE.md` / `AGENTS.md` (cut at 20 000
   characters), sent as a loop of retains of at most 100 items each. `--dry-run`
-  sends nothing.
+  checks access without sending file content. Imports reject `--bank`.
 - **`knowledge memory revoke --query <q> | --before <date>`** — lists the
   matching memories, asks for confirmation (`--yes` or a prompt), then deletes
   them one by one.

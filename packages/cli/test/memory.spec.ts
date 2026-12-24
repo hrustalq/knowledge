@@ -34,6 +34,7 @@ function tempDir(prefix: string): string {
 }
 
 const PERSONAL = '55555555-5555-4555-8555-555555555555';
+const NAMED = '66666666-6666-4666-8666-666666666666';
 const BANK = {
   id: 'b-1',
   bankId: 'default',
@@ -200,13 +201,21 @@ function harness(responder: (call: Call) => unknown = defaultAnswer): {
       path: `${u.pathname}${u.search}`,
       body: init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined,
     };
+    if (u.pathname === '/v1/mcp/connection') {
+      return Response.json({
+        url: 'https://kb.test/v1/mcp', authMode: 'api-key',
+        memory: { workspaceId: 'w-1', scope: 'write', access: 'write', reason: null, mcpOnly: false, auto: true },
+      });
+    }
     if (u.pathname === '/v1/memory/session') {
-      return Response.json({ workspaceId: 'w-1', personal: { bankId: 'agent:external:user:alice', id: PERSONAL, projectId: null }, project: null });
+      const projectId = u.searchParams.get('projectId');
+      const project = projectId ? { id: null, projectId, bankId: 'project:' + projectId } : null;
+      return Response.json({ workspaceId: 'w-1', personal: { bankId: 'agent:external:user:alice', id: PERSONAL, projectId: null }, project });
     }
     if (u.pathname === '/v1/memory/banks' && call.method === 'GET') {
       // Name lookup and list share this endpoint.
       calls.push(call);
-      return Response.json({ banks: [{ ...BANK, id: 'agent', bankId: 'agent' }] });
+      return Response.json({ banks: [{ ...BANK, id: NAMED, bankId: 'agent' }] });
     }
     calls.push(call);
     const answer = responder(call);
@@ -415,7 +424,7 @@ describe('knowledge memory route mapping', () => {
       const named = c.path.startsWith('/v1/memory/banks/agent');
       expect(h.calls).toEqual([
         ...(named ? [{ method: 'GET', path: '/v1/memory/banks?workspaceId=w-1' }] : []),
-        { method: c.method, path: c.path.replace('/banks/default/', '/banks/' + PERSONAL + '/'), ...(c.body === undefined ? {} : { body: c.body }) },
+        { method: c.method, path: c.path.replace('/banks/default/', '/banks/' + PERSONAL + '/').replace('/banks/agent', '/banks/' + NAMED), ...(c.body === undefined ? {} : { body: c.body }) },
       ]);
     });
   }

@@ -15,6 +15,13 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Breaking
+
+- CLI memory commands require a workspace-pinned REST key and verify access
+  to the selected project before sending content. Imports are owner-only. (#2006)
+  **Migration:** Run `knowledge init --knowledge workspace` for an unpinned
+  profile. Remove `--bank` from import commands.
+
 ### Added
 
 - Inspect directory targets offline with `knowledge bind show [path]` and
@@ -23,8 +30,17 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- Memory commands follow directory bindings. Retain stays private by default.
+  Bank names and row IDs are checked against the selected workspace and project. (#2006)
 - The CLI preserves private directory bindings across config edits and keeps
   the config file after the last uninstall when bindings remain. (#2001)
+
+### Operations
+
+- Check automation that runs CLI memory commands with `knowledge doctor`
+  from its working directory. Use a pinned REST key with read access for
+  recall, capture access for saves and imports, or write access for bank
+  administration. (#2006)
 
 ## [0.79.0] — 2026-12-24
 

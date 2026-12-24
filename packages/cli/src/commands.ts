@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
 import type { McpConnectionInfo } from '@knowledge/contracts';
 import { harnessOf, HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
-import { ApiClient, normalizeUrl } from './api.js';
+import { scopeTarget } from '@knowledge/setup/plan';
+import { ApiClient, ApiError, normalizeUrl } from './api.js';
 import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
 import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
 import { detectOs, parseOs, configPath, expandHome, homeDir, safeFile } from './paths.js';
@@ -15,6 +16,7 @@ import {
   readConfig,
   resolveProfile,
   setProfileValue,
+  storedProfile,
   writeConfig,
   type InstallDefaults,
   type KnowledgeScope,
@@ -33,7 +35,7 @@ import { Reporter } from './report.js';
 import { lockedStack, lockSource, readSkillLock } from './skill-lock.js';
 import { readStdin } from './stdin.js';
 import { describeChange, summarizeInstall } from './summary.js';
-import { resolveTarget } from './target.js';
+import { resolveSetupTarget, resolveTarget, validateTarget } from './target.js';
 import { uninstall } from './uninstall.js';
 import { CLI_VERSION } from './version.js';
 
@@ -87,11 +89,14 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
         return 2;
     }
   } catch (err) {
+    if (!(err instanceof CliError || err instanceof ApiError)) throw err;
+    const reporter = ctx.reporter ?? new Reporter(false, ctx.stdout, ctx.stderr);
     if (err instanceof CliError) {
-      (ctx.reporter ?? new Reporter(false, ctx.stdout, ctx.stderr)).error(err.message);
+      reporter.error(err.message);
       return err.exitCode;
     }
-    throw err;
+    reporter.error('Request failed. Check the selected connection with knowledge doctor.');
+    return 1;
   }
 }
 
@@ -165,7 +170,8 @@ async function skillLockFlow({ command, positionals, flags }: Parsed, reporter: 
   const cwd = ctx.cwd ?? process.cwd();
   if (!safeFile(homeDir(env), configPath(env))) throw new CliError('unsafe profile or ledger path');
   const cfg = readConfig(configPath(env));
-  const { name, profile } = resolveProfile(cfg, env, flags.profile);
+  const bound = resolveSetupTarget(cfg, cwd, flags, env);
+  const { name, profile } = bound ?? resolveProfile(cfg, env, flags.profile);
   const stored = cfg.profiles[name];
   const source = lockSource(flags.url ?? profile.url, stored?.url);
   const key = flags.apiKey ?? env.KNOWLEDGE_API_KEY ?? (stored?.url ? stored.apiKey : null);
@@ -177,8 +183,10 @@ async function skillLockFlow({ command, positionals, flags }: Parsed, reporter: 
   const scope = oneOf(flags.skills, 'skills', SCOPES);
   if (lock && (!scope || !harness.skills[scope].supported)) throw new CliError('choose a supported --skills global|project scope', 2);
   const os = flags.os ? parseOs(flags.os) : profile.defaults?.os ?? detectOs();
-  const api = apiOf(ctx, source, key ?? null, 'error');
-  const connection = await connectionOf(api);
+  const verified = bound && await validateTarget(bound, 'read', ctx);
+  if (verified && !verified.ok) throw verified.error;
+  const api = verified?.api ?? apiOf(ctx, source, key ?? null, 'error');
+  const connection = verified?.connection ?? await connectionOf(api);
   const stack = await lockedStack(api, harness, connection?.skill?.stamp, lock);
   if (!Array.isArray(stack)) {
     reporter.document(stack);
@@ -201,17 +209,21 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const cwd = ctx.cwd ?? process.cwd();
   const interactive = isInteractive(ctx, flags, mode);
   const cfg = readConfig(configPath(env));
-  const profileName = flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE;
-  const stored = { ...cfg.profiles[profileName] };
-  const defaults = stored.defaults ?? {};
-  const signIn = oneOf(flags.signIn, 'sign-in', ['key', 'oauth'] as const) ?? defaults.signIn ?? 'key';
   const authMode = oneOf(flags.auth, 'auth', AUTH_MODES);
-  const reach = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES) ??
+  const bound = resolveSetupTarget(cfg, cwd, authMode === 'env' ? { ...flags, apiKey: undefined } : flags, env);
+  const profileName = bound?.name ?? (flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE);
+  const selected = bound?.profile ?? storedProfile(cfg, profileName);
+  const defaults = selected.defaults ?? {};
+  const signIn = oneOf(flags.signIn, 'sign-in', ['key', 'oauth'] as const) ?? defaults.signIn ?? 'key';
+  const pin = bound && (selected.projectId ? 'project' : 'workspace');
+  const reach = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES) ?? pin ??
     (flags.project ? 'project' : flags.workspace ? 'workspace' : defaults.knowledge);
+  if (pin && reach !== pin) throw new CliError(`This directory requires --knowledge ${pin}. Omit --knowledge to keep the selected target.`, 2);
+  if (bound && authMode === 'browser') throw new CliError('Bound setup needs an existing pinned key. Configure the profile outside the binding first.');
   if (reach === 'all' && flags.workspace) throw new CliError('--workspace conflicts with --knowledge all', 2);
   if (reach !== 'project' && flags.project) throw new CliError('--project needs --knowledge project', 2);
-  const workspace = reach && reach !== 'all' ? (flags.workspace ?? stored.workspaceId) : undefined;
-  const project = flags.project ?? (workspace && workspace === stored.workspaceId ? stored.projectId : undefined);
+  const workspace = reach && reach !== 'all' ? flags.workspace ?? selected.workspaceId : undefined;
+  const project = flags.project ?? (workspace && workspace === selected.workspaceId ? selected.projectId : undefined);
   if (!interactive && reach && reach !== 'all' && !workspace) throw new CliError(`--knowledge ${reach} needs --workspace <id>`, 2);
   if (!interactive && reach === 'project' && !project) throw new CliError('--knowledge project needs --project <id>', 2);
   const mcp = oneOf(flags.mcp, 'mcp', SCOPES);
@@ -224,14 +236,14 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const explicitHarnesses = flags.harness && validateHarnesses(flags.harness);
   if (interactive) prompts.intro(`Knowledge CLI ${CLI_VERSION}`);
 
-  const url = await resolveUrl(flags, env, stored, interactive);
-  if (stored.url && normalizeUrl(stored.url) !== url) delete stored.apiKey;
-  const auth = await resolveAuth({
-    ...(authMode ? { auth: authMode } : {}),
-    ...(workspace ? { workspaceId: workspace } : {}),
+  const url = bound?.profile.url ?? await resolveUrl(flags, env, selected, interactive);
+  if (selected.url && normalizeUrl(selected.url) !== url) delete selected.apiKey;
+  let { apiKey, source } = await resolveAuth({
+    auth: authMode,
+    workspaceId: workspace,
     keyScope: memoryFlag === 'auto' || kitFlag ? 'capture' : 'read',
-    ...(flags.apiKey ? { apiKeyFlag: flags.apiKey } : {}),
-    profile: stored,
+    apiKeyFlag: flags.apiKey,
+    profile: selected,
     env,
     url,
     interactive,
@@ -239,15 +251,18 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     log: (line) => reporter.info(line),
     open: ctx.interactive === false ? () => undefined : openBrowser,
   });
-  let apiKey = auth.apiKey;
-  let source: AuthSource = auth.source;
-  let api = apiOf(ctx, url, apiKey);
-  let connection = await connectionOf(api);
+  if (bound && source === 'prompt') selected.apiKey = apiKey ?? undefined;
+  const boundMode = bound && await chooseMemory();
+  const required = boundMode === 'auto' ? 'capture' : 'read';
+  const verified = bound && await validateTarget(bound, required, ctx);
+  if (verified && !verified.ok) throw verified.error;
+  let api = verified?.api ?? apiOf(ctx, url, apiKey);
+  let connection = verified?.connection ?? await connectionOf(api);
 
   const knowledge = reach ?? (interactive ? await pickKnowledge(api) : 'all');
   const workspaceId = knowledge === 'all' ? null : (workspace ?? await pickWorkspace(api));
   const projectId = knowledge === 'project' && workspaceId ? (project ?? await pickProject(api, workspaceId)) : null;
-  if (workspaceId && apiKey && connection.authMode !== 'none') {
+  if (!bound && workspaceId && apiKey && connection.authMode !== 'none') {
     const pinned = await ensurePinnedKey({ api, apiKey, source, workspaceId, current: connection.memory, dryRun: flags.dryRun ?? false });
     if (pinned.apiKey !== apiKey) {
       apiKey = pinned.apiKey;
@@ -257,7 +272,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     }
   }
 
-  const harnesses = explicitHarnesses ?? await resolveHarnesses(stored, interactive, env);
+  const harnesses = explicitHarnesses ?? await resolveHarnesses(selected, interactive, env);
   const os = osFlag ?? await resolveOs(interactive);
   const mcpScope = mcp ?? await resolveScope(defaults.mcp ?? 'global', 'Where should the MCP config go?', interactive);
   const skillsScope = skills ?? await resolveScope(defaults.skills ?? 'global', 'Where should the skill go?', interactive);
@@ -285,19 +300,21 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
       ? await prompts.askConfirm('Install the capture kit in this repository (or globally for Claude Code)?', Boolean(repoRoot))
       : true);
 
-  const memoryMode =
-    memoryFlag ??
-    (interactive
-      ? await prompts.askSelect(
-          'Memory hooks?',
-          [
-            { value: 'nudge' as const, label: 'Nudge — remind the agent to check available memory tools (recommended)' },
-            { value: 'auto' as const, label: 'Auto — recall at SessionStart and save a conversation digest on Stop' },
-            { value: 'off' as const, label: 'Off — install no memory hooks' },
-          ],
-          defaults.memory ?? 'nudge',
-        )
-      : (defaults.memory ?? 'nudge'));
+  const memoryMode = boundMode ?? await chooseMemory();
+
+  async function chooseMemory() {
+    if (memoryFlag) return memoryFlag;
+    if (!interactive) return defaults.memory ?? 'nudge';
+    return prompts.askSelect(
+      'Memory hooks?',
+      [
+        { value: 'nudge' as const, label: 'Nudge — remind the agent to check available memory tools (recommended)' },
+        { value: 'auto' as const, label: 'Auto — recall at SessionStart and save a conversation digest on Stop' },
+        { value: 'off' as const, label: 'Off — install no memory hooks' },
+      ],
+      defaults.memory ?? 'nudge',
+    );
+  }
 
   const nextDefaults: InstallDefaults = {
     ...defaults,
@@ -311,32 +328,37 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     kit,
     memory: memoryMode,
   };
-  const nextStored: Profile = {
-    ...stored,
-    url,
-    harnesses,
-    defaults: nextDefaults,
-  };
-  delete nextStored.workspaceId;
-  delete nextStored.projectId;
-  if (workspaceId) nextStored.workspaceId = workspaceId;
-  if (projectId) nextStored.projectId = projectId;
-  if (workspaceId !== (stored.workspaceId ?? null)) delete nextStored.bankId;
-  if (flags.bank) nextStored.bankId = flags.bank;
-  if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') nextStored.apiKey = apiKey;
-
-  delete nextStored.hookBankId;
+  const effective: Profile = { ...selected, url, harnesses, defaults: nextDefaults };
+  if (!bound) {
+    effective.workspaceId = workspaceId ?? undefined;
+    effective.projectId = projectId ?? undefined;
+    if (workspaceId !== (selected.workspaceId ?? null)) delete effective.bankId;
+    if (flags.bank) effective.bankId = flags.bank;
+    if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') effective.apiKey = apiKey;
+    delete effective.hookBankId;
+    if (memoryMode === 'auto' && !effective.workspaceId && connection.memory?.workspaceId) effective.workspaceId = connection.memory.workspaceId;
+  }
   if (memoryMode === 'auto' && flags.bank) throw new CliError('memory-bank-unavailable: --bank is for manual commands. Automatic saves are owner only.');
-  if (memoryMode === 'auto' && !nextStored.workspaceId && connection.memory?.workspaceId) nextStored.workspaceId = connection.memory.workspaceId;
-  const destination = await memoryDestination(api, connection.memory, nextStored, cwd);
+  const destination = await memoryDestination(api, connection.memory, effective, cwd, verified?.session);
   if (destination.reason) throw new CliError(destination.reason);
-  putProfile(cfg, profileName, nextStored);
-  cfg.activeProfile = profileName;
+  if (!bound) {
+    putProfile(cfg, profileName, effective);
+    cfg.activeProfile = profileName;
+  } else if (mcpScope === 'global') {
+    for (const id of harnesses) {
+      const harness = harnessOf(id)!;
+      if (!harness.mcp.keyInline || !scopeTarget(harness, 'mcp', 'global', os).supported) continue;
+      if (!(harness.mcp.oauth && connection.oauth && signIn === 'oauth')) {
+        throw new CliError(`Bound setup cannot put a key in the global ${id} config. Use --mcp project or configure the client separately.`);
+      }
+    }
+  }
 
   const report = await runInstall({
     cfg,
     profileName,
-    profile: { ...nextStored, ...(apiKey ? { apiKey } : {}) },
+    // Only the verified HTTP client needs the bound credential.
+    profile: { ...effective, apiKey: bound ? undefined : apiKey ?? undefined },
     env,
     cliVersion: CLI_VERSION,
     os,

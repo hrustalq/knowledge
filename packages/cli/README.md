@@ -138,7 +138,15 @@ and `knowledge memory forget <id> --bank <name>`.
 ## Config
 
 `~/.config/knowledge/config.json` (mode `0600`) stores profiles, directory bindings
-and the install ledger. Uninstall keeps this file if any bindings remain.
+and the install ledger. In a bound directory, setup and skill locks verify
+the selected project using an existing workspace-pinned key. Installs update
+the ledger without switching profiles or saving overrides. Run browser setup
+outside the binding to create a key.
+
+`config`, `profile` and `uninstall` ignore the directory. Use `--profile <name>`
+to manage a specific profile or preview its files with
+`knowledge uninstall --profile <name> --dry-run`. Uninstall keeps the config
+if any bindings remain.
 `$KNOWLEDGE_URL`, `$KNOWLEDGE_API_KEY` and
 `$KNOWLEDGE_PROFILE` override it without being written back.
 

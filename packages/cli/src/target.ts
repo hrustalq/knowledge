@@ -1,7 +1,7 @@
 import { API_KEY_SCOPES, type ApiKeyScope, type McpConnectionInfo } from '@knowledge/contracts';
 import { ApiClient, normalizeUrl, type ApiOptions } from './api.js';
 import type { Flags } from './args.js';
-import { matchDirectoryBinding, type ConfigFile, type Profile } from './config.js';
+import { matchDirectoryBinding, type ConfigFile, type DirectoryMatch, type Profile } from './config.js';
 import { CliError } from './errors.js';
 import { MemoryApi } from './memory.js';
 
@@ -35,14 +35,26 @@ function idSource(flag: string | undefined, bound: boolean, stored?: string) {
   return stored ? 'profile' : 'none';
 }
 
+type TargetFlags = Pick<Flags, 'profile' | 'workspace' | 'project' | 'url' | 'apiKey'>;
+
+/** Unmatched setup can create a profile. A matched directory must use an existing, verifiable connection. */
+export function resolveSetupTarget(cfg: ConfigFile, directory: string, flags: Flags, env: NodeJS.ProcessEnv) {
+  const match = matchDirectoryBinding(cfg.bindings, directory);
+  if (match.kind === 'unmatched') return undefined;
+  return selectTarget(cfg, directory, flags, env, match);
+}
+
 /** Local selection only. The server must still verify the entire candidate before use. */
 export function resolveTarget(
   cfg: ConfigFile,
   directory: string,
-  flags: Pick<Flags, 'profile' | 'workspace' | 'project' | 'url' | 'apiKey'> = {},
+  flags: TargetFlags = {},
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedTarget {
-  const match = matchDirectoryBinding(cfg.bindings, directory);
+  return selectTarget(cfg, directory, flags, env, matchDirectoryBinding(cfg.bindings, directory));
+}
+
+function selectTarget(cfg: ConfigFile, directory: string, flags: TargetFlags, env: NodeJS.ProcessEnv, match: DirectoryMatch): ResolvedTarget {
   if (match.kind === 'invalid-directory') throw new CliError('Use an existing, readable absolute directory.');
   if (match.kind === 'stale') throw new CliError(`Repair or remove the stale binding at ${match.binding.root}.`);
   const matched = match.kind === 'matched' ? match.binding : undefined;

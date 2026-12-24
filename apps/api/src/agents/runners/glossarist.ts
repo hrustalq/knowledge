@@ -1,13 +1,14 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { Prisma, type AgentRun } from '@prisma/client';
 import type { AgentFinding, AgentRunDetails, AgentRunInput } from '@knowledge/contracts';
+import { glossaryPriority } from '../../glossary/declared-terms.js';
 import { LISTED_PAGE } from '../../common/listed-page.js';
 import { t } from '../../i18n/t.js';
 import { visibilityWhere } from '../../permissions/access-scope.js';
 import type { Principal } from '../../auth/principal.js';
 import { type AgentServices, type AgentRunner, type AgentReporter, type AgentRunResult, MAX_FINDINGS, reasonOf, pageScope } from '../agent-services.js';
 
-/** Pages the glossarist scans in one pass — also one model call each. */
+/** At most one model call per page. */
 const MAX_GLOSSARY_PAGES = 15;
 
 export const glossaristRunner: AgentRunner = { key: 'glossarist', run: buildGlossary };
@@ -23,11 +24,8 @@ export const glossaristRunner: AgentRunner = { key: 'glossarist', run: buildGlos
  * writes. Each finding carries the term itself, so *Add to glossary* is a
  * person's click and not a second model call.
  *
- * Incremental (#74): a page whose head revision an earlier run already read
- * is skipped, so successive runs walk the whole workspace, most recently
- * active first, instead of rereading the same newest pages. The watermark is
- * the runs' own `details.glossaryScanned` — no column, no table. Pages a
- * person named on the run are read regardless: they asked.
+ * Incremental (#74): skip completed revisions and resume partial tables.
+ * Pages named on the run are always read from the beginning.
  */
 async function buildGlossary(
   svc: AgentServices,
@@ -48,74 +46,51 @@ async function buildGlossary(
         ...pageScope(run),
         AND: [visibilityWhere(scope)],
       },
-      select: { id: true, title: true, defaultBranch: true, branches: { select: { name: true, headRevisionId: true } } },
-      orderBy: { lastActivityAt: 'desc' },
+      select: { id: true, title: true, category: true, defaultBranch: true, branches: { select: { name: true, headRevisionId: true } } },
+      orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }],
     })
   )
-    .map((p) => ({ id: p.id, title: p.title, headRevisionId: p.branches.find((b) => b.name === p.defaultBranch)?.headRevisionId ?? null }))
+    .map((p) => ({
+      id: p.id,
+      title: p.title,
+      category: p.category,
+      priority: glossaryPriority(p.title, p.category),
+      headRevisionId: p.branches.find((b) => b.name === p.defaultBranch)?.headRevisionId ?? null,
+    }))
     .filter((p): p is typeof p & { headRevisionId: string } => p.headRevisionId !== null);
   if (pages.length === 0) return { summary: t('agent.curation.noPages'), findings: [] };
 
-  const scannedBefore = named > 0 ? new Set<string>() : await glossaryScanned(svc, run.workspaceId, pages.map((p) => p.headRevisionId));
-  const documents = pages.filter((p) => !scannedBefore.has(p.headRevisionId)).slice(0, MAX_GLOSSARY_PAGES);
+  const prior = named ? new Map<string, number | null>() : await glossaryProgress(svc, run.workspaceId, pages.map((p) => p.headRevisionId));
+  const documents = pages
+    .filter((p) => prior.get(p.headRevisionId) !== null)
+    .sort((a, b) => a.priority - b.priority)
+    .slice(0, MAX_GLOSSARY_PAGES);
   if (documents.length === 0) return { summary: t('agent.glossary.allScanned'), findings: [] };
 
-  const findings: AgentFinding[] = [];
-  // Proposed once per run: the same term found on four pages is one entry to
-  // add, and four findings saying so is a wall, not a review.
-  const seen = new Set<string>();
-  // Recorded only once `suggest` answered, so a page that failed is read again next run.
-  const scanned: string[] = [];
-  const details = (): AgentRunDetails | undefined => (scanned.length > 0 ? { glossaryScanned: scanned } : undefined);
-
+  const results: PageResult[] = [];
+  const candidates = new Map<string, Candidate>();
+  let stopped: string | undefined;
   for (const [at, doc] of documents.entries()) {
-    if (findings.length >= MAX_FINDINGS) break;
-    // Also one model call per page — the reviewer's shape, so the same
-    // heartbeat (docs/features/29).
+    // Finish the definition pages and any explicit selection. Avoid spending
+    // further calls on general pages once we have a full review.
+    if (!named && doc.priority === 2 && candidates.size >= MAX_FINDINGS) break;
     await report({ stage: 'terms', progress: at / documents.length });
     try {
       const res = await svc.glossary.suggest(
         { workspaceId: run.workspaceId, documentId: doc.id, title: doc.title },
         principal,
+        { revisionId: doc.headRevisionId, category: doc.category, offset: prior.get(doc.headRevisionId) ?? 0 },
       );
-      // The provider is off for this workspace — every later page would say
-      // the same, so stop rather than making the same failed call per page.
       if (!res.enabled) {
-        return { summary: t('agent.glossary.disabled'), findings, details: details() };
+        stopped = t('agent.glossary.disabled');
+        break;
       }
-      scanned.push(doc.headRevisionId);
-      for (const s of res.suggestions) {
-        // Already in the glossary: proposing it again is noise.
-        if (s.existingTermId) continue;
-        const key = s.term.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        findings.push({
-          kind: 'gap',
-          severity: 'info',
-          title: s.term,
-          detail: `${s.definition}\n\n${t('agent.glossary.seenOn', { count: s.occurrences, title: doc.title })}${
-            s.aliases.length ? ` ${t('agent.glossary.aliases', { list: s.aliases.join(', ') })}` : ''
-          }`,
-          documentIds: [doc.id],
-          documentTitles: [doc.title],
-          // `suggest` takes the project from the page, so the term lands where it was found.
-          ...(res.projectId
-            ? { term: { term: s.term, aliases: s.aliases, definition: s.definition, projectId: res.projectId } }
-            : {}),
-        });
-        if (findings.length >= MAX_FINDINGS) break;
-      }
+      results.push({ doc, res });
+      collect(candidates, { doc, res });
     } catch (error) {
-      // A budget refusal is terminal — every later page would hit it too.
-      // Matched on the status, not the message: the message is localized
-      // (docs/features/18), so a text match would only work in English.
       if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) {
-        return {
-          summary: t('agent.glossary.budgetSpent', { pages: t('agent.count.pages', { count: scanned.length }) }),
-          findings,
-          details: details(),
-        };
+        stopped = t('agent.glossary.budgetSpent', { pages: t('agent.count.pages', { count: results.length }) });
+        break;
       }
       if (await svc.stopsPass(error, report)) break;
       svc.logger.warn(`Glossarist could not scan "${doc.title}": ${String(error)}`);
@@ -123,32 +98,89 @@ async function buildGlossary(
     }
   }
 
-  return {
-    summary:
-      findings.length === 0
-        ? t('agent.glossary.nothingNew', { pages: t('agent.count.pages', { count: scanned.length }) })
-        : t('agent.glossary.summary', {
-            pages: t('agent.count.pages', { count: scanned.length }),
-            terms: t('agent.count.terms', { count: findings.length }),
-          }),
-    findings,
-    details: details(),
-  };
+  const findings = [...candidates.values()]
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, MAX_FINDINGS)
+    .map(({ finding }) => finding);
+  const details = progress(results, findings);
+  const count = t('agent.count.pages', { count: results.length });
+  const summary = findings.length
+    ? t('agent.glossary.summary', { pages: count, terms: t('agent.count.terms', { count: findings.length }) })
+    : t('agent.glossary.nothingNew', { pages: count });
+  return { summary: stopped ?? summary, findings, details };
 }
 
-/**
- * Which of these head revisions an earlier glossarist run already read.
- * Asked only about the candidates, so the answer stays as small as the
- * workspace however many runs there have been.
- */
-async function glossaryScanned(svc: AgentServices, workspaceId: string, revisionIds: string[]): Promise<Set<string>> {
-  if (revisionIds.length === 0) return new Set();
-  const rows = await svc.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-    SELECT DISTINCT rev AS id
-      FROM agent_runs, jsonb_array_elements_text(COALESCE(details -> 'glossaryScanned', '[]'::jsonb)) AS rev
-     WHERE workspace_id = ${workspaceId}::uuid
-       AND agent_key = 'glossarist'
-       AND status = 'succeeded'
-       AND rev = ANY(${revisionIds}::text[])`);
-  return new Set(rows.map((r) => r.id));
+interface PageResult {
+  doc: { id: string; title: string; headRevisionId: string };
+  res: Awaited<ReturnType<AgentServices['glossary']['suggest']>>;
+}
+
+interface Candidate {
+  rank: number;
+  finding: AgentFinding;
+}
+
+/** Take each page's first term before its second. For shared terms, keep the
+ * higher-priority definition, the best rank and all same-project citations. */
+function collect(candidates: Map<string, Candidate>, { doc, res }: PageResult) {
+  let rank = 0;
+  for (const s of res.suggestions) {
+    if (s.existingTermId) continue;
+    const key = s.term.toLowerCase();
+    const existing = candidates.get(key);
+    if (existing) {
+      const finding = existing.finding;
+      if (finding.term?.projectId !== res.projectId || finding.documentIds.includes(doc.id)) continue;
+      finding.documentIds.push(doc.id);
+      finding.documentTitles.push(doc.title);
+      existing.rank = Math.min(existing.rank, rank);
+    } else {
+      const seen = t('agent.glossary.seenOn', { count: s.occurrences, title: doc.title });
+      const aliases = s.aliases.length ? t('agent.glossary.aliases', { list: s.aliases.join(', ') }) : '';
+      const finding: AgentFinding = {
+        kind: 'gap',
+        severity: 'info',
+        title: s.term,
+        detail: `${s.definition}\n\n${seen} ${aliases}`.trimEnd(),
+        documentIds: [doc.id],
+        documentTitles: [doc.title],
+      };
+      if (res.projectId) finding.term = { term: s.term, aliases: s.aliases, definition: s.definition, projectId: res.projectId };
+      candidates.set(key, { rank, finding });
+    }
+    rank++;
+  }
+}
+
+function progress(results: PageResult[], findings: AgentFinding[]): AgentRunDetails | undefined {
+  if (!results.length) return undefined;
+  const shown = new Set(findings.map((f) => f.title.toLowerCase()));
+  const offsets: Record<string, number> = {};
+  const scanned: string[] = [];
+  for (const { doc, res } of results) {
+    const missed = res.suggestions.findIndex((s) => !shown.has(s.term.toLowerCase()));
+    const next = res.rows?.[missed] ?? res.nextRow;
+    if (next === undefined) scanned.push(doc.headRevisionId);
+    else offsets[doc.headRevisionId] = next;
+  }
+  const details: AgentRunDetails = { glossaryScanned: scanned };
+  if (Object.keys(offsets).length) details.glossaryOffsets = offsets;
+  return details;
+}
+
+/** A completed revision wins over any earlier partial read. Only explicit
+ * definitions have stable row numbers across calls for the same revision. */
+async function glossaryProgress(svc: AgentServices, workspaceId: string, revisionIds: string[]) {
+  const rows = await svc.prisma.$queryRaw<Array<{ id: string; offset: number | null }>>(Prisma.sql`
+    WITH runs AS (
+      SELECT details FROM agent_runs
+       WHERE workspace_id = ${workspaceId}::uuid AND agent_key = 'glossarist' AND status = 'succeeded'
+    ), progress AS (
+      SELECT jsonb_array_elements_text(details -> 'glossaryScanned') AS id, NULL::int AS pos FROM runs
+      UNION ALL
+      SELECT key, value::int FROM runs, jsonb_each_text(details -> 'glossaryOffsets')
+    )
+    SELECT id, CASE WHEN bool_or(pos IS NULL) THEN NULL ELSE max(pos) END AS "offset"
+      FROM progress WHERE id = ANY(${revisionIds}::text[]) GROUP BY id`);
+  return new Map(rows.map(({ id, offset }) => [id, offset]));
 }

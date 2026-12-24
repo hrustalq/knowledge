@@ -1,4 +1,4 @@
-import { API_KEY_SCOPES, type ApiKeyScope } from '@knowledge/contracts';
+import { API_KEY_SCOPES, type ApiKeyScope, type McpConnectionInfo } from '@knowledge/contracts';
 import { ApiClient, normalizeUrl, type ApiOptions } from './api.js';
 import type { Flags } from './args.js';
 import { matchDirectoryBinding, type ConfigFile, type Profile } from './config.js';
@@ -103,8 +103,8 @@ export function resolveTarget(
 }
 
 /** A command can throw the refusal. A hook can discard it without printing server responses. */
-function refusal(message: string) {
-  return { ok: false, error: new CliError(message) } as const;
+function refusal(message: string, connection?: McpConnectionInfo) {
+  return { ok: false, connection, error: new CliError(message) } as const;
 }
 
 /** Verify once per operation. Only the successful result carries the client used for discovery. */
@@ -129,18 +129,18 @@ export async function validateTarget(
   }
   const key = connection.memory;
   if (!key || key.workspaceId !== workspaceId || key.mcpOnly !== false) {
-    return refusal('Choose a REST API key pinned to the selected workspace.');
+    return refusal('Choose a REST API key pinned to the selected workspace.', connection);
   }
   const minimum = API_KEY_SCOPES.indexOf(required);
   const permits = (scope: ApiKeyScope | null) => scope && API_KEY_SCOPES.indexOf(scope) >= minimum;
   if (minimum < 0 || key.reason !== null || !permits(key.scope) || !permits(key.access) ||
       (required !== 'read' && key.auto !== true)) {
-    return refusal(`Check that the API key and workspace role allow ${required} access to memory.`);
+    return refusal(`Check that the API key and workspace role allow ${required} access to memory.`, connection);
   }
 
   const session = await new MemoryApi(api).session(profile, directory).catch(() => null);
   if (!session || session.project === undefined || (projectId && !session.project)) {
-    return refusal('Cannot verify session memory. Check the workspace, project and key restrictions with knowledge doctor.');
+    return refusal('Cannot verify session memory. Check the workspace and key restrictions or select an accessible --project.', connection);
   }
   return { ok: true, api, connection, session } as const;
 }

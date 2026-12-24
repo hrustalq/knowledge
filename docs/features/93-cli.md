@@ -35,6 +35,8 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 | `knowledge install` | Idempotent re-apply of the saved profile (or the flags given): prints a per-harness diff of `add` / `replace` / `unchanged` / `skipped` with the reason. |
 | `knowledge skills lock --harness <id>` | Export a version 1 JSON lock on stdout for the authorized generated stack. |
 | `knowledge install --lock <file> --skills project\|global` | Verify the current rendering and apply just the selected files for the locked harness. |
+| `knowledge bind show [path] [--json]` | Inspect the matched root, effective profile, server, workspace and project offline. Defaults to the current directory. Each value identifies its source. Only the source of the API key is shown. |
+| `knowledge bind list [--json]` | List private bindings offline, including stale roots and missing profiles. |
 | `knowledge doctor [--json]` | Config file (exists, 0600), server reachability (`/healthz`), auth (`/v1/me`), connection (`/v1/mcp/connection`), the key in use (scope, workspace pin), memory availability, and per harness the installed MCP entry and URL, the skill stamp and the capture kit version. Non-zero exit when any check fails, for CI. |
 | `knowledge uninstall [--harness …] [--keep-config]` | Removes exactly what the ledger says the CLI wrote: a marked file, the MCP entry it merged in, the TOML table it upserted, the hook entries that run its script, the `.git/info/exclude` lines. Leaves everything it did not write. |
 | `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `agentKey`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
@@ -115,8 +117,14 @@ while any bindings remain.
 The local matcher selects the deepest bound ancestor of the physical directory.
 Nested Git repositories inherit a binding. A separate worktree outside the root
 does not. A missing, inaccessible or redirected root is stale. A lookup through
-that root stops before it can select a parent. Commands and hooks still use
-their existing profile selection.
+that root stops before it can select a parent.
+
+`bind show`, `doctor` and `version` prefer `--profile`, then `KNOWLEDGE_PROFILE`,
+then the directory binding, then the active profile. A profile override replaces
+the entire binding. The matched root remains visible in `bind show`. Changing
+a workspace with a project pin requires an explicit `--project`. Inspection
+leaves the active profile unchanged. Memory, hooks and setup still use their
+existing profile selection.
 
 Environment overrides, never written back: `KNOWLEDGE_URL`, `KNOWLEDGE_API_KEY`,
 `KNOWLEDGE_PROFILE`. The **ledger** (`installs`) is what makes `uninstall`
@@ -222,6 +230,7 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | `profile` | the active profile has a url |
 | `server` | `GET /healthz` answers |
 | `auth` | MCP-only credentials authenticate through the connection response. Other keys use `GET /v1/me` |
+| `target` | For a selected workspace, check the key pin and read access with `GET /v1/mcp/connection` and project eligibility with `GET /v1/memory/session`, even when automatic memory is off. Only the effective profile’s ledger is checked. |
 | `connection` | `GET /v1/mcp/connection`: server name, MCP URL, auth mode, server version, skill stamp, kit version |
 | `key` | scope, pin and MCP-only status from the authenticated connection (warn when unpinned or unknown) |
 | `memory` | effective MCP access and eligibility for automatic REST hooks, including selected bank verification for an automatic profile |

@@ -30,6 +30,10 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- CLI setup and skill locks verify the directory target before installing.
+  Bound installs update the file ledger without changing the active profile
+  or defaults in other directories. Profile edits and uninstall still use
+  the active or explicitly selected profile. (#2008)
 - Automatic memory hooks follow the event directory and verify access before
   each recall or private save. An invalid directory or revoked project skips
   the event without interrupting the session. (#2007)

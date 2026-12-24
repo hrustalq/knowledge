@@ -92,7 +92,7 @@ export class ApiClient {
   private async requestText(path: string): Promise<string> {
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.base}${path}`, { headers: this.authHeaders() });
+      res = await this.fetchImpl(`${this.base}${path}`, { headers: this.authHeaders(), redirect: this.opts.redirect });
     } catch (err) {
       throw new ApiError(`cannot reach ${this.base}: ${(err as Error).message}`, 0);
     }

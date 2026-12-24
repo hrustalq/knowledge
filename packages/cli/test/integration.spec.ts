@@ -691,6 +691,178 @@ describe('cli knowledge scope and auth', () => {
   });
 });
 
+describe('directory-bound setup', () => {
+  const install = ['--harness', 'claude-code', '--mcp', 'project', '--skills', 'project', '--kit', 'no', '--json'];
+  const lock = ['skills', 'lock', '--harness', 'codex'];
+  const apply = ['install', '--lock', 'lock.json', '--skills', 'project', '--json'];
+
+  async function setup() {
+    const { repo, home, env } = throwaway();
+    const root = fs.realpathSync(repo);
+    const second = path.join(root, 'second');
+    fs.mkdirSync(path.join(second, '.git'), { recursive: true });
+    const { state, url, close } = await startFixture();
+    onTestFinished(close);
+    const { workspaceId, projectId } = state;
+    const other = '33333333-3333-4333-8333-333333333333';
+    state.sessionProjects.set(other, null);
+    const key = { apiKey: KEY + '_temporary', prefix: KEY.slice(0, 11), workspaceId, scope: 'capture', projectIds: [projectId, other] };
+    state.keys.push(key);
+    env.KNOWLEDGE_API_KEY = key.apiKey;
+    const cfg = emptyConfig();
+    cfg.profiles.default = { url: fixture.url, apiKey: KEY };
+    cfg.profiles.team = {
+      url, apiKey: 'previous', workspaceId: 'saved', projectId: 'original', bankId: 'personal',
+      defaults: { knowledge: 'all', memory: 'auto', kit: true }, harnesses: ['cursor'],
+    };
+    cfg.bindings = [
+      { root, profile: 'team', workspaceId, projectId },
+      { root: second, profile: 'team', workspaceId, projectId: other },
+    ];
+    const file = configPath(env);
+    writeConfig(cfg, file);
+    const before = fs.readFileSync(file, 'utf8');
+    const start = fixture.state.requests.length;
+    const verify = (id: string) => [
+      'GET /v1/mcp/connection', `GET /v1/memory/session?workspaceId=${workspaceId}&agentKey=external&projectId=${id}`,
+    ];
+    async function invoke(cwd: string, args: string[]) {
+      const result = await run(args, { cwd, env });
+      expect(result.out + result.err).not.toContain(KEY);
+      expect(fixture.state.requests).toHaveLength(start);
+      expect(state.createdKeys).toEqual([]);
+      return result;
+    }
+    return { state, cfg, root, second, home, file, before, projectId, other, key, invoke, verify, url, env };
+  }
+
+  it('keeps two project installs separate from their shared profile and active defaults', async () => {
+    const { state, root, second, file, cfg, before, projectId, other, key, invoke, verify, url, env } = await setup();
+    expect((await invoke(root, ['init', ...install, '--dry-run'])).json).toMatchObject({ dryRun: true, profile: 'team', url });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    expect(fs.readdirSync(root).sort()).toEqual(['.git', 'second']);
+    env.KNOWLEDGE_API_KEY = 'wrong';
+    for (const [command, cwd, id] of [['init', root, projectId], ['install', second, other]] as const) {
+      const start = state.requests.length;
+      const result = await invoke(cwd, [command, ...install, '--api-key', key.apiKey]);
+      expect(result.code, result.err).toBe(0);
+      expect(result.json).toMatchObject({ profile: 'team', url, memoryDestination: { session: { project: { projectId: id } } } });
+      expect(state.requests.slice(start)).toEqual([...verify(id), 'GET /v1/mcp/skills?dir=claude']);
+      const mcp = fs.readFileSync(path.join(cwd, '.mcp.json'), 'utf8');
+      expect(mcp).toContain(url);
+      expect(mcp).not.toContain(KEY);
+    }
+    const { installs, ...saved } = readConfig(file);
+    expect({ ...saved, installs: [] }).toEqual(cfg);
+    expect(new Set(installs.map(e => e.repoRoot))).toEqual(new Set([root, second]));
+    expect(installs.every(e => e.profile === 'team')).toBe(true);
+  });
+
+  it('uses a whole explicit profile without saving it or inheriting bound IDs', async () => {
+    const { root, file, cfg, state, invoke, verify, other, url, env } = await setup();
+    cfg.profiles.override = { url, workspaceId: state.workspaceId, projectId: other };
+    writeConfig(cfg, file);
+    const original = fs.readFileSync(file, 'utf8');
+    env.KNOWLEDGE_PROFILE = 'missing';
+    expect((await invoke(root, ['install', ...install])).err).toContain('Missing profile');
+    expect((await invoke(root, ['install', ...install, '--profile', 'override'])).err).toContain('separate --api-key');
+    expect(state.requests).toEqual([]);
+    env.KNOWLEDGE_PROFILE = 'team';
+    const output = await invoke(root, ['install', ...install, '--profile', 'override', '--dry-run']);
+    expect(output.code, output.err).toBe(0);
+    expect(output.json).toMatchObject({ profile: 'override' });
+    expect(state.requests).toEqual([...verify(other), 'GET /v1/mcp/skills?dir=claude']);
+    expect(fs.readFileSync(file, 'utf8')).toBe(original);
+  });
+
+  it('refuses redirects for single skills and hides errors that echo a credential', async () => {
+    const { root, file, before, invoke, key } = await setup();
+    const fetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/v1/mcp/skill')) return new Response(key.apiKey, { status: 403 });
+      return fetch(url, init);
+    });
+    onTestFinished(() => { spy.mockRestore(); });
+    const result = await invoke(root, ['install', ...install, '--skill', 'single']);
+    expect(result.err).toContain('knowledge doctor');
+    expect(result.code).toBe(1);
+    expect(spy).toHaveBeenLastCalledWith(expect.stringContaining('/v1/mcp/skill'), expect.objectContaining({ redirect: 'error' }));
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    expect(fs.readdirSync(root).sort()).toEqual(['.git', 'second']);
+  });
+
+  it('checks the lock origin locally and verifies the selected project before export or replay', async () => {
+    const { root, state, key, file, before, invoke, verify, projectId, url } = await setup();
+    key.scope = 'read';
+    const exported = await invoke(root, lock);
+    expect(exported.json).toMatchObject({ source: url });
+    const requests = [...verify(projectId), 'GET /v1/mcp/skills?dir=agents'];
+    expect(state.requests).toEqual(requests);
+    const pathToLock = path.join(root, 'lock.json');
+    fs.writeFileSync(pathToLock, JSON.stringify({ ...exported.json, source: fixture.url }));
+    expect((await invoke(root, apply)).err).toContain('source differs');
+    expect(state.requests).toEqual(requests);
+    fs.writeFileSync(pathToLock, exported.out);
+    expect((await invoke(root, [...apply, '--dry-run'])).code).toBe(0);
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    expect(fs.existsSync(path.join(root, '.agents'))).toBe(false);
+    expect((await invoke(root, apply)).json).toMatchObject({ profile: 'team', url });
+    expect(state.requests).toEqual([...requests, ...requests, ...requests]);
+    expect(readConfig(file).installs.map(e => e.profile)).toEqual(['team', 'team']);
+  });
+
+  it('refuses widening, key or project mismatches and credential storage before side effects', async () => {
+    const { root, home, file, before, state, invoke, key, other, projectId, verify } = await setup();
+    for (const args of [['--knowledge', 'all'], ['--knowledge', 'workspace'], ['--workspace', 'wrong'], ['--url', fixture.url], ['--auth', 'browser']]) {
+      expect((await invoke(root, ['init', ...install, ...args])).code).not.toBe(0);
+    }
+    expect(state.requests).toEqual([]);
+    expect((await invoke(root, ['install', ...install, '--api-key', KEY])).err).toContain('pinned');
+    expect((await invoke(root, ['install', ...install, '--workspace', 'wrong', '--project', other])).err).toContain('workspace');
+    expect(state.requests).toEqual(Array(2).fill('GET /v1/mcp/connection'));
+    expect((await invoke(root, ['init', '--harness', 'antigravity', '--mcp', 'global', '--yes'])).err).toContain('global');
+    const exported = await invoke(root, lock);
+    fs.writeFileSync(path.join(root, 'lock.json'), exported.out);
+    key.projectIds = [other];
+    for (const args of [['init', ...install], ['install', ...install], lock, apply]) {
+      const start = state.requests.length;
+      expect((await invoke(root, args)).err).toContain('project');
+      expect(state.requests.slice(start)).toEqual(verify(projectId));
+    }
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    expect(fs.readdirSync(home)).toEqual(['.config']);
+    expect(fs.readdirSync(root).sort()).toEqual(['.git', 'lock.json', 'second']);
+    expect(fs.readdirSync(path.join(root, '.git'))).toEqual([]);
+  });
+
+  it('honors explicit environment auth and checks only global MCP files the client can write', async () => {
+    const { root, file, key, before, invoke } = await setup();
+    const args = ['install', '--auth', 'env', '--api-key', 'unused', '--harness', 'claude-desktop', '--os', 'linux', '--dry-run', '--json'];
+    key.scope = 'read';
+    expect((await invoke(root, args)).err).toContain('capture');
+    const preview = await invoke(root, [...args, '--memory', 'off']);
+    expect(preview.code, preview.err).toBe(0);
+    expect(preview.out).toContain('os-unsupported');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('keeps profile repair and uninstall independent of the launch directory', async () => {
+    const { root, second, file, invoke, state } = await setup();
+    expect((await invoke(root, ['install', ...install])).code).toBe(0);
+    const start = state.requests.length;
+    expect((await invoke(second, ['config', 'get', 'url'])).out.trim()).toBe(fixture.url);
+    expect((await invoke(second, ['profile', 'set', 'projectId', 'fixed', '--profile', 'team'])).code).toBe(0);
+    expect(readConfig(file).profiles.team?.projectId).toBe('fixed');
+    expect((await invoke(second, ['uninstall', '--json'])).json).toMatchObject({ profile: 'default', removed: [] });
+    const mcp = path.join(root, '.mcp.json');
+    expect(fs.readFileSync(mcp, 'utf8')).toContain('knowledge');
+    expect((await invoke(second, ['uninstall', '--profile', 'team', '--json'])).json).toMatchObject({ profile: 'team' });
+    expect(readConfig(file).installs).toEqual([]);
+    expect(fs.readFileSync(mcp, 'utf8')).not.toContain('knowledge');
+    expect(state.requests).toHaveLength(start);
+  });
+});
+
 describe('hook event directories', () => {
   async function setupHooks() {
     const { repo, env } = throwaway();

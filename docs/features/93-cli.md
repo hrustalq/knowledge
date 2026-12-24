@@ -31,7 +31,7 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 
 | Command | What it does |
 | --- | --- |
-| `knowledge init` | Interactive wizard when run bare; every answer is also a flag. Resolves the server, the key, the knowledge scope, the harnesses and the per-component scopes, saves the profile and installs. |
+| `knowledge init` | Interactive wizard when run bare; every answer is also a flag. Resolves the server, the key, the knowledge scope, the harnesses and the per-component scopes, saves the profile outside bound directories and installs. |
 | `knowledge install` | Idempotent re-apply of the saved profile (or the flags given): prints a per-harness diff of `add` / `replace` / `unchanged` / `skipped` with the reason. |
 | `knowledge skills lock --harness <id>` | Export a version 1 JSON lock on stdout for the authorized generated stack. |
 | `knowledge install --lock <file> --skills project\|global` | Verify the current rendering and apply just the selected files for the locked harness. |
@@ -65,7 +65,7 @@ all carry a stable shape.
 
 Follow the [CLI lock workflow](../../packages/cli/README.md#pin-generated-skills).
 The selected profile supplies the deployment origin and credentials. The CLI
-checks the lock source before either request and refuses redirects. The stamp
+checks the lock source before any request and refuses redirects. The stamp
 from `/v1/mcp/connection` and each marked `SKILL.md` from `/v1/mcp/skills` must
 match. There is no offline replay. Learned procedures stay on the live MCP
 path so revocation and rollback still apply.
@@ -123,7 +123,28 @@ that root stops before it can select a parent.
 then the directory binding, then the active profile. A profile override replaces
 the entire binding. The matched root remains visible in `bind show`. Changing
 a workspace with a project pin requires an explicit `--project`. Inspection
-leaves the active profile unchanged. Setup still uses its existing profile selection.
+leaves the active profile unchanged.
+
+In a bound directory, `init`, `install`, `skills lock` and `install --lock` follow
+the same selection rules. They verify the existing key, workspace and project
+before fetching skills or changing files. A project binding takes precedence
+over a saved `knowledge: all` default. Omit `--knowledge` to keep the pin.
+Use an existing workspace-pinned key. Run browser setup from an unbound
+directory if you need a new key. Bound setup refuses global MCP configurations
+that would store a key inline. Use OAuth where supported or configure those
+clients separately.
+
+Bound installs record files under the selected profile in the ledger. They
+leave the active profile, saved credentials, harness list and defaults alone,
+even with a one-time override. The profile's `defaults.memory` still controls
+what the installed hooks do at runtime. Outside bindings, explicit setup can
+create and activate profiles as before.
+
+`config` (alias `profile`) and `uninstall` ignore the directory. They select
+`--profile`, then `KNOWLEDGE_PROFILE`, then the active profile. For example,
+`knowledge config set defaults.memory nudge --profile team` changes the mode
+for every directory using `team`. Preview that profile's files across repositories
+with `knowledge uninstall --profile team --dry-run`.
 
 Hooks select the profile and memory mode from the event's `cwd`, using the
 process directory only when the field is absent. An unusable directory skips
@@ -187,8 +208,8 @@ render. The CLI adds the filesystem side:
   comparing parsed values so a matching entry is `unchanged` and never rewrites
   a person's formatting; a file that is not JSON/TOML is `skipped
   (unreadable-json|unreadable-toml)`. Project configs stay committable and
-  key-free; clients that cannot read a key from the environment get it inline
-  (`keyInline`).
+  key-free. Outside bindings, global clients that cannot read a key from the
+  environment get it inline (`keyInline`).
 - **Skills** — the stack (`knowledge-core` plus one skill per offered toolset)
   or a single `SKILL.md`, into the harness's skills directory. A folder whose
   file does not carry our marker is `skipped (exists-not-ours)` unless

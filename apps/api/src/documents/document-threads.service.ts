@@ -20,7 +20,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ActivityService } from '../activity/activity.service.js';
 import { AUTHOR_ID_STUB } from '../activity/actor.js';
 import type { CreateThreadDto } from './dto/merge-requests.dto.js';
-import { MentionRepliesService } from './mention-replies.service.js';
+import { discussionBody, MentionRepliesService } from './mention-replies.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { validateThreadAnchor } from './review-anchor.js';
@@ -254,7 +254,7 @@ export class DocumentThreadsService {
           commentId: c.id,
           threadId: c.threadId,
           authorId: c.authorId,
-          body: c.body,
+          body: discussionBody(c),
           replyToId: c.replyToId,
           createdAt: c.createdAt.toISOString(),
           updatedAt: c.updatedAt?.toISOString() ?? null,

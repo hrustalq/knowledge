@@ -39,6 +39,12 @@ const tools = [tool('search_knowledge'), tool('request_agent_mode'), tool('ask_u
 const execute = vi.fn(async () => ({ content: '{"ok":true}', ok: true }));
 
 describe('prose written beside a prompt tool is part of the answer', () => {
+  it('keeps the answer after a leaked DSML calls block', async () => {
+    const client = clientReplying([{ content: '<｜DSML｜calls></｜DSML｜calls>Answer.', calls: [] }]);
+    const { content } = await client.runWithTools(ctx, [], tools, execute);
+    expect(content).toBe('Answer.');
+  });
+
   it('keeps the answer from the round that offered Agent mode, ahead of the closing sentence', async () => {
     const client = clientReplying([
       { content: null, calls: ['search_knowledge'] },

@@ -83,6 +83,23 @@ const everyone = () =>
   ]);
 
 describe('notification delivery under page restrictions', () => {
+  it('delivers a reply once even before subscription and checks the requester still has access', async () => {
+    const prisma = fakePrisma();
+    const subscriptions = [{ userId: ALICE, subjectType: 'document', muted: false, reason: 'watching' }];
+    Object.assign(prisma.notificationSubscription, { findMany: async () => subscriptions });
+    const service = serviceOver(prisma);
+    const event = { type: 'document.comment.updated', workspaceId: WS, documentId: PAGE, actor: 'researcher', at: new Date().toISOString() };
+    const recipients = async (userId: string) =>
+      (await service.fanOut(event, { userId, threadId: 'thread' })).map(d => d.userId);
+    expect(await recipients(ALICE)).toEqual([ALICE]);
+    expect(await recipients(CAROL)).toEqual([ALICE, CAROL]);
+    expect(await recipients(DAN)).toEqual([ALICE]);
+    subscriptions.push({ userId: CAROL, subjectType: 'project', muted: true, reason: 'manual' });
+    expect(await recipients(CAROL)).toEqual([ALICE]);
+    subscriptions.push({ userId: ALICE, subjectType: 'document', muted: true, reason: 'manual' });
+    expect(await recipients(ALICE)).toEqual([]);
+  });
+
   it('reaches only those who can open the page — a granted guest included', async () => {
     const deliveries = await deliverOf(serviceOver(fakePrisma()))(
       { type: 'revision.finalized', workspaceId: WS, documentId: PAGE, title: 'Incident review', actor: ACTOR },

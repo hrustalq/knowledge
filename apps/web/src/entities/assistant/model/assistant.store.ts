@@ -424,6 +424,20 @@ export const useAssistantStore = defineStore('assistant', {
 
     // ---- Thread lifecycle -------------------------------------------------
 
+    /** Keep quoted discussion text in an editable draft. Opening the chat never sends a turn. */
+    async createDiscussionChat(documentId: string, agentKey: string, title: string, draft: string) {
+      const { thread } = await api.post('/v1/assistant/threads', {
+        body: { workspaceId: getWorkspaceId(), documentId, title },
+      })
+      const composer = composerState()
+      composer.mode = agentKey === 'author' ? 'agent' : 'ask'
+      composer.agentKey = agentKey
+      composer.draft = draft
+      this.composers[thread.id] = composer
+      this.syncSummary(thread)
+      return thread.id
+    },
+
     /**
      * The editor's opening move: the most recent chat about this page, or none
      * yet — a thread is created when the first message is sent, so opening the

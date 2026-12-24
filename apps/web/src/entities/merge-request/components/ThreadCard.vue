@@ -68,6 +68,7 @@ const { t } = useI18n()
 const props = withDefaults(
   defineProps<{
     thread: ReviewThread
+    openFixChat?: (agent: string, passage: string, feedback: string) => Promise<void>
     outdated?: boolean
     readonly?: boolean
     busy?: boolean
@@ -79,7 +80,7 @@ const props = withDefaults(
      */
     teachKind?: 'document-thread' | 'mr-thread' | null
   }>(),
-  { outdated: false, readonly: false, busy: false, resolveDocumentId: undefined, teachKind: null },
+  { outdated: false, readonly: false, busy: false, resolveDocumentId: undefined, teachKind: null, openFixChat: undefined },
 )
 const emit = defineEmits<{
   /** `replyToId` names the comment answered, or null for the thread at large. */
@@ -232,6 +233,43 @@ function jumpTo(commentId: string) {
     clearTimeout(flashTimer)
     flashTimer = setTimeout(() => (flashed.value = null), 1500)
   })
+}
+
+const openingChat = ref<string | null>(null)
+const passage = computed(() => {
+  const anchor = props.thread.anchor
+  if (!props.openFixChat) return null
+  if (anchor?.type === 'text') return anchor.quote
+  if (anchor?.type === 'line') return anchor.excerpt || t('mention.line', { line: anchor.line })
+  return null
+})
+
+// Only the final suggestion fence on an agent's reply is actionable. A
+// reviewer quoting the same Markdown keeps an ordinary code block.
+const proposals = computed(() => {
+  const result = new Map<string, { explanation: string; replacement: string }>()
+  if (!passage.value) return result
+  for (const comment of props.thread.comments) {
+    if (!comment.agentKey || comment.pending) continue
+    const match = /^```suggestion[ \t]*\r?\n([\s\S]*?)\r?\n```\s*$/m.exec(comment.body)
+    if (match && match[1].trim() && !comment.body.slice(match.index + match[0].length).trim()) {
+      result.set(comment.commentId, { explanation: comment.body.slice(0, match.index).trim(), replacement: match[1] })
+    }
+  }
+  return result
+})
+
+async function discussFix(comment: ReviewComment) {
+  const selected = passage.value
+  if (!selected || !comment.agentKey || openingChat.value) return
+  const suggestion = proposals.value.get(comment.commentId)
+  const feedback = suggestion ? [suggestion.explanation, suggestion.replacement].filter(Boolean).join('\n\n') : comment.body
+  openingChat.value = comment.commentId
+  try {
+    await props.openFixChat?.(comment.agentKey, selected, feedback)
+  } finally {
+    openingChat.value = null
+  }
 }
 
 const anchorLabel = computed(() => {
@@ -481,12 +519,37 @@ const replyTarget = computed(() =>
                    card, which reads as a comment somebody failed to write. -->
               <p
                 v-else-if="comment.pending"
+                role="status"
                 class="flex items-center gap-1.5 text-sm text-muted-foreground italic"
               >
                 <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
                 {{ t('mention.thinking', { agent: agentName(comment.agentKey ?? '') }) }}
               </p>
-              <MarkdownView v-else :markdown="comment.body" :untrusted="isAgent(comment, i)" />
+              <template v-else>
+                <MarkdownView
+                  v-if="proposals.get(comment.commentId)?.explanation !== ''"
+                  :markdown="proposals.get(comment.commentId)?.explanation ?? comment.body"
+                  :untrusted="isAgent(comment, i)"
+                />
+                <button
+                  v-if="passage && comment.agentKey"
+                  type="button"
+                  class="mt-2 flex max-w-full flex-col gap-1.5 rounded-md text-left text-xs text-primary hover:underline disabled:opacity-60"
+                  :class="{ 'w-full border border-primary/25 bg-primary/5 p-3': proposals.has(comment.commentId) }"
+                  :disabled="!!openingChat"
+                  @click="discussFix(comment)"
+                >
+                  <template v-if="proposals.has(comment.commentId)">
+                    <span class="font-medium">{{ t('mention.suggestedFix') }}</span>
+                    <span class="whitespace-pre-wrap break-words text-sm text-foreground">{{ proposals.get(comment.commentId)?.replacement }}</span>
+                  </template>
+                  <span class="flex items-center gap-1.5 font-medium">
+                    <Loader2 v-if="openingChat === comment.commentId" class="size-3.5 animate-spin" aria-hidden="true" />
+                    <MessagesSquare v-else class="size-3.5" aria-hidden="true" />
+                    {{ t('mention.discussFix') }}
+                  </span>
+                </button>
+              </template>
             </div>
           </li>
         </ol>

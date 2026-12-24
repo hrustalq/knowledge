@@ -22,7 +22,8 @@ import { headingOutline, parsePageRef, splitTitleHeading, type LineSpan } from '
 import { relocateLines } from '@/core/anchor-match'
 import { usePageView } from '@/entities/insight'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { excerpt } from '@/core/markdown/plain'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useDocumentVisibility, useMediaQuery } from '@vueuse/core'
 import { isCancelledError, useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
@@ -74,6 +75,7 @@ import type {
   PageInsightsResponse,
   ListDocumentRelationsResponse,
   ListDocumentThreadsResponse,
+  ReviewThread,
   ListMergeRequestsResponse,
   ListRevisionsResponse,
   ReviewThreadAnchor,
@@ -154,6 +156,7 @@ const RevisionsView = defineAsyncComponent(() => import('@/modules/documents/com
 const { t } = useI18n()
 
 const route = useRoute()
+const router = useRouter()
 const queryClient = useQueryClient()
 const auth = useAuthStore()
 const canContribute = usePermission('workspace:contribute')
@@ -615,7 +618,13 @@ async function loadRelations(fresh = false) {
 /* -------------------------------------------------------------- comments */
 
 const threadsQuery = useQuery(
-  computed(() => ({ ...apiQueryOptions('/v1/documents/{id}/threads', { path: { id: documentId.value } }), enabled: railReady.value })),
+  computed(() => ({
+    ...apiQueryOptions('/v1/documents/{id}/threads', { path: { id: documentId.value } }),
+    enabled: railReady.value,
+    // Repair a missed live event only while a placeholder is on screen.
+    refetchInterval: (q: { state: { data: unknown } }) =>
+      (q.state.data as ListDocumentThreadsResponse | undefined)?.threads.some(t => t.comments.some(c => c.pending)) ? 5000 : false,
+  })),
 )
 const threads = computed(
   () => (threadsQuery.data.value as ListDocumentThreadsResponse | undefined)?.threads ?? [],
@@ -662,6 +671,11 @@ const threadsBusy = computed(
     deleteComment.isPending.value,
 )
 
+const focusThread = ref<string | null>(null)
+watch([documentId, () => route.query.thread], ([, id]) => {
+  focusThread.value = typeof id === 'string' ? id : null
+}, { immediate: true })
+
 /** `resolvable`: a plain comment, or a thread that stays open until resolved. */
 function onCreateThread(body: string, anchor?: ReviewThreadAnchor, resolvable = false) {
   createThread.mutate(
@@ -669,7 +683,14 @@ function onCreateThread(body: string, anchor?: ReviewThreadAnchor, resolvable = 
       path: { id: documentId.value },
       body: { body, resolvable, ...definedProperties({ anchor: when(anchor, anchor) }) },
     },
-    { onSuccess: warnMentions, onError: (e) => toast.error(errorMessage(e, t)) },
+    {
+      onSuccess(data) {
+        warnMentions(data)
+        const { thread } = data as { thread: ReviewThread }
+        if (thread.anchor?.type === 'text' && thread.comments.some(c => c.agentKey)) focusThread.value = thread.threadId
+      },
+      onError: (e) => toast.error(errorMessage(e, t)),
+    },
   )
 }
 function onReply(threadId: string, body: string, replyToId: string | null = null) {
@@ -729,6 +750,19 @@ function jumpToComment() {
 
 /** Comment attachments belong to the page being commented on. */
 const resolveDocumentId = async () => documentId.value
+
+async function openFixChat(agent: string, passage: string, feedback: string) {
+  const id = documentId.value
+  const draft = t('mention.fixDraft', { passage: passage.slice(0, 8000), proposal: feedback.slice(0, 16000) })
+  const title = t('mention.fixTitle', { passage: excerpt(passage, 80) })
+  try {
+    const { useAssistantStore } = await import('@/entities/assistant')
+    const thread = await useAssistantStore().createDiscussionChat(id, agent, title, draft)
+    await router.push({ path: '/assistant', query: { thread } })
+  } catch (error) {
+    toast.error(errorMessage(error, t))
+  }
+}
 
 /* ------------------------------------------------------- rail previews */
 /*
@@ -1352,6 +1386,7 @@ watch(visibility, (now, before) => {
                 :readonly="!canComment"
                 :busy="threadsBusy"
                 :resolve-document-id="resolveDocumentId"
+                :open-fix-chat="features.isOn('assistant') ? openFixChat : undefined"
                 teach-kind="document-thread"
                 @reply="(b: string, p: string | null) => onReply(thread.threadId, b, p)"
                 @resolve="(r: boolean) => onResolve(thread.threadId, r)"
@@ -1500,6 +1535,8 @@ watch(visibility, (now, before) => {
           :title="detail.document.title"
           :revision-id="content.revisionId"
           :threads="threads"
+          :focus-thread="focusThread"
+          :open-fix-chat="features.isOn('assistant') ? openFixChat : undefined"
           :can-comment="canComment"
           :busy="threadsBusy"
           :resolve-document-id="resolveDocumentId"

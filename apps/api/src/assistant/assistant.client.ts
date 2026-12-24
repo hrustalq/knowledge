@@ -153,15 +153,16 @@ const LAST_ROUND_NUDGE: ChatCompletionMessageParam = {
  * calling them an answer. Deliberately narrow: it only removes the leaked
  * block, never rewrites the model's actual words.
  */
-function stripToolMarkup(content: string): string {
+export function stripToolMarkup(content: string): string {
   if (!content.includes('DSML') && !content.includes('tool_calls'))
     return content;
   return content
     .replace(
-      /<[|｜\s]*DSML[\s\S]*?(?:<\/[|｜\s]*DSML[|｜\s]*tool_calls>|$)/g,
+      /<[|｜\s]*DSML[\s\S]*?(?:<\/[|｜\s]*DSML[|｜\s]*(?:tool_)?calls\s*>|$)/g,
       '',
     )
-    .replace(/<\/?\s*tool_calls\s*>/g, '')
+    .replace(/<\s*tool_calls\s*>[\s\S]*?(?:<\/\s*tool_calls\s*>|$)/g, '')
+    .replace(/<\/\s*tool_calls\s*>/g, '')
     .trim();
 }
 

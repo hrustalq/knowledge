@@ -21,6 +21,14 @@ in the pull request that introduces them — see
   same conversation to choose one relevant skill. Send a unique trigger
   alone or followed by a colon to apply it directly. Mentions can use
   workspace instructions only. (#2161)
+- Agents mentioned on documents and merge requests can use permitted
+  read tools to check supporting pages within the discussion’s audience.
+  The requester gets an inbox notification when the reply is ready.
+  Document notifications open the relevant thread. (#2162)
+- Choose **Discuss a fix in chat** on an agent’s reply to a document
+  passage to open a private draft with the original wording and feedback.
+  Review suggested replacements before sending. Opening the draft sends
+  nothing and leaves the page untouched. (#2162)
 
 ### Changed
 
@@ -43,6 +51,12 @@ in the pull request that introduces them — see
   warns you and keeps your choice for the next turn. Hover over a level in
   the picker for time and cost guidance. Changing the model yourself still
   clears the selection. (#2160)
+- Agent replies could show raw tool calls in document and merge request
+  discussions. New and older replies now show the readable answer or
+  invite you to retry. Human comments stay unchanged. (#2162)
+- Pending document replies refresh automatically if a live update is
+  missed. A fast reply can reach your inbox even before your subscription
+  is recorded, subject to access and mute settings. (#2162)
 
 ### Operations
 

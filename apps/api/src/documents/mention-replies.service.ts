@@ -14,6 +14,7 @@ import {
   type TriggerSkip,
 } from '../agents/agent-trigger.service.js';
 import { asLocale } from '../i18n/locale.js';
+import { conversationSkillMatcher } from '../assistant/conversation-skills.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
@@ -315,6 +316,7 @@ export class MentionRepliesService {
 
   private async respond(input: {
     subject: MentionSubject;
+    body: string;
     threadId: string;
     workspaceId: string;
     actorId: string;
@@ -345,6 +347,7 @@ export class MentionRepliesService {
    */
   private async generate(input: {
     subject: MentionSubject;
+    body: string;
     threadId: string;
     workspaceId: string;
     actorId: string;
@@ -367,10 +370,7 @@ export class MentionRepliesService {
     // work that skipped this was invisible in the budget.
     await this.usage.assertWithinBudget(input.workspaceId, input.actorId);
 
-    const grounding = await this.gather(input.subject, input.threadId);
-    const skills = this.skills.renderPrompt(
-      await this.skills.forTurn(input.workspaceId, grounding.question, agent.skillIds),
-    );
+    const grounding = await this.gather(input.subject, input.threadId, input.actorId, input.body);
 
     // Team guidance (#70): what people taught this agent, approved by an admin.
     // The page under discussion decides which project-scoped learnings apply.
@@ -378,6 +378,13 @@ export class MentionRepliesService {
       where: { id: input.subject.documentId },
       select: { projectId: true },
     });
+    // Comments have a shared audience. Only workspace instructions can apply.
+    const match = conversationSkillMatcher(this.client, {
+      config: agent.config, userId: input.actorId, projectId: page?.projectId,
+    }, grounding.question, grounding.earlier);
+    const skills = this.skills.renderPrompt(
+      await this.skills.forTurn(input.workspaceId, grounding.question, agent.skillIds, undefined, match),
+    );
     const { prompt: learnings } = await this.learnings.promptFor({
       workspaceId: input.workspaceId,
       agentKey: agent.key,
@@ -433,10 +440,12 @@ export class MentionRepliesService {
   private async gather(
     subject: MentionSubject,
     threadId: string,
-  ): Promise<{ prompt: string; question: string }> {
+    actorId: string,
+    question: string,
+  ) {
     const parts: string[] = [];
     let anchorQuote: string | null = null;
-    let question = '';
+    let earlier: string[] = [];
     // Which version of the page to read. On a merge request that is the change
     // being reviewed, not what is currently published — an agent commenting on
     // the live page would be answering about text nobody is looking at.
@@ -492,15 +501,14 @@ export class MentionRepliesService {
       const spoken = thread.comments.filter((c) => !c.pending && c.body.trim().length > 0);
       // The comment that mentioned the agent is the asker's own request, like a
       // chat message; the comments before it are the discussion's DATA.
-      const asked = spoken.at(-1);
-      const said = spoken
-        .slice(0, -1)
+      // A sibling agent or another reviewer can post before this detached read.
+      const at = spoken.findLastIndex(c => !c.agentKey && c.authorId === actorId && c.body === question);
+      const prior = at < 0 ? [] : spoken.slice(0, at);
+      earlier = prior.slice(-12).filter(c => !c.agentKey && c.authorId === actorId).map(c => c.body);
+      const said = prior
         .map((c) => `${c.agentKey ? `${c.agentKey} (agent)` : 'A reviewer'} wrote:\n${c.body}`)
         .join('\n\n');
-      // Not `thread.comments.at(-1)`: that is this reply's own empty placeholder (#1208).
-      question = asked?.body ?? '';
       if (said) parts.push(wrapUntrusted(clamp(said, MAX_THREAD_CHARS), 'discussion', 'discussion'));
-      if (asked) parts.push(`The comment that mentioned you:\n${clamp(asked.body, MAX_THREAD_CHARS)}`);
     }
 
     const [content, page] = await Promise.all([
@@ -521,9 +529,8 @@ export class MentionRepliesService {
     }
 
     // The request last, after its context, where the model reads it as the turn.
-    const request = parts.findIndex((p) => p.startsWith('The comment that mentioned you:'));
-    if (request >= 0) parts.push(...parts.splice(request, 1));
-    return { prompt: parts.join('\n\n'), question };
+    parts.push(`The comment that mentioned you:\n${clamp(question, MAX_THREAD_CHARS)}`);
+    return { prompt: parts.join('\n\n'), question, earlier };
   }
 
   /**

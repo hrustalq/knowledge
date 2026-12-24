@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { skillApplicability } from '../../ai/ai-skills.service.js';
 import { scriptId } from '../../skill-packages/skill-script-claims.js';
 import { skillScriptInput } from '../../skill-packages/skill-script-contract.js';
 import { SKILL_SCRIPT_LIMITS as limits, SKILL_TASK_ROLES } from '@knowledge/contracts/ai/skills';
@@ -52,15 +53,13 @@ export function registerAgentsTools(ctx: McpToolContext): void {
         nextOffset: page.nextOffset,
         skills: skills.map(skill => {
           const triggers = stringArray(skill.triggers);
-          // A generated procedure opens with applicability, followed by numbered steps.
-          const when = skill.source === 'generated' ? /^([^\n]+)\n1\. /.exec(skill.instructions)?.[1] : undefined;
           let audience = 'workspace';
           if (skill.ownerId) audience = 'personal';
           else if (skill.projectId) audience = 'project';
           else if (skill.blueprintId) audience = 'methodology';
           return {
             id: skill.id, version: skill.updatedAt.toISOString(), name: skill.name, triggers,
-            applicability: skill.description || when || triggers.join(', ') || skill.name,
+            applicability: skillApplicability(skill),
             audience,
             projectId: skill.projectId, blueprintId: skill.blueprintId,
           };

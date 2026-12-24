@@ -77,6 +77,43 @@ describe('assistant skill selection (#1921)', () => {
     }
   });
 
+  it('checks conversation relevance only for selectable packages and keeps their bodies untrusted', async () => {
+    const { select, load } = setup([
+      entry('manual', { invocation: { explicitOnly: true, description: 'Manual only' } }),
+      entry('personal', { target: { kind: 'personal' } }),
+      entry('old', { invocation: undefined }),
+      entry('release'),
+    ], 'Package text');
+    const matchConversation = vi.fn(async options => options[0]);
+    const result = await select({ matchConversation });
+    expect(matchConversation).toHaveBeenCalledExactlyOnceWith([entry('release')]);
+    expect(result.evidence).toMatchObject([{ installationId: 'release', taskRole: 'documentation' }]);
+    expect(result.skills).toEqual([]);
+    expect(result.blocks.join('')).toContain('skill_package');
+    expect(load).toHaveBeenCalledOnce();
+    await select({ matchConversation, picks: ['manual'] });
+    await select({ matchConversation, brief: true });
+    await select({ matchConversation, taskRole: undefined });
+    expect(matchConversation).toHaveBeenCalledOnce();
+  });
+
+  it('does not offer rejected, ambiguous or incidental triggers through a later tool call', async () => {
+    const matchConversation = vi.fn(async () => undefined);
+    for (const [message, entries] of [
+      ['Do not draft changelog', [entry('release')]],
+      ['Explain "draft changelog"', [entry('release')]],
+      ['draft changelog', [entry('release'), entry('another')]],
+      ['What does draft changelog mean?', [entry('release')]],
+    ] as const) {
+      const { select, load } = setup([...entries]);
+      const result = await select({ message, matchConversation });
+      expect(result.evidence).toEqual([]);
+      expect(await result.loadPackage('release')).toBeUndefined();
+      expect(load).not.toHaveBeenCalled();
+    }
+    expect(matchConversation).toHaveBeenCalledOnce();
+  });
+
   it('bounds the roster and refuses stale late loads without retrying or recording them', async () => {
     const { select, load } = setup(Array.from({ length: 100 }, (_, i) => entry('skill-' + i)));
     const result = await select();

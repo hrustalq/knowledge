@@ -107,10 +107,16 @@ version 1:
 
 The optional `bindings` array stores a canonical absolute `root`, `profile` name,
 `workspaceId` and `projectId` per directory. Existing v1 files start with no
-bindings. The CLI reads them only from the private user config. Directory-based
-selection is still pending. If an entry is malformed or two roots coincide,
-the CLI identifies the entries to fix and leaves the file untouched. Removing
-the last install keeps the config while any bindings remain.
+bindings. The CLI reads them only from the private user config. If an entry
+is malformed or two roots coincide, the CLI identifies the entries to fix
+and leaves the file untouched. Removing the last install keeps the config
+while any bindings remain.
+
+The local matcher selects the deepest bound ancestor of the physical directory.
+Nested Git repositories inherit a binding. A separate worktree outside the root
+does not. A missing, inaccessible or redirected root is stale. A lookup through
+that root stops before it can select a parent. Commands and hooks still use
+their existing profile selection.
 
 Environment overrides, never written back: `KNOWLEDGE_URL`, `KNOWLEDGE_API_KEY`,
 `KNOWLEDGE_PROFILE`. The **ledger** (`installs`) is what makes `uninstall`

@@ -54,6 +54,7 @@
     }
   },
   "skillInstall": {
+    "filesPicked": "Files selected · {count}",
     "open": "Import skill",
     "back": "Back to library",
     "target": "Install for",
@@ -229,6 +230,7 @@
     "retryFailed": "Could not queue another review. Check the current status and retry limit."
   },
   "skillChoice": {
+    "selected": "Selected skills · {count}",
     "recipient": "Recipient",
     "chooseRecipient": "Choose a recipient",
     "choose": "Choose a purpose",
@@ -240,9 +242,12 @@
     "hint": "Pins apply only to matching tasks. Some packages require an explicit pick."
   },
   "skillLibrary": {
+    "manageShort": "Manage",
+    "importShort": "Import",
+    "overview": "Overview",
+    "wrap": "Wrap lines",
     "title": "Skill library",
-    "subtitle": "Filter active packages by project, scope or purpose. Open a package to inspect its files.",
-    "manage": "Manage manual and learned skills",
+    "subtitle": "Open an active package to inspect its files.",
     "project": "Project",
     "allProjects": "All projects",
     "scopeLabel": "Scope",
@@ -2931,6 +2936,7 @@
     "applySkills": "Apply skills",
     "applySkillsToMessage": "Apply skills to this message",
     "writingAnswer": "Writing the answer…",
+    "working": "Working…",
     "stopped": "Stopped",
     "pagesInChat": "Pages in this chat",
     "chats": "Chats",
@@ -3624,7 +3630,7 @@
     "adminCanAdd": "A workspace admin can add one.",
     "adminCanConnect": "A workspace admin can connect one.",
     "learning": {
-      "roster": "All skills",
+      "roster": "Instructions",
       "proposals": "Proposals",
       "settings": "Skill learning",
       "agent": "Agent",

@@ -13,6 +13,23 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.79.0] — 2026-12-24
+
+### Changed
+
+- Find the skill library under **Settings → AI → Skills → Skill library**.
+  Existing `/skills` links open that tab.
+- The assistant toolbar now groups skills, purpose and handoff recipient under
+  **Apply skills**. Skill library entries open in a fullscreen dialog with a
+  folder tree and a read-only source viewer.
+
+### Fixed
+
+- The assistant keeps the caret beside streaming text and shows progress
+  when a reply pauses to think or run a tool.
+- Sending a message keeps the current chat's purpose and handoff recipient
+  for follow-up messages. Explicit skill picks still apply to one message.
+
 ## [0.78.0] — 2026-12-24
 
 ### Breaking
@@ -10085,7 +10102,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.78.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.79.0...HEAD
+[0.79.0]: https://github.com/hrustalq/knowledge/compare/v0.78.0...v0.79.0
 [0.78.0]: https://github.com/hrustalq/knowledge/compare/v0.77.1...v0.78.0
 [0.77.1]: https://github.com/hrustalq/knowledge/compare/v0.77.0...v0.77.1
 [0.77.0]: https://github.com/hrustalq/knowledge/compare/v0.76.0...v0.77.0

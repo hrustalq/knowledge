@@ -1,49 +1,95 @@
 <script setup lang="ts">
-// Applies project and workspace skills to the next turn. Skills also join a turn on their
-// own when a trigger word matches, so this is the override for "use this one
-// even though I did not say the magic word" — hence the hint in the footer.
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Sparkles } from 'lucide-vue-next'
-import type { SkillChoice } from '../model/skill-choices'
+import { SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
-import SkillChoices from './SkillChoices.vue'
 import { ResponsivePopover } from '@knowledge/ui/popover'
+import type { SkillChoice } from '../model/skill-choices'
+import SkillChoices from './SkillChoices.vue'
 
 const { t } = useI18n()
-
-const selected = defineModel<string[]>({ default: () => [] })
-
-defineProps<{ skills: SkillChoice[]; pending: boolean; failed: boolean }>()
+const open = defineModel<boolean>('open', { required: true })
+const selected = defineModel<string[]>({ required: true })
+const choice = defineModel<SkillTaskRole | 'handoff' | ''>('choice', { required: true })
+const props = defineProps<{
+  skills: SkillChoice[]
+  pending: boolean
+  failed: boolean
+  needsPurpose: boolean
+  availableRoles: readonly SkillTaskRole[]
+}>()
 defineEmits<{ retry: [] }>()
+
+const recipients = SKILL_TASK_ROLES.slice(1)
+const purpose = computed({
+  get() {
+    if (props.needsPurpose) return 'choose'
+    return choice.value.startsWith('handoff') ? 'handoff' : choice.value
+  },
+  set(value: typeof choice.value | 'choose') {
+    if (value !== 'choose') choice.value = value
+  },
+})
+const label = computed(() => {
+  const parts = [t('chat.applySkillsToMessage')]
+  if (choice.value === 'handoff') parts.push(t('skillChoice.chooseRecipient'))
+  else if (choice.value) parts.push(t(`skillLibrary.role.${choice.value}`))
+  if (selected.value.length) parts.push(t('skillChoice.selected', { count: selected.value.length }))
+  return parts.join(' · ')
+})
+const field = 'h-9 w-full rounded-md border border-input bg-background px-2 text-ui focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:h-11'
 </script>
 
 <template>
-  <!-- A popover, not a dropdown menu: this is a multi-select that stays open
-       while you tick rows, and a menu's items are meant to be chosen and
-       dismissed. On a phone the same list arrives as a bottom sheet. -->
   <ResponsivePopover
+    v-model:open="open"
     :title="t('chat.applySkills')"
     :description="t('chat.skillsAutoApply')"
-    panel-class="w-80 max-w-[94vw] p-2"
+    panel-class="w-80 p-2"
   >
     <template #trigger>
       <Button
         variant="ghost"
-        size="sm"
+        size="icon-sm"
         type="button"
-        class="gap-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        :class="selected.length > 0 && 'text-primary'"
-        :aria-label="t('chat.applySkillsToMessage')"
+        class="relative"
+        :class="(selected.length > 0 || choice) && 'bg-primary/10 text-primary'"
+        :aria-label="label"
+        :title="label"
       >
-        <Sparkles class="size-4" />
-        <span v-if="selected.length > 0" class="text-xs tabular-nums">{{ selected.length }}</span>
+        <Sparkles class="size-4" aria-hidden="true" />
+        <span v-if="selected.length" class="absolute -top-1 -right-1 grid size-4 place-items-center rounded-full bg-primary text-caption text-primary-foreground tabular-nums">
+          {{ selected.length }}
+        </span>
       </Button>
     </template>
 
     <template #default="{ compact }">
-      <p v-if="!compact" class="text-muted-foreground px-1 pb-1.5 text-xs font-medium">{{ t('chat.applySkills') }}</p>
-      <SkillChoices v-model="selected" :skills="skills" :pending="pending" :failed="failed" :limit="5" @retry="$emit('retry')" />
-      <p v-if="!compact" class="text-muted-foreground border-t px-1 pt-1.5 text-xs">
+      <div class="grid gap-2 border-b px-1 pb-3 text-xs">
+        <label class="grid min-w-0 gap-1">
+          {{ t('skillLibrary.purpose') }}
+          <select v-model="purpose" :class="field">
+            <option v-if="needsPurpose" disabled value="choose">{{ t('skillChoice.choose') }}</option>
+            <option value="">{{ t('skillChoice.none') }}</option>
+            <option value="documentation" :disabled="needsPurpose && !availableRoles.includes('documentation')">{{ t('skillInstall.write') }}</option>
+            <option value="handoff">{{ t('skillInstall.handoff') }}</option>
+          </select>
+        </label>
+        <label v-if="purpose === 'handoff'" class="grid min-w-0 gap-1">
+          {{ t('skillChoice.recipient') }}
+          <select v-model="choice" required :class="field">
+            <option disabled value="handoff">{{ t('skillChoice.chooseRecipient') }}</option>
+            <option v-for="role in recipients" :key="role" :value="role"
+              :disabled="choice === 'handoff' && !availableRoles.includes(role)">{{ t(`skillInstall.${role}`) }}</option>
+          </select>
+        </label>
+        <p v-if="needsPurpose" role="status">{{ t('skillChoice.mismatch') }}</p>
+      </div>
+      <p v-if="!compact" class="px-1 pt-2 text-xs font-medium">{{ t('chat.applySkills') }}</p>
+      <SkillChoices v-model="selected" :skills="skills" :pending="pending" :failed="failed" :limit="5"
+        :compact="compact" @retry="$emit('retry')" />
+      <p v-if="!compact" class="text-muted-foreground border-t px-1 pt-2 text-xs">
         {{ t('chat.skillsAutoApply') }}
       </p>
     </template>

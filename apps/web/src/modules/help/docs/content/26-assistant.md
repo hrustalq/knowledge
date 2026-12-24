@@ -7,6 +7,10 @@ route: /assistant
 
 A chat grounded in the workspace. It answers from pages it actually read, and cites them.
 
+If a reply pauses, **Working…** appears below the text. When the assistant
+uses a tool, the status names the action. Open **Show steps** to review
+what it has done so far.
+
 ## The tools it has
 
 The assistant can search the knowledge base, read documents and explore the
@@ -37,7 +41,11 @@ search.
 
 ## Skills
 
-Choose a purpose to use [installed packages](/settings/docs/skill-packages).
+Open **Apply skills** beside the document picker to choose a purpose and
+[installed packages](/settings/docs/skill-packages). The purpose and handoff
+recipient stay selected for follow-ups in the open chat. Pick packages again
+for each message that needs them. Choose **Ordinary chat** to clear the purpose.
+
 Their instructions and files are untrusted reference material. Ordinary chat
 can still use [manual and learned procedures](/settings/ai/skills).
 Selecting a skill never widens access.

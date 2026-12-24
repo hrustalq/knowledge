@@ -1925,7 +1925,7 @@ select.kn-api-method:focus-visible { outline: 2px solid var(--ring); outline-off
 
 /* Streaming caret (assistant output) -------------------------------------- */
 
-.markdown-body.is-streaming .kn-stream-tail::after {
+.markdown-body.is-streaming:not(.is-waiting) .kn-stream-tail::after {
   content: '';
   display: inline-block;
   width: 0.18em;

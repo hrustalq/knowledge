@@ -6,7 +6,7 @@ import type { SkillChoice } from '../model/skill-choices'
 
 const { t } = useI18n()
 const selected = defineModel<string[]>({ required: true })
-defineProps<{ skills: SkillChoice[]; pending: boolean; failed: boolean; limit: number }>()
+defineProps<{ skills: SkillChoice[]; pending: boolean; failed: boolean; limit: number; compact?: boolean }>()
 defineEmits<{ retry: [] }>()
 
 function toggle(id: string, on: boolean) {
@@ -15,7 +15,7 @@ function toggle(id: string, on: boolean) {
 </script>
 
 <template>
-  <div class="max-h-[42vh] overflow-y-auto p-1 text-ui">
+  <div class="p-1 text-ui" :class="!compact && 'max-h-[42vh] overflow-y-auto'">
     <p v-if="failed" role="alert">
       {{ t('chat.slash.skillsFailed') }}
       <Button type="button" size="sm" variant="outline" @click="$emit('retry')">{{ t('common.retry') }}</Button>

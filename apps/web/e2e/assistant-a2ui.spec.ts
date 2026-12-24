@@ -373,6 +373,35 @@ for (const withTool of [false, true]) {
   }
 }
 
+test('a pause after partial prose swaps the inline caret for progress until text resumes', async ({ page }) => {
+  const send = await startReply(page, true)
+  const prose = page.locator('.markdown-body.is-streaming')
+  const tail = prose.locator('.kn-stream-tail')
+  const caret = () => tail.evaluate(el => getComputedStyle(el, '::after').content)
+  const status = page.locator('[data-index] [aria-live="polite"]')
+  await send({ type: 'delta', text: 'Page created. Next I’ll update `validateAccess`.\n\n' })
+  await expect(prose).toHaveText('Page created. Next I’ll update validateAccess.')
+  await expect(tail).toHaveText('Page created. Next I’ll update validateAccess.')
+  expect(await caret()).toBe('""')
+  const height = await prose.evaluate(el => el.clientHeight)
+  await expect(status).toHaveText('Working…')
+  expect(await caret()).toBe('none')
+  expect(await prose.evaluate(el => el.clientHeight)).toBe(height)
+  await expect(page.getByText('Searched the workspace', { exact: true })).toHaveCount(0)
+  await expect(surfaceButton(page, 'Show steps (1)')).toBeVisible()
+
+  await send({ type: 'delta', text: 'Checking the registry.' })
+  await expect(tail).toHaveText('Checking the registry.')
+  await expect(status).toHaveCount(0)
+  expect(await caret()).toBe('""')
+  await send({ type: 'status', phase: 'thinking' })
+  await expect(status).toHaveText('Thinking…')
+  expect(await caret()).toBe('none')
+  await send({ type: 'tool-call', phase: 'started', tool: 'read_document' })
+  await expect(status).toContainText('Reading a page')
+  await expect(prose).toHaveCount(0)
+})
+
 test('streamed lists keep the caret inline and the previous rows stable', async ({ page }) => {
   await openThread(page)
   const send = await controlStream(page)

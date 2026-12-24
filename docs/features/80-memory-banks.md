@@ -247,7 +247,7 @@ and **Save** leave a pending draft. **Approve** or **Reject** acts on the
 displayed edit. A conflict refreshes the proposal. Reject an outdated patch
 and wait for a new one against the current skill.
 
-**All skills** labels learned skills separately from repository updates.
+**Instructions** labels learned skills separately from repository updates.
 Open **History** on a learned or manually authored skill to inspect accepted
 changes, including automatic updates. The owner or a shared skill's admin
 can expand an earlier version and choose **Restore this version**. A stale
@@ -372,7 +372,7 @@ bunx --no-install --cwd packages/cli vitest run test/integration.spec.ts
 
 #### Skill outcomes and curation (#1837)
 
-Open **Settings → AI → Skills → All skills → History**. The first counts
+Open **Settings → AI → Skills → Instructions → History**. The first counts
 describe the current version. Expand an older version to compare it.
 A personal history is visible only to its owner. A shared history follows
 the skill’s workspace and project permissions. The response includes counts

@@ -5,6 +5,12 @@ import {
   SKILL_MANUAL_IMPORT_FORMS, type SkillImportStatusResponse, type SkillInstallationDetail, type SkillManualImportForm,
   type SkillTargetInput, type SkillTaskRole,
 } from '@knowledge/contracts'
+import { Upload } from 'lucide-vue-next'
+import { Input } from '@knowledge/ui/input'
+import { Label } from '@knowledge/ui/label'
+import { Textarea } from '@knowledge/ui/textarea'
+import { SelectItem } from '@knowledge/ui/select'
+import SkillSelect from './SkillSelect.vue'
 import { Button } from '@knowledge/ui/button'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { presignedPut, UploadError } from '@/shared/api/presigned-put'
@@ -35,11 +41,11 @@ const skill = ref('')
 const form = ref<SkillManualImportForm>('text')
 const text = ref('')
 const files = shallowRef<File[]>([])
+const upload = useTemplateRef('upload')
 const job = shallowRef<SkillImportStatusResponse>()
 const busy = ref(false)
 const error = ref('')
 const heading = useTemplateRef('heading')
-const field = 'mt-1 block h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3'
 const valid = computed(() => {
   if (!roles.value.length) return false
   if (source.value === 'manual') return form.value === 'text' ? !!text.value.trim() : files.value.length > 0
@@ -163,37 +169,41 @@ function edit() {
       <fieldset :disabled="busy" class="min-w-0 space-y-4">
         <p v-if="update">{{ roles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</p>
         <SkillPurposes v-else v-model="roles" />
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label>{{ t('skillLibrary.field.source') }}
-            <select v-model="source" :class="field">
-              <option v-for="s in sources" :key="s" :value="s">{{ t(`skillLibrary.source.${s}`) }}</option>
-            </select>
-          </label>
+        <div class="grid gap-4 @lg:grid-cols-2">
+          <SkillSelect v-model="source" :label="t('skillLibrary.field.source')" :disabled="busy">
+            <SelectItem v-for="s in sources" :key="s" :value="s">{{ t(`skillLibrary.source.${s}`) }}</SelectItem>
+          </SkillSelect>
           <template v-if="source === 'manual'">
-            <label>{{ t('skillInstall.method') }}
-              <select v-model="form" :class="field">
-                <option v-for="f in SKILL_MANUAL_IMPORT_FORMS" :key="f" :value="f">{{ t(`skillInstall.form.${f}`) }}</option>
-              </select>
-            </label>
-            <label v-if="form === 'text'" class="sm:col-span-2">{{ t('skillInstall.form.text') }}
-              <textarea v-model="text" :class="field" class="min-h-40 py-2 font-mono" spellcheck="false" required />
-            </label>
-            <label v-else class="min-w-0 sm:col-span-2">{{ t(`skillInstall.form.${form}`) }}
-              <input :key="form" type="file" :class="field" class="py-1" :webkitdirectory="form === 'folder' ? '' : undefined"
-                :accept="form === 'folder' ? undefined : form === 'zip' ? '.zip' : '.md'" required @change="pick" />
-            </label>
+            <SkillSelect v-model="form" :label="t('skillInstall.method')" :disabled="busy">
+              <SelectItem v-for="f in SKILL_MANUAL_IMPORT_FORMS" :key="f" :value="f">{{ t(`skillInstall.form.${f}`) }}</SelectItem>
+            </SkillSelect>
+            <Label v-if="form === 'text'" class="grid min-w-0 gap-1.5 text-ui @lg:col-span-2">
+              {{ t('skillInstall.form.text') }}
+              <Textarea v-model="text" class="min-h-40 font-mono" spellcheck="false" required />
+            </Label>
+            <div v-else class="flex min-w-0 flex-wrap items-center gap-2 @lg:col-span-2">
+              <input ref="upload" :key="form" hidden type="file" :webkitdirectory="form === 'folder' ? '' : undefined"
+                :accept="form === 'folder' ? undefined : form === 'zip' ? '.zip' : '.md'" @change="pick" />
+              <Button type="button" variant="outline" @click="upload?.click()">
+                <Upload aria-hidden="true" />{{ t(`skillInstall.form.${form}`) }}
+              </Button>
+              <span v-if="files.length" role="status" class="text-ui text-muted-foreground">
+                {{ form === 'folder' ? t('skillInstall.filesPicked', { count: files.length }) : files[0]?.name }}
+              </span>
+            </div>
           </template>
           <template v-else>
-            <label>{{ t(`skillInstall.locator.${source}`) }}
-              <input v-model.trim="locator" :class="field" required maxlength="2048" autocomplete="off" />
-            </label>
+            <Label class="grid min-w-0 gap-1.5 text-ui">{{ t(`skillInstall.locator.${source}`) }}
+              <Input v-model.trim="locator" required maxlength="2048" autocomplete="off" />
+            </Label>
             <template v-if="source === 'github'">
-              <label>{{ t('skillInstall.ref') }}<input v-model.trim="revision" :class="field" maxlength="255" /></label>
-              <label>{{ t('skillInstall.path') }}<input v-model.trim="path" :class="field" maxlength="255" /></label>
+              <Label class="grid min-w-0 gap-1.5 text-ui">{{ t('skillInstall.ref') }}<Input v-model.trim="revision" maxlength="255" /></Label>
+              <Label class="grid min-w-0 gap-1.5 text-ui">{{ t('skillInstall.path') }}<Input v-model.trim="path" maxlength="255" /></Label>
             </template>
-            <label v-if="source === 'skills-sh' && !locator.startsWith('https://')">{{ t('skillInstall.skill') }}
-              <input v-model.trim="skill" :class="field" required maxlength="100" />
-            </label>
+            <Label v-if="source === 'skills-sh' && !locator.startsWith('https://')" class="grid min-w-0 gap-1.5 text-ui">
+              {{ t('skillInstall.skill') }}
+              <Input v-model.trim="skill" required maxlength="100" />
+            </Label>
           </template>
         </div>
         <Button type="submit" :disabled="!valid || busy">{{ t('skillInstall.preview') }}</Button>
@@ -203,12 +213,12 @@ function edit() {
       <p>{{ roles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</p>
       <fieldset v-if="job.status === 'choices'" :disabled="busy" class="min-w-0 divide-y">
         <legend class="mb-2">{{ t('skillInstall.choose') }}</legend>
-        <button v-for="choice in job.choices" :key="choice.root" type="button"
-          class="block w-full rounded-sm px-2 py-3 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
+        <Button variant="ghost" v-for="choice in job.choices" :key="choice.root" type="button"
+          class="block h-auto w-full px-2 py-3 text-left font-normal whitespace-normal"
           @click="select(choice.root)">
           <strong>{{ choice.name }}</strong> · {{ choice.repository }} · {{ choice.root || t('skillInstall.root') }}
           <code class="block text-xs">{{ choice.revision }}</code>
-        </button>
+        </Button>
       </fieldset>
       <template v-if="job.status === 'ready' && job.preview">
         <SkillImportPreview :preview="job.preview" />

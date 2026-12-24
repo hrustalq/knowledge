@@ -3,6 +3,8 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import type { SkillInstallationDetail, SkillTargetInput, SkillTaskRole } from '@knowledge/contracts'
+import { SelectItem } from '@knowledge/ui/select'
+import SkillSelect from './SkillSelect.vue'
 import { Button } from '@knowledge/ui/button'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { useAuthStore } from '@/stores/auth'
@@ -12,6 +14,7 @@ import { accessLost, matchesTarget, privateRead, type InstallationSelection } fr
 import SkillReviewReport from './SkillReviewReport.vue'
 import SkillVersionFiles from './SkillVersionFiles.vue'
 import SkillDecision from './SkillDecision.vue'
+import SkillDisclosure from './SkillDisclosure.vue'
 
 const props = defineProps<{ target: SkillTargetInput; selection: InstallationSelection }>()
 const emit = defineEmits<{ unavailable: []; removed: []; replace: [entry: SkillInstallationDetail] }>()
@@ -68,17 +71,14 @@ function labels(roles: SkillTaskRole[]) {
       <p v-else>{{ t('skillManage.pending') }}</p>
       <p>{{ t('skillManage.assigned') }} · {{ labels(entry.taskRoles) }}</p>
     </div>
-    <label class="block">{{ t('skillManage.version') }}
-      <select v-model="versionId" class="mt-1 block h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3"
-        @change="notice = ''">
-        <option value="">{{ t('skillManage.choose') }}</option>
-        <option v-for="v in entry.versions" :key="v.versionId" :value="v.versionId">
+    <SkillSelect v-model="versionId" :label="t('skillManage.version')" :reset-label="t('skillManage.choose')"
+      @update:model-value="notice = ''">
+      <SelectItem v-for="v in entry.versions" :key="v.versionId" :value="v.versionId">
           {{ v.digest.slice(0, 12) }} · {{ formatDateTime(v.createdAt) }} ·
           {{ v.versionId === entry.activeVersionId ? t(entry.enabled ? 'skillLibrary.active' : 'skillManage.disabled') : t('skillManage.stored') }}
           {{ v.reviewStatus && ' · ' + t(`skillInstall.review.${v.reviewStatus}`) }}
-        </option>
-      </select>
-    </label>
+      </SelectItem>
+    </SkillSelect>
     <p v-if="versionId && !version" role="alert">{{ t('skillManage.missing') }}</p>
     <template v-if="version">
       <div>
@@ -90,8 +90,8 @@ function labels(roles: SkillTaskRole[]) {
         @refresh="refresh" @unavailable="emit('unavailable')" />
       <SkillVersionFiles :key="versionId" :version="version" :entry="entry" @unavailable="emit('unavailable')" />
     </template>
-    <details v-if="entry.history?.length" class="border-t pt-2">
-      <summary class="cursor-pointer py-2 font-medium">{{ t('skillManage.history') }}</summary>
+    <SkillDisclosure v-if="entry.history?.length" class="border-t pt-2">
+      <template #title>{{ t('skillManage.history') }}</template>
       <ol class="divide-y">
         <li v-for="(event, i) in entry.history" :key="i" class="py-2">
           {{ formatDateTime(event.createdAt) }} · {{ t(`skillManage.events.${event.action}`) }}
@@ -99,7 +99,7 @@ function labels(roles: SkillTaskRole[]) {
           {{ labels(event.taskRoles) }}
         </li>
       </ol>
-    </details>
+    </SkillDisclosure>
     <SkillDecision :key="versionId" :version="version" :decision="review?.decision" :entry="entry" :target="target" @refresh="refresh"
       @removed="emit('removed')" @unavailable="emit('unavailable')" />
   </section>

@@ -137,8 +137,9 @@ and `knowledge memory forget <id> --bank <name>`.
 
 ## Config
 
-`~/.config/knowledge/config.json`, mode `0600`: profiles and the ledger of what
-was written where. `$KNOWLEDGE_URL`, `$KNOWLEDGE_API_KEY` and
+`~/.config/knowledge/config.json` (mode `0600`) stores profiles, directory bindings
+and the install ledger. Uninstall keeps this file if any bindings remain.
+`$KNOWLEDGE_URL`, `$KNOWLEDGE_API_KEY` and
 `$KNOWLEDGE_PROFILE` override it without being written back.
 
 The full record — every command, what is written where, what each doctor check

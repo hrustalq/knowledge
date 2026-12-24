@@ -43,18 +43,12 @@ export function uninstall(opts: UninstallOptions): UninstallOutcome {
   }
   const removedEntries = new Set(selected);
   opts.cfg.installs = opts.cfg.installs.filter(e => !removedEntries.has(e));
-  let config: UninstallOutcome['config'] = 'kept';
-  if (opts.cfg.installs.length === 0 && !opts.keepConfig) {
+  if (opts.cfg.installs.length === 0 && opts.cfg.bindings.length === 0 && !opts.keepConfig) {
     removeConfigFile(file);
-    config = 'deleted';
-  } else if (opts.cfg.installs.length > 0) {
-    writeConfig(opts.cfg, file);
-    config = 'updated';
-  } else if (opts.keepConfig) {
-    writeConfig(opts.cfg, file);
-    config = 'kept';
+    return { removed, skipped, config: 'deleted' };
   }
-  return { removed, skipped, config };
+  writeConfig(opts.cfg, file);
+  return { removed, skipped, config: opts.cfg.installs.length > 0 ? 'updated' : 'kept' };
 }
 
 function removeEntry(entry: LedgerEntry, env: NodeJS.ProcessEnv): { removed: boolean; reason: string } {

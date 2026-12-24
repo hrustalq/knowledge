@@ -5,6 +5,7 @@ import { onTestFinished, afterAll, afterEach, beforeAll, describe, expect, it, v
 import { HARNESS_IDS } from '@knowledge/setup/harness';
 import * as prompts from '../src/prompts.js';
 import { main } from '../src/commands.js';
+import { readConfig } from '../src/config.js';
 import { HOOK_INJECT_MAX_CHARS, runHook, SESSION_DIGEST_MAX_CHARS } from '../src/hooks.js';
 import { configPath } from '../src/paths.js';
 import { KEY, startFixture, type Fixture } from './fixture.js';
@@ -489,6 +490,49 @@ describe('cli install, doctor, uninstall', () => {
     const excludeAfter = path.join(repo, '.git/info/exclude');
     expect(fs.existsSync(excludeAfter) ? fs.readFileSync(excludeAfter, 'utf8') : '').not.toContain('.claude/skills/knowledge-core/');
     expect(fs.existsSync(path.join(repo, '.mcp.json'))).toBe(false);
+  });
+
+  it('keeps private bindings through profile edits, reinstall and removal of the last install', async () => {
+    const { repo, env } = throwaway();
+    const ctx = { env, cwd: repo };
+    const file = configPath(env);
+    const init = await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--kit', 'no', '--api-key', KEY, '--yes'], ctx);
+    expect(init.code, init.err).toBe(0);
+    const cfg = readConfig(file);
+    expect(cfg.installs).not.toHaveLength(0);
+    const bindings = [{ root: path.join(fs.realpathSync(repo), 'docs'), profile: 'other', workspaceId: 'W2', projectId: 'P2' }];
+    fs.writeFileSync(file, JSON.stringify({ ...cfg, bindings }));
+    const checkout = path.join(repo, '.config', 'knowledge', 'config.json');
+    fs.mkdirSync(path.dirname(checkout), { recursive: true });
+    fs.writeFileSync(checkout, JSON.stringify({ bindings: [null] }));
+
+    const edit = await run(['config', 'set', 'defaults.memory', 'off'], {
+      ...ctx, env: { ...env, KNOWLEDGE_URL: 'https://env.test', KNOWLEDGE_API_KEY: 'kn_env' },
+    });
+    expect(edit.code, edit.err).toBe(0);
+    cfg.profiles.default!.defaults!.memory = 'off';
+    expect(readJson(file)).toEqual({ ...cfg, bindings });
+    expect((await run(['install', '--json'], ctx)).code).toBe(0);
+    const installed = readJson(file);
+    expect(installed.bindings).toEqual(bindings);
+    const out = await run(['uninstall', '--json'], ctx);
+    expect(out.code, out.err).toBe(0);
+    expect(out.json!.config).toBe('kept');
+    expect(out.json!.removed).not.toHaveLength(0);
+    expect(readJson(file)).toEqual({ ...installed, installs: [] });
+  });
+
+  it('leaves malformed bindings intact for repair without printing their contents', async () => {
+    const { repo, env } = throwaway();
+    const file = configPath(env);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const original = JSON.stringify({ version: 1, bindings: [{ root: repo, apiKey: KEY }] });
+    fs.writeFileSync(file, original);
+    const out = await run(['config', 'set', 'defaults.memory', 'off'], { env, cwd: repo });
+    expect(out.code).toBe(1);
+    expect(out.err).toContain(`${file}: bindings[0]`);
+    expect(out.err + out.out).not.toContain(KEY);
+    expect(fs.readFileSync(file, 'utf8')).toBe(original);
   });
 
   it('--keep-config leaves the profile behind after uninstall', async () => {

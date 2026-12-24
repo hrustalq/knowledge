@@ -13,6 +13,13 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Changed
+
+- The CLI preserves private directory bindings across config edits and keeps
+  the config file after the last uninstall when bindings remain. (#2001)
+
 ## [0.79.0] — 2026-12-24
 
 ### Changed

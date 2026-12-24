@@ -6,8 +6,8 @@ import { CliError } from './errors.js';
 import { configPath } from './paths.js';
 
 /**
- * `~/.config/knowledge/config.json` (0600): the profiles the CLI connects
- * with and the ledger of what it wrote where. The ledger is what makes
+ * `~/.config/knowledge/config.json` (0600): profiles, directory bindings
+ * and the ledger of what the CLI wrote where. The ledger is what makes
  * `uninstall` trustworthy and `doctor` able to name what drifted.
  */
 export const CONFIG_VERSION = 1;
@@ -76,15 +76,48 @@ export interface LedgerEntry {
   writtenAt: string;
 }
 
+export interface DirectoryBinding {
+  root: string;
+  profile: string;
+  workspaceId: string;
+  projectId: string;
+}
+
 export interface ConfigFile {
   version: number;
   activeProfile: string;
   profiles: Record<string, Profile>;
   installs: LedgerEntry[];
+  bindings: DirectoryBinding[];
 }
 
 export function emptyConfig(): ConfigFile {
-  return { version: CONFIG_VERSION, activeProfile: DEFAULT_PROFILE, profiles: {}, installs: [] };
+  return { version: CONFIG_VERSION, activeProfile: DEFAULT_PROFILE, profiles: {}, installs: [], bindings: [] };
+}
+
+/** Reject invalid children before they can expose a parent. Never re-resolve a stored root on save. */
+function checkBindings(bindings: DirectoryBinding[], file: string): void {
+  if (!Array.isArray(bindings)) throw new CliError(`${file}: bindings must be an array`);
+  const fields = ['root', 'profile', 'workspaceId', 'projectId'] as const;
+  const roots = new Map<string, number>();
+  for (const [index, binding] of bindings.entries()) {
+    const location = `${file}: bindings[${index}]`;
+    for (const field of fields) {
+      const value = binding?.[field];
+      if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
+        throw new CliError(`${location} needs a non-empty ${field} string`);
+      }
+    }
+    if (Object.keys(binding).length !== fields.length) throw new CliError(`${location} has unexpected fields`);
+    const { root } = binding;
+    if (!path.isAbsolute(root) || path.resolve(root) !== root) {
+      throw new CliError(`${location} needs a normalized absolute root`);
+    }
+    const key = process.platform === 'win32' ? root.toLowerCase() : root;
+    const previous = roots.get(key);
+    if (previous !== undefined) throw new CliError(`${location} has a duplicate root with bindings[${previous}]`);
+    roots.set(key, index);
+  }
 }
 
 export function readConfig(file: string = configPath()): ConfigFile {
@@ -106,16 +139,20 @@ export function readConfig(file: string = configPath()): ConfigFile {
   if (typeof raw.version === 'number' && raw.version > CONFIG_VERSION) {
     throw new CliError(`${file} was written by a newer CLI (config version ${raw.version}, this CLI understands ${CONFIG_VERSION})`);
   }
+  const { bindings = [] } = raw;
+  checkBindings(bindings, file);
   return {
     version: CONFIG_VERSION,
     activeProfile: typeof raw.activeProfile === 'string' && raw.activeProfile ? raw.activeProfile : DEFAULT_PROFILE,
     profiles: typeof raw.profiles === 'object' && raw.profiles !== null ? raw.profiles : {},
     installs: Array.isArray(raw.installs) ? raw.installs : [],
+    bindings,
   };
 }
 
 /** Written 0600 in a 0700 directory: the file holds the API key. */
 export function writeConfig(cfg: ConfigFile, file: string = configPath()): void {
+  checkBindings(cfg.bindings, file);
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;

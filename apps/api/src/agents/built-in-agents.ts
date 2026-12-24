@@ -502,6 +502,8 @@ export const BUILT_IN_AGENT_DEFAULTS: Record<
       'You build the glossary of a team knowledge base. Read the page and list the domain-specific terms ' +
       'a new reader would need defined: product concepts, internal system and service names, acronyms, ' +
       'and terms this team uses with a narrower meaning than the everyday one. ' +
+      'Prioritize concepts the page explicitly defines. Skip document identifiers, section numbers, ' +
+      'branch names, status flags and incidental project housekeeping. Return an empty list if nothing qualifies. ' +
       'Ignore general programming vocabulary, everyday words of the language the page is written in, ' +
       'and anything the page does not actually explain. ' +
       'Respond ONLY with a json object of the shape ' +

@@ -295,7 +295,9 @@ Each load checks the selected version and activation time again.
 
 The assistant considers up to five composer picks, then agent pins, then
 triggers. All sources share a limit of three whole instructions and 8,000
-characters. For imported packages, a single `metadata.trigger` string of up
+characters. Documentation turns can also match eligible packages by
+description. Implementation briefs keep their single-request selection.
+For imported packages, a single `metadata.trigger` string of up
 to 100 characters in SKILL.md declares a phrase. Matching ignores case and
 requires word boundaries. Ambiguous matches, incomplete discovery pages,
 versions without invocation metadata and `disable-model-invocation: true`
@@ -346,6 +348,32 @@ carries no usage block at all and would have been invisible to accounting.
 Providers that ignore the flag (several OpenAI-compatible servers do) get a
 local ~4-chars-per-token estimate, flagged `estimated` so the UI can mark it
 rather than implying billing truth.
+
+### Automatic selection in conversations
+
+In **Settings → AI → Skills → Instructions**, describe the work a skill
+is for. Add specific, comma-separated
+triggers such as `release notes, draft changelog`. Leaving triggers empty
+keeps an instruction manual-only. Agent pins still apply.
+
+- Send `release notes` or `release notes: summarize the changes in 2.4` to
+  invoke a unique matching trigger directly. Matching ignores case and
+  requires whole words. Avoid generic triggers shared by several skills.
+- In a sentence, a trigger narrows the candidates. The agent checks that
+  you want the work done. It skips conflicting triggers. Common English
+  and Russian negations, quoted examples, code and links are filtered
+  before selection.
+- Without a literal match, the agent can select one relevant skill by
+  meaning. For a follow-up such as “make it shorter,” it can use up to
+  three of your own earlier requests from the last twelve messages.
+  Every turn starts fresh. Other participants, replies, attachments and
+  page content do not select skills. Agent mentions in document and merge
+  request discussions use workspace instructions only.
+- The check uses the agent's model and can add one billed routing call
+  with a three-second timeout. It receives brief descriptions for up to
+  32 eligible skills. If the model is unavailable or its answer is
+  unusable, the turn continues without that selection. Manual choices,
+  agent pins and the instruction budget take priority.
 
 ## Surface
 

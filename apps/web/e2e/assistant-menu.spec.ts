@@ -136,6 +136,59 @@ test('reasoning effort stays selected until cleared while summaries stay local t
   await expect(summary).toHaveCount(0)
 })
 
+test('reasoning cost appears after hovering a level and stays out of the composer', async ({ page }) => {
+  const input = await open(page, 'en', undefined, true)
+  await input.press('Escape')
+  const picker = page.getByRole('combobox', { name: 'Reasoning effort' })
+  await picker.click()
+  const high = page.getByRole('option', { name: 'High', exact: true })
+  await high.hover()
+  const hint = page.locator('[data-slot="tooltip-content"]').filter({ hasText: 'High effort for this chat' })
+  expect(await hint.isVisible()).toBe(false)
+  await expect(hint).toBeVisible()
+  await high.click()
+  await expect(picker).toHaveAccessibleDescription('High')
+  await expect(page.getByText(/Higher levels can take longer/)).toHaveCount(0)
+})
+
+test('effort survives a turn refresh, an agent handoff and a reply without reasoning', async ({ page }) => {
+  const input = await open(page, 'en', [{ key: 'author', name: 'Writer' }], true)
+  await input.press('Escape')
+  const picker = page.getByRole('combobox', { name: 'Reasoning effort' })
+  await picker.click()
+  await page.getByRole('option', { name: 'Medium' }).click()
+  await expect(picker).toHaveAccessibleDescription('Medium')
+  // An interrupted stream re-reads the saved turn, including any updated model pin.
+  const thread = { id, modelId: id, documentId: doc, title: 'Commands', updatedAt: new Date().toISOString() }
+  const reply = {
+    id: crypto.randomUUID(), threadId: id, role: 'assistant', content: 'Ready for review',
+    sources: [], toolCalls: [], uiBlocks: [], citations: [], confidence: null, createdAt: new Date().toISOString(),
+    prompt: { kind: 'mode-switch', intent: 'Update the page', agent: 'author' },
+  }
+  await page.route('**/v1/assistant/threads/' + id + '?*', route => route.fulfill({ json: { thread, messages: [reply] } }))
+  await input.fill('Check this')
+  await input.press('Enter')
+  await expect(page.getByText('Ready for review')).toBeVisible()
+  await expect(picker).toHaveAccessibleDescription('Medium')
+  // The new model supports high and max. A fallback for one reply must not overwrite the preference.
+  const frames = [
+    { type: 'reasoning-unavailable' },
+    { type: 'done', message: { ...reply, id: crypto.randomUUID(), content: 'Review finished', prompt: null } },
+  ]
+  await page.route('**/messages/stream', route => route.fulfill({
+    contentType: 'text/event-stream', body: frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join(''),
+  }))
+  const next = page.waitForRequest('**/messages/stream')
+  await page.getByRole('button', { name: 'Switch to Writer and continue' }).click()
+  expect((await next).postDataJSON()).toMatchObject({ effort: 'medium', agentKey: 'author' })
+  await expect(page.getByText('Review finished')).toBeVisible()
+  await expect(page.getByText(/This reply uses the usual settings/)).toBeVisible()
+  await expect(picker).toHaveAccessibleDescription('Medium')
+  await picker.click()
+  await page.getByRole('option', { name: 'Model default' }).click()
+  await expect(page.getByText(/This reply uses the usual settings/)).toHaveCount(0)
+})
+
 test('changing models clears the old effort and offers only the new levels', async ({ page }) => {
   const input = await open(page, 'en', undefined, true)
   await input.press('Escape')
@@ -393,6 +446,7 @@ test('a new chat keeps its agent and effort through creation, follow-ups and thr
   await page.getByRole('button', { name: 'New chat', exact: true }).last().click()
   await page.getByRole('radio', { name: 'Agent' }).click()
   await input.fill('#Proofreader')
+  await expect(page.getByRole('option', { name: /Proofreader/ })).toBeVisible()
   await input.press('Enter')
   const effort = page.getByRole('combobox', { name: 'Reasoning effort' })
   await effort.click()
@@ -414,11 +468,14 @@ test('a new chat keeps its agent and effort through creation, follow-ups and thr
   expect(await trigger?.evaluate(el => el.isConnected)).toBe(true)
   await expect(agent).toBeVisible()
   await expect(effort).toHaveAccessibleDescription('High')
+  const browse = page.getByRole('button', { name: 'Browse chats' })
   await input.fill('My follow-up')
+  if (await browse.isVisible()) await browse.click()
   await page.getByRole('button', { name: /^Commands/ }).first().click()
   await expect(page.getByRole('button', { name: 'Agent: Default' })).toBeVisible()
   await expect(effort).toHaveAccessibleDescription('Model default')
   await page.getByRole('radio', { name: 'Ask' }).click()
+  if (await browse.isVisible()) await browse.click()
   await page.getByRole('button', { name: /^Pinned chat/ }).click()
   await expect(input).toHaveValue('My follow-up')
   expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader', effort: 'high' })

@@ -373,7 +373,12 @@ describe('mention reply memory (#1167)', () => {
     expect(memory.ground).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: PROJECT, userId: USER, audience, query: question('curator') }),
     );
-    expect(skills.forTurn).toHaveBeenCalledWith(WS, question('curator'), []);
+    expect(skills.forTurn).toHaveBeenCalledWith(WS, question('curator'), [], undefined, expect.any(Function));
+    const match = skills.forTurn.mock.calls[0][4];
+    await match([{ name: 'Retries', description: 'Retry rules' }]);
+    const selector = create.mock.calls.at(-1)![1].messages[1].content;
+    expect(selector).toContain('please check retry rules.');
+    expect(selector).not.toMatch(/Unrelated request|Another response|Retry three times/i);
     const { messages } = create.mock.calls[0][1];
     expect(create.mock.calls[0][1].tools).toBeUndefined();
     expect(messages.at(-1)!.content).toMatch(/^<memories>Retries are capped at 3.<\/memories>\n\n/);

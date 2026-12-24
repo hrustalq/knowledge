@@ -10,6 +10,11 @@ already existed with instructions, tool allowlists and model routing (feature
 looked at a mention. The markup travelled into `merge_request_comments.body` as
 inert text.
 
+[Automatic skill selection](12-ai-settings.md#automatic-selection-in-conversations)
+uses the comment that mentioned the agent and recent comments from the
+same person. Only workspace instructions are eligible. Other reviewers'
+words and the quoted passage can inform the reply but cannot trigger a skill.
+
 ## Two columns
 
 `ReviewThreadSource` (`'human' | 'ai'`) already existed, but it lives on the

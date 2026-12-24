@@ -2,6 +2,7 @@ import type { AssistantMessage } from '@prisma/client';
 import type { AssistantStreamFrame } from '@knowledge/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
+import { AiSkillsService } from '../src/ai/ai-skills.service.js';
 import { AssistantClient } from '../src/assistant/assistant.client.js';
 import { AssistantToolsService } from '../src/assistant/assistant.tools.js';
 import { packageFiles, resourceCalls } from './package-tool-fixture.js';
@@ -45,7 +46,14 @@ function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
   };
   const threads = new AssistantThreadsService(prisma as never, {} as never, {} as never, {} as never);
   const requests: string[] = [];
-  const create = (request: { messages: { role: string; content: string }[] }) => {
+  const selections: string[] = [];
+  const verdict = vi.fn(() => '0');
+  const create = (request: { messages: { role: string; content: string }[]; max_tokens?: number }, options: unknown) => {
+    if (request.max_tokens === 16) {
+      selections.push(JSON.stringify(request));
+      expect(options).toEqual({ maxRetries: 0, timeout: 3000 });
+      return { choices: [{ finish_reason: 'stop', message: { content: verdict() } }] };
+    }
     requests.push(JSON.stringify(request));
     const last = request.messages.at(-1)!;
     if (calls && last.role === 'user' && last.content.endsWith(opening)) {
@@ -76,7 +84,7 @@ function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
   };
   const client = new AssistantClient({ record: vi.fn() } as never);
   Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }) });
-  const config = { enabled: true, model: 'test', contextLimit: 100_000, maxToolCalls: 6, webAccess: { effective: 'off' } };
+  const config = { enabled: true, model: 'test', timeoutMs: 20_000, contextLimit: 100_000, maxToolCalls: 6, webAccess: { effective: 'off' } };
   const service = Object.create(AssistantService.prototype) as AssistantService;
   Object.assign(service, {
     prisma, threads, client,
@@ -103,8 +111,36 @@ function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
     await service.streamMessage(threadId, { content, mode: 'agent', skillProjectId: 'project', ...refs }, DEV_PRINCIPAL, frame => frames.push(frame));
     return frames.find(frame => frame.type === 'done')?.message;
   }
-  return { send, threads, thread, service, rows, requests, denied, findMany, getContent };
+  return { send, threads, thread, service, rows, requests, denied, findMany, getContent, selections, verdict };
 }
+
+it('selects by the caller’s recent requests and reconsiders on each turn without persisting an explicit pick', async () => {
+  const { service, send, requests, selections, verdict, threads, rows } = chat();
+  const skill = { id: 'private-id', name: 'Release notes', description: 'Summarize shipped changes',
+    instructions: 'Use Added and Fixed sections.', triggers: ['release'], projectId: null, updatedAt: new Date() };
+  const skills = new AiSkillsService({} as never, {} as never);
+  vi.spyOn(skills, 'activeSkills').mockResolvedValue([skill] as never);
+  Object.assign(service, { skills });
+  await threads.appendMessage(threadId, 'user', 'Draft the changelog', { authorId: DEV_PRINCIPAL.userId });
+  await threads.appendMessage(threadId, 'user', 'Other participant', { authorId: 'other' });
+  await threads.appendMessage(threadId, 'assistant', 'Generated text');
+  verdict.mockReturnValueOnce('1');
+  await send('Сократи вдвое');
+  expect(selections[0]).toContain('draft the changelog');
+  expect(selections[0]).toContain('сократи вдвое');
+  expect(selections[0]).not.toMatch(/Other participant|Generated text|private-id|Added and Fixed/i);
+  expect(requests.at(-1)).toContain(skill.instructions);
+  expect(rows.at(-2)?.contextUsage).toBeFalsy();
+  await send('When is the release?');
+  expect(requests.at(-1)).not.toContain(skill.instructions);
+  await send('RELEASE: write up the changes');
+  expect(requests.at(-1)).toContain(skill.instructions);
+  await send('Do not use release notes');
+  expect(requests.at(-1)).not.toContain(skill.instructions);
+  await send('Use the one I chose', [], { skillIds: [skill.id] });
+  expect(requests.at(-1)).toContain(skill.instructions);
+  expect(selections).toHaveLength(2);
+});
 
 it('round-trips requested page and skill IDs without treating them as citations or replaying them on later turns', async () => {
   const { send, threads, rows, getContent, service } = chat();

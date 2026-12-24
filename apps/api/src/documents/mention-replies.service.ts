@@ -20,6 +20,7 @@ import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { capabilitiesFor } from '../agents/model-capabilities.js';
 import { AssistantReadToolsService } from '../assistant/assistant-read-tools.service.js';
+import { conversationSkillMatcher } from '../assistant/conversation-skills.js';
 import { AssistantClient, stripToolMarkup, type AiCallContext } from '../assistant/assistant.client.js';
 import type { CommentReplyTarget } from '../notifications/notifications.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
@@ -375,8 +376,12 @@ export class MentionRepliesService {
       where: { id: input.subject.documentId },
       select: { projectId: true },
     });
+    // Comments have a shared audience. Only workspace instructions can apply.
+    const match = conversationSkillMatcher(this.client, {
+      config: agent.config, userId: input.actorId, projectId: page?.projectId,
+    }, grounding.question, grounding.earlier);
     const skills = this.skills.renderPrompt(
-      await this.skills.forTurn(input.workspaceId, grounding.question, agent.skillIds),
+      await this.skills.forTurn(input.workspaceId, grounding.question, agent.skillIds, undefined, match),
     );
     const { prompt: learnings } = await this.learnings.promptFor({
       workspaceId: input.workspaceId,
@@ -460,6 +465,7 @@ export class MentionRepliesService {
   ) {
     const parts: string[] = [];
     let anchorQuote: string | null = null;
+    let earlier: string[] = [];
     // Which version of the page to read. On a merge request that is the change
     // being reviewed, not what is currently published — an agent commenting on
     // the live page would be answering about text nobody is looking at.
@@ -519,6 +525,7 @@ export class MentionRepliesService {
       // A sibling agent or another reviewer can post before this detached read.
       const at = spoken.findLastIndex(c => !c.agentKey && c.authorId === actorId && c.body === question);
       const prior = at < 0 ? [] : spoken.slice(0, at);
+      earlier = prior.slice(-12).filter(c => !c.agentKey && c.authorId === actorId).map(c => c.body);
       const said = prior
         .map((c) => `${c.agentKey ? `${c.agentKey} (agent)` : 'A reviewer'} wrote:\n${discussionBody(c)}`)
         .join('\n\n');
@@ -544,7 +551,7 @@ export class MentionRepliesService {
 
     // The request last, after its context, where the model reads it as the turn.
     parts.push(`The comment that mentioned you:\n${clamp(question, MAX_THREAD_CHARS)}`);
-    return { prompt: parts.join('\n\n'), question, canSuggest: subject.kind === 'document' && !!anchorQuote };
+    return { prompt: parts.join('\n\n'), question, earlier, canSuggest: subject.kind === 'document' && !!anchorQuote };
   }
 
   /**

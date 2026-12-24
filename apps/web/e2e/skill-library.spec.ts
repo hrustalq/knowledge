@@ -2,12 +2,12 @@ import { expect, test, type Page } from '@playwright/test'
 import type { SkillInstallationSummary, SkillTaskRole } from '@knowledge/contracts'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
 
-import { projects, skillGrants } from './fixtures/skill-library'
+import { chooseSkillOption, projects, skillGrants } from './fixtures/skill-library'
 
 const roles: SkillTaskRole[] = ['documentation', 'handoff-backend', 'handoff-frontend', 'handoff-ui']
 const stamp = '2026-12-23T10:00:00.000Z'
-const files = ['SKILL.md', 'assets/logo.png', 'scripts/example', 'agents/openai.yaml'].map((path, i) => ({
-  path, kind: ['skill-md', 'asset', 'script', 'agent-config'][i], executable: i === 2, size: 90,
+const files = ['SKILL.md', 'assets/logo.png', 'scripts/example', 'agents/openai.yaml', 'assets/icons/menu.svg'].map((path, i) => ({
+  path, kind: ['skill-md', 'asset', 'script', 'agent-config', 'asset'][i], executable: i === 2, size: 90,
 }))
 const entries: SkillInstallationSummary[] = [
   { kind: 'built-in' } as const,
@@ -55,7 +55,7 @@ async function library(page: Page, actor: 'member' | 'manager' | 'admin' = 'memb
     expect(url.searchParams.get('activeVersionId')).toBe(entry.activeVersionId)
     expect(url.searchParams.get('activatedAt')).toBe(entry.activatedAt)
     return route.fulfill({ json: { file: files[+index], truncated: index === '0',
-      text: index === '1' ? null : '&lt;img src=&quot;https://example.invalid/pixel&quot;&gt; ![x](https://example.invalid/image)' } })
+      text: index === '1' ? null : '# Release notes\n\n&lt;img src=&quot;https://example.invalid/pixel&quot;&gt; ![x](https://example.invalid/image)' } })
   })
   return state
 }
@@ -66,13 +66,17 @@ test.beforeEach(async ({ baseURL, context }) => {
 
 test('member opens same-name packages by keyboard and previews only requested files as text', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 1050 })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   const { requests } = await library(page)
   const external: string[] = []
   await page.route('https://example.invalid/**', r => { external.push(r.request().url()); return r.abort() })
   await page.goto('/skills')
   await hydrated(page)
-  await expect(page.getByRole('link', { name: 'Skill library', exact: true }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: /Manage manual/ })).toHaveCount(0)
+  await expect(page).toHaveURL(/\/settings\/ai\/skills\?tab=library$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'Skills' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Skill library' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('link', { name: 'Skill library', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Workspace script settings' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /release-notes/ })).toHaveCount(4)
   await expect(page.getByRole('button', { name: /release-notes.*Atlas/ }))
     .toContainText('Documentation · Backend handoff · Frontend handoff · UI handoff')
@@ -80,23 +84,47 @@ test('member opens same-name packages by keyboard and previews only requested fi
   const button = page.getByRole('button', { name: /release-notes.*Workspace/ })
   await button.focus()
   await button.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'release-notes' })
+  await expect(dialog).toBeVisible()
+  await expect.poll(() => dialog.evaluate(el => [el.clientWidth, el.clientHeight])).toEqual([1360, 1050])
   await expect(page.getByText('org/repo')).toBeVisible()
   await expect(page.getByText('MIT')).toBeVisible()
   await expect(page.getByText(/Contains scripts/)).toBeVisible()
   expect(requests.some(u => u.pathname.includes('/files/'))).toBe(false)
+  await dialog.getByRole('button', { name: 'Close' }).focus()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'SKILL.md' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.locator('pre')).toContainText('<img src=')
   await expect(page.getByText(/Only the beginning/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Copy', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
+    '# Release notes\n\n<img src="https://example.invalid/pixel"> ![x](https://example.invalid/image)')
+  const assets = dialog.getByRole('button', { name: 'assets', exact: true })
+  await assets.press('ArrowLeft')
+  await expect(assets).toHaveAttribute('aria-expanded', 'false')
+  await expect(dialog.getByRole('button', { name: 'assets/icons/menu.svg' })).toBeHidden()
+  await assets.press('ArrowRight')
+  await assets.press('ArrowRight')
+  await expect(dialog.getByRole('button', { name: 'icons', exact: true })).toBeFocused()
+  await dialog.getByRole('button', { name: 'assets/icons/menu.svg' }).click()
+  await expect(dialog.locator('pre')).toHaveAttribute('aria-label', 'assets/icons/menu.svg')
+  await dialog.getByRole('button', { name: 'Wrap lines' }).click()
+  await expect(dialog.getByRole('button', { name: 'Wrap lines' })).toHaveAttribute('aria-pressed', 'false')
+  await dialog.getByRole('button', { name: 'Overview' }).click()
+  await expect(dialog.getByText('MIT')).toBeVisible()
   await page.getByRole('button', { name: 'assets/logo.png' }).click()
   await expect(page.getByText(/no text preview/)).toBeVisible()
   expect(external).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(button).toBeFocused()
   await page.getByRole('button', { name: /release-notes.*Built-in/ }).click()
   await expect(page.getByText('Included with Knowledge')).toBeVisible()
   await page.getByRole('button', { name: 'SKILL.md' }).click()
   await expect(page.locator('pre')).toBeVisible()
-  await page.getByRole('combobox', { name: 'Scope' }).selectOption('personal')
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await chooseSkillOption(page, 'Scope', 'Personal')
   await expect(page.locator('pre')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /release-notes/ })).toHaveCount(0)
 })
@@ -110,8 +138,8 @@ test('project manager combines project and purpose and sees all labels once in R
   await expect(page.getByRole('button', { name: /release-notes/ })).toHaveCount(4)
   await expect(page.getByText('private-notes')).toHaveCount(0)
   const project = page.getByRole('combobox', { name: 'Проект' })
-  await project.selectOption('p0')
-  await page.getByRole('combobox', { name: 'Назначение' }).selectOption('handoff-ui')
+  await chooseSkillOption(page, project, 'Atlas')
+  await chooseSkillOption(page, 'Назначение', 'Передача в UI')
   const row = page.getByRole('button', { name: /release-notes/ })
   await expect(row).toHaveCount(1)
   await expect(row).toContainText('Документация · Передача в бэкенд · Передача во фронтенд · Передача в UI')
@@ -123,10 +151,13 @@ test('project manager combines project and purpose and sees all labels once in R
   await page.getByRole('button', { name: 'SKILL.md' }).click()
   await expect(page.locator('pre')).toContainText('<img src=')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  await project.selectOption('p1')
+  await page.getByRole('button', { name: 'Файлы пакета' }).click()
+  await expect(page.getByRole('button', { name: 'SKILL.md' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await chooseSkillOption(page, project, 'Orbit')
   await expect(page.getByText('Нет доступных навыков')).toBeVisible()
   await expect(page.getByText('org/repo')).toHaveCount(0)
-  await page.getByRole('combobox', { name: 'Назначение' }).selectOption('')
+  await chooseSkillOption(page, 'Назначение', 'Все')
   await expect(page.getByRole('button', { name: /release-notes.*Orbit/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /release-notes.*Atlas/ })).toHaveCount(0)
 })
@@ -139,7 +170,10 @@ test('admin can reach existing management and loses all content when the session
   await expect(page.getByText('Could not load skill data')).toBeVisible()
   state.status = 200
   await page.getByRole('button', { name: 'Retry' }).click()
-  await expect(page.getByRole('link', { name: /Manage manual/ })).toHaveAttribute('href', '/settings/ai/skills')
+  await expect(page.getByRole('button', { name: 'Workspace script settings' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Instructions' }).click()
+  await expect(page).toHaveURL(/\/settings\/ai\/skills$/)
+  await page.getByRole('tab', { name: 'Skill library' }).click()
   await page.getByRole('button', { name: /release-notes.*Atlas/ }).click()
   await page.getByRole('button', { name: 'SKILL.md' }).click()
   await expect(page.locator('pre')).toBeVisible()

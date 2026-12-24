@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import type { SkillInstallationDetail, SkillTargetInput } from '@knowledge/contracts'
 import { usePermission } from '@/stores/permissions'
 import { useProjectsStore } from '@/stores/projects'
+import { SelectGroup, SelectItem, SelectLabel } from '@knowledge/ui/select'
+import SkillSelect from './SkillSelect.vue'
 import SkillInstall from './SkillInstall.vue'
 import SkillVersionDetail from './SkillVersionDetail.vue'
 import SkillManagementList from './SkillManagementList.vue'
@@ -45,17 +47,16 @@ function staged(value: InstallationSelection) {
 </script>
 
 <template>
-  <section class="space-y-5 border-y py-5 text-ui">
-    <label class="block max-w-sm">{{ t(mode === 'import' ? 'skillInstall.target' : 'skillLibrary.scopeLabel') }}
-      <select v-model="scope" class="mt-1 block h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3">
-        <option disabled value="">{{ t('skillInstall.pick') }}</option>
-        <option v-if="personal" value="personal">{{ t('skillLibrary.scope.personal') }}</option>
-        <option v-if="workspace" value="workspace">{{ t('skillLibrary.scope.workspace') }}</option>
-        <optgroup v-if="projects.items.length" :label="t('skillLibrary.project')">
-          <option v-for="p in projects.items" :key="p.projectId" :value="p.projectId">{{ p.name }}</option>
-        </optgroup>
-      </select>
-    </label>
+  <section class="space-y-5 text-sm">
+    <SkillSelect v-model="scope" class="max-w-sm" :label="t(mode === 'import' ? 'skillInstall.target' : 'skillLibrary.scopeLabel')"
+      :placeholder="t('skillInstall.pick')">
+      <SelectItem v-if="personal" value="personal">{{ t('skillLibrary.scope.personal') }}</SelectItem>
+      <SelectItem v-if="workspace" value="workspace">{{ t('skillLibrary.scope.workspace') }}</SelectItem>
+      <SelectGroup v-if="projects.items.length">
+        <SelectLabel>{{ t('skillLibrary.project') }}</SelectLabel>
+        <SelectItem v-for="p in projects.items" :key="p.projectId" :value="p.projectId">{{ p.name }}</SelectItem>
+      </SelectGroup>
+    </SkillSelect>
     <p v-if="scope && !target" role="status">{{ t('skillInstall.denied') }}</p>
     <template v-else-if="target">
       <Button v-if="selection || replacement" variant="outline" @click="list">{{ t('skillManage.list') }}</Button>

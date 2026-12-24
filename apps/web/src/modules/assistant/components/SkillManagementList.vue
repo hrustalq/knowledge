@@ -33,13 +33,13 @@ watch(error, e => { if (accessLost(e)) emit('unavailable') })
   <p v-else-if="!rows?.length" role="status">{{ t('skillManage.empty') }}</p>
   <ul v-else class="divide-y">
     <li v-for="row in rows" :key="row.installationId">
-      <button type="button" class="flex w-full flex-wrap justify-between gap-2 rounded-sm px-2 py-3 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
+      <Button type="button" variant="ghost" class="h-auto w-full flex-wrap justify-between px-2 py-3 text-left whitespace-normal"
         @click="emit('open', { installationId: row.installationId })">
         <strong class="[overflow-wrap:anywhere]">{{ row.name }}</strong>
         <span>{{ t(!row.activeVersionId ? 'skillManage.pending' : row.enabled ? 'skillLibrary.active' : 'skillManage.disabled') }}
           <code>{{ row.activeDigest?.slice(0, 12) }}</code>
         </span>
-      </button>
+      </Button>
     </li>
   </ul>
 </template>

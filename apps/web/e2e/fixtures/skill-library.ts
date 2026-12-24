@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { WORKSPACE as workspaceId } from './editor-ai-panel'
 
 export const projects = ['Atlas', 'Orbit'].map((name, i) => ({ projectId: 'p' + i, name, workspaceId }))
@@ -34,5 +34,12 @@ export async function skillGrants(page: Page, actor: 'member' | 'manager' | 'adm
 export async function switchToOrbit(page: Page) {
   const back = page.getByRole('button', { name: /Back to projects/ })
   if (await back.isVisible()) await back.click()
-  await page.getByRole('button', { name: 'Orbit', exact: true }).click()
+  await page.getByRole('button', { name: /^Orbit(?: \d+)?$/ }).click()
+}
+
+// Exercise the same portalled listbox as a keyboard or pointer user.
+export async function chooseSkillOption(page: Page, field: string | Locator, option: string | RegExp) {
+  const trigger = typeof field === 'string' ? page.getByRole('combobox', { name: field, exact: true }) : field
+  await trigger.click()
+  await page.getByRole('listbox').getByRole('option', { name: option, exact: typeof option === 'string' }).click()
 }

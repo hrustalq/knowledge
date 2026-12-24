@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
-import { skillGrants, switchToOrbit } from './fixtures/skill-library'
+import { chooseSkillOption, skillGrants, switchToOrbit } from './fixtures/skill-library'
 
 const installationId = crypto.randomUUID()
 const path = 'scripts/a&b.py'
@@ -86,7 +86,7 @@ async function library(page: Page, actor: 'admin' | 'member' | 'manager', person
     else state.grants.delete(key)
     return send(capability())
   })
-  await page.goto('/skills')
+  await page.goto('/settings/ai/skills?tab=library')
   await hydrated(page)
   return state
 }
@@ -137,7 +137,7 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
     const expectedRevision = state.revision
     await page.getByRole('button', { name: /^(Enable script|Включить скрипт)$/ }).press('Enter')
     const recipient = page.getByRole('combobox', { name: /Recipient|Получатель/ })
-    await recipient.selectOption(writer.agentId)
+    await chooseSkillOption(page, recipient, /Writer/)
     await expect(page.getByRole('combobox', { name: /Audience|Аудитория/ })).toHaveCount(0)
     const grant = page.getByRole('button', { name: /^(Grant access|Предоставить доступ)$/ })
     const revoke = page.getByRole('button', { name: /^(Revoke access|Отозвать доступ)$/ })
@@ -145,10 +145,10 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
     await expect(revoke).toBeVisible()
     expect(state.writes[0]).toEqual({ ...state.stamp, path, enabled: true, expectedRevision })
     expect(state.writes[1]).toMatchObject({ ...state.stamp, path, enabled: true, grantee: writer, audience: privateAudience })
-    await recipient.selectOption(agents[1]!.id)
+    await chooseSkillOption(page, recipient, /Editor/)
     await expect(grant).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await recipient.selectOption(mcp.connectionId)
+    await chooseSkillOption(page, recipient, /Desktop/)
     await grant.click()
     await revoke.click()
     await expect(grant).toBeVisible()
@@ -165,14 +165,17 @@ test('document consent checks the project and revision, then requires fresh appr
   state.entryEnabled = true
   await preview(page)
   const recipient = page.getByRole('combobox', { name: 'Recipient' })
-  await recipient.selectOption(writer.agentId)
+  await chooseSkillOption(page, recipient, /Writer/)
   const audience = page.getByRole('combobox', { name: 'Audience' })
-  await audience.selectOption('doc2')
-  await expect(page.locator('label > span').filter({ hasText: 'doc2' })).toBeVisible()
-  await audience.selectOption('doc0')
-  await expect(page.locator('label > span').filter({ hasText: 'doc0' })).toHaveText(title + ' · doc0')
+  await chooseSkillOption(page, audience, /doc2/)
+  await expect(audience.locator('..').getByText(/doc2/).last()).toBeVisible()
+  await chooseSkillOption(page, audience, /doc0/)
+  await expect(audience.locator('..').getByText(/doc0/).last()).toHaveText(title + ' · doc0')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await expect(audience.locator('option[value="doc1"]')).toHaveCount(0)
+  await audience.click()
+  await expect(page.getByRole('option', { name: /doc0/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: /doc1/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   state.stale = true
   const grant = page.getByRole('button', { name: 'Grant access' })
   await grant.click()
@@ -215,10 +218,10 @@ test('late consent for one agent cannot enable a grant for another', async ({ pa
   let release!: () => void
   state.delay = new Promise(resolve => { release = resolve })
   const reading = page.waitForRequest('**/scripts/status')
-  await recipient.selectOption(writer.agentId)
+  await chooseSkillOption(page, recipient, /Writer/)
   await reading
   state.delay = Promise.resolve()
-  await recipient.selectOption(agents[1]!.id)
+  await chooseSkillOption(page, recipient, /Editor/)
   const grant = page.getByRole('button', { name: 'Grant access' })
   await expect(grant).toBeVisible()
   release()

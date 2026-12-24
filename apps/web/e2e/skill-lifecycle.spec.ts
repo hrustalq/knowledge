@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { SkillReviewStatus } from '@knowledge/contracts'
 import { WORKSPACE as workspaceId, hydrated } from './fixtures/editor-ai-panel'
-import { skillGrants } from './fixtures/skill-library'
+import { chooseSkillOption, skillGrants } from './fixtures/skill-library'
 
 const roles = ['handoff-frontend', 'handoff-ui']
 const target = { kind: 'personal' }
@@ -14,7 +14,7 @@ const version = (versionId: string, reviewStatus: SkillReviewStatus = 'passed') 
   provenance: { source: 'github', locator: 'org/repo', revision: 'a'.repeat(40), root: 'guide' },
 })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const select = (page: Page, id: string) => page.getByLabel('Package version').selectOption(id)
+const select = (page: Page, id: string) => chooseSkillOption(page, 'Package version', new RegExp('^' + id[0]!.repeat(12)))
 
 async function fixture(page: Page, live = true) {
   await skillGrants(page, 'manager')
@@ -120,14 +120,14 @@ async function fixture(page: Page, live = true) {
 }
 
 async function open(page: Page) {
-  await page.goto('/skills')
+  await page.goto('/settings/ai/skills?tab=library')
   await hydrated(page)
   await button(page, 'Manage packages').press('Enter')
-  await page.getByRole('combobox', { name: 'Scope', exact: true }).selectOption('personal')
+  await chooseSkillOption(page, 'Scope', 'Personal')
   await expect(page.getByText('foreign')).toHaveCount(0)
   await expect(page.getByText('bundled')).toHaveCount(0)
   await page.getByRole('button', { name: /private-guide/ }).click()
-  await expect(page.getByLabel('Package version')).toHaveValue('')
+  await expect(page.getByRole('combobox', { name: 'Package version' })).toContainText('Choose a version')
 }
 
 async function decide(page: Page, action: string) {
@@ -171,7 +171,7 @@ test('blocked script leaves the live version alone and access loss clears privat
   await expect(page.getByText(/Unsafe execution/)).toBeVisible()
   await expect(page.getByText(/dangerous execution primitive/)).toBeVisible()
   await expect(button(page, 'Activate version')).toHaveCount(0)
-  await page.getByLabel('Select a file').selectOption({ index: 2 })
+  await chooseSkillOption(page, page.getByRole('combobox', { name: /Select a file/ }), /^2 · redacted/)
   await expect(page.locator('pre')).toHaveText('<img src="private">')
   await expect(page.locator('img[src=private]')).toHaveCount(0)
   state.deny = true
@@ -188,11 +188,11 @@ test('explicit replacement, script-only paged comparison and stale upgrade', asy
   await open(page)
   await button(page, 'Check for update or replace').click()
   await expect(page.getByLabel('GitHub repository URL')).toHaveValue('org/repo')
-  await page.getByRole('combobox', { name: 'Source', exact: true }).selectOption('manual')
+  await chooseSkillOption(page, 'Source', 'Manual import')
   await page.getByRole('textbox').fill('replacement')
   await button(page, 'Preview package').click()
   await button(page, 'Stage for review').click()
-  await expect(page.getByLabel('Package version')).toHaveValue('candidate')
+  await expect(page.getByRole('combobox', { name: 'Package version' })).toContainText('c'.repeat(12))
   Object.assign(state.candidate, version('candidate'))
   await button(page, 'Refresh status').click()
   await expect(page.getByText('a'.repeat(64), { exact: true })).toBeVisible()
@@ -254,7 +254,7 @@ test('stale role editor must reopen and explicitly narrow Frontend and UI to UI'
     state.conflict = stale
     await button(page, 'Change purposes').click()
     await expect(button(page, 'Confirm change')).toBeDisabled()
-    await page.getByLabel('Frontend', { exact: true }).uncheck()
+    await page.getByRole('checkbox', { name: 'Frontend', exact: true }).uncheck()
     await expect(page.getByText('New purposes · UI handoff')).toBeVisible()
     await expect(page.getByText(/script grants expire/)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
@@ -279,10 +279,10 @@ test('another administrator cannot open a personal report or manage a built-in',
     ] : []
     return route.fulfill({ json: { installations } })
   })
-  await page.goto('/skills')
+  await page.goto('/settings/ai/skills?tab=library')
   await hydrated(page)
   await button(page, 'Manage packages').click()
-  await page.getByRole('combobox', { name: 'Scope', exact: true }).selectOption('personal')
+  await chooseSkillOption(page, 'Scope', 'Personal')
   await expect(page.getByText('No packages in this scope.')).toBeVisible()
   await expect(page.getByText('foreign')).toHaveCount(0)
   await expect(page.getByText('bundled')).toHaveCount(0)

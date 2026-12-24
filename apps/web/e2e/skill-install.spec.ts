@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
-import { skillGrants } from './fixtures/skill-library'
+import { chooseSkillOption, skillGrants } from './fixtures/skill-library'
 
 const digest = 'b'.repeat(64)
 const revision = 'a'.repeat(40)
@@ -85,18 +85,20 @@ async function open(page: Page, source: string, target = 'personal') {
     state.forbidden.push(path)
     return reply({}, 403)
   })
-  await page.goto('/skills')
+  await page.goto('/settings/ai/skills?tab=library')
   await hydrated(page)
   await button(page, 'Import skill').press('Enter')
-  await page.getByLabel('Install for').selectOption(target)
+  await chooseSkillOption(page, 'Install for', target === 'p0' ? 'Atlas' : 'Personal')
   return state
 }
 
 async function choose(page: Page, source: string) {
-  await page.getByRole('combobox', { name: 'Source', exact: true }).selectOption(source)
+  await chooseSkillOption(page, 'Source', new Map([
+    ['github', 'GitHub'], ['skills-sh', 'skills.sh'], ['skills-hub', 'Skills Hub'], ['manual', 'Manual import'],
+  ]).get(source)!)
   await expect(button(page, 'Preview package')).toBeDisabled()
-  await page.getByLabel('Frontend', { exact: true }).check()
-  await page.getByLabel('UI', { exact: true }).check()
+  await page.getByRole('checkbox', { name: 'Frontend', exact: true }).check()
+  await page.getByRole('checkbox', { name: 'UI', exact: true }).check()
 }
 
 test.beforeEach(async ({ baseURL, context }) => {
@@ -110,7 +112,7 @@ for (const source of ['github', 'skills-sh', 'skills-hub', 'manual']) {
     const state = await open(page, source, source === 'github' ? 'p0' : 'personal')
     await choose(page, source)
     if (source === 'manual') {
-      await page.getByLabel('Import method').selectOption('folder')
+      await chooseSkillOption(page, 'Import method', 'Package folder')
       const dir = info.outputPath('guide')
       await mkdir(dir + '/references', { recursive: true })
       await writeFile(dir + '/SKILL.md', 'text')
@@ -169,7 +171,7 @@ test('checks status before identical retry and identifies an existing active ver
 test('archive refusal and expired upload can restart before a conflicting stage', async ({ page }) => {
   const state = await open(page, 'manual')
   await choose(page, 'manual')
-  await page.getByLabel('Import method').selectOption('zip')
+  await chooseSkillOption(page, 'Import method', 'ZIP archive')
   await page.locator('input[type=file]').setInputFiles({ name: 'bad.zip', mimeType: 'application/zip', buffer: Buffer.from('inert') })
   for (const [code, message] of [[400, 'ZIP rejected'], [410, 'expired']] as const) {
     state.failure = code
@@ -188,10 +190,12 @@ test('project listing grants no access and switching target clears private text'
   const state = await open(page, 'manual')
   await choose(page, 'manual')
   await page.getByRole('textbox').fill('private')
-  await page.getByLabel('Install for').selectOption('p1')
+  await chooseSkillOption(page, 'Install for', 'Orbit')
   await expect(page.getByText(/need permission/)).toBeVisible()
   await expect(button(page, 'Preview package')).toHaveCount(0)
-  await expect(page.locator('option[value=workspace]')).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Install for' }).click()
+  await expect(page.getByRole('option', { name: 'Orbit' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Workspace' })).toHaveCount(0)
   expect(state.stages).toHaveLength(0)
   expect(state.forbidden).toEqual([])
 })

@@ -98,7 +98,6 @@ const auth = useAuthStore()
 // belong to the chat where they started.
 const view = assistant.view
 const { attachments, appliedDocs, agentKey, mode, skillProjectId, draft, effort, mentions } = toRefs(view.composer)
-const threadId = view.id
 onMounted(() => {
   const prefix = `kn_assistant:${getWorkspaceId()}:${auth.me?.userId}:`
   try {
@@ -128,21 +127,25 @@ const choice = ref<SkillTaskRole | 'handoff' | ''>('')
 const taskRole = computed(() => isSkillTaskRole(choice.value) ? choice.value : '')
 const checking = ref(false)
 const { rows: skills, pending, failed, refresh, reset } = useSkillChoices(() => {
-  if (assistant.readOnly || assistant.view.id !== threadId) return
+  if (assistant.readOnly || assistant.view !== view) return
   return {
-    threadId, shared: assistant.shared, documentId: props.documentId,
+    threadId: view.id, shared: assistant.shared, documentId: props.documentId,
     skillProjectId: props.documentId ? undefined : skillProjectId.value ?? undefined,
   }
-}, clearSkills)
-function clearSkills() {
-  skillIds.value = []
+}, () => { skillIds.value = [] })
+// A new conversation gets its id after the first send. Refresh its roster
+// without discarding the purpose. A change of project or audience resets both.
+watch([skillProjectId, getWorkspaceId, () => auth.me?.userId], () => {
   choice.value = ''
-}
+}, { flush: 'sync' })
 watch(() => projects.activeId, id => {
   if (!props.documentId) skillProjectId.value = id
 })
 watch([pageProject, () => assistant.activeThread?.sharedMode,
-  () => JSON.stringify(assistant.activeThread?.shares ?? [])], reset, { flush: 'sync' })
+  () => JSON.stringify(assistant.activeThread?.shares ?? [])], () => {
+  choice.value = ''
+  reset()
+}, { flush: 'sync' })
 watch(skills, (rows, previous) => {
   if (mentions.value.some(ref => ref.kind === 'skill' && !rows.some(s => !s.roles && s.id === ref.id))) {
     mentions.value = mentions.value.filter(ref => ref.kind === 'page' || rows.some(s => !s.roles && s.id === ref.id))
@@ -159,18 +162,12 @@ watch(skills, (rows, previous) => {
 }, { flush: 'sync' })
 const pickedPackages = computed(() => skills.value.filter(s => s.roles && skillIds.value.includes(s.id)))
 const needsPurpose = computed(() => !choice.value && pickedPackages.value.length > 0)
-const purpose = computed({
-  get() {
-    if (needsPurpose.value) return 'choose'
-    return choice.value.startsWith('handoff') ? 'handoff' : choice.value
-  },
-  set(value: typeof choice.value | 'choose') {
-    if (value === 'choose') return
-    choice.value = value
-    // Ordinary chat keeps legacy skills only.
-    if (!value) skillIds.value = skillIds.value.filter(id => !pickedPackages.value.some(s => s.id === id))
-  },
-})
+const skillsOpen = ref(false)
+function changeChoice(value: typeof choice.value) {
+  choice.value = value
+  // Ordinary chat keeps legacy skills only.
+  if (!value) skillIds.value = skillIds.value.filter(id => !pickedPackages.value.some(s => s.id === id))
+}
 const recipients = SKILL_TASK_ROLES.slice(1)
 const availableRoles = computed<readonly SkillTaskRole[]>(() => {
   if (taskRole.value) return [taskRole.value]
@@ -519,7 +516,7 @@ async function send() {
   draft.value = ''
   attachments.value = []
   appliedDocs.value = []
-  clearSkills()
+  skillIds.value = []
   recallIndex.value = null
   void nextTick(() => inputEl.value?.focus())
 }
@@ -581,28 +578,6 @@ async function send() {
           </span>
         </div>
 
-        <div class="grid grid-cols-[auto_minmax(0,1fr)] items-end gap-2 border-b p-2 text-xs @2xl:grid-cols-[auto_auto_1fr]">
-          <SkillPicker :model-value="skillIds" :skills="eligibleSkills" :pending="pending" :failed="failed"
-            @update:model-value="selectSkills" @retry="refresh" />
-          <label class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            {{ t('skillLibrary.purpose') }}
-            <select v-model="purpose" class="h-9 min-w-0 max-w-full rounded-md border bg-background px-2 text-ui focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:h-11">
-              <option v-if="needsPurpose" disabled value="choose">{{ t('skillChoice.choose') }}</option>
-              <option value="">{{ t('skillChoice.none') }}</option>
-              <option value="documentation" :disabled="needsPurpose && !availableRoles.includes('documentation')">{{ t('skillInstall.write') }}</option>
-              <option value="handoff">{{ t('skillInstall.handoff') }}</option>
-            </select>
-          </label>
-          <label v-if="purpose === 'handoff'" class="col-start-2 flex flex-wrap items-center gap-x-2 gap-y-1 @2xl:col-start-3">
-            {{ t('skillChoice.recipient') }}
-            <select v-model="choice" required class="h-9 max-w-full rounded-md border bg-background px-2 text-ui focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:h-11">
-              <option disabled value="handoff">{{ t('skillChoice.chooseRecipient') }}</option>
-              <option v-for="role in recipients" :key="role" :value="role"
-                :disabled="choice === 'handoff' && !availableRoles.includes(role)">{{ t(`skillInstall.${role}`) }}</option>
-            </select>
-          </label>
-          <span v-if="needsPurpose" role="status" class="col-span-full px-2">{{ t('skillChoice.mismatch') }}</span>
-        </div>
         <form @submit.prevent="send">
           <label class="sr-only" for="chat-input">{{ t('chat.messageAssistant') }}</label>
           <ComposerCommandMenu
@@ -654,6 +629,12 @@ async function send() {
           <p v-if="effort || view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
             {{ view.reasoningUnavailable ? t('chat.reasonUnavailable') : t('chat.reasonCost', { level: t(`chat.effort.${effort}`) }) }}
           </p>
+          <p v-if="!skillsOpen && (needsPurpose || choice === 'handoff')" role="status" class="px-3.5 pb-1 text-xs">
+            <button type="button" class="rounded-sm py-1 text-primary underline underline-offset-2 focus-visible:ring-3 focus-visible:ring-ring"
+              @click="skillsOpen = true">
+              {{ t(needsPurpose ? 'skillChoice.choose' : 'skillChoice.chooseRecipient') }}
+            </button>
+          </p>
           <!-- Keep the mode, microphone and send controls together as the pane narrows. -->
           <div class="flex flex-col gap-1 px-2 pb-2 @xl:flex-row @xl:items-center">
             <TooltipProvider :delay-duration="400">
@@ -696,6 +677,19 @@ async function send() {
                   <TooltipContent>{{ t('chat.slash.help') }}</TooltipContent>
                 </Tooltip>
                 <DocumentPickerWidget v-model="appliedDocs" />
+                <SkillPicker
+                  v-model:open="skillsOpen"
+                  :model-value="skillIds"
+                  :skills="eligibleSkills"
+                  :choice="choice"
+                  :needs-purpose="needsPurpose"
+                  :available-roles="availableRoles"
+                  :pending="pending"
+                  :failed="failed"
+                  @update:model-value="selectSkills"
+                  @update:choice="changeChoice"
+                  @retry="refresh"
+                />
 
                 <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :agents="agents" :project-id="pageProject" />
                 <AgentPicker v-model="agentKey" :options="agentOptions" :default-agent="defaultAgent" :from-level="!!levelPicker?.levelAgent" />

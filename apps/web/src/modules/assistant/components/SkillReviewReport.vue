@@ -8,6 +8,7 @@ import { api, apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { formatDateTime } from '@/shared/utils/format'
 import { accessLost, plain, privateRead, type SkillVersion } from '../lib/skill-management'
+import SkillDisclosure from './SkillDisclosure.vue'
 
 const props = defineProps<{ entry: SkillInstallationDetail; version: SkillVersion }>()
 const emit = defineEmits<{ unavailable: []; refresh: [message: string] }>()
@@ -95,10 +96,10 @@ async function retry() {
         {{ t(report.coverage.complete ? 'skillManage.complete' : 'skillManage.partial') }} ·
         {{ t('skillManage.coverage', { reviewed: report.coverage.reviewed.length, planned: report.coverage.planned.length, images: report.coverage.passiveImages.length }) }}
       </p>
-      <details v-if="report.preflight" :open="report.preflight.blocked">
-        <summary class="cursor-pointer py-2">{{ t('skillManage.preflight') }} ·
+      <SkillDisclosure v-if="report.preflight" :default-open="report.preflight.blocked">
+        <template #title>{{ t('skillManage.preflight') }} ·
           {{ t(report.preflight.blocked ? 'skillManage.status.block' : report.preflight.complete ? 'skillManage.status.allow' : 'skillManage.status.unreviewable') }}
-        </summary>
+        </template>
         <p v-for="(f, i) in report.preflight.reportFindings" :key="i">{{ findingLabel('rules', f.rule, f.message) }}</p>
         <ul class="divide-y">
           <li v-for="file in report.preflight.entries" :key="file.manifestIndex" class="py-2">
@@ -106,7 +107,7 @@ async function retry() {
             <p v-for="(f, i) in file.findings" :key="i">{{ findingLabel('rules', f.rule, f.message) }}</p>
           </li>
         </ul>
-      </details>
+      </SkillDisclosure>
     </template>
   </section>
 </template>

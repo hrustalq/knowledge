@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuery } from '@tanstack/vue-query'
-import { FileText, TriangleAlert } from 'lucide-vue-next'
+import { ArrowLeft, Check, Copy, FileText, Info, Package, TriangleAlert, WrapText } from 'lucide-vue-next'
 import type { SkillInstallationSummary, SkillTaskRole } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
+import { nativeEl } from '@knowledge/ui/cn'
+import { DialogContent, DialogDescription, DialogTitle } from '@knowledge/ui/dialog'
 import { apiQueryOptions, isApiRequestError } from '@/shared/api/queries'
-import { formatDateTime } from '@/shared/utils/format'
+import { useCopy } from '@/shared/composables/use-copy'
+import { formatBytes, formatDateTime } from '@/shared/utils/format'
 
 import { plain, privateRead } from '../lib/skill-management'
 import ScriptAccess from './ScriptAccess.vue'
-import SkillFileText from './SkillFileText.vue'
+import SkillFileTree from './SkillFileTree.vue'
+
+const SkillSource = defineAsyncComponent(() => import('./SkillSource.vue'))
 
 const props = defineProps<{
+  scope: string
   entry: SkillInstallationSummary
   query: { workspaceId: string; projectId?: string; taskRole?: SkillTaskRole }
 }>()
@@ -21,7 +27,7 @@ const { t } = useI18n()
 const { installationId, activeVersionId, activatedAt } = props.entry
 const index = ref<number>()
 const projectId = props.entry.target.kind === 'project' ? props.entry.target.projectId : undefined
-// Keep private content only while expanded. The parent clears the selection
+// Keep private content only while the dialog is open. The parent clears the selection
 // and revalidates the roster on focus and permission changes.
 const detail = useQuery({
   ...apiQueryOptions('/v1/skills/installations/{installationId}', { path: { installationId }, query: { ...props.query, expand: 'files' } }),
@@ -63,76 +69,115 @@ const warnings = computed(() => {
   if (data.value?.declaresTools) messages.push(t('skillLibrary.tools'))
   return messages
 })
-// Keep original inventory indices even when two paths have the same redacted label.
-const folders = computed(() => {
-  const groups = new Map<string, { name: string; index: number }[]>()
-  data.value?.files?.forEach((descriptor, index) => {
-    const path = plain(descriptor.path)
-    const split = path.lastIndexOf('/') + 1
-    const folder = path.slice(0, split)
-    const items = groups.get(folder) ?? []
-    items.push({ name: path.slice(split), index })
-    groups.set(folder, items)
-  })
-  return groups
-})
+
+const selected = computed(() => index.value === undefined ? undefined : data.value?.files?.[index.value])
+const text = computed(() => file.value?.text == null ? null : plain(file.value.text))
+const wrap = ref(true)
+const { state, copy } = useCopy()
+const explorer = ref<HTMLElement>()
+const back = ref<InstanceType<typeof Button>>()
+async function select(next?: number) {
+  const previous = explorer.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+  index.value = next
+  state.value = 'idle'
+  await nextTick()
+  // On small screens the selected file replaces the explorer.
+  if (next !== undefined) nativeEl(back.value)?.focus()
+  else (previous ?? explorer.value?.querySelector('button'))?.focus()
+}
 </script>
 
 <template>
-  <div class="space-y-4 px-2 pb-5 pt-1 text-ui [overflow-wrap:anywhere] sm:pl-9">
-    <p v-if="detail.isPending.value" role="status">{{ t('common.loading') }}</p>
-    <div v-else-if="detail.isError.value" role="alert">
+  <DialogContent class="top-0 left-0 h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none border-0 p-0 text-ui shadow-none">
+    <header class="flex min-h-15 min-w-0 items-center gap-3 border-b bg-background py-2 pr-14 pl-4">
+      <Package aria-hidden="true" class="size-5 shrink-0 text-muted-foreground" />
+      <div class="min-w-0">
+        <DialogTitle class="truncate" :title="entry.name">{{ entry.name }}</DialogTitle>
+        <DialogDescription class="truncate text-xs" :title="scope">{{ scope }} · {{ t('skillLibrary.active') }} <code>{{ entry.activeDigest?.slice(0, 12) }}</code></DialogDescription>
+      </div>
+    </header>
+    <div v-if="detail.isPending.value" role="status" class="space-y-3 p-5">
+      <span class="sr-only">{{ t('common.loading') }}</span>
+      <div v-for="n in 4" :key="n" class="h-5 w-48 rounded-sm bg-muted" />
+    </div>
+    <div v-else-if="detail.isError.value" role="alert" class="space-x-2 p-5">
       {{ t('skillLibrary.failed') }}
       <Button variant="outline" @click="detail.refetch()">{{ t('common.retry') }}</Button>
     </div>
-    <template v-else-if="data">
-      <dl class="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-        <template v-for="(value, key) in metadata" :key="key">
-          <div v-if="value">
-            <dt class="text-xs text-muted-foreground">{{ t(`skillLibrary.field.${key}`) }}</dt>
-            <dd>{{ value }}</dd>
-          </div>
-        </template>
-      </dl>
-      <ul v-if="warnings.length" class="space-y-1">
-        <li v-for="message in warnings" :key="message" class="flex items-start gap-2">
-          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{{ message }}
-        </li>
-      </ul>
-      <section class="space-y-2">
-        <h2 class="text-sm font-semibold">{{ t('skillLibrary.files') }}</h2>
-        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          <ul class="max-h-72 overflow-auto p-1">
-            <li v-for="[folder, files] in folders" :key="folder">
-              <span v-if="folder" class="block py-1 font-mono text-xs text-muted-foreground">{{ folder }}</span>
-              <ul :class="{ 'border-l pl-2': folder }">
-                <li v-for="item in files" :key="item.index">
-                  <button type="button" :aria-pressed="index === item.index" :aria-label="folder + item.name"
-                    class="flex min-h-9 w-full items-center gap-2 rounded-md border border-transparent px-2 text-left hover:bg-muted outline-none focus-visible:border-ring focus-visible:ring-ring focus-visible:ring-3 aria-pressed:bg-primary/10 aria-pressed:font-semibold aria-pressed:text-primary"
-                    @click="index = item.index">
-                    <FileText class="size-4 shrink-0" aria-hidden="true" />{{ item.name }}
-                  </button>
-                </li>
-              </ul>
+    <div v-else-if="data" class="grid min-h-0 grid-cols-[minmax(0,1fr)] sm:grid-cols-[clamp(14rem,24vw,20rem)_minmax(0,1fr)]"
+      :class="!selected && 'max-sm:grid-rows-[minmax(0,2fr)_minmax(0,3fr)]'">
+      <section ref="explorer" class="flex min-h-0 flex-col border-b bg-sidebar sm:border-r sm:border-b-0"
+        :class="{ 'max-sm:hidden': selected }">
+        <div class="flex h-11 shrink-0 items-center gap-2 border-b px-4">
+          <h2 class="font-medium">{{ t('skillLibrary.files') }}</h2>
+          <span class="text-xs text-muted-foreground tabular-nums">{{ data.files?.length ?? 0 }}</span>
+        </div>
+        <SkillFileTree class="min-h-0 overflow-auto" :files="data.files ?? []" :selected="index" @select="select" />
+      </section>
+      <section v-if="!selected" class="min-h-0 overflow-auto wrap-anywhere">
+        <h2 class="flex h-11 items-center gap-2 border-b px-4 font-medium">
+          <Info class="size-4 text-muted-foreground" aria-hidden="true" />{{ t('skillLibrary.overview') }}
+        </h2>
+        <div class="max-w-4xl space-y-6 p-4 lg:p-6">
+          <dl class="grid gap-x-6 gap-y-3 lg:grid-cols-2">
+            <div class="lg:col-span-2">
+              <dt class="text-xs text-muted-foreground">{{ t('skillLibrary.purpose') }}</dt>
+              <dd>{{ entry.taskRoles.map(role => t(`skillLibrary.role.${role}`)).join(' · ') }}</dd>
+            </div>
+            <template v-for="(value, key) in metadata" :key="key">
+              <div v-if="value">
+                <dt class="text-xs text-muted-foreground">{{ t(`skillLibrary.field.${key}`) }}</dt>
+                <dd :class="{ 'font-mono': key === 'revision' || key === 'version' }">{{ value }}</dd>
+              </div>
+            </template>
+          </dl>
+          <ul v-if="warnings.length" class="space-y-2 border-t pt-4">
+            <li v-for="message in warnings" :key="message" class="flex items-start gap-2">
+              <TriangleAlert class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{{ message }}
             </li>
           </ul>
-          <div class="min-w-0 rounded-md bg-muted/50 p-3">
-            <p v-if="index === undefined" class="text-muted-foreground">{{ t('skillLibrary.choose') }}</p>
-            <p v-else-if="preview.isPending.value" role="status">{{ t('common.loading') }}</p>
-            <div v-else-if="preview.isError.value" role="alert">
-              {{ t('skillLibrary.failed') }}
-              <Button variant="outline" @click="preview.refetch()">{{ t('common.retry') }}</Button>
-            </div>
-            <template v-else-if="file">
-              <p role="status" class="mb-2 font-medium">{{ plain(file.file.path) }}</p>
-              <SkillFileText :file="file" />
-            </template>
-          </div>
+          <p class="text-muted-foreground">{{ t('skillLibrary.choose') }}</p>
         </div>
-        <ScriptAccess v-if="index !== undefined && file?.file.kind === 'script' && !preview.isFetching.value"
-          :key="index" :index="index" :entry="entry" :sha256="file.file.sha256"
-          @changed="emit('changed')" @unavailable="emit('unavailable')" />
       </section>
-    </template>
-  </div>
+      <section v-else :key="index" class="flex min-h-0 min-w-0 flex-col">
+        <div class="flex min-h-11 shrink-0 items-center gap-2 border-b px-2 sm:pl-4">
+          <Button ref="back" type="button" variant="ghost" size="icon-sm" class="sm:hidden"
+            :aria-label="t('skillLibrary.files')" @click="select()">
+            <ArrowLeft class="size-4" aria-hidden="true" />
+          </Button>
+          <FileText aria-hidden="true" class="hidden size-4 shrink-0 text-muted-foreground sm:block" />
+          <span role="status" class="min-w-0 flex-1 truncate text-left font-medium [direction:rtl]" :title="plain(selected.path)"><bdi dir="ltr">{{ plain(selected.path) }}</bdi></span>
+          <span class="hidden text-xs text-muted-foreground tabular-nums sm:inline">{{ formatBytes(selected.size) }}</span>
+          <template v-if="text !== null">
+            <Button variant="ghost" size="icon-sm" :aria-label="t('skillLibrary.wrap')" :title="t('skillLibrary.wrap')"
+              :aria-pressed="wrap" class="aria-pressed:bg-accent aria-pressed:text-primary" @click="wrap = !wrap">
+              <WrapText aria-hidden="true" />
+            </Button>
+            <Button variant="ghost" size="icon-sm" :aria-label="t('common.copy')" :title="t('common.copy')" @click="copy(text)">
+              <Check v-if="state === 'copied'" aria-hidden="true" />
+              <Copy v-else aria-hidden="true" />
+            </Button>
+          </template>
+          <Button variant="ghost" size="sm" class="hidden sm:inline-flex" @click="select()">
+            <Info aria-hidden="true" />{{ t('skillLibrary.overview') }}
+          </Button>
+        </div>
+        <p v-if="state === 'copied'" role="status" class="sr-only">{{ t('common.copied') }}</p>
+        <p v-if="state === 'failed'" role="alert" class="px-4 py-2">{{ t('apiSamples.copyFailed') }}</p>
+        <p v-if="preview.isPending.value" role="status" class="p-4">{{ t('common.loading') }}</p>
+        <div v-else-if="preview.isError.value" role="alert" class="space-x-2 p-4">
+          {{ t('skillLibrary.failed') }}
+          <Button variant="outline" @click="preview.refetch()">{{ t('common.retry') }}</Button>
+        </div>
+        <template v-else-if="file">
+          <p v-if="file.truncated" role="status" class="bg-muted px-4 py-2 text-xs">{{ t('skillLibrary.truncated') }}</p>
+          <p v-if="text === null" class="p-4">{{ t('skillLibrary.binary') }}</p>
+          <SkillSource v-else class="min-h-0 flex-1" :path="plain(file.file.path)" :text="text" :wrap="wrap" />
+          <ScriptAccess v-if="index !== undefined && file.file.kind === 'script' && !preview.isFetching.value"
+            class="max-h-[45%] shrink-0 overflow-auto p-4 wrap-anywhere" :index="index" :entry="entry" :sha256="file.file.sha256"
+            @changed="emit('changed')" @unavailable="emit('unavailable')" />
+        </template>
+      </section>
+    </div>
+  </DialogContent>
 </template>

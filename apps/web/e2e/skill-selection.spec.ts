@@ -28,6 +28,15 @@ async function setup(page: Page, locale = 'en', actor: 'admin' | 'member' = 'adm
   return scripts
 }
 
+async function openSkills(page: Page) {
+  await page.getByRole('button', { name: /Apply skills to|Применить навыки/ }).press('Enter')
+}
+
+async function closeSkills(page: Page) {
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('combobox', { name: /Purpose|Назначение/ })).toBeHidden()
+}
+
 for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
   test('pin one multi-role installation to two agents ' + locale, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 })
@@ -72,25 +81,27 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
       await page.getByRole('option', { name: agent.name }).click()
     }
     const purpose = page.getByRole('combobox', { name: /Purpose|Назначение/ })
-    await expect(purpose).toHaveValue('choose')
+    await expect(purpose).toBeHidden()
     await input.fill('Write a brief')
     await input.press('Enter')
     await expect(input).toHaveValue('Write a brief')
+    await page.getByRole('button', { name: /Choose a purpose|Выберите задачу/ }).click()
+    await expect(purpose).toHaveValue('choose')
     await purpose.selectOption('handoff')
     await purpose.press('Tab')
     const recipient = page.getByRole('combobox', { name: /Recipient|Получатель/ })
     await expect(recipient).toBeFocused()
     await expect(recipient.locator('option[value="handoff-backend"]')).toBeDisabled()
+    await closeSkills(page)
     await input.press('Enter')
     await expect(input).toHaveValue('Write a brief')
     expect(state.turns).toEqual([])
+    await openSkills(page)
     await recipient.selectOption('handoff-ui')
-    const trigger = page.getByRole('button', { name: /Apply skills to|Применить навыки/ })
-    await trigger.press('Enter')
     const check = page.getByRole('checkbox', { name: new RegExp(shared.activeVersionId.slice(0, 8)) })
     await check.press('Space')
     await expect(check).toBeChecked()
-    await page.keyboard.press('Escape')
+    await closeSkills(page)
     await input.press('Enter')
     await expect.poll(() => state.turns.length).toBe(1)
     expect(state.turns[0]).toMatchObject({
@@ -110,6 +121,7 @@ async function openChat(page: Page, installations?: typeof shared[]) {
   await page.addInitScript(() => localStorage.setItem('kn_proj', 'p0'))
   await page.route('**/v1/assistant/threads**', async route => {
     if (route.request().method() === 'POST') {
+      if (new URL(route.request().url()).pathname.endsWith('/threads')) return route.fulfill({ json: { thread } })
       const body = route.request().postDataJSON()
       const n = state.turns.push(body)
       await state.replyDelay
@@ -159,7 +171,9 @@ test('disabling a pick keeps the draft without substituting a duplicate', async 
   const input = page.locator('#chat-input')
   await input.fill('/skill Release')
   await page.getByRole('option').filter({ hasText: personal.activeVersionId.slice(0, 8) }).click()
+  await openSkills(page)
   await page.getByRole('combobox', { name: 'Purpose' }).selectOption('documentation')
+  await closeSkills(page)
   state.disabled = true
   await input.fill('Keep this draft')
   await input.press('Enter')
@@ -176,13 +190,17 @@ test('changing project and sharing as owner discard private picks and a delayed 
   const pick = async () => {
     await input.fill('/skill Release')
     await page.getByRole('option').filter({ hasText: personal.activeVersionId.slice(0, 8) }).click()
+    await openSkills(page)
     await page.getByRole('combobox', { name: 'Purpose' }).selectOption('documentation')
+    await closeSkills(page)
   }
   await pick()
   const changed = page.waitForRequest(req => req.url().includes('skill-choices') && req.url().includes('skillProjectId=p1'))
   await switchToOrbit(page)
   await changed
+  await openSkills(page)
   await expect(page.getByRole('combobox', { name: 'Purpose' })).toHaveValue('')
+  await closeSkills(page)
   await pick()
   let release!: () => void
   state.delay = new Promise(resolve => { release = resolve })
@@ -248,7 +266,7 @@ test('creating an agent uses installation IDs and an unrelated edit leaves exist
 })
 
 for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
-  test('one purpose per turn and copy only the chosen Markdown ' + locale, async ({ page, context }) => {
+  test('keep the purpose across turns and copy only the chosen Markdown ' + locale, async ({ page, context }) => {
     await page.setViewportSize({ width, height: 800 })
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const scripts = await setup(page, locale, 'member')
@@ -261,20 +279,29 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
     const copyFor = (n: number) => page.getByRole('article').filter({ hasText: 'Filter ' + n }).locator(copy)
     const send = page.getByRole('button', { name: /^(Send message|Отправить сообщение)$/ })
     const expected: object[] = []
+    let previous = ''
     for (const role of ['handoff-backend', 'handoff-frontend', 'handoff-ui', 'documentation', '']) {
-      await expect(purpose).toHaveValue('')
-      await expect(recipient).toHaveCount(0)
-      if (role.startsWith('handoff')) {
+      await openSkills(page)
+      await expect(purpose).toHaveValue(previous.startsWith('handoff') ? 'handoff' : previous)
+      if (previous.startsWith('handoff')) await expect(recipient).toHaveValue(previous)
+      else await expect(recipient).toHaveCount(0)
+      if (role === 'handoff-backend') {
         await purpose.selectOption('handoff')
+        await closeSkills(page)
         await input.fill(objective)
         await expect(send).toBeDisabled()
         await input.press('Enter')
         await expect(input).toHaveValue(objective)
+        await openSkills(page)
+      }
+      if (role.startsWith('handoff')) {
         await recipient.selectOption(role)
         await expect(recipient).toHaveValue(role)
         await expect(recipient).toBeInViewport()
         expect(await purpose.evaluate(el => el.getBoundingClientRect().right <= innerWidth)).toBe(true)
-      } else if (role) await purpose.selectOption(role)
+      } else await purpose.selectOption(role)
+      previous = role
+      await closeSkills(page)
       if (multi.taskRoles.includes(role)) {
         for (let i = 0; i < 2; i++) {
           await input.fill('/skill Release')
@@ -319,18 +346,21 @@ test('both picker paths filter single-role packages and drop incompatible picks'
   const recipient = page.getByRole('combobox', { name: 'Recipient' })
   await picker.click()
   await page.getByRole('checkbox', { name: /Server/ }).press('Space')
-  await page.keyboard.press('Escape')
   await expect(recipient).toHaveValue('handoff-backend')
   await recipient.selectOption('handoff-ui')
   await expect(picker).toHaveText('')
-  await picker.click()
   await expect(page.getByText('No skills to show')).toBeVisible()
   await page.keyboard.press('Escape')
   await input.fill('/skill Server')
   await expect(page.getByRole('option', { name: /Server/ })).toHaveCount(0)
+  await openSkills(page)
   await page.getByRole('combobox', { name: 'Purpose' }).selectOption('')
+  await closeSkills(page)
+  await input.fill('/skill Server')
   await page.getByRole('option', { name: /Server/ }).click()
+  await openSkills(page)
   await expect(recipient).toHaveValue('handoff-backend')
+  await closeSkills(page)
   backend.activatedAt = new Date().toISOString()
   await input.fill(objective)
   await input.press('Enter')
@@ -353,8 +383,13 @@ test('empty roster allows a brief but pending, stopped and failed turns cannot b
     await route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"error","error":{"statusCode":500,"message":"Brief failed"}}\n\n' })
   })
   for (const stop of [true, false]) {
-    await page.getByRole('combobox', { name: 'Purpose' }).selectOption('handoff')
-    await page.getByRole('combobox', { name: 'Recipient' }).selectOption('handoff-ui')
+    await openSkills(page)
+    if (stop) {
+      await page.getByRole('combobox', { name: 'Purpose' }).selectOption('handoff')
+      await page.getByRole('combobox', { name: 'Recipient' }).selectOption('handoff-ui')
+    }
+    await expect(page.getByRole('combobox', { name: 'Recipient' })).toHaveValue('handoff-ui')
+    await closeSkills(page)
     await input.fill(objective)
     await input.press('Enter')
     await expect.poll(() => state.turns.length).toBe(stop ? 1 : 2)
@@ -382,12 +417,35 @@ test('changing purpose preserves compatible packages and drops the rest', async 
     await page.getByRole('option', { name: new RegExp(name) }).click()
   }
   const purpose = page.getByRole('combobox', { name: 'Purpose' })
+  await openSkills(page)
   await expect(purpose).toHaveValue('documentation')
   await purpose.selectOption('handoff')
   await page.getByRole('combobox', { name: 'Recipient' }).selectOption('handoff-ui')
+  await closeSkills(page)
   await input.fill(objective)
   await input.press('Enter')
   await expect.poll(() => state.turns).toEqual([{ content: objective, mode: 'ask', skillProjectId: 'p0',
     taskRole: 'handoff-ui', skillIds: [shared.installationId] }])
   expect(scripts).toEqual([])
+})
+
+test('a new chat keeps its purpose after getting an id, but sends a picked package only once', async ({ page }) => {
+  await setup(page)
+  const state = await openChat(page, [shared])
+  await page.getByRole('button', { name: 'New chat', exact: true }).first().click()
+  await expect(page).not.toHaveURL(new RegExp(threadId))
+  const input = page.locator('#chat-input')
+  await openSkills(page)
+  await page.getByRole('combobox', { name: 'Purpose' }).selectOption('documentation')
+  await page.getByRole('checkbox', { name: /Release notes/ }).check()
+  await closeSkills(page)
+  for (const n of [1, 2]) {
+    await input.fill('Write ' + n)
+    await input.press('Enter')
+    await expect(page.getByRole('article').filter({ hasText: 'Filter ' + n })).toBeVisible()
+  }
+  await expect(page).toHaveURL(new RegExp(threadId))
+  expect(state.turns[0]).toMatchObject({ taskRole: 'documentation', skillIds: [shared.installationId] })
+  expect(state.turns[1]).toMatchObject({ taskRole: 'documentation' })
+  expect(state.turns[1]).not.toHaveProperty('skillIds')
 })

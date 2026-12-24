@@ -6,6 +6,7 @@ import { Button } from '@knowledge/ui/button'
 import { getWorkspaceId } from '@/shared/api/api'
 import { api, apiQueryOptions } from '@/shared/api/queries'
 import { accessLost, privateRead } from '../lib/skill-management'
+import SkillDisclosure from './SkillDisclosure.vue'
 
 const emit = defineEmits<{ changed: []; unavailable: [] }>()
 const { t } = useI18n()
@@ -42,10 +43,9 @@ async function apply() {
 </script>
 
 <template>
-  <div class="space-y-2 text-ui">
-    <button type="button" class="min-h-9 rounded-sm font-medium text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring"
-      :aria-expanded="open" @click="open = !open">{{ t('scriptAccess.policy') }}</button>
-    <div v-if="open" class="space-y-2 border-l pl-4">
+  <SkillDisclosure class="text-ui" @toggle="open = $event">
+    <template #title>{{ t('scriptAccess.policy') }}</template>
+    <div class="space-y-2 pl-3">
       <p v-if="changed" role="alert">{{ t('scriptAccess.changed') }}</p>
       <p v-if="policy.isFetching.value" role="status">{{ t('common.loading') }}</p>
       <div v-else-if="policy.isError.value" role="alert">
@@ -61,5 +61,5 @@ async function apply() {
         </Button>
       </template>
     </div>
-  </div>
+  </SkillDisclosure>
 </template>

@@ -5,7 +5,7 @@ import { onTestFinished, afterAll, afterEach, beforeAll, describe, expect, it, v
 import { HARNESS_IDS } from '@knowledge/setup/harness';
 import * as prompts from '../src/prompts.js';
 import { main } from '../src/commands.js';
-import { readConfig } from '../src/config.js';
+import { emptyConfig, readConfig, writeConfig } from '../src/config.js';
 import { HOOK_INJECT_MAX_CHARS, runHook, SESSION_DIGEST_MAX_CHARS } from '../src/hooks.js';
 import { configPath } from '../src/paths.js';
 import { KEY, startFixture, type Fixture } from './fixture.js';
@@ -687,6 +687,116 @@ describe('cli knowledge scope and auth', () => {
     const unknownAuth = await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--auth', 'magic', '--yes'], { env, cwd: repo });
     expect(unknownAuth.code).toBe(2);
     expect(unknownAuth.err).toContain('--auth must be one of');
+  });
+});
+
+describe('directory inspection', () => {
+  function directoryConfig() {
+    const { repo, home, env } = throwaway();
+    const root = fs.realpathSync(repo);
+    const docs = path.join(root, 'docs');
+    fs.mkdirSync(path.join(docs, 'api'), { recursive: true });
+    const { workspaceId, projectId } = fixture.state;
+    const cfg = emptyConfig();
+    cfg.profiles.default = { url: 'https://active.invalid', apiKey: KEY, workspaceId: 'W1', projectId: 'P1' };
+    cfg.profiles.docs = { url: fixture.url, apiKey: KEY + '_docs' };
+    cfg.bindings = [
+      { root, profile: 'default', workspaceId: 'W1', projectId: 'parent' },
+      { root: docs, profile: 'docs', workspaceId, projectId },
+    ];
+    const entry = {
+      part: 'mcp', scope: 'global', action: 'merge-json', repoRoot: null, marker: 'knowledge',
+      skillStamp: null, kitVersion: null, cliVersion: '1', writtenAt: '',
+    } as const;
+    cfg.installs = [
+      { ...entry, profile: 'default', harness: 'cursor', path: '~/.cursor/missing.json' },
+      { ...entry, profile: 'docs', harness: 'claude-code', path: '~/.claude.json' },
+    ];
+    fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { knowledge: { url: fixture.url + '/v1/mcp' } } }));
+    const file = configPath(env);
+    writeConfig(cfg, file);
+    const before = fs.readFileSync(file, 'utf8');
+    const start = fixture.state.requests.length;
+    function checkReadOnly() {
+      expect(fs.readFileSync(file, 'utf8')).toBe(before);
+      expect(fixture.state.requests.slice(start).every(r => r.startsWith('GET '))).toBe(true);
+    }
+    return { home, env, root, docs, cfg, start, workspaceId, projectId, checkReadOnly };
+  }
+
+  it('shows the deepest match, active profile and whole-profile overrides without contacting a server', async () => {
+    const { env, root, home, docs, workspaceId, projectId, checkReadOnly } = directoryConfig();
+    const offline = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error(KEY));
+    onTestFinished(() => { offline.mockRestore(); });
+    const ctx = { env, cwd: root };
+    const show = await run(['bind', 'show', 'docs/api', '--api-key', KEY, '--json'], ctx);
+    expect(show.json).toMatchObject({
+      directory: path.join(docs, 'api'), matchedRoot: docs, url: fixture.url, profile: 'docs', workspaceId, projectId,
+      sources: { profile: 'binding', workspace: 'binding', project: 'binding', apiKey: 'flag' },
+    });
+    const plain = await run(['bind', 'show'], { env, cwd: docs });
+    expect(plain.out).toContain('Profile: docs (binding)');
+    expect(plain.out).toContain('Project: ' + projectId);
+    expect((await run(['bind', 'show', home, '--json'], ctx)).json).toMatchObject({
+      matchedRoot: null, profile: 'default', projectId: 'P1', sources: { profile: 'active' },
+    });
+    env.KNOWLEDGE_PROFILE = 'default';
+    expect((await run(['bind', 'show', docs, '--json'], ctx)).json).toMatchObject({
+      matchedRoot: docs, profile: 'default', projectId: 'P1', sources: { profile: 'env' },
+    });
+    const overridden = await run(['bind', 'show', docs, '--profile', 'docs', '--json'], ctx);
+    expect(overridden.json).toMatchObject({ profile: 'docs', workspaceId: null, projectId: null, sources: { profile: 'flag' } });
+    expect(show.out + show.err + plain.out + overridden.out).not.toContain(KEY.slice(0, 11));
+    expect(offline).not.toHaveBeenCalled();
+    checkReadOnly();
+  });
+
+  it('lists broken roots and refuses invalid children without probing their parent', async () => {
+    const { env, root, docs: child, cfg, start } = directoryConfig();
+    fs.rmSync(child, { recursive: true });
+    cfg.bindings[1]!.profile = 'gone';
+    writeConfig(cfg, configPath(env));
+    const ctx = { env, cwd: root };
+    const list = await run(['bind', 'list', '--json'], ctx);
+    expect(list.json?.bindings).toEqual([
+      { ...cfg.bindings[0], stale: false, missingProfile: false },
+      { ...cfg.bindings[1], stale: true, missingProfile: true },
+    ]);
+    expect(list.out).not.toContain(KEY.slice(0, 11));
+    expect((await run(['bind', 'list'], ctx)).out).toContain('stale root, missing profile');
+    expect((await run(['bind', 'show', child], ctx)).err).toContain('stale binding');
+    fs.mkdirSync(child);
+    for (const args of [['bind', 'show'], ['doctor'], ['version']]) {
+      const denied = await run(args, { env, cwd: child });
+      expect(denied.code).toBe(1);
+      expect(denied.err).toContain('Missing profile "gone"');
+    }
+    expect(fixture.state.requests).toHaveLength(start);
+  });
+
+  it('checks the selected ledger and live project with read access, then reports revoked access', async () => {
+    const { env, docs, workspaceId, projectId, start, checkReadOnly } = directoryConfig();
+    const key = { apiKey: KEY + '_docs', prefix: KEY.slice(0, 11), scope: 'read', workspaceId, projectIds: [projectId] };
+    fixture.state.keys.push(key);
+    onTestFinished(() => { fixture.state.keys.pop(); });
+    const ctx = { env, cwd: docs };
+    const version = await run(['version', '--json'], ctx);
+    expect(version.json?.server).toMatchObject({ url: fixture.url, version: fixture.state.serverVersion });
+    const healthy = await run(['doctor', '--json'], ctx);
+    expect(healthy.json).toMatchObject({ ok: true, profile: 'docs', url: fixture.url });
+    expect(driftedChecks(healthy.json!, 'ok')).toEqual(expect.arrayContaining(['target', 'mcp:claude-code:global']));
+    key.projectIds = ['other'];
+    const denied = await run(['doctor', '--json'], ctx);
+    expect(denied.code).toBe(1);
+    expect(driftedChecks(denied.json!, 'fail')).toContain('target');
+    expect(denied.out).toContain('--project');
+    expect(fixture.state.requests.slice(start).filter(r => r.includes('/memory/'))).toEqual(
+      Array(2).fill(`GET /v1/memory/session?workspaceId=${workspaceId}&agentKey=external&projectId=${projectId}`),
+    );
+    const conflict = await run(['doctor', '--url', 'https://' + KEY + '@elsewhere.test'], ctx);
+    expect(conflict.code).toBe(1);
+    for (const result of [healthy, denied, conflict, version]) expect(result.out + result.err).not.toContain(key.prefix);
+    checkReadOnly();
   });
 });
 

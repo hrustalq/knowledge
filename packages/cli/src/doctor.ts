@@ -6,8 +6,8 @@ import { ApiClient, ApiError } from './api.js';
 import type { ConfigFile, LedgerEntry, MemoryHookMode, Profile } from './config.js';
 import { configMode } from './config.js';
 import { memoryDestination, MEMORY_HOOK_MARKER, memoryHookEventNames, memoryRefusalReason } from './hook-install.js';
-import { configPath } from './paths.js';
-import { absolutePlannedPath } from './paths.js';
+import { absolutePlannedPath, configPath } from './paths.js';
+import { validateTarget, type ResolvedTarget } from './target.js';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail' | 'skip';
 
@@ -27,17 +27,14 @@ export interface DoctorReport {
 }
 
 export interface DoctorOptions {
-  cwd?: string;
   cfg: ConfigFile;
-  profileName: string;
-  profile: Profile;
+  target: ResolvedTarget;
   env: NodeJS.ProcessEnv;
   harnessFilter?: string[];
-  api?: ApiClient;
+  fetch?: typeof globalThis.fetch;
 }
 
 interface LiveState {
-  api: ApiClient;
   connection?: McpConnectionInfo;
   destination?: Awaited<ReturnType<typeof memoryDestination>>;
 }
@@ -46,25 +43,42 @@ interface LiveState {
 export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   const configFile = configPath(opts.env);
   const checks: Check[] = [];
-  const url = opts.profile.url ?? null;
-  const api = opts.api ?? (url ? new ApiClient({ url, apiKey: opts.profile.apiKey ?? null }) : undefined);
-
-  checks.push(...checkConfig(configFile));
-  checks.push(checkProfile(opts.profileName, opts.profile, configFile));
-  if (!url || !api) {
+  const { name, profile, directory, matchedRoot, sources } = opts.target;
+  const url = profile.url ?? null;
+  checks.push(...checkConfig(configFile), checkProfile(name, profile, configFile));
+  if (!url) {
     checks.push({ id: 'server', status: 'fail', message: 'no server URL: pass --url or set KNOWLEDGE_URL' });
-    return finish(configFile, opts.profileName, url, checks);
+    return finish(configFile, name, url, checks);
   }
-  const state: LiveState = { api };
+
+  // All-workspace installations have no session target. Keep their general diagnostics.
+  const verified = profile.workspaceId ? await validateTarget(opts.target, 'read', { fetch: opts.fetch }) : null;
+  const api = verified?.ok ? verified.api : new ApiClient({ url, apiKey: profile.apiKey, fetch: opts.fetch, redirect: 'error' });
+  const discovered = verified ? verified.connection : await api.connection().catch(() => undefined);
+  const connection = discovered?.url === url + '/v1/mcp' && discovered.skill && Array.isArray(discovered.tools) ? discovered : undefined;
+  const state: LiveState = { connection };
   checks.push(await checkServer(api));
-  const connCheck = await checkConnection(state);
-  checks.push(state.connection?.memory?.mcpOnly
+  checks.push(connection?.memory?.mcpOnly
     ? { id: 'auth', status: 'ok', message: 'authenticated for MCP only' }
-    : await checkAuth(api, opts.profile.apiKey ?? null));
-  state.destination = await memoryDestination(api, state.connection?.memory, opts.profile, opts.cwd ?? process.cwd());
-  checks.push(connCheck, checkKey(state), checkMemory(state, opts.profile), learnedSkillsCheck(state.connection));
+    : await checkAuth(api, profile.apiKey ?? null));
+  if (verified) {
+    const project = profile.projectId ?? 'no project pin';
+    const source = sources.profile === 'binding' ? matchedRoot : sources.profile;
+    checks.push({
+      id: 'target', status: verified.ok ? 'ok' : 'fail',
+      message: `${source} → ${profile.workspaceId} / ${project}${verified.ok ? '' : '. ' + verified.error.message}`,
+      details: { matchedRoot, sources, workspaceId: profile.workspaceId, projectId: profile.projectId ?? null },
+    });
+  }
+  if (verified && !verified.ok) {
+    const reason = memoryRefusalReason({ access: connection?.memory, profileWorkspaceId: profile.workspaceId, mode: profile.defaults?.memory ?? 'nudge' });
+    state.destination = { reason: reason ?? verified.error.message };
+  } else {
+    state.destination = await memoryDestination(api, connection?.memory, profile, directory, verified?.session);
+  }
+  checks.push(checkConnection(connection), checkKey(state), checkMemory(state, profile), learnedSkillsCheck(connection));
   checks.push(...checkHarnesses(opts, state));
-  return finish(configFile, opts.profileName, url, checks);
+  return finish(configFile, name, url, checks);
 }
 
 function finish(configFile: string, profile: string, url: string | null, checks: Check[]): DoctorReport {
@@ -124,28 +138,23 @@ async function checkAuth(api: ApiClient, apiKey: string | null): Promise<Check> 
   }
 }
 
-async function checkConnection(state: LiveState): Promise<Check> {
-  try {
-    const connection = await state.api.connection();
-    state.connection = connection;
-    return {
-      id: 'connection',
-      status: 'ok',
-      message: `${connection.serverName} → ${connection.url} (auth ${connection.authMode}, server ${connection.version}, ${connection.tools.length} tools)`,
-      details: {
-        serverName: connection.serverName,
-        url: connection.url,
-        authMode: connection.authMode,
-        oauth: connection.oauth,
-        version: connection.version,
-        skillStamp: connection.skill.stamp,
-        kitVersion: connection.skill.kitVersion,
-        tools: connection.tools.length,
-      },
-    };
-  } catch {
-    return { id: 'connection', status: 'fail', message: 'could not verify the MCP connection. Check the server URL and key.' };
-  }
+function checkConnection(connection?: McpConnectionInfo): Check {
+  if (!connection) return { id: 'connection', status: 'fail', message: 'could not verify the MCP connection. Check the server URL and key.' };
+  return {
+    id: 'connection',
+    status: 'ok',
+    message: `${connection.serverName} → ${connection.url} (auth ${connection.authMode}, server ${connection.version}, ${connection.tools.length} tools)`,
+    details: {
+      serverName: connection.serverName,
+      url: connection.url,
+      authMode: connection.authMode,
+      oauth: connection.oauth,
+      version: connection.version,
+      skillStamp: connection.skill.stamp,
+      kitVersion: connection.skill.kitVersion,
+      tools: connection.tools.length,
+    },
+  };
 }
 
 export function learnedSkillsCheck(connection?: McpConnectionInfo): Check {
@@ -171,12 +180,16 @@ function checkMemory({ connection, destination }: LiveState, profile: Profile): 
   const reason = destination?.reason ?? memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode: 'auto' });
   const direct = access?.access ? `MCP bank access: ${access.access}` : 'MCP bank access unavailable';
   const message = [direct, destination?.message, reason].filter(Boolean).join(' ');
-  return { id: 'memory', status: reason ? 'warn' : 'ok', message, details: { ...access, destination } };
+  const details = {
+    scope: access?.scope, workspaceId: access?.workspaceId, mcpOnly: access?.mcpOnly,
+    access: access?.access, reason: access?.reason, auto: access?.auto, destination,
+  };
+  return { id: 'memory', status: reason ? 'warn' : 'ok', message, details };
 }
 
 function checkHarnesses(opts: DoctorOptions, state: LiveState): Check[] {
   const checks: Check[] = [];
-  const entries = opts.cfg.installs.filter((e) => e.profile === opts.profileName);
+  const entries = opts.cfg.installs.filter((e) => e.profile === opts.target.name);
   const harnesses = new Set<string>(opts.harnessFilter ?? []);
   for (const e of entries) harnesses.add(e.harness);
   for (const harness of harnesses) {
@@ -185,7 +198,7 @@ function checkHarnesses(opts: DoctorOptions, state: LiveState): Check[] {
       checks.push({ id: `harness:${harness}`, status: 'warn', message: 'not installed (run knowledge install --harness ' + harness + ')' });
       continue;
     }
-    checks.push(...checkHarness(harness, mine, state, opts.env, opts.profile));
+    checks.push(...checkHarness(harness, mine, state, opts.env, opts.target.profile));
   }
   return checks;
 }
@@ -296,8 +309,8 @@ function checkMcpEntry(entry: LedgerEntry, connection: McpConnectionInfo | undef
     return {
       id,
       status: 'fail',
-      message: `${entry.path} points at ${found}, the server is ${connection.url} (run knowledge install)`,
-      details: { installed: found, server: connection.url, path: entry.path },
+      message: `${entry.path} points at a different server. Expected ${connection.url} (run knowledge install)`,
+      details: { server: connection.url, path: entry.path },
     };
   }
   return { id, status: 'ok', message: `${entry.path} → ${found}`, details: { path: entry.path, url: found } };

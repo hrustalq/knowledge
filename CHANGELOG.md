@@ -15,6 +15,12 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- Inspect directory targets offline with `knowledge bind show [path]` and
+  `knowledge bind list`. Both support `--json`. `doctor` checks project access
+  and installed files for the selected profile. `version` uses the same server. (#2005)
+
 ### Changed
 
 - The CLI preserves private directory bindings across config edits and keeps

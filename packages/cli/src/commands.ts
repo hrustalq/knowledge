@@ -4,18 +4,18 @@ import { harnessOf, HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge
 import { ApiClient, normalizeUrl } from './api.js';
 import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
 import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
-import { detectOs, parseOs, configPath, homeDir, safeFile } from './paths.js';
+import { detectOs, parseOs, configPath, expandHome, homeDir, safeFile } from './paths.js';
 import {
   configMode,
   DEFAULT_PROFILE,
   MEMORY_HOOK_MODES,
   getProfileValue,
+  isStaleBinding,
   putProfile,
   readConfig,
   resolveProfile,
   setProfileValue,
   writeConfig,
-  type ConfigFile,
   type InstallDefaults,
   type KnowledgeScope,
   type Profile,
@@ -33,6 +33,7 @@ import { Reporter } from './report.js';
 import { lockedStack, lockSource, readSkillLock } from './skill-lock.js';
 import { readStdin } from './stdin.js';
 import { describeChange, summarizeInstall } from './summary.js';
+import { resolveTarget } from './target.js';
 import { uninstall } from './uninstall.js';
 import { CLI_VERSION } from './version.js';
 
@@ -68,6 +69,8 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
         return await installFlow(parsed, reporter, ctx, 'init');
       case 'install':
         return await installFlow(parsed, reporter, ctx, 'install');
+      case 'bind':
+        return bindCommand(parsed, reporter, ctx);
       case 'doctor':
         return await doctorCommand(parsed, reporter, ctx);
       case 'uninstall':
@@ -100,7 +103,9 @@ Commands
   init         interactive setup: server, key, knowledge scope, harnesses, scopes — then install
   install      re-apply the profile's harnesses (idempotent; prints add / replace / unchanged / skipped)
   skills lock  print a generated skill lock as JSON for one --harness
-  doctor       check the config, server, auth, connection, and what is installed (--json for CI)
+  bind show [path]  inspect the effective directory target and overrides offline (default: cwd)
+  bind list         list bindings, stale roots and missing profiles offline
+  doctor       check the selected target, access and installed files (--json for CI)
   uninstall    remove what the CLI installed (--harness <id>, --keep-config)
   config       profiles: list | use <name> | get <key> | set <key> <value> | path   (alias: profile)
   memory       memory banks over the REST API: retain, recall, reflect, import, revoke, … (memory help)
@@ -109,7 +114,7 @@ Commands
 
 Flags
   --url <url>              deployment root (default: $KNOWLEDGE_URL or the profile)
-  --profile <name>         profile to act for (default: $KNOWLEDGE_PROFILE or the active one)
+  --profile <name>         override $KNOWLEDGE_PROFILE and directory selection
   --harness <id|id,id>     harness(es) to install for (repeatable)
   --os <macos|linux|windows>  override the detected OS
   --knowledge <all|workspace|project>  what this connection reaches
@@ -533,33 +538,60 @@ function printInstallReport(reporter: Reporter, report: InstallReport): void {
   );
 }
 
-/* ------------------------------------------------------------------- doctor */
+/* ------------------------------------------------------- directory targets */
 
-function commandProfile(cfg: ConfigFile, env: NodeJS.ProcessEnv, flags: Flags): Profile {
-  const { profile } = resolveProfile(cfg, env, flags.profile);
-  if (flags.url) {
-    const url = normalizeUrl(flags.url);
-    if (!env.KNOWLEDGE_API_KEY && (!profile.url || normalizeUrl(profile.url) !== url)) delete profile.apiKey;
-    profile.url = url;
-  }
-  if (flags.apiKey) profile.apiKey = flags.apiKey;
-  return profile;
-}
-
-async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
+function inspectTarget(ctx: CommandContext, flags: Flags, path?: string) {
   const env = ctx.env ?? process.env;
   const cfg = readConfig(configPath(env));
-  const profileName = parsed.flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile;
-  const profile = commandProfile(cfg, env, parsed.flags);
-  const api = profile.url ? apiOf(ctx, profile.url, profile.apiKey ?? null) : undefined;
+  const cwd = ctx.cwd ?? process.cwd();
+  const directory = path === undefined ? cwd : resolve(cwd, expandHome(path, env));
+  // Before init, version and doctor also work with just --url and --api-key.
+  if (!cfg.bindings.length && !Object.keys(cfg.profiles).length && cfg.activeProfile === DEFAULT_PROFILE &&
+      !flags.profile && !env.KNOWLEDGE_PROFILE) cfg.profiles[DEFAULT_PROFILE] = {};
+  return { env, cfg, target: resolveTarget(cfg, directory, flags, env) };
+}
+
+function bindCommand({ flags, positionals }: Parsed, reporter: Reporter, ctx: CommandContext): number {
+  const [action, path] = positionals;
+  if (action === 'list' && positionals.length === 1) {
+    const cfg = readConfig(configPath(ctx.env));
+    const bindings = cfg.bindings.map(binding => ({
+      ...binding,
+      stale: isStaleBinding(binding),
+      missingProfile: !Object.hasOwn(cfg.profiles, binding.profile) || !cfg.profiles[binding.profile],
+    }));
+    if (flags.json) reporter.document({ bindings });
+    else if (!bindings.length) reporter.line('No directory bindings.');
+    else for (const b of bindings) {
+      const issues = [b.stale && 'stale root', b.missingProfile && 'missing profile'].filter(Boolean);
+      reporter.line(`${b.root}  profile ${b.profile}  workspace ${b.workspaceId}  project ${b.projectId}${issues.length ? '  ' + issues.join(', ') : ''}`);
+    }
+    return 0;
+  }
+  if (action !== 'show' || positionals.length > 2) throw new CliError('usage: knowledge bind show [path] | knowledge bind list', 2);
+  const { target } = inspectTarget(ctx, flags, path);
+  const { directory, matchedRoot, name, sources, profile: { url, workspaceId, projectId } } = target;
+  if (flags.json) {
+    reporter.document({ directory, matchedRoot, profile: name, url: url ?? null, workspaceId: workspaceId ?? null, projectId: projectId ?? null, sources });
+  } else {
+    reporter.line(`Directory: ${directory}`);
+    reporter.line(`Matched root: ${matchedRoot ?? 'none'}`);
+    reporter.line(`Profile: ${name} (${sources.profile})`);
+    reporter.line(`Server: ${url ?? 'unset'} (${sources.url})`);
+    reporter.line(`Workspace: ${workspaceId ?? 'unset'} (${sources.workspace})`);
+    reporter.line(`Project: ${projectId ?? 'unset'} (${sources.project})`);
+    reporter.line(`API key source: ${sources.apiKey}`);
+  }
+  return 0;
+}
+
+/* ------------------------------------------------------------------- doctor */
+
+async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
   const report = await runDoctor({
-    cwd: ctx.cwd ?? process.cwd(),
-    cfg,
-    profileName,
-    profile,
-    env,
-    ...(parsed.flags.harness ? { harnessFilter: parsed.flags.harness } : {}),
-    ...(api ? { api } : {}),
+    ...inspectTarget(ctx, parsed.flags),
+    harnessFilter: parsed.flags.harness,
+    fetch: ctx.fetch,
   });
   if (parsed.flags.json) {
     reporter.document(report);
@@ -720,14 +752,12 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
 /* ------------------------------------------------------------------ version */
 
 async function versionCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
-  const env = ctx.env ?? process.env;
-  const cfg = readConfig(configPath(env));
-  const profile = commandProfile(cfg, env, parsed.flags);
+  const { profile } = inspectTarget(ctx, parsed.flags).target;
   let server: { url: string; version: string; serverName: string } | null = null;
   if (profile.url) {
-    const api = apiOf(ctx, profile.url, profile.apiKey ?? null);
+    const api = apiOf(ctx, profile.url, profile.apiKey ?? null, 'error');
     const connection: McpConnectionInfo | null = await api.connection().catch(() => null);
-    if (connection) server = { url: profile.url, version: connection.version, serverName: connection.serverName };
+    if (connection?.url === api.base + '/v1/mcp') server = { url: profile.url, version: connection.version, serverName: connection.serverName };
   }
   if (parsed.flags.json) {
     reporter.document({ cli: CLI_VERSION, server });

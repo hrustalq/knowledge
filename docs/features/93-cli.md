@@ -119,12 +119,17 @@ Nested Git repositories inherit a binding. A separate worktree outside the root
 does not. A missing, inaccessible or redirected root is stale. A lookup through
 that root stops before it can select a parent.
 
-`bind show`, `doctor`, `version` and `memory` prefer `--profile`, then `KNOWLEDGE_PROFILE`,
+`bind show`, `doctor`, `version`, `memory` and `hook` prefer `--profile`, then `KNOWLEDGE_PROFILE`,
 then the directory binding, then the active profile. A profile override replaces
 the entire binding. The matched root remains visible in `bind show`. Changing
 a workspace with a project pin requires an explicit `--project`. Inspection
-leaves the active profile unchanged. Hooks and setup still use their existing
-profile selection.
+leaves the active profile unchanged. Setup still uses its existing profile selection.
+
+Hooks select the profile and memory mode from the event's `cwd`, using the
+process directory only when the field is absent. An unusable directory skips
+the event. Automatic hooks verify read access before startup recall and capture
+access again before each owner-only save. If verification fails the hook exits
+quietly without using another target. `nudge` and `off` stay offline.
 
 Memory commands verify the selected server, workspace pin, access level and
 project before sending content. A binding takes precedence over Git inference.

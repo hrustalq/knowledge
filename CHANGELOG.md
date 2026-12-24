@@ -30,6 +30,9 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- Automatic memory hooks follow the event directory and verify access before
+  each recall or private save. An invalid directory or revoked project skips
+  the event without interrupting the session. (#2007)
 - Memory commands follow directory bindings. Retain stays private by default.
   Bank names and row IDs are checked against the selected workspace and project. (#2006)
 - The CLI preserves private directory bindings across config edits and keeps

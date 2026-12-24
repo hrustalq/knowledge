@@ -1,7 +1,9 @@
-import { normalizeUrl } from './api.js';
+import { API_KEY_SCOPES, type ApiKeyScope } from '@knowledge/contracts';
+import { ApiClient, normalizeUrl, type ApiOptions } from './api.js';
 import type { Flags } from './args.js';
 import { matchDirectoryBinding, type ConfigFile, type Profile } from './config.js';
 import { CliError } from './errors.js';
+import { MemoryApi } from './memory.js';
 
 type ValueSource = 'flag' | 'env' | 'profile' | 'none';
 type IdSource = 'flag' | 'binding' | 'profile' | 'none';
@@ -98,4 +100,47 @@ export function resolveTarget(
       apiKey: valueSource(flags.apiKey, env.KNOWLEDGE_API_KEY, stored.apiKey),
     },
   };
+}
+
+/** A command can throw the refusal. A hook can discard it without printing server responses. */
+function refusal(message: string) {
+  return { ok: false, error: new CliError(message) } as const;
+}
+
+/** Verify once per operation. Only the successful result carries the client used for discovery. */
+export async function validateTarget(
+  { profile, directory, sources }: ResolvedTarget,
+  required: ApiKeyScope,
+  { fetch, timeoutMs }: Pick<ApiOptions, 'fetch' | 'timeoutMs'> = {},
+) {
+  const { url, apiKey, workspaceId, projectId } = profile;
+  if (!url || !apiKey || !workspaceId) {
+    return refusal('Configure a server and a workspace-pinned API key with knowledge init --knowledge workspace.');
+  }
+  if (sources.profile === 'binding' && !projectId) {
+    return refusal('Repair the directory binding with an explicit project.');
+  }
+
+  // Do not relay API errors. Even a failed request can echo a credential in its response.
+  const api = new ApiClient({ url, apiKey, fetch, timeoutMs, redirect: 'error' });
+  const connection = await api.connection().catch(() => null);
+  if (!connection || connection.url !== api.base + '/v1/mcp' || connection.authMode !== 'api-key') {
+    return refusal('Cannot verify the selected server. Check the profile URL and API key with knowledge doctor.');
+  }
+  const key = connection.memory;
+  if (!key || key.workspaceId !== workspaceId || key.mcpOnly !== false) {
+    return refusal('Choose a REST API key pinned to the selected workspace.');
+  }
+  const minimum = API_KEY_SCOPES.indexOf(required);
+  const permits = (scope: ApiKeyScope | null) => scope && API_KEY_SCOPES.indexOf(scope) >= minimum;
+  if (minimum < 0 || key.reason !== null || !permits(key.scope) || !permits(key.access) ||
+      (required !== 'read' && key.auto !== true)) {
+    return refusal(`Check that the API key and workspace role allow ${required} access to memory.`);
+  }
+
+  const session = await new MemoryApi(api).session(profile, directory).catch(() => null);
+  if (!session || session.project === undefined || (projectId && !session.project)) {
+    return refusal('Cannot verify session memory. Check the workspace, project and key restrictions with knowledge doctor.');
+  }
+  return { ok: true, api, connection, session } as const;
 }

@@ -10845,6 +10845,87 @@
         ]
       }
     },
+    "/v1/documents/{id}/diff-context": {
+      "get": {
+        "operationId": "DocumentsController_diffContext",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lines",
+            "required": true,
+            "in": "query",
+            "description": "Inclusive 1-based range, e.g. 40-52",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiffContextResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read unchanged context in raw revision line numbers, including frontmatter",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/v1/documents/{id}/compare": {
       "get": {
         "operationId": "DocumentsController_compare",
@@ -56371,7 +56452,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.77.1",
+    "version": "0.80.0",
     "contact": {}
   },
   "tags": [],
@@ -81187,6 +81268,20 @@
           "drafted"
         ]
       },
+      "DiffContextResponse": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "lines"
+        ]
+      },
       "DiffHunk": {
         "type": "object",
         "properties": {
@@ -81207,6 +81302,9 @@
             "items": {
               "$ref": "#/components/schemas/DiffLine"
             }
+          },
+          "trailingContext": {
+            "type": "number"
           }
         },
         "required": [

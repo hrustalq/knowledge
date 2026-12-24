@@ -20,7 +20,8 @@ import { ApiSpecDiffService } from '../api-specs/api-spec-diff.service.js';
 import { parseStructured, structuralDiff } from './structural-diff.js';
 import { t } from '../i18n/t.js';
 
-const DIFF_FORMAT = 'unified-json';
+// v2 records how much context remains after the final hunk.
+const DIFF_FORMAT = 'unified-json-v2';
 const STRUCTURAL_FORMAT = 'structural-json';
 
 export interface CompareOptions {
@@ -409,5 +410,11 @@ function toHunks(fromText: string, toText: string): { additions: number; deletio
       lines,
     };
   });
+  const last = hunks.at(-1);
+  if (last && last.newLines > 0) {
+    const count = toText.split('\n').length - Number(toText.endsWith('\n'));
+    const remaining = count - (last.newStart + last.newLines - 1);
+    if (remaining > 0) last.trailingContext = remaining;
+  }
   return { additions, deletions, hunks };
 }

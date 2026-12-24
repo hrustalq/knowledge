@@ -33,7 +33,11 @@ anything, so it can never silently claim to be showing what it was saved as.
 
 Four tabs: **Overview**, **Changes**, **Structure**, **Impact** — plus **Review**.
 
-- **Changes** — the line diff, with inline comment threads in the gutter.
+- **Changes** — choose **Unified** to read edits in sequence or **Split** to see the
+  previous and proposed text side by side. Stronger shading marks the edited words.
+  If the colors look wrong, open **Auto-detect** and select the language. The arrows in
+  the gutter reveal up to 20 unchanged lines above or below. A double arrow opens
+  a short gap in full. Use **+** on the proposed side to comment on a line.
 - **Structure** — the path-level diff: which frontmatter fields or JSON paths changed.
 - **Impact** — the semantic diff: which relation edges this change asserts or drops, and
   how far the page's meaning moved.

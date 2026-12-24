@@ -1844,6 +1844,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/{id}/diff-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read unchanged context in raw revision line numbers, including frontmatter */
+        get: operations["DocumentsController_diffContext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}/compare": {
         parameters: {
             query?: never;
@@ -17865,12 +17882,16 @@ export interface components {
             glossary: components["schemas"]["BlueprintGlossaryTerm"][];
             drafted: boolean;
         };
+        DiffContextResponse: {
+            lines: string[];
+        };
         DiffHunk: {
             oldStart: number;
             oldLines: number;
             newStart: number;
             newLines: number;
             lines: components["schemas"]["DiffLine"][];
+            trailingContext?: number;
         };
         DiffLine: {
             /** @enum {string} */
@@ -29332,6 +29353,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyDraftBranchResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    DocumentsController_diffContext: {
+        parameters: {
+            query: {
+                revision: string;
+                /** @description Inclusive 1-based range, e.g. 40-52 */
+                lines: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiffContextResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

@@ -19,6 +19,7 @@ import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { ApiHeader, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type {
   DocumentContentResponse,
+  DiffContextResponse,
   CompareMode,
   CompareResponse,
   CreateBranchResponse,
@@ -92,7 +93,7 @@ import { Returns } from '../common/returns.decorator.js';
 import { CachePolicy, notModified, setCachePolicy } from '../common/http-cache.js';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
-import { contentLines, parseLinesParam } from './content-lines.js';
+import { contentLines, diffContext, parseLinesParam } from './content-lines.js';
 
 /** A query-string boolean: `1`, `true` and `yes` are on; anything else, including absence, is off. */
 function flag(value?: string): boolean {
@@ -546,6 +547,22 @@ export class DocumentsController {
   @ApiOperation({ summary: 'List branches with head revisions' })
   async listBranches(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<ListBranchesResponse> {
     return this.documents.listBranches(id, await this.permissions.scopeForDocument(principal, id));
+  }
+
+  @Get(':id/diff-context')
+  @Returns('DiffContextResponse')
+  @Access('viewer', 'document')
+  @ApiOperation({ summary: 'Read unchanged context in raw revision line numbers, including frontmatter' })
+  @ApiQuery({ name: 'revision', required: true })
+  @ApiQuery({ name: 'lines', required: true, description: 'Inclusive 1-based range, e.g. 40-52' })
+  async diffContext(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('revision', ParseUUIDPipe) revision: string,
+    @Query('lines') lines: string,
+  ): Promise<DiffContextResponse> {
+    const span = parseLinesParam(typeof lines === 'string' ? lines : '');
+    const target = await this.documents.contentRevision(id, revision);
+    return { lines: diffContext(await this.documents.readSource(target), span) };
   }
 
   @Get(':id/compare')

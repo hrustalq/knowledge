@@ -19,7 +19,7 @@ import { documentDetailQuery } from '@/entities/document'
 import { useMembers } from '@/entities/person'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
-import { Pencil } from 'lucide-vue-next'
+import { Columns2, Pencil, Rows2 } from 'lucide-vue-next'
 import type {
   DocumentContentResponse,
   DocumentDetailResponse,
@@ -145,6 +145,12 @@ const diffPages = computed<MergeRequestPage[]>(() => {
   if (res.pages.length > 0) return res.pages
   return [{ documentId: res.mergeRequest.documentId, title: '', compare: res.compare }]
 })
+const split = ref(false)
+const layouts = [
+  { split: false, icon: Rows2, label: 'review.unified' },
+  { split: true, icon: Columns2, label: 'review.split' },
+]
+const hasLineChanges = computed(() => diffPages.value.some(page => page.compare.hunks.length))
 const multiPage = computed(() => diffPages.value.length > 1)
 const diffTotals = computed(() =>
   diffPages.value.reduce(
@@ -531,12 +537,24 @@ function refresh() {
         <div v-else-if="tab === 'changes'" class="space-y-3">
           <Skeleton v-if="diffQuery.isPending.value" class="h-40 w-full" />
           <template v-else-if="diffPages.length">
-            <p class="text-xs text-muted-foreground">
-              {{ t('mr.comparingAgainst') }} <span class="font-mono">{{ mr.sourceBranch }}</span>
-              <template v-if="multiPage"> — {{ t('mr.pagesChanged', { n: diffPages.length }, diffPages.length) }}</template>
-              — <span class="text-panel-tip-ink">+{{ diffTotals.additions }}</span>
-              <span class="ml-1 text-panel-caution-ink">−{{ diffTotals.deletions }}</span>
-            </p>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="text-xs text-muted-foreground">
+                {{ t('mr.comparingAgainst') }} <span class="font-mono">{{ mr.sourceBranch }}</span>
+                <template v-if="multiPage"> — {{ t('mr.pagesChanged', { n: diffPages.length }, diffPages.length) }}</template>
+                — <span class="text-panel-tip-ink">+{{ diffTotals.additions }}</span>
+                <span class="ml-1 text-panel-caution-ink">−{{ diffTotals.deletions }}</span>
+              </p>
+              <div v-if="hasLineChanges" role="group" :aria-label="t('review.layout')" class="inline-flex rounded-md border bg-muted/50 p-0.5">
+                <button
+                  v-for="layout in layouts" :key="layout.label" type="button" :aria-pressed="split === layout.split"
+                  class="flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+                  @click="split = layout.split"
+                >
+                  <component :is="layout.icon" class="size-3.5" aria-hidden="true" />
+                  {{ t(layout.label) }}
+                </button>
+              </div>
+            </div>
             <p v-if="diffResponse?.hiddenPages" class="text-xs text-muted-foreground">
               {{ t('mr.pagesHidden', { n: diffResponse.hiddenPages }, diffResponse.hiddenPages) }}
             </p>
@@ -602,6 +620,9 @@ function refresh() {
               <DiffView
                 v-if="!page.titleChange || page.compare.hunks.length"
                 :compare="page.compare"
+                :split="split"
+                :source-title="page.title"
+                expandable
                 :threads="threadsOn(page.documentId)"
                 :can-comment="canComment"
                 @create-thread="(a) => (pendingAnchor = a)"

@@ -16,6 +16,11 @@ export interface MatchedThreads {
   outdatedIds: Set<string>
 }
 
+function newLineCount(compare: CompareResponse | null) {
+  const last = compare?.hunks.at(-1)
+  return last ? last.newStart + last.newLines - 1 + (last.trailingContext ?? 0) : 0
+}
+
 export function matchAnchoredThreads(
   compare: CompareResponse | null,
   threads: MergeRequestThread[],
@@ -31,6 +36,9 @@ export function matchAnchoredThreads(
     }
   }
 
+  // A comment made on expanded context still belongs to its pinned line after
+  // the gap is folded. Never rematch it to a repeated excerpt in another hunk.
+  const total = newLineCount(compare)
   for (const thread of threads) {
     const anchor = thread.anchor
     if (!anchor || anchor.type !== 'line' || !compare) {
@@ -39,7 +47,7 @@ export function matchAnchoredThreads(
       discussion.push(thread)
       continue
     }
-    const current = anchor.revisionId === compare.to.revisionId && newLines.has(anchor.line)
+    const current = anchor.revisionId === compare.to.revisionId && anchor.line >= 1 && anchor.line <= total
     const rematched = !current && anchor.excerpt
       ? [...newLines.entries()].find(([, text]) => text === anchor.excerpt)?.[0]
       : undefined

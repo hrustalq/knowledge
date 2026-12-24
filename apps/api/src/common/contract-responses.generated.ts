@@ -130,6 +130,7 @@ import type {
   DeleteProjectResponse,
   DeleteWorkspaceResponse,
   DeriveBlueprintResponse,
+  DiffContextResponse,
   DiscoverAiModelsResponse,
   DismissAgentFindingResponse,
   DocumentAncestorsResponse,
@@ -600,6 +601,7 @@ export interface ContractResponses {
   DeleteProjectResponse: DeleteProjectResponse;
   DeleteWorkspaceResponse: DeleteWorkspaceResponse;
   DeriveBlueprintResponse: DeriveBlueprintResponse;
+  DiffContextResponse: DiffContextResponse;
   DiscoverAiModelsResponse: DiscoverAiModelsResponse;
   DismissAgentFindingResponse: DismissAgentFindingResponse;
   DocumentAncestorsResponse: DocumentAncestorsResponse;

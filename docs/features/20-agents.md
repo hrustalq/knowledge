@@ -325,9 +325,10 @@ before the call, the curator's split.
   worker. That is the one write a background agent makes, argued in 53 as a
   measurement rather than a publication.
 
-The glossarist changed with them. It reads the pages whose current head no
-earlier succeeded run read (`details.glossaryScanned`), and each finding
-carries the drafted `term`, so **Add to glossary** needs no model call.
+The glossarist prioritizes glossary and entity pages. A workspace run skips
+completed revisions and resumes unfinished definition tables from earlier
+successful runs ([53](53-doc-quality.md)). Each finding carries the drafted
+`term`, so **Add to glossary** needs no model call.
 
 ## Why scheduling is a sweeper and not a cron
 

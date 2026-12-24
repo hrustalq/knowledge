@@ -3659,6 +3659,8 @@ export interface AgentRunDetails {
    * workspace over time instead of rereading the newest pages.
    */
   glossaryScanned?: string[];
+  /** First unreported definition in each partially reviewed glossary revision. */
+  glossaryOffsets?: Record<string, number>;
   /**
    * A tester run's order of one operation's fixture candidates (#483), for the
    * candidate set it read: `candidatesHash` is what the candidates route

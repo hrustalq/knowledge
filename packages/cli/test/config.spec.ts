@@ -42,6 +42,7 @@ describe('config file', () => {
     cfg.profiles.default = { url: 'https://kb.test', apiKey: 'kn_secret' };
     writeConfig(cfg, file);
     expect(configMode(file)).toBe(0o600);
+    expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
     expect(readConfig(file).profiles.default!.apiKey).toBe('kn_secret');
   });
 
@@ -73,6 +74,53 @@ describe('config file', () => {
     expect(resolved.profile.apiKey).toBe('kn_env');
     expect(resolved.overrides).toEqual({ url: true, apiKey: true });
     expect(cfg.profiles.work!.url).toBe('https://stored');
+  });
+});
+
+describe('directory bindings', () => {
+  const root = path.resolve('shop');
+  const binding = { root, profile: 'work', workspaceId: 'W1', projectId: 'P1' };
+
+  it('round trips a v1 file without bindings and preserves stored settings', () => {
+    const file = configPath(tempHome());
+    const legacy = {
+      version: 1, activeProfile: 'work', profiles: { work: { defaults: { kit: false }, apiKey: 'kn_stored' } }, installs: [],
+    };
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, JSON.stringify(legacy));
+    const cfg = readConfig(file);
+    expect(cfg).toEqual({ ...legacy, bindings: [] });
+    cfg.bindings.push(binding);
+    writeConfig(cfg, file);
+    expect(readConfig(file)).toEqual({ ...legacy, bindings: [binding] });
+  });
+
+  it.each([
+    { bindings: null, problem: /bindings.*array/ },
+    { bindings: {}, problem: /bindings.*array/ },
+    { bindings: [null], problem: /bindings\[0\]/ },
+    { bindings: [{ ...binding, root: 'shop' }], problem: /bindings\[0\].*root/ },
+    { bindings: [{ ...binding, root: root + path.sep + '..' }], problem: /bindings\[0\].*root/ },
+    { bindings: [{ ...binding, profile: ' ' }], problem: /bindings\[0\].*profile/ },
+    { bindings: [{ ...binding, workspaceId: 1 }], problem: /bindings\[0\].*workspaceId/ },
+    { bindings: [binding, { ...binding, root: path.join(root, 'docs'), projectId: undefined }], problem: /bindings\[1\].*projectId/ },
+    { bindings: [binding, { ...binding, profile: 'other' }], problem: /bindings\[1\].*duplicate.*bindings\[0\]/ },
+    { bindings: [{ ...binding, apiKey: 'kn_private' }], problem: /bindings\[0\].*unexpected fields/ },
+  ])('identifies invalid bindings (case %#)', ({ bindings, problem }) => {
+    const file = configPath(tempHome());
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ ...emptyConfig(), bindings }));
+    expect(() => readConfig(file)).toThrow(problem);
+  });
+
+  it('refuses to save a credential-bearing record over a good config', () => {
+    const file = configPath(tempHome());
+    const cfg = emptyConfig();
+    writeConfig(cfg, file);
+    const unsafe = { ...binding, url: 'https://env.test', apiKey: 'kn_env' };
+    cfg.bindings.push(unsafe);
+    expect(() => writeConfig(cfg, file)).toThrow(/bindings\[0\]/);
+    expect(readConfig(file)).toEqual(emptyConfig());
   });
 });
 

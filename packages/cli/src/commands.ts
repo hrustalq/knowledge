@@ -1,21 +1,27 @@
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { McpConnectionInfo } from '@knowledge/contracts';
 import { harnessOf, HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
-import { ApiClient, normalizeUrl } from './api.js';
+import { scopeTarget } from '@knowledge/setup/plan';
+import { ApiClient, ApiError, normalizeUrl } from './api.js';
 import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
 import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
-import { detectOs, parseOs, configPath, homeDir, safeFile } from './paths.js';
+import { canonicalDirectory, detectOs, parseOs, configPath, expandHome, homeDir, safeFile } from './paths.js';
 import {
   configMode,
   DEFAULT_PROFILE,
   MEMORY_HOOK_MODES,
   getProfileValue,
+  isStaleBinding,
+  matchDirectoryBinding,
+  memoryModeOf,
   putProfile,
   readConfig,
   resolveProfile,
   setProfileValue,
+  storedProfile,
   writeConfig,
-  type ConfigFile,
+  type DirectoryBinding,
   type InstallDefaults,
   type KnowledgeScope,
   type Profile,
@@ -33,6 +39,7 @@ import { Reporter } from './report.js';
 import { lockedStack, lockSource, readSkillLock } from './skill-lock.js';
 import { readStdin } from './stdin.js';
 import { describeChange, summarizeInstall } from './summary.js';
+import { resolveSetupTarget, resolveTarget, validateTarget } from './target.js';
 import { uninstall } from './uninstall.js';
 import { CLI_VERSION } from './version.js';
 
@@ -68,6 +75,8 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
         return await installFlow(parsed, reporter, ctx, 'init');
       case 'install':
         return await installFlow(parsed, reporter, ctx, 'install');
+      case 'bind':
+        return await bindCommand(parsed, reporter, ctx);
       case 'doctor':
         return await doctorCommand(parsed, reporter, ctx);
       case 'uninstall':
@@ -84,11 +93,14 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
         return 2;
     }
   } catch (err) {
+    if (!(err instanceof CliError || err instanceof ApiError)) throw err;
+    const reporter = ctx.reporter ?? new Reporter(false, ctx.stdout, ctx.stderr);
     if (err instanceof CliError) {
-      (ctx.reporter ?? new Reporter(false, ctx.stdout, ctx.stderr)).error(err.message);
+      reporter.error(err.message);
       return err.exitCode;
     }
-    throw err;
+    reporter.error('Request failed. Check the selected connection with knowledge doctor.');
+    return 1;
   }
 }
 
@@ -100,7 +112,12 @@ Commands
   init         interactive setup: server, key, knowledge scope, harnesses, scopes — then install
   install      re-apply the profile's harnesses (idempotent; prints add / replace / unchanged / skipped)
   skills lock  print a generated skill lock as JSON for one --harness
-  doctor       check the config, server, auth, connection, and what is installed (--json for CI)
+  bind set <path> --profile <name> --workspace <id> --project <id>
+                    verify and save a binding (preview with --dry-run, confirm replacement with --yes)
+  bind remove <path>  remove only this root, even if stale, offline
+  bind show [path]  inspect the effective directory target and overrides offline (default: cwd)
+  bind list         list bindings, stale roots and missing profiles offline
+  doctor       check the selected target, access and installed files (--json for CI)
   uninstall    remove what the CLI installed (--harness <id>, --keep-config)
   config       profiles: list | use <name> | get <key> | set <key> <value> | path   (alias: profile)
   memory       memory banks over the REST API: retain, recall, reflect, import, revoke, … (memory help)
@@ -109,7 +126,7 @@ Commands
 
 Flags
   --url <url>              deployment root (default: $KNOWLEDGE_URL or the profile)
-  --profile <name>         profile to act for (default: $KNOWLEDGE_PROFILE or the active one)
+  --profile <name>         override $KNOWLEDGE_PROFILE and directory selection
   --harness <id|id,id>     harness(es) to install for (repeatable)
   --os <macos|linux|windows>  override the detected OS
   --knowledge <all|workspace|project>  what this connection reaches
@@ -136,8 +153,7 @@ const SCOPES: readonly HarnessScope[] = ['global', 'project'];
 const KNOWLEDGE_SCOPES: readonly KnowledgeScope[] = ['all', 'workspace', 'project'];
 const SKILL_FORMS: readonly ('stack' | 'single')[] = ['stack', 'single'];
 
-function isInteractive(ctx: CommandContext, flags: Flags, mode: 'init' | 'install'): boolean {
-  if (mode !== 'init') return false;
+function isInteractive(ctx: CommandContext, flags: Flags): boolean {
   if (flags.yes || flags.json) return false;
   return ctx.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
@@ -160,7 +176,8 @@ async function skillLockFlow({ command, positionals, flags }: Parsed, reporter: 
   const cwd = ctx.cwd ?? process.cwd();
   if (!safeFile(homeDir(env), configPath(env))) throw new CliError('unsafe profile or ledger path');
   const cfg = readConfig(configPath(env));
-  const { name, profile } = resolveProfile(cfg, env, flags.profile);
+  const bound = resolveSetupTarget(cfg, cwd, flags, env);
+  const { name, profile } = bound ?? resolveProfile(cfg, env, flags.profile);
   const stored = cfg.profiles[name];
   const source = lockSource(flags.url ?? profile.url, stored?.url);
   const key = flags.apiKey ?? env.KNOWLEDGE_API_KEY ?? (stored?.url ? stored.apiKey : null);
@@ -172,8 +189,10 @@ async function skillLockFlow({ command, positionals, flags }: Parsed, reporter: 
   const scope = oneOf(flags.skills, 'skills', SCOPES);
   if (lock && (!scope || !harness.skills[scope].supported)) throw new CliError('choose a supported --skills global|project scope', 2);
   const os = flags.os ? parseOs(flags.os) : profile.defaults?.os ?? detectOs();
-  const api = apiOf(ctx, source, key ?? null, 'error');
-  const connection = await connectionOf(api);
+  const verified = bound && await validateTarget(bound, 'read', ctx);
+  if (verified && !verified.ok) throw verified.error;
+  const api = verified?.api ?? apiOf(ctx, source, key ?? null, 'error');
+  const connection = verified?.connection ?? await connectionOf(api);
   const stack = await lockedStack(api, harness, connection?.skill?.stamp, lock);
   if (!Array.isArray(stack)) {
     reporter.document(stack);
@@ -194,19 +213,23 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const flags = parsed.flags;
   const env = ctx.env ?? process.env;
   const cwd = ctx.cwd ?? process.cwd();
-  const interactive = isInteractive(ctx, flags, mode);
+  const interactive = mode === 'init' && isInteractive(ctx, flags);
   const cfg = readConfig(configPath(env));
-  const profileName = flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE;
-  const stored = { ...cfg.profiles[profileName] };
-  const defaults = stored.defaults ?? {};
-  const signIn = oneOf(flags.signIn, 'sign-in', ['key', 'oauth'] as const) ?? defaults.signIn ?? 'key';
   const authMode = oneOf(flags.auth, 'auth', AUTH_MODES);
-  const reach = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES) ??
+  const bound = resolveSetupTarget(cfg, cwd, authMode === 'env' ? { ...flags, apiKey: undefined } : flags, env);
+  const profileName = bound?.name ?? (flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE);
+  const selected = bound?.profile ?? storedProfile(cfg, profileName);
+  const defaults = selected.defaults ?? {};
+  const signIn = oneOf(flags.signIn, 'sign-in', ['key', 'oauth'] as const) ?? defaults.signIn ?? 'key';
+  const pin = bound && (selected.projectId ? 'project' : 'workspace');
+  const reach = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES) ?? pin ??
     (flags.project ? 'project' : flags.workspace ? 'workspace' : defaults.knowledge);
+  if (pin && reach !== pin) throw new CliError(`This directory requires --knowledge ${pin}. Omit --knowledge to keep the selected target.`, 2);
+  if (bound && authMode === 'browser') throw new CliError('Bound setup needs an existing pinned key. Configure the profile outside the binding first.');
   if (reach === 'all' && flags.workspace) throw new CliError('--workspace conflicts with --knowledge all', 2);
   if (reach !== 'project' && flags.project) throw new CliError('--project needs --knowledge project', 2);
-  const workspace = reach && reach !== 'all' ? (flags.workspace ?? stored.workspaceId) : undefined;
-  const project = flags.project ?? (workspace && workspace === stored.workspaceId ? stored.projectId : undefined);
+  const workspace = reach && reach !== 'all' ? flags.workspace ?? selected.workspaceId : undefined;
+  const project = flags.project ?? (workspace && workspace === selected.workspaceId ? selected.projectId : undefined);
   if (!interactive && reach && reach !== 'all' && !workspace) throw new CliError(`--knowledge ${reach} needs --workspace <id>`, 2);
   if (!interactive && reach === 'project' && !project) throw new CliError('--knowledge project needs --project <id>', 2);
   const mcp = oneOf(flags.mcp, 'mcp', SCOPES);
@@ -219,14 +242,14 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const explicitHarnesses = flags.harness && validateHarnesses(flags.harness);
   if (interactive) prompts.intro(`Knowledge CLI ${CLI_VERSION}`);
 
-  const url = await resolveUrl(flags, env, stored, interactive);
-  if (stored.url && normalizeUrl(stored.url) !== url) delete stored.apiKey;
-  const auth = await resolveAuth({
-    ...(authMode ? { auth: authMode } : {}),
-    ...(workspace ? { workspaceId: workspace } : {}),
+  const url = bound?.profile.url ?? await resolveUrl(flags, env, selected, interactive);
+  if (selected.url && normalizeUrl(selected.url) !== url) delete selected.apiKey;
+  let { apiKey, source } = await resolveAuth({
+    auth: authMode,
+    workspaceId: workspace,
     keyScope: memoryFlag === 'auto' || kitFlag ? 'capture' : 'read',
-    ...(flags.apiKey ? { apiKeyFlag: flags.apiKey } : {}),
-    profile: stored,
+    apiKeyFlag: flags.apiKey,
+    profile: selected,
     env,
     url,
     interactive,
@@ -234,15 +257,18 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     log: (line) => reporter.info(line),
     open: ctx.interactive === false ? () => undefined : openBrowser,
   });
-  let apiKey = auth.apiKey;
-  let source: AuthSource = auth.source;
-  let api = apiOf(ctx, url, apiKey);
-  let connection = await connectionOf(api);
+  if (bound && source === 'prompt') selected.apiKey = apiKey ?? undefined;
+  const boundMode = bound && await chooseMemory();
+  const required = boundMode === 'auto' ? 'capture' : 'read';
+  const verified = bound && await validateTarget(bound, required, ctx);
+  if (verified && !verified.ok) throw verified.error;
+  let api = verified?.api ?? apiOf(ctx, url, apiKey);
+  let connection = verified?.connection ?? await connectionOf(api);
 
   const knowledge = reach ?? (interactive ? await pickKnowledge(api) : 'all');
   const workspaceId = knowledge === 'all' ? null : (workspace ?? await pickWorkspace(api));
   const projectId = knowledge === 'project' && workspaceId ? (project ?? await pickProject(api, workspaceId)) : null;
-  if (workspaceId && apiKey && connection.authMode !== 'none') {
+  if (!bound && workspaceId && apiKey && connection.authMode !== 'none') {
     const pinned = await ensurePinnedKey({ api, apiKey, source, workspaceId, current: connection.memory, dryRun: flags.dryRun ?? false });
     if (pinned.apiKey !== apiKey) {
       apiKey = pinned.apiKey;
@@ -252,7 +278,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     }
   }
 
-  const harnesses = explicitHarnesses ?? await resolveHarnesses(stored, interactive, env);
+  const harnesses = explicitHarnesses ?? await resolveHarnesses(selected, interactive, env);
   const os = osFlag ?? await resolveOs(interactive);
   const mcpScope = mcp ?? await resolveScope(defaults.mcp ?? 'global', 'Where should the MCP config go?', interactive);
   const skillsScope = skills ?? await resolveScope(defaults.skills ?? 'global', 'Where should the skill go?', interactive);
@@ -280,19 +306,21 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
       ? await prompts.askConfirm('Install the capture kit in this repository (or globally for Claude Code)?', Boolean(repoRoot))
       : true);
 
-  const memoryMode =
-    memoryFlag ??
-    (interactive
-      ? await prompts.askSelect(
-          'Memory hooks?',
-          [
-            { value: 'nudge' as const, label: 'Nudge — remind the agent to check available memory tools (recommended)' },
-            { value: 'auto' as const, label: 'Auto — recall at SessionStart and save a conversation digest on Stop' },
-            { value: 'off' as const, label: 'Off — install no memory hooks' },
-          ],
-          defaults.memory ?? 'nudge',
-        )
-      : (defaults.memory ?? 'nudge'));
+  const memoryMode = boundMode ?? await chooseMemory();
+
+  async function chooseMemory() {
+    if (memoryFlag) return memoryFlag;
+    if (!interactive) return defaults.memory ?? 'nudge';
+    return prompts.askSelect(
+      'Memory hooks?',
+      [
+        { value: 'nudge' as const, label: 'Nudge — remind the agent to check available memory tools (recommended)' },
+        { value: 'auto' as const, label: 'Auto — recall at SessionStart and save a conversation digest on Stop' },
+        { value: 'off' as const, label: 'Off — install no memory hooks' },
+      ],
+      defaults.memory ?? 'nudge',
+    );
+  }
 
   const nextDefaults: InstallDefaults = {
     ...defaults,
@@ -306,32 +334,37 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     kit,
     memory: memoryMode,
   };
-  const nextStored: Profile = {
-    ...stored,
-    url,
-    harnesses,
-    defaults: nextDefaults,
-  };
-  delete nextStored.workspaceId;
-  delete nextStored.projectId;
-  if (workspaceId) nextStored.workspaceId = workspaceId;
-  if (projectId) nextStored.projectId = projectId;
-  if (workspaceId !== (stored.workspaceId ?? null)) delete nextStored.bankId;
-  if (flags.bank) nextStored.bankId = flags.bank;
-  if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') nextStored.apiKey = apiKey;
-
-  delete nextStored.hookBankId;
+  const effective: Profile = { ...selected, url, harnesses, defaults: nextDefaults };
+  if (!bound) {
+    effective.workspaceId = workspaceId ?? undefined;
+    effective.projectId = projectId ?? undefined;
+    if (workspaceId !== (selected.workspaceId ?? null)) delete effective.bankId;
+    if (flags.bank) effective.bankId = flags.bank;
+    if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') effective.apiKey = apiKey;
+    delete effective.hookBankId;
+    if (memoryMode === 'auto' && !effective.workspaceId && connection.memory?.workspaceId) effective.workspaceId = connection.memory.workspaceId;
+  }
   if (memoryMode === 'auto' && flags.bank) throw new CliError('memory-bank-unavailable: --bank is for manual commands. Automatic saves are owner only.');
-  if (memoryMode === 'auto' && !nextStored.workspaceId && connection.memory?.workspaceId) nextStored.workspaceId = connection.memory.workspaceId;
-  const destination = await memoryDestination(api, connection.memory, nextStored, cwd);
+  const destination = await memoryDestination(api, connection.memory, effective, cwd, verified?.session);
   if (destination.reason) throw new CliError(destination.reason);
-  putProfile(cfg, profileName, nextStored);
-  cfg.activeProfile = profileName;
+  if (!bound) {
+    putProfile(cfg, profileName, effective);
+    cfg.activeProfile = profileName;
+  } else if (mcpScope === 'global') {
+    for (const id of harnesses) {
+      const harness = harnessOf(id)!;
+      if (!harness.mcp.keyInline || !scopeTarget(harness, 'mcp', 'global', os).supported) continue;
+      if (!(harness.mcp.oauth && connection.oauth && signIn === 'oauth')) {
+        throw new CliError(`Bound setup cannot put a key in the global ${id} config. Use --mcp project or configure the client separately.`);
+      }
+    }
+  }
 
   const report = await runInstall({
     cfg,
     profileName,
-    profile: { ...nextStored, ...(apiKey ? { apiKey } : {}) },
+    // Only the verified HTTP client needs the bound credential.
+    profile: { ...effective, apiKey: bound ? undefined : apiKey ?? undefined },
     env,
     cliVersion: CLI_VERSION,
     os,
@@ -533,33 +566,117 @@ function printInstallReport(reporter: Reporter, report: InstallReport): void {
   );
 }
 
-/* ------------------------------------------------------------------- doctor */
+/* ------------------------------------------------------- directory targets */
 
-function commandProfile(cfg: ConfigFile, env: NodeJS.ProcessEnv, flags: Flags): Profile {
-  const { profile } = resolveProfile(cfg, env, flags.profile);
-  if (flags.url) {
-    const url = normalizeUrl(flags.url);
-    if (!env.KNOWLEDGE_API_KEY && (!profile.url || normalizeUrl(profile.url) !== url)) delete profile.apiKey;
-    profile.url = url;
-  }
-  if (flags.apiKey) profile.apiKey = flags.apiKey;
-  return profile;
-}
-
-async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
+function inspectTarget(ctx: CommandContext, flags: Flags, path?: string) {
   const env = ctx.env ?? process.env;
   const cfg = readConfig(configPath(env));
-  const profileName = parsed.flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile;
-  const profile = commandProfile(cfg, env, parsed.flags);
-  const api = profile.url ? apiOf(ctx, profile.url, profile.apiKey ?? null) : undefined;
+  const cwd = ctx.cwd ?? process.cwd();
+  const directory = path === undefined ? cwd : resolve(cwd, expandHome(path, env));
+  // Before init, version and doctor also work with just --url and --api-key.
+  if (!cfg.bindings.length && !Object.keys(cfg.profiles).length && cfg.activeProfile === DEFAULT_PROFILE &&
+      !flags.profile && !env.KNOWLEDGE_PROFILE) cfg.profiles[DEFAULT_PROFILE] = {};
+  return { env, cfg, target: resolveTarget(cfg, directory, flags, env) };
+}
+
+function describeBinding(b: DirectoryBinding) {
+  return `${b.root}  profile ${b.profile}  workspace ${b.workspaceId}  project ${b.projectId}`;
+}
+
+async function editBinding(action: 'set' | 'remove', path: string, flags: Flags, reporter: Reporter, ctx: CommandContext) {
+  const env = ctx.env ?? process.env;
+  const file = configPath(env);
+  if (!safeFile(homeDir(env), file)) throw new CliError('unsafe profile or ledger path');
+  const cfg = readConfig(file);
+  const directory = resolve(ctx.cwd ?? process.cwd(), expandHome(path, env));
+  // Remove a stale root by its stored spelling, even when it now links to another binding.
+  const stale = action === 'remove' && matchDirectoryBinding(cfg.bindings, directory).kind === 'stale';
+  const root = stale ? directory : canonicalDirectory(directory);
+  if (!root) throw new CliError('Use an existing, readable directory or a stale root from knowledge bind list.');
+  const index = cfg.bindings.findIndex(b => relative(b.root, root) === '');
+  const previous = cfg.bindings[index] ?? null;
+  let next: DirectoryBinding | null = null;
+  if (action === 'set') {
+    const { profile, workspace, project } = flags;
+    if (!profile || !workspace || !project) throw new CliError('bind set requires --profile, --workspace and --project', 2);
+    const target = resolveTarget(cfg, directory, flags, env);
+    // An explicit profile overrides the old binding. Its stored server must still match the new one.
+    const server = cfg.profiles[profile]?.url;
+    if (!server || target.profile.url !== normalizeUrl(server)) throw new CliError('Use the server configured for the selected profile.');
+    const verified = await validateTarget(target, memoryModeOf(target.profile) === 'auto' ? 'capture' : 'read', ctx);
+    if (!verified.ok) throw verified.error;
+    next = { root, profile, workspaceId: workspace, projectId: project };
+  } else if (!previous) throw new CliError('No binding at this exact root. Check knowledge bind list.');
+
+  let change = next ? 'add' : 'remove';
+  if (previous && next) change = isDeepStrictEqual(previous, next) ? 'unchanged' : 'replace';
+  const dryRun = Boolean(flags.dryRun);
+  const needsConfirmation = change === 'replace' && !dryRun && !flags.yes;
+  if (flags.json) reporter.document({ change, previous, next, dryRun, needsConfirmation });
+  else {
+    reporter.line(`${change}${dryRun ? ' (dry run)' : ''}`);
+    if (previous) reporter.line(`  old  ${describeBinding(previous)}`);
+    if (next) reporter.line(`  new  ${describeBinding(next)}`);
+  }
+  if (dryRun || change === 'unchanged') return 0;
+  if (needsConfirmation) {
+    if (!isInteractive(ctx, flags)) throw new CliError('Pass --yes to confirm this replacement.');
+    if (!await prompts.askConfirm('Replace this directory binding?', false)) throw new CliError('cancelled', 130);
+  }
+  if (!safeFile(homeDir(env), file) || !isDeepStrictEqual(cfg, readConfig(file))) {
+    throw new CliError('Config changed during preview. Review the binding and retry.');
+  }
+  if (!next) cfg.bindings.splice(index, 1);
+  else if (previous) cfg.bindings[index] = next;
+  else cfg.bindings.push(next);
+  writeConfig(cfg, file);
+  return 0;
+}
+
+async function bindCommand({ flags, positionals }: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
+  const [action, path] = positionals;
+  if ((action === 'set' || action === 'remove') && path && positionals.length === 2) {
+    return editBinding(action, path, flags, reporter, ctx);
+  }
+  if (action === 'list' && positionals.length === 1) {
+    const cfg = readConfig(configPath(ctx.env));
+    const bindings = cfg.bindings.map(binding => ({
+      ...binding,
+      stale: isStaleBinding(binding),
+      missingProfile: !Object.hasOwn(cfg.profiles, binding.profile) || !cfg.profiles[binding.profile],
+    }));
+    if (flags.json) reporter.document({ bindings });
+    else if (!bindings.length) reporter.line('No directory bindings.');
+    else for (const b of bindings) {
+      const issues = [b.stale && 'stale root', b.missingProfile && 'missing profile'].filter(Boolean);
+      reporter.line(`${describeBinding(b)}${issues.length ? '  ' + issues.join(', ') : ''}`);
+    }
+    return 0;
+  }
+  if (action !== 'show' || positionals.length > 2) throw new CliError('usage: knowledge bind set <path> --profile <name> --workspace <id> --project <id> | remove <path> | show [path] | list', 2);
+  const { target } = inspectTarget(ctx, flags, path);
+  const { directory, matchedRoot, name, sources, profile: { url, workspaceId, projectId } } = target;
+  if (flags.json) {
+    reporter.document({ directory, matchedRoot, profile: name, url: url ?? null, workspaceId: workspaceId ?? null, projectId: projectId ?? null, sources });
+  } else {
+    reporter.line(`Directory: ${directory}`);
+    reporter.line(`Matched root: ${matchedRoot ?? 'none'}`);
+    reporter.line(`Profile: ${name} (${sources.profile})`);
+    reporter.line(`Server: ${url ?? 'unset'} (${sources.url})`);
+    reporter.line(`Workspace: ${workspaceId ?? 'unset'} (${sources.workspace})`);
+    reporter.line(`Project: ${projectId ?? 'unset'} (${sources.project})`);
+    reporter.line(`API key source: ${sources.apiKey}`);
+  }
+  return 0;
+}
+
+/* ------------------------------------------------------------------- doctor */
+
+async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
   const report = await runDoctor({
-    cwd: ctx.cwd ?? process.cwd(),
-    cfg,
-    profileName,
-    profile,
-    env,
-    ...(parsed.flags.harness ? { harnessFilter: parsed.flags.harness } : {}),
-    ...(api ? { api } : {}),
+    ...inspectTarget(ctx, parsed.flags),
+    harnessFilter: parsed.flags.harness,
+    fetch: ctx.fetch,
   });
   if (parsed.flags.json) {
     reporter.document(report);
@@ -707,11 +824,7 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
   if (!event) throw new CliError('usage: knowledge hook <event>', 2);
   const input = ctx.stdin ?? (await readStdin());
   const outcome = await runHook(event, input, {
-    env: ctx.env ?? process.env,
-    ...(ctx.env?.KNOWLEDGE_PROFILE ? { profileName: ctx.env.KNOWLEDGE_PROFILE } : {}),
-    ...(parsed.flags.profile ? { profileName: parsed.flags.profile } : {}),
-    ...(parsed.flags.harness?.[0] ? { harness: parsed.flags.harness[0] } : {}),
-    ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
+    env: ctx.env, cwd: ctx.cwd, fetch: ctx.fetch, flags: parsed.flags, harness: parsed.flags.harness?.[0],
   });
   if (outcome.stdout) (ctx.stdout ?? process.stdout).write(outcome.stdout);
   return outcome.exitCode;
@@ -720,14 +833,12 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
 /* ------------------------------------------------------------------ version */
 
 async function versionCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
-  const env = ctx.env ?? process.env;
-  const cfg = readConfig(configPath(env));
-  const profile = commandProfile(cfg, env, parsed.flags);
+  const { profile } = inspectTarget(ctx, parsed.flags).target;
   let server: { url: string; version: string; serverName: string } | null = null;
   if (profile.url) {
-    const api = apiOf(ctx, profile.url, profile.apiKey ?? null);
+    const api = apiOf(ctx, profile.url, profile.apiKey ?? null, 'error');
     const connection: McpConnectionInfo | null = await api.connection().catch(() => null);
-    if (connection) server = { url: profile.url, version: connection.version, serverName: connection.serverName };
+    if (connection?.url === api.base + '/v1/mcp') server = { url: profile.url, version: connection.version, serverName: connection.serverName };
   }
   if (parsed.flags.json) {
     reporter.document({ cli: CLI_VERSION, server });

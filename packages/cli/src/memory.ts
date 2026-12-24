@@ -208,9 +208,9 @@ export class MemoryApi {
     return result;
   }
 
-  retainSession(profile: Profile, input: RetainInput & { skillLearning?: SkillLearningMode }, shareFrom?: string): Promise<MemoryRetainResponse> {
+  retainSession(profile: Profile, input: RetainInput & { skillLearning?: SkillLearningMode }, shareWithProject = false): Promise<MemoryRetainResponse> {
     return this.api.request('POST', '/v1/memory/session/retain', {
-      ...sessionInput(profile, shareFrom), ...input, ...(shareFrom ? { shareWithProject: true } : {}),
+      ...sessionInput(profile), ...input, ...(shareWithProject ? { shareWithProject } : {}),
     });
   }
 

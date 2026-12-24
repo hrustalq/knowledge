@@ -31,10 +31,14 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 
 | Command | What it does |
 | --- | --- |
-| `knowledge init` | Interactive wizard when run bare; every answer is also a flag. Resolves the server, the key, the knowledge scope, the harnesses and the per-component scopes, saves the profile and installs. |
+| `knowledge init` | Interactive wizard when run bare; every answer is also a flag. Resolves the server, the key, the knowledge scope, the harnesses and the per-component scopes, saves the profile outside bound directories and installs. |
 | `knowledge install` | Idempotent re-apply of the saved profile (or the flags given): prints a per-harness diff of `add` / `replace` / `unchanged` / `skipped` with the reason. |
 | `knowledge skills lock --harness <id>` | Export a version 1 JSON lock on stdout for the authorized generated stack. |
 | `knowledge install --lock <file> --skills project\|global` | Verify the current rendering and apply just the selected files for the locked harness. |
+| `knowledge bind set <path> --profile <name> --workspace <id> --project <id>` | Verify and save a directory target. Preview with `--dry-run`. Replacing an existing target requires confirmation or `--yes`. |
+| `knowledge bind remove <path>` | Remove just that root offline, even if the directory moved or the profile disappeared. |
+| `knowledge bind show [path] [--json]` | Inspect the matched root, effective profile, server, workspace and project offline. Defaults to the current directory. Each value identifies its source. Only the source of the API key is shown. |
+| `knowledge bind list [--json]` | List private bindings offline, including stale roots and missing profiles. |
 | `knowledge doctor [--json]` | Config file (exists, 0600), server reachability (`/healthz`), auth (`/v1/me`), connection (`/v1/mcp/connection`), the key in use (scope, workspace pin), memory availability, and per harness the installed MCP entry and URL, the skill stamp and the capture kit version. Non-zero exit when any check fails, for CI. |
 | `knowledge uninstall [--harness …] [--keep-config]` | Removes exactly what the ledger says the CLI wrote: a marked file, the MCP entry it merged in, the TOML table it upserted, the hook entries that run its script, the `.git/info/exclude` lines. Leaves everything it did not write. |
 | `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `agentKey`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
@@ -63,7 +67,7 @@ all carry a stable shape.
 
 Follow the [CLI lock workflow](../../packages/cli/README.md#pin-generated-skills).
 The selected profile supplies the deployment origin and credentials. The CLI
-checks the lock source before either request and refuses redirects. The stamp
+checks the lock source before any request and refuses redirects. The stamp
 from `/v1/mcp/connection` and each marked `SKILL.md` from `/v1/mcp/skills` must
 match. There is no offline replay. Learned procedures stay on the live MCP
 path so revocation and rollback still apply.
@@ -83,6 +87,7 @@ version 1:
 {
   "version": 1,
   "activeProfile": "default",
+  "bindings": [],
   "profiles": {
     "default": {
       "url": "https://knowledge.hrustalq.dev",
@@ -103,6 +108,75 @@ version 1:
   ]
 }
 ```
+
+The optional `bindings` array stores a canonical absolute `root`, `profile` name,
+`workspaceId` and `projectId` per directory. Existing v1 files start with no
+bindings. The CLI reads them only from the private user config. If an entry
+is malformed or two roots coincide, the CLI identifies the entries to fix
+and leaves the file untouched. Removing the last install keeps the config
+while any bindings remain.
+
+Run `bind set` with an existing profile and a readable directory. The CLI
+resolves symlinks and checks the profile's server, workspace-pinned REST key
+and project online, including during `--dry-run`. Automatic memory requires
+capture access. Other modes require read access. Only the root and three
+identifiers go into the binding. The profile and install ledger stay intact.
+
+Repeating the same target leaves the file untouched. For a different target
+at the same root, review the old and new values before confirming. Use
+`--dry-run --json` for a machine-readable preview and `--yes` to apply it.
+Without a terminal or with `--json`, replacement exits nonzero unless you
+pass `--yes` or request a dry run. Cancelling leaves the old binding in place.
+
+Use `bind list` to find the exact root for `bind remove`. Removal works
+offline and supports `--dry-run`. Removing a child reveals the parent binding.
+An unbound subdirectory cannot remove its parent.
+
+The local matcher selects the deepest bound ancestor of the physical directory.
+Nested Git repositories inherit a binding. A separate worktree outside the root
+does not. A missing, inaccessible or redirected root is stale. A lookup through
+that root stops before it can select a parent.
+
+`bind show`, `doctor`, `version`, `memory` and `hook` prefer `--profile`, then `KNOWLEDGE_PROFILE`,
+then the directory binding, then the active profile. A profile override replaces
+the entire binding. The matched root remains visible in `bind show`. Changing
+a workspace with a project pin requires an explicit `--project`. Inspection
+leaves the active profile unchanged.
+
+In a bound directory, `init`, `install`, `skills lock` and `install --lock` follow
+the same selection rules. They verify the existing key, workspace and project
+before fetching skills or changing files. A project binding takes precedence
+over a saved `knowledge: all` default. Omit `--knowledge` to keep the pin.
+Use an existing workspace-pinned key. Run browser setup from an unbound
+directory if you need a new key. Bound setup refuses global MCP configurations
+that would store a key inline. Use OAuth where supported or configure those
+clients separately.
+
+Bound installs record files under the selected profile in the ledger. They
+leave the active profile, saved credentials, harness list and defaults alone,
+even with a one-time override. The profile's `defaults.memory` still controls
+what the installed hooks do at runtime. Outside bindings, explicit setup can
+create and activate profiles as before.
+
+`config` (alias `profile`) and `uninstall` ignore the directory. They select
+`--profile`, then `KNOWLEDGE_PROFILE`, then the active profile. For example,
+`knowledge config set defaults.memory nudge --profile team` changes the mode
+for every directory using `team`. Preview that profile's files across repositories
+with `knowledge uninstall --profile team --dry-run`.
+
+Hooks select the profile and memory mode from the event's `cwd`, using the
+process directory only when the field is absent. An unusable directory skips
+the event. Automatic hooks verify read access before startup recall and capture
+access again before each owner-only save. If verification fails the hook exits
+quietly without using another target. `nudge` and `off` stay offline.
+
+Memory commands verify the selected server, workspace pin, access level and
+project before sending content. A binding takes precedence over Git inference.
+An unmatched path can still use the Git origin when the profile has no project.
+Use `--project <id>` for project recall and `--share-with-project` to share a
+reviewed decision. Retain defaults to personal memory. Imports stay personal.
+An explicit bank name or row UUID must be visible in the selected workspace
+and match the bound project. Use `--profile` to select a different target.
 
 Environment overrides, never written back: `KNOWLEDGE_URL`, `KNOWLEDGE_API_KEY`,
 `KNOWLEDGE_PROFILE`. The **ledger** (`installs`) is what makes `uninstall`
@@ -152,8 +226,8 @@ render. The CLI adds the filesystem side:
   comparing parsed values so a matching entry is `unchanged` and never rewrites
   a person's formatting; a file that is not JSON/TOML is `skipped
   (unreadable-json|unreadable-toml)`. Project configs stay committable and
-  key-free; clients that cannot read a key from the environment get it inline
-  (`keyInline`).
+  key-free. Outside bindings, global clients that cannot read a key from the
+  environment get it inline (`keyInline`).
 - **Skills** — the stack (`knowledge-core` plus one skill per offered toolset)
   or a single `SKILL.md`, into the harness's skills directory. A folder whose
   file does not carry our marker is `skipped (exists-not-ours)` unless
@@ -205,9 +279,10 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | id | what |
 | --- | --- |
 | `config` | exists (fail when absent), mode must not be group/world readable (fail with the `chmod 600` fix) |
-| `profile` | the active profile has a url |
+| `profile` | the selected profile has a URL |
 | `server` | `GET /healthz` answers |
 | `auth` | MCP-only credentials authenticate through the connection response. Other keys use `GET /v1/me` |
+| `target` | For a selected workspace, check the key pin and read access with `GET /v1/mcp/connection` and project eligibility with `GET /v1/memory/session`, even when automatic memory is off. Only the effective profile’s ledger is checked. |
 | `connection` | `GET /v1/mcp/connection`: server name, MCP URL, auth mode, server version, skill stamp, kit version |
 | `key` | scope, pin and MCP-only status from the authenticated connection (warn when unpinned or unknown) |
 | `memory` | effective MCP access and eligibility for automatic REST hooks, including selected bank verification for an automatic profile |

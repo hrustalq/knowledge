@@ -13,6 +13,45 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Breaking
+
+- CLI memory commands require a workspace-pinned REST key and verify access
+  to the selected project before sending content. Imports are owner-only. (#2006)
+  **Migration:** Run `knowledge init --knowledge workspace` for an unpinned
+  profile. Remove `--bank` from import commands.
+
+### Added
+
+- Use `knowledge bind set` to verify and save a directory target without
+  changing the active profile. Preview replacements with `--dry-run` and
+  remove stale roots offline with `knowledge bind remove`. (#2009)
+- Inspect directory targets offline with `knowledge bind show [path]` and
+  `knowledge bind list`. Both support `--json`. `doctor` checks project access
+  and installed files for the selected profile. `version` uses the same server. (#2005)
+
+### Changed
+
+- CLI setup and skill locks verify the directory target before installing.
+  Bound installs update the file ledger without changing the active profile
+  or defaults in other directories. Profile edits and uninstall still use
+  the active or explicitly selected profile. (#2008)
+- Automatic memory hooks follow the event directory and verify access before
+  each recall or private save. An invalid directory or revoked project skips
+  the event without interrupting the session. (#2007)
+- Memory commands follow directory bindings. Retain stays private by default.
+  Bank names and row IDs are checked against the selected workspace and project. (#2006)
+- The CLI preserves private directory bindings across config edits and keeps
+  the config file after the last uninstall when bindings remain. (#2001)
+
+### Operations
+
+- Check automation that runs CLI memory commands with `knowledge doctor`
+  from its working directory. Use a pinned REST key with read access for
+  recall, capture access for saves and imports, or write access for bank
+  administration. (#2006)
+
 ## [0.79.0] — 2026-12-24
 
 ### Changed

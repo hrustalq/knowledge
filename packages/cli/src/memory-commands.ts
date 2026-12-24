@@ -6,7 +6,9 @@ import {
   MEMORY_PROMOTE_KINDS,
   MEMORY_UNIT_KINDS,
   MEMORY_UNIT_TYPES,
+  type ApiKeyScope,
   type CaptureResult,
+  type MemorySessionResponse,
   type MemoryBankListResponse,
   type MemoryBankProfile,
   type MemoryBankSettings,
@@ -22,8 +24,8 @@ import {
   type MemoryUnitListResponse,
 } from '@knowledge/contracts';
 import { oneOf, parseBoolFlag, type Flags, type Parsed } from './args.js';
-import { ApiClient, normalizeUrl } from './api.js';
-import { readConfig, resolveProfile, type Profile } from './config.js';
+import { ApiError } from './api.js';
+import { readConfig, type Profile } from './config.js';
 import { CliError } from './errors.js';
 import {
   MemoryApi,
@@ -52,6 +54,7 @@ import { configPath } from './paths.js';
 import * as prompts from './prompts.js';
 import type { Reporter } from './report.js';
 import { readStdin } from './stdin.js';
+import { resolveTarget, validateTarget } from './target.js';
 
 /**
  * `knowledge memory …` (#1783): the whole `/v1/memory` REST surface as a
@@ -91,7 +94,8 @@ Groups
   import       <path>  (memory.jsonl, a memories/ or memory-bank/ folder, CLAUDE.md / AGENTS.md) [--tag <t>] [--async]
   revoke       --query <q> | --before <date>  [--yes]
 
-Owner-only by default. Use --bank <name|row UUID> for a deliberate named command.
+A directory binding selects the target. Retain defaults to owner-only and import is always private.
+Use --bank <name|row UUID> for a deliberate named command in the selected project.
 Use --project <id> to read project memory. Only retain <reviewed decision> --share-with-project
 shares a decision with project readers. Add --propose-skill to request review of a verified procedure
 after enabling defaults.skillLearning (propose or auto). Shared changes always require admin approval.
@@ -101,23 +105,30 @@ Never share private context, drafts or attachments.`;
 interface Run {
   flags: Flags;
   bank: string;
-  profile: Profile;
+  profile: Profile & { workspaceId: string };
   memory: MemoryApi;
   reporter: Reporter;
   cwd: string;
   interactive: boolean;
-  stdin?: string;
 }
 
 export async function memoryCommand(parsed: Parsed, reporter: Reporter, ctx: MemoryContext = {}): Promise<number> {
+  try {
+    return await executeMemory(parsed, reporter, ctx);
+  } catch (err) {
+    if (err instanceof ApiError) throw new CliError('Memory request failed. Check the bank and access with knowledge doctor.');
+    throw err;
+  }
+}
+
+async function executeMemory(parsed: Parsed, reporter: Reporter, ctx: MemoryContext): Promise<number> {
   const [group = 'help', second, third] = parsed.positionals;
   if (group === 'help') {
     reporter.line(MEMORY_USAGE);
     return 0;
   }
-  const run = connectRun(parsed.flags, reporter, ctx);
+  const run = await connectRun(parsed, reporter, ctx);
   const action = second ?? 'list';
-  await selectBank(run, group, action, third);
   switch (group) {
     case 'banks':
       return banksGroup(run, action, third);
@@ -156,64 +167,87 @@ export async function memoryCommand(parsed: Parsed, reporter: Reporter, ctx: Mem
   }
 }
 
-async function selectBank(run: Run, group: string, action: string, third?: string): Promise<void> {
-  const { flags } = run;
+// Recall and reflect are POST reads. Only retain routes accept capture keys for writes.
+function requiredScope(group: string, action: string, flags: Flags): ApiKeyScope {
+  if (group === 'retain' || group === 'import') return 'capture';
+  if (['recall', 'reflect', 'stats'].includes(group)) return 'read';
+  if (group === 'revoke' && flags.json && !flags.yes) return 'read';
+  if (['banks', 'profile', 'settings', 'memories', 'observations', 'mental-models', 'directives', 'operations'].includes(group) &&
+      ['list', 'get', 'show', 'history', 'scopes'].includes(action)) return 'read';
+  return 'write';
+}
+
+async function connectRun(parsed: Parsed, reporter: Reporter, ctx: MemoryContext): Promise<Run> {
+  const { flags } = parsed;
+  const [group = 'help', action = 'list', third] = parsed.positionals;
+  const env = ctx.env ?? process.env;
+  const cwd = ctx.cwd ?? process.cwd();
+  const cfg = readConfig(configPath(env));
+  // For banks bind, "none" is a requested change to the bank, never a project ID.
+  const unbind = group === 'banks' && action === 'bind' && (flags.project === 'none' || flags.project === 'null');
+  const target = resolveTarget(cfg, cwd, unbind ? { ...flags, project: undefined } : flags, env);
+  const { profile } = target;
+  const bound = target.sources.profile === 'binding';
+  if (bound && (unbind || (group === 'banks' && action === 'create' && !flags.project)))
+    throw new CliError('Use --project for a bound bank or select a workspace profile with --profile.');
+  if (group === 'banks' && third && flags.bank && third !== flags.bank)
+    throw new CliError('Select one bank by name or --bank.');
+  if (group === 'import' && flags.bank) throw new CliError('Imports are owner-only. Remove --bank.');
   if (flags.proposeSkill) {
     if (!flags.shareWithProject || flags.async) throw new CliError('--propose-skill requires synchronous retain with --share-with-project');
-    const mode = run.profile.defaults?.skillLearning;
+    const mode = profile.defaults?.skillLearning;
     if (mode !== 'propose' && mode !== 'auto') throw new CliError('Enable skill review with knowledge config set defaults.skillLearning propose');
   }
-  if (flags.shareWithProject && (group !== 'retain' || flags.bank || flags.stdin || flags.file))
+  if (flags.shareWithProject && (group !== 'retain' || flags.bank || flags.stdin || flags.file || flags.context || flags.tag ||
+      flags.tags || flags.updateMode || flags.documentId?.startsWith('session:')))
     throw new CliError('--share-with-project needs a standalone decision: memory retain <text> [--project <id>]');
   if (group === 'revoke' && Boolean(flags.query) === Boolean(flags.before)) throw new CliError('usage: knowledge memory revoke --query <q> | --before <date>');
-  if (group === 'banks' && !['get', 'bind', 'delete'].includes(action)) return;
+
+  const verified = await validateTarget(target, requiredScope(group, action, flags), { fetch: ctx.fetch });
+  if (!verified.ok) throw verified.error;
+  const { session } = verified;
+  const projectId = flags.shareWithProject ? session.project?.projectId ?? undefined : profile.projectId;
+  if (flags.shareWithProject && !projectId)
+    throw new CliError('Sharing requires an eligible project. Supply --project or check access with knowledge doctor.');
+  const memory = new MemoryApi(verified.api);
+  return {
+    flags,
+    bank: await selectBank(parsed, memory, session, bound),
+    profile: { ...profile, workspaceId: session.workspaceId, projectId },
+    memory,
+    reporter,
+    cwd,
+    interactive: ctx.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  };
+}
+
+async function selectBank({ flags, positionals }: Parsed, memory: MemoryApi, session: MemorySessionResponse, bound: boolean): Promise<string> {
+  const [group, action = 'list', third] = positionals;
+  if (group === 'banks' && !['get', 'bind', 'delete'].includes(action)) return 'personal';
   const named = group === 'banks' ? third ?? flags.bank : flags.bank;
   if (group === 'banks' && action === 'delete' && (!named || !flags.confirm || (!UUID_RE.test(named) && flags.confirm !== named)))
     throw new CliError(`deleting a bank needs --confirm ${named ?? '<bankId>'}`);
   if (named) {
-    if (UUID_RE.test(named)) {
-      run.bank = named;
-      return;
-    }
-    const { banks } = await run.memory.banks(requireWorkspace(run, 'named bank'));
-    const match = banks.find((b) => b.bankId === named);
-    if (!match) throw new CliError('Named memory bank unavailable');
-    run.bank = match.id;
-    return;
+    // A UUID alone proves neither workspace membership nor project scope.
+    const { banks } = await memory.banks(session.workspaceId);
+    const byId = UUID_RE.test(named);
+    const match = Array.isArray(banks) && banks.find(b => (byId ? b?.id : b?.bankId) === named);
+    if (!match || !UUID_RE.test(match.id) || typeof match.bankId !== 'string') throw new CliError('Named memory bank unavailable. Check knowledge memory banks list.');
+    const bindingBank = group === 'banks' && action === 'bind';
+    const pin = bound || (flags.project && !bindingBank);
+    if ((pin || match.projectId !== null) && (!match.projectId || match.projectId !== session.project?.projectId))
+      throw new CliError('Bank conflicts with the selected project. Choose a matching --bank or select another --profile.');
+    if (group === 'banks' && action === 'delete' && flags.confirm !== match.bankId)
+      throw new CliError('Confirm deletion with --confirm <bank name>. Check knowledge memory banks list.');
+    if (group === 'retain' && match.bankId.startsWith('project:'))
+      throw new CliError('Use --share-with-project for a reviewed decision instead of --bank.');
+    return match.id;
   }
-  if (group === 'retain' || group === 'import') return; // Server resolves and creates on the write.
-  const session = await run.memory.session(run.profile, run.cwd);
+  if (group === 'retain' || group === 'import') return 'personal'; // Server creates the verified destination on first use.
   const project = flags.project && group !== 'banks' && !(group === 'memories' && action === 'promote');
-  const target = project ? session.project : session.personal;
-  if (!target?.id) throw new CliError('No eligible memory bank yet. Retain a decision first.');
-  run.bank = target.id;
-}
-
-function connectRun(flags: Flags, reporter: Reporter, ctx: MemoryContext): Run {
-  const env = ctx.env ?? process.env;
-  const cfg = readConfig(configPath(env));
-  const { profile } = resolveProfile(cfg, env, flags.profile);
-  const url = flags.url ? normalizeUrl(flags.url) : profile.url;
-  if (!url) throw new CliError('no server URL in this profile: pass --url or run knowledge init');
-  const api = new ApiClient({
-    url,
-    apiKey: flags.apiKey ?? profile.apiKey ?? null,
-    ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
-  });
-  return {
-    flags,
-    bank: 'personal',
-    profile: {
-      ...profile,
-      ...(flags.workspace ? { workspaceId: flags.workspace } : {}),
-      ...(flags.project ? { projectId: flags.project } : {}),
-    },
-    memory: new MemoryApi(api),
-    reporter,
-    cwd: ctx.cwd ?? process.cwd(),
-    interactive: ctx.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY),
-    ...(ctx.stdin === undefined ? {} : { stdin: ctx.stdin }),
-  };
+  const destination = project ? session.project : session.personal;
+  if (!destination?.id) throw new CliError('No eligible memory bank yet. Retain a decision first.');
+  return destination.id;
 }
 
 /** `--json` prints the response document; otherwise the handler's human summary. */
@@ -243,15 +277,13 @@ async function banksGroup(run: Run, action: string, arg: string | undefined): Pr
 }
 
 async function banksList(run: Run): Promise<number> {
-  const workspaceId = requireWorkspace(run, 'banks list');
-  const res = await run.memory.banks(workspaceId);
+  const res = await run.memory.banks(run.profile.workspaceId);
   return emit(run, res, formatBankList(res));
 }
 
 async function banksCreate(run: Run, arg: string | undefined): Promise<number> {
   const bankId = arg ?? requireArg(run.flags.bank, 'banks create <bankId>');
-  const workspaceId = requireWorkspace(run, 'banks create');
-  const input: CreateBankInput = { workspaceId, bankId };
+  const input: CreateBankInput = { workspaceId: run.profile.workspaceId, bankId };
   if (run.flags.name) input.name = run.flags.name;
   if (run.flags.mission) input.mission = run.flags.mission;
   if (run.flags.project) input.projectId = run.flags.project;
@@ -276,16 +308,6 @@ async function banksDelete(run: Run, arg: string | undefined): Promise<number> {
   const bankId = arg ?? run.flags.bank ?? run.bank;
   await run.memory.deleteBank(run.bank, requireArg(run.flags.confirm, '--confirm <bankId>'));
   return emit(run, { deleted: bankId }, `deleted bank ${bankId}`);
-}
-
-function requireWorkspace(run: Run, what: string): string {
-  const workspaceId = run.profile.workspaceId;
-  if (!workspaceId) {
-    throw new CliError(
-      `${what} needs a workspace: pass --workspace <id> or pin one with \`knowledge config set workspaceId <id>\``,
-    );
-  }
-  return workspaceId;
 }
 
 /* ------------------------------------------------------------ profile/settings */
@@ -379,9 +401,9 @@ function assignNumber<K extends keyof SettingsInput>(
 /* ------------------------------------------------------- retain/recall/reflect */
 
 function retainBatch(run: Run, input: RetainInput) {
-  return run.flags.bank
-    ? run.memory.retain(run.bank, input)
-    : run.memory.retainSession(run.profile, input, run.flags.shareWithProject ? run.cwd : undefined);
+  if (run.flags.bank) return run.memory.retain(run.bank, input);
+  const body = run.flags.proposeSkill ? { ...input, skillLearning: 'propose' as const } : input;
+  return run.memory.retainSession(run.profile, body, run.flags.shareWithProject);
 }
 
 async function retainCommand(run: Run, parsed: Parsed, ctx: MemoryContext): Promise<number> {
@@ -393,9 +415,7 @@ async function retainCommand(run: Run, parsed: Parsed, ctx: MemoryContext): Prom
   if (run.flags.async) input.async = true;
   if (run.flags.proposeSkill && item.content.length > SESSION_DIGEST_MAX_CHARS)
     throw new CliError(`A procedure can contain at most ${SESSION_DIGEST_MAX_CHARS} characters`);
-  const res = run.flags.proposeSkill
-    ? await run.memory.retainSession(run.profile, { ...input, skillLearning: 'propose' }, run.cwd)
-    : await retainBatch(run, input);
+  const res = await retainBatch(run, input);
   const operation = res.operationId ? ` (operation ${res.operationId})` : '';
   return emit(run, res, `retained ${res.itemsCount} item(s) in bank ${res.bankId}${operation}`);
 }
@@ -506,7 +526,7 @@ async function forgetMemory(run: Run, arg: string | undefined): Promise<number> 
 
 async function memoriesPromote(run: Run, arg: string | undefined): Promise<number> {
   const memoryId = requireArg(arg, 'memories promote <id>');
-  const projectId = run.flags.project ?? run.profile.projectId;
+  const projectId = run.profile.projectId;
   if (!projectId) throw new CliError('memories promote needs --project <id> (or a profile projectId)');
   const title = run.flags.title;
   if (!title) throw new CliError('memories promote needs --title <title>');

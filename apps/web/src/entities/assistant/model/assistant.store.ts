@@ -558,6 +558,10 @@ export const useAssistantStore = defineStore('assistant', {
      */
     async setThreadModel(threadId: string, modelId: string | null) {
       const res = await api.patch('/v1/assistant/threads/{id}', { path: { id: threadId }, body: { modelId } })
+      // Only an explicit model change resets effort. Turn and model-list
+      // refreshes can change the effective model without a new choice.
+      const composer = this.view.id === threadId ? this.view.composer : this.composers[threadId]
+      if (composer) composer.effort = null
       this.syncSummary(res.thread)
       // The window is the model's, so switching models re-sizes the context use (#1790).
       if (this.activeThread?.id === threadId) await this.reloadActive()

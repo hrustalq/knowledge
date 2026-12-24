@@ -24,9 +24,25 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- The default glossarist reads English and Russian definition tables and
+  entity definitions directly. Custom instructions and pages without
+  recognized definitions still use the model. You review each proposed
+  term before adding it. (#2159)
 - Skill matching skips conflicting triggers, quoted examples, code, links
   and common English and Russian negations. Leave instruction triggers
   empty for manual use or pin the skill to an agent. (#2161)
+
+### Fixed
+
+- A busy page could fill all 20 glossary suggestions and hide other sources.
+  Workspace scans now prioritize glossary and entity pages, share slots
+  across sources and resume unfinished tables on the next run. Selecting a
+  page explicitly starts from the beginning. (#2159)
+- Private chats keep your reasoning effort through pauses, agent handoffs
+  and refreshed replies. If a reply needs the model default, the composer
+  warns you and keeps your choice for the next turn. Hover over a level in
+  the picker for time and cost guidance. Changing the model yourself still
+  clears the selection. (#2160)
 
 ### Operations
 

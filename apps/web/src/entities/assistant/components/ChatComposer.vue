@@ -97,7 +97,7 @@ const auth = useAuthStore()
 // Capture this instance's composer. File reads finishing after navigation
 // belong to the chat where they started.
 const view = assistant.view
-const { attachments, appliedDocs, agentKey, mode, skillProjectId, draft, effort, mentions } = toRefs(view.composer)
+const { attachments, appliedDocs, agentKey, mode, skillProjectId, draft, mentions } = toRefs(view.composer)
 onMounted(() => {
   const prefix = `kn_assistant:${getWorkspaceId()}:${auth.me?.userId}:`
   try {
@@ -626,8 +626,8 @@ async function send() {
           </div>
 
           <p v-if="tooManyRefs" role="alert" class="px-3.5 pb-2 text-caption text-destructive">{{ t('chat.referenceLimit') }}</p>
-          <p v-if="effort || view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
-            {{ view.reasoningUnavailable ? t('chat.reasonUnavailable') : t('chat.reasonCost', { level: t(`chat.effort.${effort}`) }) }}
+          <p v-if="view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
+            {{ t('chat.reasonUnavailable') }}
           </p>
           <p v-if="!skillsOpen && (needsPurpose || choice === 'handoff')" role="status" class="px-3.5 pb-1 text-xs">
             <button type="button" class="rounded-sm py-1 text-primary underline underline-offset-2 focus-visible:ring-3 focus-visible:ring-ring"

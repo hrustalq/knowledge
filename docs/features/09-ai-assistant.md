@@ -122,11 +122,13 @@ the role on each request.
 
 ## Reasoning effort in private chat
 
-Use the dial beside the model picker to choose a reasoning effort. The
-selection stays with this chat across follow-ups and thread switches in
-the current tab. Choose **Model default** to clear it. Changing the model,
-sharing the chat or reloading the page also clears it. Higher effort can
-cost more and take longer.
+Use the dial beside the model picker to choose a reasoning effort. Hover
+over a level to see a reminder about time and cost. The selection stays
+with this chat across pauses, agent handoffs, completed replies and thread
+switches in the current tab. If a reply can't use the selected level, the
+composer shows a warning and keeps your choice for the next turn.
+Choose **Model default** to clear it. Manually changing the model,
+sharing the chat or reloading the page also clears it.
 The model choices endpoint lists `effortLevels` per choice and
 `defaultEffortLevels` for the workspace chat route. The server checks the
 actual agent, provider and thread again. An unavailable level or a shared

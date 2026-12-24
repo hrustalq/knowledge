@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { SelectTrigger as ToolbarTrigger } from 'reka-ui'
 import type { ReasoningEffort } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@knowledge/ui/tooltip'
 import { Select, SelectContent, SelectItem, SelectLabel, SelectGroup, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 
 const props = defineProps<{
@@ -19,6 +20,9 @@ const fallback = computed(() => props.inherited && props.levels.includes(props.i
   ? t('chat.effort.inherit', { level: t(`chat.effort.${props.inherited}`) })
   : t('chat.effort.default'))
 const selected = computed(() => effort.value ? t(`chat.effort.${effort.value}`) : fallback.value)
+function costHint(level: ReasoningEffort) {
+  return t('chat.reasonCost', { level: t(`chat.effort.${level}`) })
+}
 </script>
 
 <template>
@@ -51,13 +55,21 @@ const selected = computed(() => effort.value ? t(`chat.effort.${effort.value}`) 
             <img src="/effort/default.webp" alt="" class="size-4 dark:invert" />
             {{ fallback }}
           </SelectItem>
-          <SelectItem v-for="level in levels" :key="level" :value="level">
-            <img :src="`/effort/${level}.webp`" alt="" class="size-4 dark:invert" />
-            {{ t(`chat.effort.${level}`) }}
-          </SelectItem>
+          <TooltipProvider :delay-duration="400" :skip-delay-duration="0" :disabled="scope !== 'reply'">
+            <Tooltip v-for="level in levels" :key="level">
+              <!-- Select focuses rows on hover. Keep that focus from bypassing the tooltip delay. -->
+              <TooltipTrigger as="div">
+                <SelectItem :value="level" :aria-description="scope === 'reply' ? costHint(level) : undefined">
+                  <img :src="`/effort/${level}.webp`" alt="" class="size-4 dark:invert" />
+                  {{ t(`chat.effort.${level}`) }}
+                </SelectItem>
+              </TooltipTrigger>
+              <TooltipContent side="right" class="max-w-60">{{ costHint(level) }}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </SelectGroup>
       </SelectContent>
     </Select>
-    <p v-if="effort && !levels.includes(effort)" class="text-caption text-muted-foreground">{{ t('chat.effort.unsupported') }}</p>
+    <p v-if="scope !== 'reply' && effort && !levels.includes(effort)" class="text-caption text-muted-foreground">{{ t('chat.effort.unsupported') }}</p>
   </div>
 </template>

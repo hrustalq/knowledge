@@ -35,6 +35,8 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 | `knowledge install` | Idempotent re-apply of the saved profile (or the flags given): prints a per-harness diff of `add` / `replace` / `unchanged` / `skipped` with the reason. |
 | `knowledge skills lock --harness <id>` | Export a version 1 JSON lock on stdout for the authorized generated stack. |
 | `knowledge install --lock <file> --skills project\|global` | Verify the current rendering and apply just the selected files for the locked harness. |
+| `knowledge bind set <path> --profile <name> --workspace <id> --project <id>` | Verify and save a directory target. Preview with `--dry-run`. Replacing an existing target requires confirmation or `--yes`. |
+| `knowledge bind remove <path>` | Remove just that root offline, even if the directory moved or the profile disappeared. |
 | `knowledge bind show [path] [--json]` | Inspect the matched root, effective profile, server, workspace and project offline. Defaults to the current directory. Each value identifies its source. Only the source of the API key is shown. |
 | `knowledge bind list [--json]` | List private bindings offline, including stale roots and missing profiles. |
 | `knowledge doctor [--json]` | Config file (exists, 0600), server reachability (`/healthz`), auth (`/v1/me`), connection (`/v1/mcp/connection`), the key in use (scope, workspace pin), memory availability, and per harness the installed MCP entry and URL, the skill stamp and the capture kit version. Non-zero exit when any check fails, for CI. |
@@ -113,6 +115,22 @@ bindings. The CLI reads them only from the private user config. If an entry
 is malformed or two roots coincide, the CLI identifies the entries to fix
 and leaves the file untouched. Removing the last install keeps the config
 while any bindings remain.
+
+Run `bind set` with an existing profile and a readable directory. The CLI
+resolves symlinks and checks the profile's server, workspace-pinned REST key
+and project online, including during `--dry-run`. Automatic memory requires
+capture access. Other modes require read access. Only the root and three
+identifiers go into the binding. The profile and install ledger stay intact.
+
+Repeating the same target leaves the file untouched. For a different target
+at the same root, review the old and new values before confirming. Use
+`--dry-run --json` for a machine-readable preview and `--yes` to apply it.
+Without a terminal or with `--json`, replacement exits nonzero unless you
+pass `--yes` or request a dry run. Cancelling leaves the old binding in place.
+
+Use `bind list` to find the exact root for `bind remove`. Removal works
+offline and supports `--dry-run`. Removing a child reveals the parent binding.
+An unbound subdirectory cannot remove its parent.
 
 The local matcher selects the deepest bound ancestor of the physical directory.
 Nested Git repositories inherit a binding. A separate worktree outside the root

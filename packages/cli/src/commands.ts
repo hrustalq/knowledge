@@ -1,23 +1,27 @@
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { McpConnectionInfo } from '@knowledge/contracts';
 import { harnessOf, HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
 import { scopeTarget } from '@knowledge/setup/plan';
 import { ApiClient, ApiError, normalizeUrl } from './api.js';
 import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
 import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
-import { detectOs, parseOs, configPath, expandHome, homeDir, safeFile } from './paths.js';
+import { canonicalDirectory, detectOs, parseOs, configPath, expandHome, homeDir, safeFile } from './paths.js';
 import {
   configMode,
   DEFAULT_PROFILE,
   MEMORY_HOOK_MODES,
   getProfileValue,
   isStaleBinding,
+  matchDirectoryBinding,
+  memoryModeOf,
   putProfile,
   readConfig,
   resolveProfile,
   setProfileValue,
   storedProfile,
   writeConfig,
+  type DirectoryBinding,
   type InstallDefaults,
   type KnowledgeScope,
   type Profile,
@@ -72,7 +76,7 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
       case 'install':
         return await installFlow(parsed, reporter, ctx, 'install');
       case 'bind':
-        return bindCommand(parsed, reporter, ctx);
+        return await bindCommand(parsed, reporter, ctx);
       case 'doctor':
         return await doctorCommand(parsed, reporter, ctx);
       case 'uninstall':
@@ -108,6 +112,9 @@ Commands
   init         interactive setup: server, key, knowledge scope, harnesses, scopes — then install
   install      re-apply the profile's harnesses (idempotent; prints add / replace / unchanged / skipped)
   skills lock  print a generated skill lock as JSON for one --harness
+  bind set <path> --profile <name> --workspace <id> --project <id>
+                    verify and save a binding (preview with --dry-run, confirm replacement with --yes)
+  bind remove <path>  remove only this root, even if stale, offline
   bind show [path]  inspect the effective directory target and overrides offline (default: cwd)
   bind list         list bindings, stale roots and missing profiles offline
   doctor       check the selected target, access and installed files (--json for CI)
@@ -146,8 +153,7 @@ const SCOPES: readonly HarnessScope[] = ['global', 'project'];
 const KNOWLEDGE_SCOPES: readonly KnowledgeScope[] = ['all', 'workspace', 'project'];
 const SKILL_FORMS: readonly ('stack' | 'single')[] = ['stack', 'single'];
 
-function isInteractive(ctx: CommandContext, flags: Flags, mode: 'init' | 'install'): boolean {
-  if (mode !== 'init') return false;
+function isInteractive(ctx: CommandContext, flags: Flags): boolean {
   if (flags.yes || flags.json) return false;
   return ctx.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
@@ -207,7 +213,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const flags = parsed.flags;
   const env = ctx.env ?? process.env;
   const cwd = ctx.cwd ?? process.cwd();
-  const interactive = isInteractive(ctx, flags, mode);
+  const interactive = mode === 'init' && isInteractive(ctx, flags);
   const cfg = readConfig(configPath(env));
   const authMode = oneOf(flags.auth, 'auth', AUTH_MODES);
   const bound = resolveSetupTarget(cfg, cwd, authMode === 'env' ? { ...flags, apiKey: undefined } : flags, env);
@@ -573,8 +579,65 @@ function inspectTarget(ctx: CommandContext, flags: Flags, path?: string) {
   return { env, cfg, target: resolveTarget(cfg, directory, flags, env) };
 }
 
-function bindCommand({ flags, positionals }: Parsed, reporter: Reporter, ctx: CommandContext): number {
+function describeBinding(b: DirectoryBinding) {
+  return `${b.root}  profile ${b.profile}  workspace ${b.workspaceId}  project ${b.projectId}`;
+}
+
+async function editBinding(action: 'set' | 'remove', path: string, flags: Flags, reporter: Reporter, ctx: CommandContext) {
+  const env = ctx.env ?? process.env;
+  const file = configPath(env);
+  if (!safeFile(homeDir(env), file)) throw new CliError('unsafe profile or ledger path');
+  const cfg = readConfig(file);
+  const directory = resolve(ctx.cwd ?? process.cwd(), expandHome(path, env));
+  // Remove a stale root by its stored spelling, even when it now links to another binding.
+  const stale = action === 'remove' && matchDirectoryBinding(cfg.bindings, directory).kind === 'stale';
+  const root = stale ? directory : canonicalDirectory(directory);
+  if (!root) throw new CliError('Use an existing, readable directory or a stale root from knowledge bind list.');
+  const index = cfg.bindings.findIndex(b => relative(b.root, root) === '');
+  const previous = cfg.bindings[index] ?? null;
+  let next: DirectoryBinding | null = null;
+  if (action === 'set') {
+    const { profile, workspace, project } = flags;
+    if (!profile || !workspace || !project) throw new CliError('bind set requires --profile, --workspace and --project', 2);
+    const target = resolveTarget(cfg, directory, flags, env);
+    // An explicit profile overrides the old binding. Its stored server must still match the new one.
+    const server = cfg.profiles[profile]?.url;
+    if (!server || target.profile.url !== normalizeUrl(server)) throw new CliError('Use the server configured for the selected profile.');
+    const verified = await validateTarget(target, memoryModeOf(target.profile) === 'auto' ? 'capture' : 'read', ctx);
+    if (!verified.ok) throw verified.error;
+    next = { root, profile, workspaceId: workspace, projectId: project };
+  } else if (!previous) throw new CliError('No binding at this exact root. Check knowledge bind list.');
+
+  let change = next ? 'add' : 'remove';
+  if (previous && next) change = isDeepStrictEqual(previous, next) ? 'unchanged' : 'replace';
+  const dryRun = Boolean(flags.dryRun);
+  const needsConfirmation = change === 'replace' && !dryRun && !flags.yes;
+  if (flags.json) reporter.document({ change, previous, next, dryRun, needsConfirmation });
+  else {
+    reporter.line(`${change}${dryRun ? ' (dry run)' : ''}`);
+    if (previous) reporter.line(`  old  ${describeBinding(previous)}`);
+    if (next) reporter.line(`  new  ${describeBinding(next)}`);
+  }
+  if (dryRun || change === 'unchanged') return 0;
+  if (needsConfirmation) {
+    if (!isInteractive(ctx, flags)) throw new CliError('Pass --yes to confirm this replacement.');
+    if (!await prompts.askConfirm('Replace this directory binding?', false)) throw new CliError('cancelled', 130);
+  }
+  if (!safeFile(homeDir(env), file) || !isDeepStrictEqual(cfg, readConfig(file))) {
+    throw new CliError('Config changed during preview. Review the binding and retry.');
+  }
+  if (!next) cfg.bindings.splice(index, 1);
+  else if (previous) cfg.bindings[index] = next;
+  else cfg.bindings.push(next);
+  writeConfig(cfg, file);
+  return 0;
+}
+
+async function bindCommand({ flags, positionals }: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
   const [action, path] = positionals;
+  if ((action === 'set' || action === 'remove') && path && positionals.length === 2) {
+    return editBinding(action, path, flags, reporter, ctx);
+  }
   if (action === 'list' && positionals.length === 1) {
     const cfg = readConfig(configPath(ctx.env));
     const bindings = cfg.bindings.map(binding => ({
@@ -586,11 +649,11 @@ function bindCommand({ flags, positionals }: Parsed, reporter: Reporter, ctx: Co
     else if (!bindings.length) reporter.line('No directory bindings.');
     else for (const b of bindings) {
       const issues = [b.stale && 'stale root', b.missingProfile && 'missing profile'].filter(Boolean);
-      reporter.line(`${b.root}  profile ${b.profile}  workspace ${b.workspaceId}  project ${b.projectId}${issues.length ? '  ' + issues.join(', ') : ''}`);
+      reporter.line(`${describeBinding(b)}${issues.length ? '  ' + issues.join(', ') : ''}`);
     }
     return 0;
   }
-  if (action !== 'show' || positionals.length > 2) throw new CliError('usage: knowledge bind show [path] | knowledge bind list', 2);
+  if (action !== 'show' || positionals.length > 2) throw new CliError('usage: knowledge bind set <path> --profile <name> --workspace <id> --project <id> | remove <path> | show [path] | list', 2);
   const { target } = inspectTarget(ctx, flags, path);
   const { directory, matchedRoot, name, sources, profile: { url, workspaceId, projectId } } = target;
   if (flags.json) {

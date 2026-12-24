@@ -44,7 +44,7 @@ function throwaway(): { home: string; repo: string; env: NodeJS.ProcessEnv } {
   return { home, repo, env: { HOME: home, PATH: process.env.PATH ?? '' } };
 }
 
-async function run(argv: string[], opts: { env: NodeJS.ProcessEnv; cwd: string; stdin?: string }): Promise<Ran> {
+async function run(argv: string[], opts: { env: NodeJS.ProcessEnv; cwd: string; stdin?: string; interactive?: boolean }): Promise<Ran> {
   const out = new Capture();
   const err = new Capture();
   const code = await main(argv, {
@@ -52,7 +52,7 @@ async function run(argv: string[], opts: { env: NodeJS.ProcessEnv; cwd: string; 
     cwd: opts.cwd,
     stdout: out as unknown as NodeJS.WritableStream,
     stderr: err as unknown as NodeJS.WritableStream,
-    interactive: false,
+    interactive: opts.interactive ?? false,
     ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
   });
   let parsed: Record<string, unknown> | null = null;
@@ -967,7 +967,7 @@ describe('hook event directories', () => {
   });
 });
 
-describe('directory inspection', () => {
+describe('directory bindings', () => {
   function directoryConfig() {
     const { repo, home, env } = throwaway();
     const root = fs.realpathSync(repo);
@@ -1000,6 +1000,112 @@ describe('directory inspection', () => {
     }
     return { home, env, root, docs, cfg, start, workspaceId, projectId, checkReadOnly };
   }
+
+  function pinnedKey(apiKey: string, projectIds?: string[]) {
+    const { workspaceId } = fixture.state;
+    fixture.state.keys.push({ apiKey, prefix: apiKey.slice(0, 11), scope: 'read', workspaceId, projectIds });
+    onTestFinished(() => { fixture.state.keys.pop(); });
+  }
+
+  it('verifies a new root through an alias and removes only the exact child offline', async () => {
+    const { env, root, home, docs, cfg, workspaceId, projectId, start } = directoryConfig();
+    const file = configPath(env);
+    const child = cfg.bindings.pop()!;
+    cfg.profiles.docs!.defaults = { memory: 'off', knowledge: 'all' };
+    writeConfig(cfg, file);
+    fs.symlinkSync(docs, path.join(home, 'alias'), 'junction');
+    const ctx = { env, cwd: root };
+    const key = KEY + '_temporary';
+    pinnedKey(key);
+    const set = ['bind', 'set', '~/alias', '--profile', 'docs', '--workspace', workspaceId, '--project', projectId, '--api-key', key, '--json'];
+    expect((await run([...set, '--dry-run'], ctx)).json).toMatchObject({ change: 'add', next: child, dryRun: true });
+    expect(readConfig(file)).toEqual(cfg);
+    const added = await run(set, ctx);
+    expect(added.code, added.err).toBe(0);
+    expect(added.out + added.err).not.toContain(KEY);
+    expect(readConfig(file)).toEqual({ ...cfg, bindings: [...cfg.bindings, child] });
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    const inode = fs.statSync(file).ino;
+    expect((await run(set, ctx)).json?.change).toBe('unchanged');
+    expect(fs.statSync(file).ino).toBe(inode);
+    expect((await run(['bind', 'show', 'docs/api', '--json'], ctx)).json).toMatchObject({ matchedRoot: docs, projectId });
+    const verified = fixture.state.requests.slice(start);
+    expect(verified.every(r => r.startsWith('GET '))).toBe(true);
+    expect(verified.at(-1)).toContain('projectId=' + projectId);
+    expect((await run(['bind', 'remove', 'docs/api'], ctx)).code).toBe(1);
+    expect((await run(['bind', 'remove', 'docs', '--dry-run', '--json'], ctx)).json).toMatchObject({ change: 'remove', previous: child });
+    expect(fs.statSync(file).ino).toBe(inode);
+    expect((await run(['bind', 'remove', 'docs'], ctx)).code).toBe(0);
+    expect(readConfig(file)).toEqual(cfg);
+    expect((await run(['bind', 'show', 'docs/api', '--json'], ctx)).json).toMatchObject({ matchedRoot: root, projectId: 'parent' });
+    expect(fixture.state.requests.slice(start)).toEqual(verified);
+  });
+
+  it('previews both targets and replaces only after confirmation', async () => {
+    const { env, root, docs, cfg, workspaceId, projectId } = directoryConfig();
+    const file = configPath(env);
+    const previous = cfg.bindings[1]!;
+    const next = { root: docs, profile: 'new', workspaceId, projectId };
+    cfg.profiles.new = { url: fixture.url, apiKey: KEY + '_new', projectId: 'stored' };
+    pinnedKey(KEY + '_new');
+    writeConfig(cfg, file);
+    const before = fs.readFileSync(file, 'utf8');
+    const set = ['bind', 'set', 'docs', '--profile', 'new', '--workspace', workspaceId, '--project', projectId];
+    const ctx = { env, cwd: root, interactive: true };
+    const confirm = vi.spyOn(prompts, 'askConfirm').mockResolvedValue(false);
+    onTestFinished(() => { confirm.mockRestore(); });
+    const preview = await run([...set, '--dry-run'], ctx);
+    expect(preview.out).toContain('old  ' + docs + '  profile docs');
+    expect(preview.out).toContain('new  ' + docs + '  profile new');
+    const blocked = await run([...set, '--json'], ctx);
+    expect(blocked.json).toMatchObject({ change: 'replace', previous, next, needsConfirmation: true });
+    expect(blocked.code).toBe(1);
+    expect((await run(set, { env, cwd: root })).err).toContain('--yes');
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await run(set, ctx)).code).toBe(130);
+    expect(confirm).toHaveBeenCalledWith(expect.any(String), false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    confirm.mockImplementationOnce(async () => {
+      cfg.activeProfile = 'docs';
+      writeConfig(cfg, file);
+      return true;
+    });
+    expect((await run(set, ctx)).err).toContain('Config changed');
+    expect(readConfig(file)).toEqual(cfg);
+    const applied = await run([...set, '--yes', '--json'], ctx);
+    expect(applied.code, applied.err).toBe(0);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    for (const result of [preview, blocked, applied]) expect(result.out + result.err).not.toContain(KEY);
+    expect(readConfig(file)).toEqual({ ...cfg, bindings: [cfg.bindings[0], next] });
+  });
+
+  it('refuses incomplete, inaccessible and conflicting targets without changing config', async () => {
+    const { env, root, workspaceId, projectId, checkReadOnly } = directoryConfig();
+    const ctx = { env, cwd: root };
+    const set = ['bind', 'set', 'docs', '--profile', 'docs', '--workspace', workspaceId];
+    for (const args of [set, ['bind', 'remove'], ['bind', 'remove', 'docs', 'extra']]) {
+      expect((await run(args, ctx)).code).toBe(2);
+    }
+    pinnedKey(KEY + '_docs', ['other']);
+    for (const flags of [[], ['--profile', 'missing'], ['--workspace', 'wrong'], ['--url', 'https://other.test', '--api-key', KEY]]) {
+      const denied = await run([...set, '--project', projectId, '--yes', '--json', ...flags], ctx);
+      expect(denied.code).toBe(1);
+      expect(denied.out + denied.err).not.toContain(KEY);
+    }
+    checkReadOnly();
+  });
+
+  it.each([false, true])('removes a missing profile at a stale root offline (redirected %s)', async redirected => {
+    const { env, root, docs, cfg, start } = directoryConfig();
+    const file = configPath(env);
+    delete cfg.profiles.docs;
+    writeConfig(cfg, file);
+    fs.renameSync(docs, path.join(root, 'moved'));
+    if (redirected) fs.symlinkSync(root, docs, 'junction');
+    expect((await run(['bind', 'remove', docs], { env, cwd: root })).code).toBe(0);
+    expect(readConfig(file)).toEqual({ ...cfg, bindings: [cfg.bindings[0]] });
+    expect(fixture.state.requests).toHaveLength(start);
+  });
 
   it('shows the deepest match, active profile and whole-profile overrides without contacting a server', async () => {
     const { env, root, home, docs, workspaceId, projectId, checkReadOnly } = directoryConfig();

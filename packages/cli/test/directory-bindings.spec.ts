@@ -3,8 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { isStaleBinding, matchDirectoryBinding, type DirectoryBinding } from '../src/config.js';
+import { emptyConfig, isStaleBinding, matchDirectoryBinding, type DirectoryBinding } from '../src/config.js';
 import { canonicalDirectory } from '../src/paths.js';
+import { resolveTarget } from '../src/target.js';
 
 function tree() {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-bindings-')));
@@ -108,5 +109,96 @@ describe('directory binding lookup', () => {
     fs.writeFileSync(config, JSON.stringify({ bindings: [{ ...parent, root: docs, projectId: 'other' }] }));
     expect(matchDirectoryBinding([parent], api)).toEqual({ kind: 'matched', binding: parent });
     expect(matchDirectoryBinding([parent], sibling)).toEqual({ kind: 'unmatched' });
+  });
+});
+
+function configuredTree() {
+  const { parent, child, api, sibling, docs } = tree();
+  const cfg = emptyConfig();
+  const url = 'https://kb.test';
+  cfg.profiles.default = { url, workspaceId: 'W0' };
+  cfg.profiles.work = { url, apiKey: 'kn_stored', workspaceId: 'W3', projectId: 'P3', defaults: { memory: 'auto' } };
+  cfg.bindings = [parent, child];
+  return { cfg, api, sibling, docs, child };
+}
+
+describe('local target selection', () => {
+  it.each([
+    [undefined, undefined, 'binding', 'work', 'W1', 'P2'],
+    [undefined, 'work', 'env', 'work', 'W3', 'P3'],
+    ['work', 'default', 'flag', 'work', 'W3', 'P3'],
+    ['default', 'work', 'flag', 'default', 'W0', undefined],
+  ])('resolves profile flag %s and environment %s', (profile, env, source, name, workspace, project) => {
+    const { cfg, api, docs } = configuredTree();
+    const target = resolveTarget(cfg, api, { profile }, { KNOWLEDGE_PROFILE: env });
+    expect(target.matchedRoot).toBe(docs);
+    expect(target.name).toBe(name);
+    expect(target.sources.profile).toBe(source);
+    expect(target.profile.workspaceId).toBe(workspace);
+    expect(target.profile.projectId).toBe(project);
+  });
+
+  it('preserves inference only when there is no selected project', () => {
+    const { cfg, sibling } = configuredTree();
+    const target = resolveTarget(cfg, sibling, {}, {});
+    expect(target).toMatchObject({ matchedRoot: null, sources: { profile: 'active', workspace: 'profile', project: 'none' } });
+    expect(target.profile.projectId).toBeUndefined();
+    expect(resolveTarget(cfg, sibling, { profile: 'work' }, {}).profile.projectId).toBe('P3');
+  });
+
+  it.each([
+    [{ workspace: 'W1' }, 'W1', 'P2', 'flag', 'binding'],
+    [{ project: 'P4' }, 'W1', 'P4', 'binding', 'flag'],
+    [{ workspace: 'W4', project: 'P4' }, 'W4', 'P4', 'flag', 'flag'],
+  ])('selects a complete candidate with %j', (flags, workspaceId, projectId, workspace, project) => {
+    const { cfg, api } = configuredTree();
+    expect(resolveTarget(cfg, api, flags, {})).toMatchObject({ profile: { workspaceId, projectId }, sources: { workspace, project } });
+  });
+
+  it.each([
+    [{ workspace: 'W4' }, {}, /--project/],
+    [{ profile: 'work', workspace: 'W4' }, {}, /--project/],
+    [{ profile: 'missing' }, {}, /Missing profile/],
+    [{}, { KNOWLEDGE_PROFILE: 'constructor' }, /Missing profile/],
+    [{ url: 'https://other.test' }, {}, /bound server/],
+    [{}, { KNOWLEDGE_URL: 'https://kn_secret@other.test' }, /deployment origin/],
+  ] as const)('rejects conflicting or invalid overrides (case %#)', (flags, env, error) => {
+    const { cfg, api } = configuredTree();
+    expect(() => resolveTarget(cfg, api, flags, env)).toThrow(error);
+  });
+
+  it('never falls through a broken child or unusable lookup to another target', () => {
+    const { cfg, api, docs, child } = configuredTree();
+    child.profile = 'missing';
+    expect(() => resolveTarget(cfg, api, {}, {})).toThrow(/Missing profile/);
+    expect(() => resolveTarget(cfg, 'relative', {}, {})).toThrow(/absolute directory/);
+    fs.rmSync(docs, { recursive: true });
+    expect(() => resolveTarget(cfg, api, {}, {})).toThrow(/stale binding/);
+  });
+
+  it('isolates effective values and reports only the sources of credentials', () => {
+    const { cfg, api } = configuredTree();
+    const before = structuredClone(cfg);
+    const env = { KNOWLEDGE_URL: 'https://kb.test/', KNOWLEDGE_API_KEY: 'kn_env' };
+    const target = resolveTarget(cfg, api, { apiKey: 'kn_flag' }, env);
+    expect(target.sources).toEqual({ profile: 'binding', workspace: 'binding', project: 'binding', url: 'env', apiKey: 'flag' });
+    expect(target.profile.apiKey).toBe('kn_flag');
+    target.profile.defaults!.memory = 'off';
+    expect(resolveTarget(cfg, api, {}, env).profile.apiKey).toBe('kn_env');
+    expect(cfg).toEqual(before);
+  });
+
+  it('requires separate credentials when overriding a server outside a binding', () => {
+    const { cfg, sibling } = configuredTree();
+    const flags = { profile: 'work', url: 'https://other.test' };
+    expect(() => resolveTarget(cfg, sibling, flags, {})).toThrow(/--api-key/);
+    expect(() => resolveTarget(cfg, sibling, flags, { KNOWLEDGE_API_KEY: 'kn_env' })).toThrow(/--api-key/);
+    expect(() => resolveTarget(cfg, sibling, { profile: 'work' }, { KNOWLEDGE_URL: flags.url })).toThrow(/--api-key/);
+    cfg.profiles.other = { url: flags.url };
+    const env = { KNOWLEDGE_PROFILE: 'work', KNOWLEDGE_API_KEY: 'kn_env' };
+    expect(() => resolveTarget(cfg, sibling, { profile: 'other' }, env)).toThrow(/--api-key/);
+    const target = resolveTarget(cfg, sibling, { ...flags, apiKey: 'kn_other' }, {});
+    expect(target.profile).toMatchObject({ url: flags.url, apiKey: 'kn_other' });
+    expect(cfg.profiles.work).toMatchObject({ url: 'https://kb.test', apiKey: 'kn_stored' });
   });
 });

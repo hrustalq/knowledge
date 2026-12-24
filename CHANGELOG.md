@@ -28,6 +28,11 @@ in the pull request that introduces them — see
   Workspace scans now prioritize glossary and entity pages, share slots
   across sources and resume unfinished tables on the next run. Selecting a
   page explicitly starts from the beginning. (#2159)
+- Private chats keep your reasoning effort through pauses, agent handoffs
+  and refreshed replies. If a reply needs the model default, the composer
+  warns you and keeps your choice for the next turn. Hover over a level in
+  the picker for time and cost guidance. Changing the model yourself still
+  clears the selection. (#2160)
 
 ## [0.81.0] — 2026-12-24
 

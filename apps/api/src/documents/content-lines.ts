@@ -10,6 +10,22 @@ export function parseLinesParam(raw: string): LineSpan {
   return { start: Number(match[1]), end: Number(match[2] ?? match[1]) };
 }
 
+/** A diff counts the YAML block, and a final newline terminates the last line. */
+export function diffContext(raw: string, span: LineSpan): string[] {
+  const lines = raw.split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  return sliceLines(lines, span);
+}
+
+function sliceLines(lines: string[], span: LineSpan): string[] {
+  if (span.start < 1 || span.end < span.start || span.end > lines.length) {
+    throw new BadRequestException(
+      t('error.document.linesOutOfRange', { start: span.start, end: span.end, total: lines.length }),
+    );
+  }
+  return lines.slice(span.start - 1, span.end);
+}
+
 /**
  * Lines `span` of a content read (#708): 1-based lines of `markdown` as
  * returned (frontmatter excluded), plus the passage link to cite — pinned to
@@ -17,15 +33,10 @@ export function parseLinesParam(raw: string): LineSpan {
  */
 export function contentLines(content: DocumentContentResponse, span: LineSpan, webBaseUrl: string): DocumentContentResponse {
   const lines = content.markdown.split('\n');
-  if (span.start < 1 || span.end < span.start || span.end > lines.length) {
-    throw new BadRequestException(
-      t('error.document.linesOutOfRange', { start: span.start, end: span.end, total: lines.length }),
-    );
-  }
   const web = webBaseUrl.replace(/\/+$/, '');
   return {
     ...content,
-    markdown: lines.slice(span.start - 1, span.end).join('\n'),
+    markdown: sliceLines(lines, span).join('\n'),
     startLine: span.start,
     endLine: span.end,
     totalLines: lines.length,

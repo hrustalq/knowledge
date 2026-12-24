@@ -8,38 +8,18 @@ import yaml from 'highlight.js/lib/languages/yaml'
 import javascript from 'highlight.js/lib/languages/javascript'
 
 const syntax = createLowlight({ bash, json, markdown, python, yaml, javascript })
-type Token = { text: string; classes?: string }
-type Node = ReturnType<typeof syntax.highlight>['children'][number]
-
-// Split multiline tokens at the gutter. Even highlighted markup stays inert Vue text.
-function highlight(language: string, text: string) {
-  const lines: Token[][] = [[]]
-  function append(node: Node, classes = '') {
-    if (node.type === 'element') {
-      const names = node.properties.className
-      for (const child of node.children) append(child, Array.isArray(names) ? names.join(' ') : classes)
-    } else if (node.type === 'text') {
-      const parts = node.value.split('\n')
-      for (const [i, part] of parts.entries()) {
-        if (i) lines.push([])
-        if (part) lines.at(-1)!.push({ text: part, classes })
-      }
-    }
-  }
-  for (const child of syntax.highlight(language, text).children) append(child)
-  return lines
-}
 </script>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { highlightLines, type Token } from '@/shared/utils/highlight-lines'
 
 const props = defineProps<{ path: string; text: string; wrap: boolean }>()
 const lines = computed<Token[][]>(() => {
   const extension = props.path.split('.').at(-1)!.toLowerCase()
   if (props.text.length <= 100_000 && syntax.registered(extension)) {
     try {
-      return highlight(extension, props.text)
+      return highlightLines(syntax, extension, props.text)
     } catch {
       // A grammar failure must never prevent inspection of the original text.
     }

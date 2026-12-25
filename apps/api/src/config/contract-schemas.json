@@ -7409,6 +7409,53 @@
       "summary"
     ]
   },
+  "AssistantSessionWindow": {
+    "type": "object",
+    "properties": {
+      "threadId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "nullable": true
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "messageId": {
+              "type": "string"
+            },
+            "role": {
+              "$ref": "#/components/schemas/AssistantMessageRole"
+            },
+            "date": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "messageId",
+            "role",
+            "date",
+            "content"
+          ]
+        }
+      }
+    },
+    "required": [
+      "threadId",
+      "title",
+      "archived",
+      "messages"
+    ]
+  },
   "AssistantShareMode": {
     "type": "string",
     "enum": [

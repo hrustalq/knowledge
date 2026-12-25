@@ -1651,6 +1651,16 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/assistant/threads/{id}/citations/{messageId}",
+      "tag": "assistant",
+      "summary": "Open a cited message with up to three neighboring turns on each side",
+      "role": "viewer",
+      "source": "assistant-thread",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/assistant/threads/{id}/fork",
       "tag": "assistant",

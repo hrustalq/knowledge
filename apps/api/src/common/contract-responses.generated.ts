@@ -51,6 +51,7 @@ import type {
   AssistantLintResponse,
   AssistantRelatedResponse,
   AssistantReviewResponse,
+  AssistantSessionWindow,
   AssistantSkillChoices,
   AssistantSuggestResponse,
   AuthSessionResponse,
@@ -522,6 +523,7 @@ export interface ContractResponses {
   AssistantLintResponse: AssistantLintResponse;
   AssistantRelatedResponse: AssistantRelatedResponse;
   AssistantReviewResponse: AssistantReviewResponse;
+  AssistantSessionWindow: AssistantSessionWindow;
   AssistantSkillChoices: AssistantSkillChoices;
   AssistantSuggestResponse: AssistantSuggestResponse;
   AuthSessionResponse: AuthSessionResponse;

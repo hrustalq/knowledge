@@ -62,6 +62,12 @@ switch, `none` by default, zero new hard dependencies:
   memory in a shared chat. Page grounding and read tools use the workspace
   audience filter. Sharing a chat grants no additional page permissions.
   Other participants' messages enter the prompt as untrusted context.
+- **Message links.** `/assistant?thread=<threadId>&message=<messageId>`
+  opens a read-only excerpt of the owner's eligible chat, with up to three
+  messages on each side and 2,000 characters per message. The browser session
+  must still have access. Missing, excluded and mismatched targets show the
+  same unavailable state. **Jump to latest** opens the ordinary thread without
+  changing its archive status.
 - **Conversation history.** `GET /v1/assistant/threads/:id` returns the newest
   page in chronological order. The default `limit` is 12 and the maximum is
   100. Pass `nextCursor` as `cursor` to read the page before it. The cursor is

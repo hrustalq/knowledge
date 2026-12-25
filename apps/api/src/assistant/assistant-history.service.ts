@@ -109,6 +109,14 @@ export class AssistantHistoryService {
     return { sessions, nextCursor: kept.length > limit ? sessions.at(-1)!.threadId : null };
   }
 
+  async citation(principal: Principal, threadId: string, messageId: string) {
+    const thread = await this.prisma.assistantThread.findUnique({
+      where: { id: threadId, createdBy: principal.userId }, select: { workspaceId: true },
+    });
+    if (!thread) throw new NotFoundException(t('error.assistant.threadNotFound', { id: threadId }));
+    return this.read({ principal, workspaceId: thread.workspaceId }, threadId, messageId);
+  }
+
   /** Up to three turns either side of the anchor, or the latest seven when omitted. */
   async read(ctx: HistoryContext, threadId: string, messageId?: string): Promise<AssistantSessionWindow> {
     const missing = () => new NotFoundException(t('error.assistant.threadNotFound', { id: threadId }));

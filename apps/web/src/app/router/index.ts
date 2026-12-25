@@ -1,10 +1,11 @@
 import { createRouteScope, scopedRoutes } from './scope'
-import { memberPath, scopedPath } from '@/shared/route-scope'
+import { memberPath, scopedPath, viewPath } from '@/shared/route-scope'
 import { nextTick } from 'vue'
 import {
   createMemoryHistory,
   createRouter as createVueRouter,
   createWebHistory,
+  START_LOCATION,
   type RouteLocationNormalized,
   type Router,
 } from 'vue-router'
@@ -196,13 +197,9 @@ export function refusal(
  * A route change is a place change, so it gets a horizontal push — of the pane
  * that actually changed, and only that pane.
  *
- * Which pane that is comes from `matched`, not from the URL. `/documents` and
- * `/documents/:id` are sibling records rendered by the outer view, so the whole
- * content column changes; `/settings/glossary` and `/settings/ai` are children
- * of one shell, so the settings nav beside them did *not* change and must not
- * travel with them. Path segments cannot tell those two cases apart — both look
- * like "one segment differs" — but the matched record list can: the first index
- * where the two navigations disagree is the pane that is being replaced.
+ * Compare the components in the matched views. Workspace and project
+ * settings have distinct route records but render the same shell and roster.
+ * By beforeResolve even the lazy components have their final identities.
  *
  * `beforeResolve`, not `beforeEach`, and that is the whole reason this is
  * usable: every route here is a lazy `import()`, and `beforeResolve` runs after
@@ -216,108 +213,85 @@ export function refusal(
 export function installViewTransitions(router: Router) {
   if (import.meta.env.SSR) return
 
-  const supported = typeof document !== 'undefined' && 'startViewTransition' in document
+  const supported = typeof document !== 'undefined' && typeof document.startViewTransition === 'function'
+  let active: ViewTransition | undefined
+
+  // On Back/Forward, history has already moved when guards run. Compare
+  // positions because the same URL can be both neighbours of an entry.
+  const position = () => Number(router.options.history.state.position)
+  let lastPosition = position()
+  router.afterEach((_to, _from, failure) => {
+    if (!failure) lastPosition = position()
+  })
 
   router.beforeResolve((to, from) => {
-    // Same page, new query or hash: a filter changing is not an arrival, and
-    // sliding the page under someone typing into it would be absurd.
-    if (to.path === from.path) return true
+    // Hydration adopts the page already on screen. Filter, anchor and chat
+    // selection changes also leave it in place, including its scroll position.
+    if (from === START_LOCATION || to.path === from.path) return true
+    const target = viewPath(to)
+    const source = viewPath(from)
+    if (target === source && to.params.projectSlug === from.params.projectSlug) return true
 
-    if (!supported) {
+    // The signed-out shell animates its own card swaps in App.vue.
+    if (!supported || (to.meta.authCard && from.meta.authCard)) {
       void nextTick(() => resetScroll(to))
       return true
     }
 
-    // Sign in ↔ create account is not a change of place: the shell, the logo
-    // and the card's own header stay exactly where they are, and only the
-    // card's size and fields differ. The signed-out shell animates that swap
-    // itself with an ordinary Vue <Transition> (see app/App.vue), so this stands
-    // aside rather than running a second mechanism across the same moment —
-    // two of them snapshotting one swap fight, and the capture freezes the
-    // card the other one is trying to move.
-    if (to.meta.authCard && from.meta.authCard) {
-      void nextTick(() => resetScroll(to))
-      return true
+    const pane = changedPane(to, from)
+    const root = document.documentElement
+    root.dataset.navPane = pane?.dataset.knPane ?? '1'
+    // A full-screen task opens over the shell, regardless of its URL depth.
+    if (Boolean(to.meta.focus) !== Boolean(from.meta.focus)) {
+      root.dataset.navDir = to.meta.focus ? 'push' : 'pop'
+    } else {
+      root.dataset.navDir = directionBetween(target, source, position() < lastPosition)
     }
 
-    // Both are set before the capture: the name decides what is snapshotted and
-    // the direction decides which way it travels, and `startViewTransition`
-    // captures the moment it is called.
-    const level = changedLevel(to, from)
-    namePane(level)
-    document.documentElement.dataset.navDir = directionBetween(to, from)
+    // A nested snapshot includes the entire column. When <main> resets,
+    // keep the departing image aligned to the portion the reader saw.
+    // If the snapshot is <main> itself, it already contains just that portion.
+    const scroll = to.hash ? 0 : pane?.parentElement?.closest('main')?.scrollTop ?? 0
+    root.style.setProperty('--kn-old-pane-y', `${-scroll}px`)
 
     return new Promise<true>((resolve) => {
       const transition = document.startViewTransition(async () => {
-        // Let the navigation finish, then wait for the DOM it produces — that
-        // awaited render is what the API captures as the "new" state.
-        //
-        // One tick and no longer. Holding this callback open across a further
-        // await keeps it pending while Vue unmounts the old tree, and a named
-        // element that leaves the DOM mid-capture fails the whole transition
-        // with an InvalidStateError on `ready` — which shows up as no animation
-        // rather than as an error. Measured, not assumed.
+        // Release the guard once the browser has captured the departing pane.
+        // CSS gives its replacement the same name even if Vue swaps shells.
         resolve(true)
         await nextTick()
-        // Again, because the pane may be a different element now: signing in
-        // swaps the whole shell, so the <main> that was captured is gone and
-        // its replacement has to carry the name for the arrival half.
-        namePane(level)
-        resetScroll(to)
+        if (active === transition) resetScroll(to)
       })
+      active = transition
       // A second navigation before the first has finished skips this one, and a
       // skipped transition rejects. That is ordinary, not an error.
       transition.ready.catch(() => {})
       transition.finished
         .catch(() => {})
         .finally(() => {
-          document.documentElement.removeAttribute('data-nav-dir')
-          clearPaneNames()
+          if (active !== transition) return
+          active = undefined
+          root.removeAttribute('data-nav-dir')
+          root.style.removeProperty('--kn-old-pane-y')
+          root.removeAttribute('data-nav-pane')
         })
     })
   })
 }
 
-/**
- * Hands the single `kn-page` transition name to the pane being replaced.
- *
- * It is one name moved around rather than a name per level because only one
- * pane is ever replaced by a navigation, and because a *nested* name would make
- * things worse rather than better: a named child is lifted out of its parent's
- * snapshot, so an inner pane that kept its name while an outer pane travelled
- * would sit still while the shell around it slid away.
- *
- * The name is applied twice, once for each half of the capture: before the DOM
- * updates so the outgoing pane carries it, and again afterwards because the
- * element may have been replaced in between — signing in swaps the entire shell,
- * <main> included.
- */
-function changedLevel(to: RouteLocationNormalized, from: RouteLocationNormalized): number {
+/** First differing view, or the innermost pane for a selection within
+ * the same views (including templates, which render their own detail). */
+function changedPane(to: RouteLocationNormalized, from: RouteLocationNormalized) {
   let level = 1
   while (
     level <= to.matched.length &&
     level <= from.matched.length &&
-    to.matched[level - 1] === from.matched[level - 1]
+    to.matched[level - 1]!.components?.default === from.matched[level - 1]!.components?.default
   ) {
     level++
   }
-  return level
-}
-
-/** Hands the name to the pane at `level`, taking it off every other one. */
-function namePane(level: number) {
-  const panes = clearPaneNames()
-  // A route can nest deeper than any shell that renders a pane, in which case
-  // the innermost pane on screen is the one being replaced.
-  const target =
-    document.querySelector<HTMLElement>(`[data-kn-pane="${level}"]`) ?? panes[panes.length - 1]
-  target?.style.setProperty('view-transition-name', 'kn-page')
-}
-
-function clearPaneNames(): HTMLElement[] {
   const panes = [...document.querySelectorAll<HTMLElement>('[data-kn-pane]')]
-  panes.forEach((el) => el.style.removeProperty('view-transition-name'))
-  return panes
+  return panes.find(el => el.dataset.knPane === String(level)) ?? panes.at(-1)
 }
 
 /**
@@ -354,7 +328,7 @@ export function authSlideDirection(toPath: string, fromPath: string): 'fwd' | 'b
  * travel reads as depth — and a route change is the same gesture at a larger
  * scale, so it gets the same treatment rather than a second idiom.
  *
- * Depth decides it, and depth is how many segments the route has: `/documents`
+ * Depth counts segments in the visible hierarchy (see viewPath): `/documents`
  * to `/documents/:id` is a push, and the way back is a pop.
  *
  * Two routes at the same depth are neither deeper nor shallower — one settings
@@ -363,35 +337,11 @@ export function authSlideDirection(toPath: string, fromPath: string): 'fwd' | 'b
  * and Back is the one thing that reliably says which way sideways went: browser
  * history breaks the tie, and everything else reads as going forward.
  */
-function directionBetween(
-  to: RouteLocationNormalized,
-  from: RouteLocationNormalized,
-): 'push' | 'pop' {
+function directionBetween(to: string, from: string, back: boolean): 'push' | 'pop' {
   const depth = (path: string) => path.split('/').filter(Boolean).length
-  const d = depth(to.path) - depth(from.path)
+  const d = depth(to) - depth(from)
   if (d !== 0) return d > 0 ? 'push' : 'pop'
-  return wentBack(to, from) ? 'pop' : 'push'
-}
-
-/**
- * Whether this navigation is the browser going backwards, read off the history
- * entry rather than off a popstate listener.
- *
- * A listener does not work here: popstate fires *after* the guards run, so a
- * flag set from it arrives one navigation late and ends up describing the move
- * after the one it was meant for — which is how a forward click came to play the
- * back animation.
- *
- * Vue Router keeps `{ back, current, forward }` on the history entry, and by the
- * time a guard runs the browser has already moved to the target entry for a
- * history navigation but not for a push. So `current === to` is what identifies a
- * history navigation at all, and from there the page being left sitting in
- * `forward` is what makes it a backwards one.
- */
-function wentBack(to: RouteLocationNormalized, from: RouteLocationNormalized): boolean {
-  const state = window.history.state as { current?: string; forward?: string } | null
-  if (!state || state.current !== to.fullPath) return false
-  return state.forward === from.fullPath
+  return back ? 'pop' : 'push'
 }
 
 /**

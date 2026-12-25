@@ -6,7 +6,7 @@ import { useWorkspacesStore } from '@/stores/workspaces'
 import { useProjectsStore } from '@/stores/projects'
 import { useFeaturesStore } from '@/stores/features'
 import { readFileSync } from 'node:fs'
-import { memberPath, projectReserved, scopedPath, workspaceReserved } from '@/shared/route-scope'
+import { memberPath, viewPath, projectReserved, scopedPath, workspaceReserved } from '@/shared/route-scope'
 
 const get = vi.hoisted(() => vi.fn())
 vi.mock('@/shared/api/queries', async (original) => ({
@@ -129,5 +129,23 @@ describe('member paths', () => {
     const path = scopedPath('тест', 'api', '/?tab=top#intro')
     expect(path).toBe('/' + encodeURIComponent('тест') + '/api?tab=top#intro')
     expect(memberPath(path)).toBe('/?tab=top#intro')
+  })
+})
+
+describe('member view paths', () => {
+  const router = createRouter()
+  it.each([
+    ['/team/settings', '/settings/projects'],
+    ['/team/settings/projects', '/settings/projects'],
+    ['/team/beta/settings', '/settings/projects/beta'],
+    ['/team/beta/settings/policies', '/settings/projects/beta/policies'],
+    ['/team/beta/settings/site', '/settings/projects/beta/site'],
+    ['/team/beta/documents/install/edit', '/documents/install/edit'],
+    ['/team/beta/documents', '/documents'],
+    ['/team/assistant', '/assistant'],
+    ['/team/assistant/abc?message=123', '/assistant'],
+    ['/team/settings/ai/agents', '/settings/ai/agents'],
+  ])('maps %s to %s for the navigation hierarchy', (url, path) => {
+    expect(viewPath(router.resolve(url))).toBe(path)
   })
 })

@@ -1340,46 +1340,36 @@ body.kn-tree-dragging a {
  * exact inverse, on the same curve and the same duration: a quicker return would
  * read as a mismatch rather than as intent.
  *
- * Every navigation travels, including two routes at the same depth: a pane that
- * only cross-fades reads as a redraw rather than as a move. Depth decides the
- * direction where there is one, and Back decides it where there is not.
+ * The visible hierarchy decides direction. Back breaks ties between peers.
+ * Selection changes inside the assistant leave the frame in place.
  *
  * See installViewTransitions() in router/index.ts for why this starts only after
  * the route's chunk has loaded, and how the direction is decided.
  */
-/* The `kn-page` name is not declared here: the router hands it to whichever
-   pane a navigation actually replaces, so exactly one element carries it at a
-   time. See namePane() in router/index.ts. */
+/* Exactly one pane participates. Keeping the level on the root gives the
+   incoming pane the same name even when navigation replaces the shell. */
+[data-nav-pane='1'] [data-kn-pane='1'],
+[data-nav-pane='2'] [data-kn-pane='2'],
+[data-nav-pane='3'] [data-kn-pane='3'] {
+  view-transition-name: kn-page;
+}
+
+::view-transition-group(root),
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
 }
 
 /*
- * Replacement, not morph — and this is the part that has to be spelled out,
- * because the default is the opposite.
- *
- * A named element is treated as the *same* element on both sides, so the group
- * interpolates its box from the old geometry to the new one, and the browser
- * rescales both snapshots to fit that travelling box. The panes here are not the
- * same thing on both sides, and their boxes genuinely differ: the breadcrumb
- * strip is `v-if="crumbs.length > 0"`, so a route with no trail (the assistant)
- * gives <main> 36px more height and starts it 36px higher than a route with one.
- * Interpolated, that is a diagonal drift with a zoom laid over it — which is
- * what the horizontal push had underneath it the whole time.
- *
- * So: the group takes the new box immediately and never animates, and each
- * snapshot is drawn at its natural size pinned to the top-left rather than
- * stretched to fit. The 36px the old snapshot does not cover goes unpainted for
- * ~200ms while it is fading out, which is not perceptible; a zoom is.
- *
- * `mix-blend-mode: normal` and `isolation: auto` undo the UA's cross-fade
- * blending. It exists so two dissolving snapshots do not darken where they
- * overlap, but these two also *slide* past each other, and plus-lighter over a
- * moving offset reads as a bright smear.
+ * The available height changes when a route hides the breadcrumb strip.
+ * Use the destination box immediately and paint each snapshot at its
+ * natural size to avoid diagonal drift and zoom. Normal blending keeps
+ * overlapping text from brightening as the two snapshots slide past.
  */
 ::view-transition-group(kn-page) {
   animation: none;
+  /* The snapshots move inside the pane, including beside a fixed rail. */
+  overflow: clip;
 }
 ::view-transition-image-pair(kn-page) {
   isolation: auto;
@@ -1396,9 +1386,13 @@ body.kn-tree-dragging a {
 /* The leaving page is on its way out; it should not still be travelling while
    the arriving one settles. */
 ::view-transition-old(kn-page) {
-  animation: kn-page-out 140ms ease-in both;
+  object-position: left 0px top var(--kn-old-pane-y, 0px);
+  animation: kn-page-out 100ms ease-out both;
 }
 ::view-transition-new(kn-page) {
+  /* Most views inherit the shell's ground. Give the incoming snapshot its
+     own so two sets of text don't show through each other as they pass. */
+  background-color: var(--background);
   animation: kn-page-in var(--pane-duration) var(--pane-ease) both;
 }
 

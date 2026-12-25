@@ -72,10 +72,8 @@ watch(
       </span>
       <span class="font-display text-base font-bold tracking-tight">Knowledge</span>
     </div>
-    <!-- Pane 1 for the signed-out shell, exactly as in the app shell. Only one
-         of the two is ever mounted, so the level is never ambiguous; the router
-         re-applies the name after the DOM settles, which is what lets a
-         login-to-app navigation cross between the two. -->
+    <!-- Both shells use pane 1, so the transition name follows the active
+         shell when a person signs in. -->
     <main data-kn-pane="1" class="flex flex-1 flex-col items-center justify-center px-4 py-6 sm:py-10">
       <!-- The auth cards slide laterally between each other. `out-in` because
            the two carry different forms: overlapping them would put two sets of

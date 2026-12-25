@@ -1,4 +1,5 @@
 import { inject, type InjectionKey } from 'vue'
+import type { RouteLocationNormalized } from 'vue-router'
 
 export interface PathScope {
   workspaceId: string
@@ -52,6 +53,19 @@ export function memberPath(path: string): string {
   const local = segment && rest.startsWith('/') && !projectReserved.has(segment.toLowerCase())
     ? rest.slice(segment.length + 1) : rest
   return local.startsWith('/') ? local : '/' + local
+}
+
+/** Hierarchy shown in the navigation, never a URL to push. Project settings
+ * sit under the roster even though the slug now precedes /settings. The
+ * assistant keeps its selection in the URL while the same chat frame stays up. */
+export function viewPath(route: Pick<RouteLocationNormalized, 'path' | 'params'>): string {
+  const path = memberPath(route.path)
+  if ('threadId' in route.params) return '/assistant'
+  const project = route.params.projectSlug
+  if (typeof project === 'string' && /^\/settings(?:\/|$)/.test(path)) {
+    return '/settings/projects/' + encodeURIComponent(project) + path.slice('/settings'.length)
+  }
+  return path === '/settings' ? '/settings/projects' : path
 }
 
 /** Sections that can operate on one project or across the workspace. */

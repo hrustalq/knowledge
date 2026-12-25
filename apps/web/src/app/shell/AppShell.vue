@@ -352,7 +352,7 @@ function skipToMain() {
            <main> is bounded by the viewport, so its snapshot is one screen —
            the column grows with the document, and a long page would ask the
            compositor for a texture several thousand pixels tall on every
-           navigation. See markChangedPane() in router/index.ts. -->
+           navigation. See changedPane() in router/index.ts. -->
       <!-- A navigation still waiting on its chunk (#627); see .kn-route-progress. -->
       <div v-if="slowNavigation" class="kn-route-progress" role="progressbar" :aria-label="t('nav.loadingPage')" />
       <main

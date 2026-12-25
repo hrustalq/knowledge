@@ -13,6 +13,14 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Opening a project in Settings moves only the detail pane. Back and Forward
+  keep their direction on repeat visits, and switching chats keeps the frame
+  still. The selected settings section stays visible on narrow screens. (#2185)
+
 ## [0.84.0] — 2026-12-25
 
 ### Breaking

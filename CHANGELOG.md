@@ -22,10 +22,9 @@ in the pull request that introduces them — see
   devices for each workspace and starts off. (#2158)
 - Session search can find earlier conversations by meaning. Exact message
   matches come first, with newer discussions first among close matches. (#2156)
-
 - Ask a private assistant or named agent to find and cite earlier discussions.
   Once it reads private results, the destination chat and its forks stay
-  private and cannot be shared. (#2155)
+  private and cannot be shared. (#2153, #2155)
 - Open a cited assistant message in context, including in archived chats.
   Jump to the latest exchange without restoring the chat. (#2154)
 - Explicitly authorize an MCP connection to read excerpts of your private
@@ -33,18 +32,6 @@ in the pull request that introduces them — see
 - Chat owners can exclude individual chats from future agent searches
   and include them again. Archiving keeps the setting, and forks inherit it.
   You can still find excluded chats in your own search. (#2152)
-- Flag an assistant reply to describe what went wrong. Workspace admins can
-  filter **Feedback** by **Reply report** to see the explanation, question,
-  reply excerpt and both the message and thread IDs. **Copy Markdown** now
-  appears as an icon beside the other reply actions.
-- Open **Artifacts** beside **Sources** to find merge requests the assistant
-  opened in a chat. Each link shows the title, number and current status.
-  On smaller screens, open **Sources and artifacts** from the chat header.
-
-### Fixed
-
-- Assistant replies keep the explanation when a model echoes a skipped-tool
-  label. Earlier merge requests no longer appear as bracketed history notes.
 
 ### Operations
 
@@ -57,14 +44,29 @@ in the pull request that introduces them — see
   on the worker and readers. Keyword search stays available and the worker
   removes old vectors over subsequent passes. The separate ArcadeDB type
   is additive. (#2156, #2158)
-
 - Apply `20271225110000_assistant_agent_search_exclusion` before rolling out
   the API. The new boolean defaults to false, so existing chats remain
   included. The previous API ignores the column on rollback. (#2152)
-
 - To use an authorized named key over stdio, set `MCP_STDIO_API_KEY` only
   in the stdio process environment with `AUTH_MODE=api-key`. It defaults
   to empty. No change is required for HTTP. (#2157)
+
+## [0.83.0] — 2026-12-25
+
+### Added
+
+- Flag an assistant reply to describe what went wrong. Workspace admins can
+  filter **Feedback** by **Reply report** to see the explanation, question,
+  reply excerpt and both the message and thread IDs. **Copy Markdown** now
+  appears as an icon beside the other reply actions.
+- Open **Artifacts** beside **Sources** to find merge requests the assistant
+  opened in a chat. Each link shows the title, number and current status.
+  On smaller screens, open **Sources and artifacts** from the chat header.
+
+### Fixed
+
+- Assistant replies keep the explanation when a model echoes a skipped-tool
+  label. Earlier merge requests no longer appear as bracketed history notes.
 
 ## [0.82.0] — 2026-12-24
 
@@ -10258,7 +10260,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.82.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.83.0...HEAD
+[0.83.0]: https://github.com/hrustalq/knowledge/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/hrustalq/knowledge/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/hrustalq/knowledge/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/hrustalq/knowledge/compare/v0.79.0...v0.80.0

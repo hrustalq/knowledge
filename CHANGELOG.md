@@ -13,7 +13,18 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
-## [Unreleased]
+## [0.84.0] — 2026-12-25
+
+### Breaking
+
+- The default assistant tool call limit rises from 64 to 256 per turn, which
+  can increase usage. Explicit settings still apply. `config` (#2181)
+  **Migration:** Set `ASSISTANT_MAX_TOOL_CALLS=64` to keep the previous limit.
+- With workspace AI and a real embedding provider enabled, eligible private
+  chat excerpts go to that provider by default, even when automatic lookup
+  is off. `config` (#2156, #2158)
+  **Migration:** Set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=false` on workers
+  and readers before rollout to keep excerpts out of the embedding provider.
 
 ### Added
 
@@ -59,20 +70,15 @@ in the pull request that introduces them — see
 - Apply `20271225130000_ai_model_provider_limits` before updating the API and
   worker. Older versions ignore the nullable column on rollback. Existing
   models continue to use live discovery.
-- The default `ASSISTANT_MAX_TOOL_CALLS` rises from 64 to 256, which can increase
-  usage. Explicit settings still apply. The new `ASSISTANT_TURN_TIME_MS` and
+- The new `ASSISTANT_TURN_TIME_MS` and
   `ASSISTANT_TURN_TOKENS` defaults stop further tool rounds after 10 minutes
   or 10 million cumulative tokens. The final answer can exceed these thresholds.
-
 - Apply `20271225120000_assistant_recall_preferences` before the API.
   An empty table keeps automatic lookup off. The previous API ignores
   this table on rollback. (#2158)
-- With workspace AI and a real embedding provider enabled, eligible private
-  chat excerpts go to the provider automatically. To disable indexing and
-  semantic history search, set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=false`
-  on the worker and readers. Keyword search stays available and the worker
-  removes old vectors over subsequent passes. The separate ArcadeDB type
-  is additive. (#2156, #2158)
+- Disabling history embeddings also disables semantic history search.
+  Keyword search stays available and the worker removes old vectors over
+  subsequent passes. The separate ArcadeDB type is additive. (#2156, #2158)
 - Apply `20271225110000_assistant_agent_search_exclusion` before rolling out
   the API. The new boolean defaults to false, so existing chats remain
   included. The previous API ignores the column on rollback. (#2152)
@@ -10289,7 +10295,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.83.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.84.0...HEAD
+[0.84.0]: https://github.com/hrustalq/knowledge/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/hrustalq/knowledge/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/hrustalq/knowledge/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/hrustalq/knowledge/compare/v0.80.0...v0.81.0

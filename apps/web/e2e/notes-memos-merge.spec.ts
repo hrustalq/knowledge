@@ -1,6 +1,6 @@
 import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import type { MemoListResponse, MemoSegment, NoteSegment, PlaudLinkResponse } from '@knowledge/contracts'
+import type { CreateWorkspaceResponse, MemoListResponse, MemoSegment, NoteSegment, PlaudLinkResponse } from '@knowledge/contracts'
 import { API, RUN, createNote, expectOk, overflow, seedProject, seedWorkspace, silentWav, switchNotes } from './fixtures/notes'
 import { deleteMemo, seedMemo } from './fixtures/memos'
 import { execute } from './fixtures/db'
@@ -82,7 +82,7 @@ interface Availability {
   memos: boolean
 }
 
-let ownedWorkspace: { workspaceId: string; name: string } | null = null
+let ownedWorkspace: CreateWorkspaceResponse | null = null
 let projectId = ''
 let noteId = ''
 let memoId = ''
@@ -248,7 +248,7 @@ for (const [width, height] of WIDTHS) {
       await availability(request, { notes: true, memos: true })
       await page.setViewportSize({ width, height })
       // An in-app page first, so Back has somewhere to go that is not `/notes`.
-      await page.goto(prefix + '/settings/features')
+      await page.goto(`/${encodeURIComponent(ownedWorkspace!.slug)}/settings/features`)
 
       // One rail row, drawn under Home; `/memos` is not a row of its own. The
       // rail is a drawer at 390, so the row is a DOM fact there rather than a

@@ -152,6 +152,9 @@ test('CLI authorization sends a workspace key once and ends without another setu
   expect(res.ok()).toBe(true)
   const { workspaceId } = await res.json()
   try {
+    await request.put(`${api}/v1/workspaces/${workspaceId}/purpose`, {
+      data: { uses: [], disabled: [] }, failOnStatusCode: true,
+    })
     const callback = 'http://127.0.0.1:43127/callback'
     const deliveries: unknown[] = []
     await page.route(callback, (route) => {

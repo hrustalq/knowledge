@@ -116,13 +116,13 @@ test.describe('new page saved as a draft', () => {
     )
     // Saving from the source view is the same revision path as from the editor.
     await page.getByRole('button', { name: 'Save draft' }).click()
+    const { documentId } = await (await created).json()
     await expect(page).toHaveURL(prefix + '/documents/source-round-trip')
     await page.reload()
 
     for (const text of ['Pasted heading', 'first bullet', 'const answer = 42', 'Column A', 'one']) {
       await expect(page.getByText(text, { exact: false }).first()).toBeVisible()
     }
-    const { documentId } = await (await created).json()
     const { markdown } = await (await request.get(`${API}/v1/documents/${documentId}/content`)).json()
     // The shapes that were pasted, not the serializer's exact spelling of them.
     expect(markdown).toContain('## Pasted heading')

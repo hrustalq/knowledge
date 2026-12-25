@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { NoteDetail } from '@knowledge/contracts'
+import type { CreateWorkspaceResponse, NoteDetail } from '@knowledge/contracts'
 import {
   API,
   CAUSE,
@@ -76,7 +76,7 @@ interface Seed {
 
 let seed: Seed
 /** The workspace this run created — always its own, so its project tears down with it. */
-let ownedWorkspace: { workspaceId: string; name: string } | null = null
+let ownedWorkspace: CreateWorkspaceResponse | null = null
 /** Every note this run created, recorded at creation: a failed seed still leaves nothing behind. */
 const createdNotes: string[] = []
 /** The switch as this run found it — null while unknown; the teardown restores only an observed state. */
@@ -203,8 +203,9 @@ for (const [width, height] of [
 }
 
 test('the keyboard reaches a row and Enter opens the note', async ({ page }) => {
-  await page.goto('/notes')
-  const href = `/notes/${seed.plain.noteId}`
+  const library = `/${encodeURIComponent(ownedWorkspace!.slug)}/notes`
+  await page.goto(library)
+  const href = `${library}/${seed.plain.noteId}`
   await expect(page.locator(`a[href="${href}"]`)).toBeVisible()
 
   const presses = await tabUntil(page, { kind: 'link', href })

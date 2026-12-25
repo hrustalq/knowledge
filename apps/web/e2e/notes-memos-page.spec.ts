@@ -1,6 +1,6 @@
 import { memberPrefix } from './fixtures/member-path'
 import { expect, test } from '@playwright/test'
-import type { MemoSegment } from '@knowledge/contracts'
+import type { CreateWorkspaceResponse, MemoSegment } from '@knowledge/contracts'
 import { API, RUN, createNote, expectOk, overflow, seedProject, seedWorkspace, switchNotes } from './fixtures/notes'
 import { deleteMemo, seedMemo } from './fixtures/memos'
 
@@ -34,7 +34,7 @@ const TRANSCRIPT: MemoSegment[] = [
   { i: 0, start: 0, end: 3, text: 'The merged page opens on its notes tab.', speaker: 'Speaker 1' },
 ]
 
-let ownedWorkspace: { workspaceId: string; name: string } | null = null
+let ownedWorkspace: CreateWorkspaceResponse | null = null
 let projectId = ''
 let noteId = ''
 let memoId = ''
@@ -95,7 +95,7 @@ test.afterAll(async ({ request }) => {
 test('1440 · two tabs, the notes library first, recordings on ?tab=memos, and Back does not walk the tabs', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   // An in-app page first, so Back has somewhere to go that is not `/notes`.
-  await page.goto(prefix + '/settings/features')
+  await page.goto(`/${encodeURIComponent(ownedWorkspace!.slug)}/settings/features`)
 
   // One rail row, drawn under Home; `/memos` is not a row of its own.
   const rail = page.locator('aside nav')

@@ -7,6 +7,7 @@ import { t } from '../i18n/t.js';
 import { visibilitySql } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SessionVectors } from './session-vectors.js';
 import { chatProse } from './chat-prose.js';
 
 interface SessionQuery {
@@ -36,6 +37,7 @@ export class AssistantHistoryService {
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     private readonly permissions: PermissionService,
+    private readonly vectors: SessionVectors,
   ) {}
 
   private async scope(ctx: HistoryContext) {
@@ -53,6 +55,9 @@ export class AssistantHistoryService {
     if (q.projectId !== undefined && !UUID_RE.test(q.projectId)) return empty;
     const requested = q.limit ?? 5;
     const limit = Number.isInteger(requested) ? Math.min(20, Math.max(1, requested)) : 5;
+    const similar = term ? await this.vectors.nearest(ctx.workspaceId, scope.createdBy, term) : [];
+    // Literal matches always win. Within a five-point cosine band prefer the newer discussion.
+    const literal = term ? Prisma.sql`strpos(lower(content), lower(${term})) > 0` : Prisma.sql`true`;
     const start = term ? Prisma.sql`greatest(1, strpos(lower(content), lower(${term})) - 80)` : Prisma.sql`1`;
     let project = Prisma.empty;
     if (q.projectId) {
@@ -65,20 +70,24 @@ export class AssistantHistoryService {
     // Preserve the database's microsecond ordering, including turns copied by a fork.
     // A cursor outside the filtered set gives no boundary and therefore no results.
     const rows = await this.prisma.$queryRaw<Hit[]>`
-      WITH hits AS (
+      WITH vectors AS (
+        SELECT * FROM jsonb_to_recordset(${JSON.stringify(similar)}::jsonb) AS v(id uuid, score float8)
+      ), hits AS (
         SELECT t.id AS "threadId", left(t.title, 300) AS title, t.archived_at IS NOT NULL AS archived,
+          coalesce(m.priority, 21) AS priority,
           m.id AS "messageId", coalesce(m.created_at, t.updated_at) AS date,
           coalesce(m.excerpt, left(t.title, 300), '') AS excerpt
         FROM assistant_threads t
         LEFT JOIN LATERAL (
-          SELECT id, created_at, substring(content FROM ${start} FOR 320) AS excerpt
-          FROM assistant_messages
+          SELECT a.id, created_at, substring(content FROM ${start} FOR 320) AS excerpt,
+            CASE WHEN ${literal} THEN 21 ELSE floor(v.score * 20) END AS priority
+          FROM assistant_messages a LEFT JOIN vectors v ON v.id = a.id
           WHERE thread_id = t.id AND role IN ('user', 'assistant')
-            ${term ? Prisma.sql`AND strpos(lower(content), lower(${term})) > 0` : Prisma.empty}
+            AND (${literal} OR v.score IS NOT NULL)
             ${q.from ? Prisma.sql`AND created_at >= ${q.from}` : Prisma.empty}
             ${q.to ? Prisma.sql`AND created_at < ${q.to}` : Prisma.empty}
             ${q.agentKey ? Prisma.sql`AND role = 'assistant' AND context_usage->>'agentKey' = ${q.agentKey}` : Prisma.empty}
-          ORDER BY created_at DESC, id DESC LIMIT 1
+          ORDER BY priority DESC, created_at DESC, a.id DESC LIMIT 1
         ) m ON true
         WHERE t.workspace_id = ${scope.workspaceId}::uuid AND t.created_by = ${scope.createdBy}::uuid
           AND t.excluded_from_agent_search = ${scope.excludedFromAgentSearch}
@@ -92,9 +101,9 @@ export class AssistantHistoryService {
             ${q.to ? Prisma.sql`AND t.updated_at < ${q.to}` : Prisma.empty}
           ))
       )
-      SELECT * FROM hits
-      ${q.cursor ? Prisma.sql`WHERE (date, "threadId") < (SELECT date, "threadId" FROM hits WHERE "threadId" = ${q.cursor}::uuid)` : Prisma.empty}
-      ORDER BY date DESC, "threadId" DESC LIMIT ${limit + 1}
+      SELECT "threadId", title, archived, "messageId", date, excerpt FROM hits
+      ${q.cursor ? Prisma.sql`WHERE (priority, date, "threadId") < (SELECT priority, date, "threadId" FROM hits WHERE "threadId" = ${q.cursor}::uuid)` : Prisma.empty}
+      ORDER BY priority DESC, date DESC, "threadId" DESC LIMIT ${limit + 1}
     `;
     if (!rows.length) return empty;
     const visible = await this.prisma.assistantThread.findMany({

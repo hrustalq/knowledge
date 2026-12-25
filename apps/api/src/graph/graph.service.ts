@@ -65,7 +65,7 @@ const VECTOR_INDEX = 'Chunk[embedding]';
  * voice profile (#1403, built at `VOICE_EMBEDDING_DIM`). Code constants, never
  * input.
  */
-type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk' | 'VoiceProfile';
+type VectorType = 'Chunk' | 'ChatChunk' | 'SessionMessage' | 'MemoryUnit' | 'NoteChunk' | 'VoiceProfile';
 /**
  * What `ensureVectorIndex` does when a type's index exists at a dimension other
  * than the one being configured (#1704). **The existing index wins; the config
@@ -314,7 +314,7 @@ export interface WorkspaceRelationGraph {
  * point for the mandatory server-side workspace predicate (plan.md §6).
  */
 /** Every vertex type that carries `workspaceId` — what a workspace's teardown removes (#479). */
-export const WORKSPACE_VERTEX_TYPES = ['Chunk', 'DocumentRevision', 'Document', 'Entity', 'Community', 'ChatChunk', 'MemoryUnit', 'VoiceProfile'] as const;
+export const WORKSPACE_VERTEX_TYPES = ['Chunk', 'DocumentRevision', 'Document', 'Entity', 'Community', 'ChatChunk', 'SessionMessage', 'MemoryUnit', 'VoiceProfile'] as const;
 
 /**
  * The `NoteChunk` type and its plain indexes (#1395, docs/features/88 § The
@@ -437,6 +437,13 @@ export class GraphService {
       'CREATE INDEX IF NOT EXISTS ON Entity (workspaceId, entityKey) UNIQUE',
       'CREATE PROPERTY Community.workspaceId IF NOT EXISTS STRING',
       'CREATE INDEX IF NOT EXISTS ON Community (workspaceId) NOTUNIQUE',
+      'CREATE VERTEX TYPE SessionMessage IF NOT EXISTS',
+      'CREATE PROPERTY SessionMessage.messageId IF NOT EXISTS STRING',
+      'CREATE PROPERTY SessionMessage.workspaceId IF NOT EXISTS STRING',
+      'CREATE PROPERTY SessionMessage.ownerId IF NOT EXISTS STRING',
+      'CREATE PROPERTY SessionMessage.embedding IF NOT EXISTS ARRAY_OF_FLOATS',
+      'CREATE INDEX IF NOT EXISTS ON SessionMessage (messageId) UNIQUE',
+      'CREATE INDEX IF NOT EXISTS ON SessionMessage (workspaceId, ownerId) NOTUNIQUE',
       'CREATE VERTEX TYPE ChatChunk IF NOT EXISTS',
       'CREATE PROPERTY ChatChunk.chunkId IF NOT EXISTS STRING',
       'CREATE PROPERTY ChatChunk.workspaceId IF NOT EXISTS STRING',
@@ -491,6 +498,7 @@ export class GraphService {
     // (fail-closed) unless ARCADE_VECTOR_REBUILD asks for the rebuild.
     const mismatch: MismatchPolicy = this.vectorRebuildAllowed ? 'rebuild' : 'fail-closed';
     await this.ensureVectorIndex('Chunk', vectorDimension, mismatch);
+    await this.ensureVectorIndex('SessionMessage', vectorDimension, mismatch);
     await this.ensureVectorIndex('ChatChunk', vectorDimension, mismatch);
     await this.ensureVectorIndex('MemoryUnit', vectorDimension, mismatch);
     await this.ensureVectorIndex('NoteChunk', vectorDimension, mismatch);
@@ -907,6 +915,40 @@ export class GraphService {
    * (plan.md §6): a document id is not a capability, and a delete is the last
    * place to start trusting one.
    */
+  /** Private session vectors carry no transcript, title or tool metadata. */
+  async sessionVectorPage(workspaceId: string, after: string, limit: number) {
+    return this.arcade.query<{ messageId: string; signature: string }>(
+      'sql',
+      'SELECT messageId, signature FROM SessionMessage WHERE workspaceId = :workspaceId AND messageId > :after ORDER BY messageId LIMIT :limit',
+      { workspaceId, after, limit },
+    );
+  }
+
+  async saveSessionVector(input: { workspaceId: string; ownerId: string; messageId: string; signature: string; embedding: number[] }) {
+    await this.arcade.command('sql',
+      'UPDATE SessionMessage SET workspaceId = :workspaceId, ownerId = :ownerId, messageId = :messageId, signature = :signature, embedding = :embedding UPSERT WHERE workspaceId = :workspaceId AND messageId = :messageId',
+      input,
+    );
+  }
+
+  async deleteSessionVectors(workspaceId: string, ids: string[]) {
+    if (ids.length) await this.arcade.command('sql',
+      'DELETE FROM SessionMessage WHERE workspaceId = :workspaceId AND messageId IN :ids', { workspaceId, ids });
+  }
+
+  async nearestSessionMessages(workspaceId: string, ownerId: string, signature: string, vector: number[]) {
+    if (!await this.vectorIndexFits(vector.length, 'SessionMessage')) return [];
+    const rows = await this.arcade.query<{ messageId: string; distance: number }>('sql',
+      `SELECT messageId, distance FROM (
+         SELECT expand(vector.neighbors('SessionMessage[embedding]', :vector, 80, {
+           efSearch: ${VECTOR_EF_SEARCH}, filter: (SELECT @rid FROM SessionMessage
+             WHERE workspaceId = :workspaceId AND ownerId = :ownerId AND signature = :signature)
+         }))) WHERE workspaceId = :workspaceId AND ownerId = :ownerId AND signature = :signature`,
+      { workspaceId, ownerId, signature, vector },
+    );
+    return rows.map(row => ({ id: row.messageId, score: 1 - row.distance }));
+  }
+
   /**
    * One chat window's vector (#339) — vector only: the text, the thread and
    * every ACL fact live in PG (`chat_chunks`), which a search joins as the
@@ -2228,13 +2270,14 @@ function holdsForeignWorkspace(value: unknown, workspaceId: string): boolean {
 /**
  * The only FROM targets an operator query may name: the types whose rows store `workspaceId` (#589).
  *
+ * Private session vectors are owner-only, even for workspace operators.
  * `VoiceProfile` is swept with its workspace but never queried by a person: an
  * embedding is biometric, so an operator SQL read would expose it. It stays in
  * `WORKSPACE_VERTEX_TYPES` for teardown and is filtered out here on purpose —
  * do not "fix" the two lists back together (#1403).
  */
 const OPERATOR_QUERY_TYPES: readonly string[] = [
-  ...WORKSPACE_VERTEX_TYPES.filter((t) => t !== 'VoiceProfile'),
+  ...WORKSPACE_VERTEX_TYPES.filter((t) => t !== 'VoiceProfile' && t !== 'SessionMessage'),
   ...RELATION_EDGE_TYPES,
 ];
 

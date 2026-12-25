@@ -35,7 +35,7 @@ import { openFlow, type ChainMessage, type DecisionDraft, type StoredPrompt } fr
 
 // The resolved agent belongs to the same call as the model pin. A reply
 // without metering still has an identity, but no token counts to display.
-type StoredTurnContext = { pin: string | null; agentKey?: string } & (AssistantThreadContext | { model?: never });
+type StoredTurnContext = Pick<AssistantMessageInfo, 'recalledMessage' | 'agentKey'> & { pin: string | null } & (AssistantThreadContext | { model?: never });
 
 // User rows carry only the requested IDs. Resolve names with the viewer's
 // roster, and always recheck access when using the IDs to ground a new turn.
@@ -51,7 +51,8 @@ function requestedContext({ documentRefs, skillIds }: RequestedContext): Request
 
 function messageContext(message: AssistantMessage) {
   if (message.role === 'user') return requestedContext((message.contextUsage ?? {}) as RequestedContext);
-  return { agentKey: (message.contextUsage as StoredTurnContext | null)?.agentKey };
+  const { agentKey, recalledMessage } = (message.contextUsage as StoredTurnContext | null) ?? {};
+  return { agentKey, recalledMessage };
 }
 
 const withShares = { shares: { select: { userId: true, mode: true } } } as const;
@@ -431,7 +432,7 @@ export class AssistantThreadsService {
     if (!reply) return null;
     const usage = reply.contextUsage as unknown as StoredTurnContext | null;
     if (!usage?.model) return this.threadContext(thread, reply.createdAt);
-    const { pin, agentKey: _agentKey, ...saved } = usage;
+    const { pin, agentKey: _agentKey, recalledMessage: _recalled, ...saved } = usage;
     // A selected agent may run on its own model. Keep that actual window
     // unless the reader has since switched the thread's model.
     if (pin === thread.modelId) return saved;

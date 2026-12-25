@@ -37,6 +37,8 @@ import {
   AssistantReviewDto,
   AssistantSuggestDto,
   AssistantMessagesQueryDto,
+  AssistantRecallQueryDto,
+  SetAssistantRecallDto,
   CreateAssistantThreadDto,
   ForkAssistantThreadDto,
   ListAssistantThreadsQueryDto,
@@ -121,6 +123,26 @@ export class AssistantController {
   // Chat pane: persisted multi-turn threads. Live progress publishes on the
   // existing GET /v1/events SSE stream (KnowledgeEvent.subjectId = threadId).
   // -------------------------------------------------------------------------
+
+  @Get('recall')
+  @SessionOnly()
+  @Feature('assistant')
+  @Access('viewer', 'query')
+  @Returns('AssistantRecallPreference')
+  @ApiOperation({ summary: 'Read your automatic lookup preference in this workspace' })
+  recallPreference(@Query() query: AssistantRecallQueryDto, @CurrentPrincipal() principal: Principal) {
+    return this.history.preference(principal.userId, query.workspaceId);
+  }
+
+  @Put('recall')
+  @SessionOnly()
+  @Feature('assistant')
+  @Access('viewer', 'body')
+  @Returns('AssistantRecallPreference')
+  @ApiOperation({ summary: 'Set automatic lookup for your private chats across devices' })
+  setRecallPreference(@Body() dto: SetAssistantRecallDto, @CurrentPrincipal() principal: Principal) {
+    return this.history.setPreference(principal.userId, dto.workspaceId, dto.enabled);
+  }
 
   @Get('skill-choices')
   @Feature('assistant')

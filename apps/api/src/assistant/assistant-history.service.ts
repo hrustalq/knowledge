@@ -19,6 +19,7 @@ interface SessionQuery {
   agentKey?: string;
   cursor?: string;
   limit?: number;
+  minCosine?: number;
 }
 
 type Hit = Omit<AssistantSessionHit, 'date'> & { date: Date };
@@ -55,7 +56,8 @@ export class AssistantHistoryService {
     if (q.projectId !== undefined && !UUID_RE.test(q.projectId)) return empty;
     const requested = q.limit ?? 5;
     const limit = Number.isInteger(requested) ? Math.min(20, Math.max(1, requested)) : 5;
-    const similar = term ? await this.vectors.nearest(ctx.workspaceId, scope.createdBy, term) : [];
+    const candidates = term ? await this.vectors.nearest(ctx.workspaceId, scope.createdBy, term) : [];
+    const similar = candidates.filter(hit => hit.score >= (q.minCosine ?? 0));
     // Literal matches always win. Within a five-point cosine band prefer the newer discussion.
     const literal = term ? Prisma.sql`strpos(lower(content), lower(${term})) > 0` : Prisma.sql`true`;
     const start = term ? Prisma.sql`greatest(1, strpos(lower(content), lower(${term})) - 80)` : Prisma.sql`1`;
@@ -116,6 +118,45 @@ export class AssistantHistoryService {
     const kept = rows.filter(row => visible.some(thread => thread.id === row.threadId));
     const sessions = kept.slice(0, limit).map(row => ({ ...row, date: row.date.toISOString() }));
     return { sessions, nextCursor: kept.length > limit ? sessions.at(-1)!.threadId : null };
+  }
+
+  async preference(userId: string, workspaceId: string) {
+    const row = await this.prisma.assistantRecallPreference.findUnique({
+      where: { userId_workspaceId: { userId, workspaceId } },
+    });
+    return { enabled: !!row };
+  }
+
+  async setPreference(userId: string, workspaceId: string, enabled: boolean) {
+    const key = { userId, workspaceId };
+    if (enabled) {
+      await this.prisma.assistantRecallPreference.createMany({ data: [key], skipDuplicates: true });
+    } else {
+      await this.prisma.assistantRecallPreference.deleteMany({ where: key });
+    }
+    return { enabled };
+  }
+
+  /** One high-confidence message. Never seal a destination from a late result. */
+  async recall(ctx: HistoryContext, prompt: string) {
+    const text = prompt.trim();
+    if (text.length > 200) return;
+    const identifiers = /\b[A-Z][A-Z0-9]{1,15}-\d+\b/gi;
+    const ticket = text.match(identifiers)?.[0];
+    if (!ticket && new Set(text.toLowerCase().match(/[\p{L}\p{N}]{5,}/gu)).size < 2) return;
+    const query = ticket ?? text.replace(/[?!.]+$/, '');
+    const timeout = AbortSignal.timeout(1000);
+    const expired = new Promise<undefined>(resolve => timeout.addEventListener('abort', () => resolve(undefined), { once: true }));
+    // The composer may be stale after another device switched off. Check before any search.
+    const lookup = this.preference(ctx.principal.userId, ctx.workspaceId).then(({ enabled }) =>
+      enabled && !timeout.aborted ? this.sessions(ctx, { query, limit: 1, minCosine: 0.85 }) : undefined);
+    const page = await Promise.race([lookup, expired]).catch(() => undefined);
+    const hit = page?.sessions[0];
+    if (!hit?.messageId || !hit.excerpt.trim()) return;
+    // Require the full identifier so INC-710 cannot qualify for INC-71.
+    if (ticket && !hit.excerpt.toLowerCase().match(identifiers)?.includes(ticket.toLowerCase())) return;
+    const { threadId, messageId, date, excerpt } = hit;
+    return { source: { threadId, messageId, date }, excerpt };
   }
 
   async citation(principal: Principal, threadId: string, messageId: string) {

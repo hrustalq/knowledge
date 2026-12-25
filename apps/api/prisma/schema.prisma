@@ -1180,6 +1180,15 @@ model ActivityLog {
 // existing tool-call trace (no dedicated persistence table exists for it).
 // ---------------------------------------------------------------------------
 
+/// Presence opts this person into automatic lookup in this workspace.
+model AssistantRecallPreference {
+  userId      String @map("user_id") @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+
+  @@id([userId, workspaceId])
+  @@map("assistant_recall_preferences")
+}
+
 model AssistantThread {
   excludedFromAgentSearch Boolean @default(false) @map("excluded_from_agent_search")
   archivedAt  DateTime? @map("archived_at") @db.Timestamptz

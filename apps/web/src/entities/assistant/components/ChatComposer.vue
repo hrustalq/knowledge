@@ -23,10 +23,11 @@ import { documentDetailQuery } from '@/entities/document'
 import { useProjectsStore } from '@/stores/projects'
 import { useSkillChoices } from '../model/skill-choices'
 import { useAuthStore } from '@/stores/auth'
-import { apiQueryOptions } from '@/shared/api/queries'
+import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
-import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
-import type { AiAgentChoice, AssistantChatAttachment, AssistantMessageInfo, ListAiAgentChoicesResponse } from '@knowledge/contracts'
+import { ResponsivePopover } from '@knowledge/ui/popover'
+import { History, CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
+import type { AssistantRecallPreference, AiAgentChoice, AssistantChatAttachment, AssistantMessageInfo, ListAiAgentChoicesResponse } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS, isSkillTaskRole, SKILL_TASK_ROLES, type SkillTaskRole } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
@@ -58,6 +59,7 @@ const props = defineProps<{
 }>()
 
 export interface ComposerMessage {
+  proactiveRecall?: boolean
   content: string
   attachments: AssistantChatAttachment[]
   documentRefs: string[]
@@ -94,6 +96,22 @@ defineExpose({
 
 const assistant = useAssistantStore()
 const auth = useAuthStore()
+const canRecall = computed(() => !!auth.me?.userId && !assistant.shared)
+const recallQuery = useQuery(computed(() => ({
+  ...apiQueryOptions('/v1/assistant/recall', { query: { workspaceId: getWorkspaceId() } }),
+  enabled: canRecall.value, staleTime: 0, refetchOnWindowFocus: true,
+})))
+const saveRecall = useApiMutation('put', '/v1/assistant/recall')
+const proactiveRecall = computed(() => (recallQuery.data.value as AssistantRecallPreference | undefined)?.enabled === true)
+async function toggleRecall() {
+  try {
+    await saveRecall.mutateAsync({ body: { workspaceId: getWorkspaceId(), enabled: !proactiveRecall.value } })
+  } catch {
+    toast.error(t('chat.recall.failed'))
+  }
+  await recallQuery.refetch()
+}
+
 // Capture this instance's composer. File reads finishing after navigation
 // belong to the chat where they started.
 const view = assistant.view
@@ -507,6 +525,7 @@ async function send() {
   const turnLevel = levelPicker.value?.turnLevel()
   emit('send', {
     content,
+    proactiveRecall: canRecall.value && proactiveRecall.value && !saveRecall.isPending.value && !recallQuery.isError.value,
     attachments: attachments.value,
     documentRefs: documentRefs.value,
     skillIds: selectedSkills.value,
@@ -676,6 +695,28 @@ async function send() {
                   </TooltipTrigger>
                   <TooltipContent>{{ t('chat.slash.help') }}</TooltipContent>
                 </Tooltip>
+                <ResponsivePopover v-if="canRecall" :title="t('chat.recall.title')" panel-class="w-72 p-3"
+                  @update:open="open => open && recallQuery.refetch()">
+                  <template #trigger>
+                    <Button type="button" size="icon-sm" :variant="proactiveRecall ? 'secondary' : 'ghost'"
+                      :aria-label="t(proactiveRecall ? 'chat.recall.on' : 'chat.recall.off')"
+                      :title="t('chat.recall.title')">
+                      <History class="size-4" :class="{ 'text-primary': proactiveRecall }" />
+                    </Button>
+                  </template>
+                  <Button v-if="recallQuery.isError.value" variant="outline" type="button" @click="recallQuery.refetch()">
+                    {{ t('chat.recall.retry') }}
+                  </Button>
+                  <label v-else class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
+                    <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-primary"
+                      :checked="proactiveRecall" :disabled="recallQuery.isFetching.value || saveRecall.isPending.value"
+                      @click.prevent="toggleRecall" />
+                    <span>
+                      <span class="block font-medium">{{ t('chat.recall.enable') }}</span>
+                      <span class="mt-1 block text-caption text-muted-foreground">{{ t('chat.recall.hint') }}</span>
+                    </span>
+                  </label>
+                </ResponsivePopover>
                 <DocumentPickerWidget v-model="appliedDocs" />
                 <SkillPicker
                   v-model:open="skillsOpen"

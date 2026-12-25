@@ -2908,6 +2908,16 @@
     "resetConversationTo": "Reset the conversation to before this message",
     "discardReply": "Discard this reply and ask again",
     "askAgain": "Ask again",
+    "recall": {
+      "title": "Past chats",
+      "on": "Past chats, automatic lookup on",
+      "off": "Past chats, automatic lookup off",
+      "enable": "Search past chats automatically",
+      "failed": "Could not save your past chat preference.",
+      "retry": "Retry loading your preference",
+      "hint": "Applies to your private chats in this workspace across devices. The assistant may use one relevant message and link to it. Chats that use history stay private. You can still ask to search when this is off.",
+      "source": "Earlier chat · {date}"
+    },
     "browseChats": "Browse chats",
     "untitled": "Untitled chat",
     "newChat": "New chat",

@@ -109,7 +109,7 @@ switch, `none` by default, zero new hard dependencies:
     result per chat. The excerpt shows up to 320 characters around the
     latest match. A title-only match uses the chat's update time and has
     no message ID. A blank query returns nothing. Omit it to browse.
-  - Results sort newest first, with IDs breaking ties. A page defaults to
+  - Literal hits sort newest first, with IDs breaking ties. A page defaults to
     five results and holds at most 20. Continue with the same filters and
     the returned cursor. Dates include the start and exclude the end.
   - A project filter uses the current project of the visible page the
@@ -119,6 +119,23 @@ switch, `none` by default, zero new hard dependencies:
     or the newest seven without a target. Each turn contains at most
     2,000 characters of saved prose. Tool arguments, attachment bodies
     and internal context stay out. Missing or rewound targets fail closed.
+- **Optional semantic search.** Set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=true`
+  on readers and the worker to allow private excerpts to reach the configured
+  embedding provider. This requires a real embedding endpoint, an enabled
+  assistant section and an enabled workspace chat provider. The worker
+  rotates through workspaces in batches of up to 32 saved turns, embedding
+  the first 2,000 characters. The separate `SessionMessage` index stores
+  vectors and identifiers. It does not feed page, channel or operator queries.
+  Each pass also removes obsolete vectors. PostgreSQL checks ownership,
+  exclusion and filters even before cleanup catches up.
+  - Among up to 80 vector candidates, cosine must reach at least 0.4 and
+    the deployment search floor. Literal messages take priority, then
+    semantic matches in 0.05 score bands, newest first within each band.
+    An unavailable index or an 800 ms timeout leaves literal search working.
+  - The fixed-vector fixture in `test/session-index.e2e-spec.ts` searches
+    for “why reject retries” against “Avoid duplicate deliveries”. Keyword
+    search finds neither turn. Hybrid search finds both, newer first. An
+    exact incident ID stays first even with two semantic competitors.
 - **Fork.** `POST /v1/assistant/threads/:id/fork` copies all saved messages
   or the prefix through an optional `messageId`. The independent, active
   chat retains its owner, grounding document, model, methodology level and

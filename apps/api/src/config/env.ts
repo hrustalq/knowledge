@@ -85,6 +85,7 @@ export const envSchema = z.object({
    */
   ARCADE_VECTOR_REBUILD: boolish(false),
 
+  ASSISTANT_HISTORY_EMBEDDINGS_ENABLED: boolish(false),
   EMBEDDINGS_PROVIDER: z.enum(['stub', 'openai-compatible']).default('stub'),
   EMBEDDINGS_BASE_URL: z.string().optional().default(''),
   EMBEDDINGS_MODEL: z.string().optional().default(''),

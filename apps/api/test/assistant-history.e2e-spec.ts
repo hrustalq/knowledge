@@ -10,7 +10,8 @@ import { noAccessCache } from './access-cache-fakes.js';
 describe('agent session history', () => {
   const prisma = createPrismaService();
   const access = new AccessService(prisma as never, {} as never, noAccessCache());
-  const history = new AssistantHistoryService(prisma as never, access, { scopeFor: async () => ({ bypass: true }) } as never);
+  const vectors = { nearest: vi.fn(async (): Promise<{ id: string; score: number }[]> => []) };
+  const history = new AssistantHistoryService(prisma as never, access, { scopeFor: async () => ({ bypass: true }) } as never, vectors as never);
   const workspaceId = randomUUID();
   const other = randomUUID();
   const createdBy = randomUUID();

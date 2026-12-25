@@ -17,6 +17,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Session search can find earlier conversations by meaning. Exact message
+  matches come first, with newer discussions first among close matches. (#2156)
+
 - Ask a private assistant or named agent to find and cite earlier discussions.
   Once it reads private results, the destination chat and its forks stay
   private and cannot be shared. (#2155)
@@ -39,6 +42,12 @@ in the pull request that introduces them — see
   label. Earlier merge requests no longer appear as bracketed history notes.
 
 ### Operations
+
+- Semantic history search defaults off. Set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=true`
+  on the worker and readers only if the configured embedding provider may
+  receive private chat excerpts. Workspace AI must also be enabled. Turning
+  this off leaves keyword search available and the worker removes old vectors
+  over subsequent passes. The separate ArcadeDB type is additive. (#2156)
 
 - Apply `20271225110000_assistant_agent_search_exclusion` before rolling out
   the API. The new boolean defaults to false, so existing chats remain

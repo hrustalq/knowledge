@@ -7386,6 +7386,17 @@
       "label"
     ]
   },
+  "AssistantRecallPreference": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "enabled"
+    ]
+  },
   "AssistantRelatedResponse": {
     "type": "object",
     "properties": {

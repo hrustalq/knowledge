@@ -33,7 +33,6 @@ afterEach(() => vi.unstubAllGlobals())
 describe('auth.logout', () => {
   it('forgets the connector setup and every working copy, and keeps preferences', async () => {
     storage.setItem('kn_connector_setup', '{"status":"active"}')
-    storage.setItem('kn_assistant_recall:ws1:user', 'true')
     storage.setItem('kn:unstaged:v1:ws1:doc1', '{}')
     storage.setItem('kn:unstaged:v1:ws1:new', '{}')
     storage.setItem('kn:unstaged:v1:ws2:doc2@feature', '{}')
@@ -44,7 +43,6 @@ describe('auth.logout', () => {
 
     expect(post).toHaveBeenCalledWith('/v1/auth/logout')
     expect(storage.getItem('kn_connector_setup')).toBeNull()
-    expect(storage.getItem('kn_assistant_recall:ws1:user')).toBeNull()
     for (let i = 0; i < storage.length; i++) expect(storage.key(i)).not.toMatch(/^kn:unstaged:/)
     expect(storage.getItem('kn_theme')).toBe('dark')
     expect(storage.getItem('kn_lang')).toBe('ru')

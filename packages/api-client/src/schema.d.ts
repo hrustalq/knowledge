@@ -3298,6 +3298,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assistant/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read your automatic lookup preference in this workspace */
+        get: operations["AssistantController_recallPreference"];
+        /** Set automatic lookup for your private chats across devices */
+        put: operations["AssistantController_setRecallPreference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assistant/skill-choices": {
         parameters: {
             query?: never;
@@ -11579,6 +11597,11 @@ export interface components {
             /** @description Default: 5. */
             limit?: number;
         };
+        SetAssistantRecallDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            enabled: boolean;
+        };
         CreateAssistantThreadDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -11672,7 +11695,7 @@ export interface components {
             action: components["schemas"]["A2uiActionBodyDto"];
         };
         PostAssistantMessageDto: {
-            /** @description Look up one relevant earlier message for this private turn. Off by default. */
+            /** @description Allow one earlier message on this private turn if the saved preference is on. */
             proactiveRecall?: boolean;
             /**
              * @description Effort for this private streamed reply. Takes precedence over reasoning.
@@ -16500,6 +16523,9 @@ export interface components {
             label: string;
             description?: string;
             recommended?: boolean;
+        };
+        AssistantRecallPreference: {
+            enabled: boolean;
         };
         AssistantRelatedResponse: {
             results: components["schemas"]["SearchResult"][];
@@ -34018,6 +34044,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantRelatedResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AssistantController_recallPreference: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantRecallPreference"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AssistantController_setRecallPreference: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAssistantRecallDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantRecallPreference"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

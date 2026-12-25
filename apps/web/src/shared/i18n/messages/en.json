@@ -2913,7 +2913,9 @@
       "on": "Past chats, automatic lookup on",
       "off": "Past chats, automatic lookup off",
       "enable": "Search past chats automatically",
-      "hint": "For private chats in this workspace on this browser until sign-out. The assistant may use one relevant message and link to it. Chats that use history stay private. You can still ask to search when this is off.",
+      "failed": "Could not save your past chat preference.",
+      "retry": "Retry loading your preference",
+      "hint": "Applies to your private chats in this workspace across devices. The assistant may use one relevant message and link to it. Chats that use history stay private. You can still ask to search when this is off.",
       "source": "Earlier chat · {date}"
     },
     "browseChats": "Browse chats",

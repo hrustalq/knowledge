@@ -57,6 +57,10 @@ export interface AssistantSessionHit {
   excerpt: string;
 }
 
+export interface AssistantRecallPreference {
+  enabled: boolean;
+}
+
 export interface AssistantSessionPage {
   sessions: AssistantSessionHit[];
   nextCursor: string | null;
@@ -625,7 +629,7 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
-  /** Opt into automatic history lookup for this private turn only. */
+  /** Allow automatic history lookup for this private turn if the saved preference is on. */
   proactiveRecall?: boolean;
   /** A selected chat agent or 'auto'. Omit to follow the level or mode default. */
   agentKey?: string;

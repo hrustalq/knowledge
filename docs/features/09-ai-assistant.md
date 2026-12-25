@@ -103,11 +103,17 @@ switch, `none` by default, zero new hard dependencies:
   the rest of that turn can only look up more evidence.
 - **Automatic lookup.** Open **Past chats** in the composer and select
   **Search past chats automatically**. This starts off. The choice applies
-  to your private chats in this workspace and browser until you sign out.
+  to your private chats in this workspace across devices. The composer
+  refreshes the setting when opened or when you return to the tab.
   Turn it off to stop automatic searches from the next message. You can
   still ask for a search. Existing replies and their links remain.
   - Only a new private message with `proactiveRecall: true` can trigger
-    lookup. The agent must have `search_sessions`. Shared chats, background
+    lookup. The server checks the stored opt-in before each search, so
+    turning it off also stops a stale client. Read your setting with
+    `GET /v1/assistant/recall?workspaceId=…`. To change it, send
+    `workspaceId` and `enabled` to `PUT /v1/assistant/recall`. Both require
+    a signed-in session and use the caller's identity.
+    The agent must have `search_sessions`. Shared chats, background
     runs, form answers, handoffs and interface actions skip it.
   - Messages over 200 characters and short prompts without a ticket ID
     or two distinct words of at least five characters skip lookup. Search
@@ -137,10 +143,11 @@ switch, `none` by default, zero new hard dependencies:
     or the newest seven without a target. Each turn contains at most
     2,000 characters of saved prose. Tool arguments, attachment bodies
     and internal context stay out. Missing or rewound targets fail closed.
-- **Optional semantic search.** Set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=true`
-  on readers and the worker to allow private excerpts to reach the configured
-  embedding provider. This requires a real embedding endpoint, an enabled
-  assistant section and an enabled workspace chat provider. The worker
+- **Semantic search.** Eligible private excerpts go to the configured
+  embedding provider automatically when the assistant section, workspace
+  chat provider and a real embedding provider are enabled. This indexing
+  is independent of automatic lookup. Set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=false`
+  on readers and the worker to disable it and retain keyword search. The worker
   rotates through workspaces in batches of up to 32 saved turns, embedding
   the first 2,000 characters. The separate `SessionMessage` index stores
   vectors and identifiers. It does not feed page, channel or operator queries.

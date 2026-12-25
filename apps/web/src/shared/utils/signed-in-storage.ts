@@ -24,8 +24,6 @@ const TRY_ENV_PREFIX = 'kn_try:'
  */
 export const RECENT_PAGES_KEY = 'kn_recent_pages'
 
-export const RECALL_PREFIX = 'kn_assistant_recall:'
-
 const LOCAL_KEYS = new Set([CONNECTOR_SETUP_KEY, PROJECT_WIZARD_KEY, WORKFLOW_WIZARD_KEY, RECENT_PAGES_KEY])
 const forgetters = new Set<() => void>()
 
@@ -37,7 +35,7 @@ export function onForgetSignedIn(forget: () => void): () => void {
 
 /** Remove every signed-in key. Storage that is missing or throws leaves nothing to forget. */
 export function forgetSignedInStorage(): void {
-  removeWhere(() => globalThis.localStorage, (key) => LOCAL_KEYS.has(key) || key.startsWith(WORKING_COPY_PREFIX) || key.startsWith(RECALL_PREFIX))
+  removeWhere(() => globalThis.localStorage, (key) => LOCAL_KEYS.has(key) || key.startsWith(WORKING_COPY_PREFIX))
   forgetLegacyTryStorage()
   for (const forget of forgetters) forget()
 }

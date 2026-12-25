@@ -472,17 +472,22 @@ describe('automatic private recall', () => {
       Object.assign(thread, { privatePackage: true, privateContextAt: new Date() });
     });
     const history = Object.create(AssistantHistoryService.prototype) as AssistantHistoryService;
+    const preference = vi.spyOn(history, 'preference').mockResolvedValue({ enabled: true });
     const sessions = vi.spyOn(history, 'sessions').mockResolvedValue({ sessions: [], nextCursor: null });
     const remember = vi.fn(async () => {});
     Object.assign(service, { history, memory: { remember, ground: vi.fn() } });
-    return { ...state, sessions, seal, remember };
+    return { ...state, sessions, seal, remember, preference };
   }
 
   it('skips disabled, routine, restricted, shared and non-pane turns', async () => {
-    const { send, sessions, thread, service } = fixture();
+    const { send, sessions, thread, service, preference } = fixture();
     await send(prompt);
     await send(prompt, [], { proactiveRecall: false });
     await send('Thanks!', [], enabled);
+    expect(preference).not.toHaveBeenCalled();
+    preference.mockResolvedValueOnce({ enabled: false });
+    await send(prompt, [], enabled);
+    expect(preference).toHaveBeenCalledExactlyOnceWith(DEV_PRINCIPAL.userId, 'ws');
     const restricted = fixture(false);
     await restricted.send(prompt, [], enabled);
     expect(restricted.sessions).not.toHaveBeenCalled();

@@ -78,6 +78,18 @@ export class AssistantAskTurnDto {
   content!: string;
 }
 
+export class AssistantRecallQueryDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  workspaceId!: string;
+}
+
+export class SetAssistantRecallDto extends AssistantRecallQueryDto {
+  @ApiProperty()
+  @IsBoolean()
+  enabled!: boolean;
+}
+
 export class CreateAssistantThreadDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -313,7 +325,7 @@ export class A2uiActionDto implements A2uiActionMessage {
 }
 
 export class PostAssistantMessageDto {
-  @ApiPropertyOptional({ description: 'Look up one relevant earlier message for this private turn. Off by default.' })
+  @ApiPropertyOptional({ description: 'Allow one earlier message on this private turn if the saved preference is on.' })
   @IsOptional()
   @IsBoolean()
   proactiveRecall?: boolean;

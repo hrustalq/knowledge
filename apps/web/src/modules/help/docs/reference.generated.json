@@ -1561,6 +1561,26 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/assistant/recall",
+      "tag": "assistant",
+      "summary": "Read your automatic lookup preference in this workspace",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/assistant/recall",
+      "tag": "assistant",
+      "summary": "Set automatic lookup for your private chats across devices",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/assistant/related",
       "tag": "assistant",

@@ -59,7 +59,7 @@ test('a pending page reply becomes a suggestion that opens a private chat draft'
   const chat = page.waitForResponse(r => r.url().endsWith('/v1/assistant/threads') && r.request().method() === 'POST')
   await proposal.click()
   expect((await chat).request().postDataJSON()).toMatchObject({ documentId, workspaceId: WORKSPACE })
-  await expect(page).toHaveURL(new RegExp('/assistant\\?thread=' + chatThread.id))
+  await expect(page).toHaveURL(new RegExp('/assistant/' + chatThread.id + '$'))
   await expect(page.locator('#chat-input')).toHaveValue(/Retry the request\.[\s\S]+up to three times\./)
   expect(turns).toEqual([])
 })

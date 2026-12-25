@@ -18,9 +18,10 @@
  * stacked list of ten rows would put the section a screen down.
  */
 import { memberPath } from '@/shared/route-scope'
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { revealCurrentLink } from '@/shared/utils/reveal-pane'
 import { usePermission } from '@/stores/permissions'
 import { adminInventory, AI_SECTION_GROUPS, type AiSectionKey } from '@/modules/assistant/model/ai-sections'
 
@@ -32,19 +33,12 @@ function isCurrent(key: AiSectionKey): boolean {
   return memberPath(route.path) === `/settings/ai/${key}`
 }
 
-// In the phone strip, Logs is two swipes off-screen: centre whichever row is
-// current, so the strip says where you are. A no-op at `xl`, where the column
-// does not scroll sideways.
 const strip = ref<HTMLElement | null>(null)
-async function revealCurrent() {
-  await nextTick()
-  const el = strip.value
-  const link = el?.querySelector<HTMLElement>('[aria-current="page"]')
-  if (!el || !link || el.scrollWidth <= el.clientWidth) return
-  el.scrollLeft = link.offsetLeft - (el.clientWidth - link.offsetWidth) / 2
+function revealCurrent() {
+  revealCurrentLink(strip.value)
 }
 onMounted(revealCurrent)
-watch(() => memberPath(route.path), revealCurrent)
+watch(() => memberPath(route.path), revealCurrent, { flush: 'post' })
 </script>
 
 <template>
@@ -80,6 +74,7 @@ watch(() => memberPath(route.path), revealCurrent)
               <li v-if="canManage || !adminInventory(section.key)">
                 <RouterLink
                   :to="`/settings/ai/${section.key}`"
+                  :aria-current="isCurrent(section.key) ? 'page' : undefined"
                   class="block truncate rounded-md px-3 py-1.5 text-sm transition-colors xl:rounded-none"
                   :class="
                     isCurrent(section.key)

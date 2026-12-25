@@ -15,3 +15,18 @@ export function revealStackedPane(el: HTMLElement | null | undefined): void {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   scroller.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' })
 }
+
+/** Centre the selection on a horizontal strip. In a vertical column move
+ * only enough to expose the selected row, without scrolling the page. */
+export function revealCurrentLink(strip: HTMLElement | null, column = strip) {
+  const link = strip?.querySelector<HTMLElement>('[aria-current]')
+  if (!strip || !link) return
+  if (strip.scrollWidth > strip.clientWidth) {
+    strip.scrollLeft = link.offsetLeft - (strip.clientWidth - link.offsetWidth) / 2
+  } else if (column && column.scrollHeight > column.clientHeight) {
+    const row = link.getBoundingClientRect()
+    const rail = column.getBoundingClientRect()
+    if (row.top < rail.top) column.scrollTop += row.top - rail.top
+    else if (row.bottom > rail.bottom) column.scrollTop += row.bottom - rail.bottom
+  }
+}

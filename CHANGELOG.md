@@ -13,6 +13,14 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.84.1] — 2026-12-26
+
+### Fixed
+
+- Opening a project in Settings moves only the detail pane. Back and Forward
+  keep their direction on repeat visits, and switching chats keeps the frame
+  still. The selected settings section stays visible on narrow screens. (#2185)
+
 ## [0.84.0] — 2026-12-25
 
 ### Breaking
@@ -10295,7 +10303,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.84.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.84.1...HEAD
+[0.84.1]: https://github.com/hrustalq/knowledge/compare/v0.84.0...v0.84.1
 [0.84.0]: https://github.com/hrustalq/knowledge/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/hrustalq/knowledge/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/hrustalq/knowledge/compare/v0.81.0...v0.82.0

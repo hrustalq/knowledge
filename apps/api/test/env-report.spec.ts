@@ -26,7 +26,7 @@ describe('env report (#1237)', () => {
   });
 
   it('never returns a secret, nor a URL credential under any key', () => {
-    const env = validateEnv({ ...REQUIRED, OPENSEARCH_URL: 'https://admin:hunter2@search:9200', ASSISTANT_API_KEY: 'sk-hunter2' });
+    const env = validateEnv({ ...REQUIRED, OPENSEARCH_URL: 'https://admin:hunter2@search:9200', ASSISTANT_API_KEY: 'sk-hunter2', MCP_STDIO_API_KEY: 'kn_hunter2' });
     const report = envReport(env, providedEnvKeys());
     expect(report.map((e) => e.key)).toEqual(KEYS);
     expect(JSON.stringify(report)).not.toContain('hunter2');

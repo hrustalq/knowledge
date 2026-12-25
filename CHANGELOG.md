@@ -17,6 +17,8 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Turn on automatic lookup in private assistant chats to see a dated link
+  when a past message helps answer a question. It starts off. (#2158)
 - Session search can find earlier conversations by meaning. Exact message
   matches come first, with newer discussions first among close matches. (#2156)
 

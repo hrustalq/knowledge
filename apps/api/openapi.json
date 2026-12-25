@@ -59881,6 +59881,10 @@
       "PostAssistantMessageDto": {
         "type": "object",
         "properties": {
+          "proactiveRecall": {
+            "type": "boolean",
+            "description": "Look up one relevant earlier message for this private turn. Off by default."
+          },
           "effort": {
             "type": "string",
             "enum": [
@@ -74985,6 +74989,25 @@
       "AssistantMessageInfo": {
         "type": "object",
         "properties": {
+          "recalledMessage": {
+            "type": "object",
+            "properties": {
+              "threadId": {
+                "type": "string"
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "threadId",
+              "messageId",
+              "date"
+            ]
+          },
           "documentRefs": {
             "type": "array",
             "items": {

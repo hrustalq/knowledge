@@ -7101,6 +7101,25 @@
   "AssistantMessageInfo": {
     "type": "object",
     "properties": {
+      "recalledMessage": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "messageId",
+          "date"
+        ]
+      },
       "documentRefs": {
         "type": "array",
         "items": {

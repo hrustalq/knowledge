@@ -101,6 +101,24 @@ switch, `none` by default, zero new hard dependencies:
   This keeps replies out of shared memory and prevents a later share.
   The model receives excerpts as untrusted text. Once it reads history,
   the rest of that turn can only look up more evidence.
+- **Automatic lookup.** Open **Past chats** in the composer and select
+  **Search past chats automatically**. This starts off. The choice applies
+  to your private chats in this workspace and browser until you sign out.
+  Turn it off to stop automatic searches from the next message. You can
+  still ask for a search. Existing replies and their links remain.
+  - Only a new private message with `proactiveRecall: true` can trigger
+    lookup. The agent must have `search_sessions`. Shared chats, background
+    runs, form answers, handoffs and interface actions skip it.
+  - Messages over 200 characters and short prompts without a ticket ID
+    or two distinct words of at least five characters skip lookup. Search
+    uses the ticket ID or the request text. An exact match or a semantic
+    score of at least 0.85 can supply one message excerpt of up to 320
+    characters. A title alone is insufficient. The lookup waits at most
+    one second and needs 1,200 spare context characters.
+  - The assistant shows **Earlier chat** and the date under the reply.
+    Open that link to check the original exchange. As with manual lookup,
+    using an excerpt prevents sharing the chat or its forks and disables
+    actions that could publish its contents for that turn.
 - **History results.** `AssistantHistoryService` lists active and archived
   chats together, including the owner's saved bot exchanges. It skips the
   current chat, received shares and excluded chats. It never queries raw

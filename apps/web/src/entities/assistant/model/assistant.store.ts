@@ -112,6 +112,7 @@ export interface LiveTurn {
 }
 
 interface SendOptions {
+  proactiveRecall?: boolean
   mode?: AssistantChatMode
   attachments?: AssistantChatAttachment[]
   documentRefs?: string[]
@@ -272,6 +273,7 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
 function composerTurn(view: ReturnType<typeof conversation>, content: string, documentId: string | undefined, opts: SendOptions, bridge: DraftBridge | null) {
   const { agentKey, mode, skillProjectId } = view.composer
   const body = turnBody(content, documentId, { ...opts, agentKey: opts.agentKey ?? agentKey, mode: opts.mode ?? mode }, bridge)
+  if (opts.proactiveRecall) body.proactiveRecall = true
   if (!documentId && !view.thread?.documentId) body.skillProjectId = skillProjectId ?? undefined
   return body
 }

@@ -55,9 +55,15 @@ it('ranks paraphrases below exact IDs, rechecks stale hits and reaps obsolete ve
     expect(await search({ from })).toEqual([recent]);
     expect(await search({ status: 'archived' })).toEqual([old]);
     expect(await search({ cursor: recent })).toEqual([old]);
+    const elsewhere = { ...ctx, currentThreadId: recent };
+    expect(await history.recall(elsewhere, query)).toMatchObject({ source: { threadId: old, messageId: old } });
+    const nearest = vi.spyOn(vectors, 'nearest').mockResolvedValueOnce([{ id: old, score: 0.72 }]);
+    expect(await history.recall(ctx, 'Where are the payroll reports?')).toBeUndefined();
+    nearest.mockRestore();
     expect(await graph.nearestSessionMessages(workspaceId, randomUUID(), vectors.signature, vector(query))).toEqual([]);
     expect(await graph.nearestSessionMessages(randomUUID(), ownerId, vectors.signature, vector(query))).toEqual([]);
     await prisma.assistantThread.update({ where: { id: old }, data: { excludedFromAgentSearch: true } });
+    expect(await history.recall(elsewhere, query)).toBeUndefined();
     await prisma.assistantMessage.delete({ where: { id: recent } });
     expect(await search()).toEqual([]);
     await index.reconcile(workspaceId);

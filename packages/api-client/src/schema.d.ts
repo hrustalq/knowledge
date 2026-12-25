@@ -11672,6 +11672,8 @@ export interface components {
             action: components["schemas"]["A2uiActionBodyDto"];
         };
         PostAssistantMessageDto: {
+            /** @description Look up one relevant earlier message for this private turn. Off by default. */
+            proactiveRecall?: boolean;
             /**
              * @description Effort for this private streamed reply. Takes precedence over reasoning.
              * @enum {string}
@@ -16437,6 +16439,11 @@ export interface components {
             dropped: number;
         };
         AssistantMessageInfo: {
+            recalledMessage?: {
+                threadId: string;
+                messageId: string;
+                date: string;
+            };
             documentRefs?: string[];
             skillIds?: string[];
             scriptOutcome?: components["schemas"]["SkillScriptOutcome"];

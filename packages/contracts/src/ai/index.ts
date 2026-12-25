@@ -483,6 +483,8 @@ export interface UpdateKnowledgeIssueResponse {
 }
 
 export interface AssistantMessageInfo {
+  /** Dated source supplied automatically to this private reply. No excerpt is copied here. */
+  recalledMessage?: { threadId: string; messageId: string; date: string };
   /** Explicit selections on a user turn. These are requests, separate from reply citations. */
   documentRefs?: string[];
   skillIds?: string[];
@@ -623,6 +625,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
+  /** Opt into automatic history lookup for this private turn only. */
+  proactiveRecall?: boolean;
   /** A selected chat agent or 'auto'. Omit to follow the level or mode default. */
   agentKey?: string;
   /** Overrides the legacy reasoning flag for one private streamed reply. */

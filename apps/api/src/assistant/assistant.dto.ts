@@ -313,6 +313,11 @@ export class A2uiActionDto implements A2uiActionMessage {
 }
 
 export class PostAssistantMessageDto {
+  @ApiPropertyOptional({ description: 'Look up one relevant earlier message for this private turn. Off by default.' })
+  @IsOptional()
+  @IsBoolean()
+  proactiveRecall?: boolean;
+
   @ApiPropertyOptional({ enum: REASONING_EFFORTS, description: 'Effort for this private streamed reply. Takes precedence over reasoning.' })
   @IsOptional()
   @IsIn(REASONING_EFFORTS)

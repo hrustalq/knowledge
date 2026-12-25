@@ -2,6 +2,63 @@ import { expect, test } from '@playwright/test'
 import { API, createChat, hydrated } from './fixtures/editor-ai-panel'
 
 for (const width of [1280, 390]) {
+  test(`opt in to past chats and switch off for the next message at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])
+    const id = await createChat(request, 'Automatic lookup ' + crypto.randomUUID())
+    const source = { threadId: crypto.randomUUID(), messageId: crypto.randomUUID(), date: '2026-10-02T12:00:00Z' }
+    const toggle = page.getByRole('button', { name: /^Past chats, automatic lookup/ })
+    const checkbox = page.getByRole('checkbox', { name: /^Search past chats automatically/ })
+    const input = page.locator('textarea:visible').last()
+    const stream = '**/messages/stream'
+    await page.route(stream, route => {
+      const message = {
+        id: crypto.randomUUID(), threadId: id, role: 'assistant', content: route.request().postDataJSON().content + ' answered',
+        sources: [], toolCalls: [], uiBlocks: [], citations: [], prompt: null, confidence: null, createdAt: new Date().toISOString(),
+        recalledMessage: route.request().postDataJSON().proactiveRecall ? source : undefined,
+      }
+      return route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'done', message })}\n\n` })
+    })
+    async function submit(content: string, enabled: boolean) {
+      await input.fill(content)
+      const sent = page.waitForRequest(stream)
+      await input.press('Enter')
+      expect((await sent).postDataJSON().proactiveRecall).toBe(enabled ? true : undefined)
+      await expect(page.getByText(content + ' answered', { exact: true })).toBeVisible()
+    }
+    try {
+      await page.goto('/assistant?thread=' + id)
+      await hydrated(page)
+      await submit('Initial', false)
+      await toggle.click()
+      await expect(checkbox).not.toBeChecked()
+      await checkbox.check()
+      await page.keyboard.press('Escape')
+      await expect(toggle).toHaveAccessibleName(/lookup on/)
+      await page.reload()
+      await hydrated(page)
+      await expect(toggle).toHaveAccessibleName(/lookup on/)
+      await submit('Review INC-71', true)
+      const link = page.getByRole('link', { name: /^Earlier chat/ })
+      await expect(link).toHaveAttribute('href', '/assistant?thread=' + source.threadId + '&message=' + source.messageId)
+      await expect(link).toContainText('2026')
+      await toggle.click()
+      await checkbox.uncheck()
+      await page.keyboard.press('Escape')
+      await submit('Continue', false)
+      await page.route('**/threads/' + source.threadId + '/citations/' + source.messageId, route => route.fulfill({
+        json: { threadId: source.threadId, title: 'Prior investigation', archived: true,
+          messages: [{ ...source, role: 'assistant', content: 'INC-71 original finding' }] },
+      }))
+      await link.click()
+      await expect(page.locator('article[aria-current]')).toBeFocused()
+      await expect(page.locator('article[aria-current]')).toContainText('INC-71 original finding')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    } finally {
+      await request.delete(API + '/v1/assistant/threads/' + id)
+    }
+  })
+
   test(`focus an archived citation, reload and leave the bounded window at ${width}px`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])

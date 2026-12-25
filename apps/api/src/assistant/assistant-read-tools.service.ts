@@ -17,7 +17,10 @@ import { pageText, withPageText } from '../common/page-text.js';
 import { TemplatesService } from '../templates/templates.service.js';
 import { CommunitiesService } from '../communities/communities.service.js';
 import { MAX_COMMUNITY_LEVELS } from '../agents/communities.js';
-import { FALLBACK_TOOL_RESULT_CHARS, READ_TOOL_NAMES, SEARCH_QUERY_RULE } from './assistant-tool-types.js';
+import { AssistantHistoryService } from './assistant-history.service.js';
+import { sessionResult, sessionTools } from './session-tools.js';
+import { clipToolResult } from './tool-budget.js';
+import { SESSION_TOOLS, FALLBACK_TOOL_RESULT_CHARS, READ_TOOL_NAMES, SEARCH_QUERY_RULE } from './assistant-tool-types.js';
 import type { AssistantToolContext, AssistantToolResult } from './assistant-tool-types.js';
 
 /**
@@ -85,6 +88,7 @@ export class AssistantReadToolsService {
     private readonly communities: CommunitiesService,
     private readonly analytics: AnalyticsRecorder,
     private readonly chatSearch: ChatSearchService,
+    private readonly history: AssistantHistoryService,
   ) {}
 
   /**
@@ -113,8 +117,10 @@ export class AssistantReadToolsService {
    * it — while the workspace has a searchable group. A background agent calls
    * this with no argument and never sees the tool.
    */
-  definitions(opts: { chat?: boolean } = {}): ChatCompletionFunctionTool[] {
+  definitions(opts: { chat?: boolean; sessions?: boolean } = {}): ChatCompletionFunctionTool[] {
+    const sessions = opts.sessions ? sessionTools : [];
     return [
+      ...sessions,
       ...(opts.chat ? [SEARCH_CHAT_TOOL] : []),
       {
         type: 'function',
@@ -298,6 +304,19 @@ export class AssistantReadToolsService {
   ): Promise<AssistantToolResult> {
     try {
       await this.access.requireRole(ctx.principal, ctx.workspaceId, 'viewer');
+      if (SESSION_TOOLS.has(name)) {
+        const { principal, workspaceId, session } = ctx;
+        if (!session || ctx.channel || ctx.audience || principal.mode === 'api-key') return this.fail('History unavailable');
+        const destination = await this.prisma.assistantThread.findUnique({
+          where: { id: session.threadId, workspaceId, createdBy: principal.userId, shares: { none: {} } },
+          select: { id: true },
+        });
+        if (!destination) return this.fail('History unavailable');
+        const text = await sessionResult(this.history, { principal, workspaceId, currentThreadId: destination.id }, name, args);
+        if (!text) return { content: '{"sessions":[],"nextCursor":null}', ok: true, sources: [] };
+        await session.seal();
+        return { content: clipToolResult(text, ctx.maxResultChars ?? FALLBACK_TOOL_RESULT_CHARS), ok: true, sources: [] };
+      }
       switch (name) {
         case 'search_knowledge':
           return await this.searchKnowledge(args, ctx);
@@ -321,6 +340,7 @@ export class AssistantReadToolsService {
           return this.fail(`Unknown tool ${name}`);
       }
     } catch (err) {
+      if (SESSION_TOOLS.has(name)) return this.fail('History unavailable');
       // Includes ForbiddenException (revoked access mid-run) and Prisma errors
       // on malformed ids — the model gets a plain error, never a stack trace.
       this.logger.warn(`Tool ${name} rejected: ${errorText(err)}`);

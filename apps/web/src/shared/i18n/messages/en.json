@@ -5463,6 +5463,18 @@
       "running": "Writing into the page",
       "done": "Wrote into the page"
     },
+    "list_sessions": {
+      "running": "Listing past chats",
+      "done": "Listed past chats"
+    },
+    "search_sessions": {
+      "running": "Searching past chats",
+      "done": "Searched past chats"
+    },
+    "read_session": {
+      "running": "Reading a past chat",
+      "done": "Read a past chat"
+    },
     "search_chat": {
       "running": "Searching team chats",
       "done": "Searched team chats"

@@ -17,6 +17,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Ask a private assistant or named agent to find and cite earlier discussions.
+  Once it reads private results, the destination chat and its forks stay
+  private and cannot be shared. (#2155)
 - Open a cited assistant message in context, including in archived chats.
   Jump to the latest exchange without restoring the chat. (#2154)
 - Chat owners can exclude individual chats from future agent searches

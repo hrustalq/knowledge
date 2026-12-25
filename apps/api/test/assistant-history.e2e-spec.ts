@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { createPrismaService } from '../src/prisma/prisma.service.js';
+import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
+import { AssistantReadToolsService } from '../src/assistant/assistant-read-tools.service.js';
 import { AssistantHistoryService } from '../src/assistant/assistant-history.service.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { noAccessCache } from './access-cache-fakes.js';
 
 describe('agent session history', () => {
-  const prisma = new PrismaClient();
+  const prisma = createPrismaService();
   const access = new AccessService(prisma as never, {} as never, noAccessCache());
   const history = new AssistantHistoryService(prisma as never, access, { scopeFor: async () => ({ bypass: true }) } as never);
   const workspaceId = randomUUID();
@@ -89,6 +91,46 @@ describe('agent session history', () => {
     } finally {
       spy.mockRestore();
       await prisma.assistantThread.update({ where: { id: active }, data: { excludedFromAgentSearch: false, updatedAt: at } });
+    }
+  });
+
+  it('checks direct dispatch and serializes a private result against sharing, including later forks', async () => {
+    const threads = new AssistantThreadsService(prisma, {} as never, {} as never, { publish: vi.fn() } as never);
+    const tools = Object.assign(Object.create(AssistantReadToolsService.prototype), { prisma, history, access });
+    const recipient = randomUUID();
+    const { thread } = await threads.createThread(workspaceId, createdBy);
+    const session = { threadId: thread.id, seal: () => threads.markPrivatePackage(thread.id, createdBy) };
+    const call = (context: object) => tools.execute('search_sessions', { query: 'queue' }, { ...ctx, ...context });
+    await prisma.workspace.create({ data: { id: workspaceId, name: 'Sessions' } });
+    try {
+      await prisma.user.create({ data: { id: recipient, displayName: 'Member', email: recipient + '@example.org' } });
+      await prisma.workspaceMember.create({ data: { workspaceId, userId: recipient } });
+      for (const context of [{}, { session, audience: {} }, { session, channel: 'agent' }, { session, channel: 'chat' },
+        { session: { ...session, threadId: shared } }]) {
+        expect(await call(context)).toMatchObject({ ok: false });
+      }
+      const race = await call({ session: { ...session, seal: async () => {
+        await threads.shareThread(thread.id, recipient, 'cowork');
+        await session.seal();
+      } } });
+      expect(race.ok).toBe(false);
+      expect(race.content).not.toContain('Old decisions');
+      expect((await call({ session })).ok).toBe(false);
+      await threads.shareThread(thread.id, recipient, null);
+      const result = await call({ session });
+      expect(result.content).toContain('Old decisions');
+      expect(result.content).toContain('Queue %_proposal');
+      expect(result.content).not.toMatch(/hidden|elsewhere|shared/);
+      const fork = await threads.forkThread(thread.id);
+      for (const id of [thread.id, fork.thread.id]) {
+        await expect(threads.shareThread(id, recipient, 'cowork')).rejects.toMatchObject({ status: 409 });
+      }
+      await threads.deleteThread(fork.thread.id);
+    } finally {
+      await threads.deleteThread(thread.id);
+      await prisma.workspaceMember.deleteMany({ where: { workspaceId } });
+      await prisma.user.deleteMany({ where: { id: recipient } });
+      await prisma.workspace.delete({ where: { id: workspaceId } });
     }
   });
 

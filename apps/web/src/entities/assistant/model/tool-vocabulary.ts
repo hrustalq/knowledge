@@ -53,6 +53,9 @@ const TOOLS: Record<string, ToolVocabulary> = {
   get_template: { icon: LayoutPanelTop, running: 'tool.get_template.running', done: 'tool.get_template.done' },
   // #339. Its own verb: an answer resting on what people said in a chat is a
   // different kind of evidence from one resting on a page.
+  list_sessions: { icon: MessagesSquare, running: 'tool.list_sessions.running', done: 'tool.list_sessions.done' },
+  search_sessions: { icon: Search, running: 'tool.search_sessions.running', done: 'tool.search_sessions.done' },
+  read_session: { icon: FileClock, running: 'tool.read_session.running', done: 'tool.read_session.done' },
   search_chat: { icon: MessagesSquare, running: 'tool.search_chat.running', done: 'tool.search_chat.done' },
   render_component: { icon: LayoutTemplate, running: 'tool.render_component.running', done: 'tool.render_component.done' },
   move_document: {

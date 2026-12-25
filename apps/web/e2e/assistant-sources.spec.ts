@@ -488,7 +488,8 @@ test('reopening a search result or a legacy timestamp never claims a read', asyn
   await expect(chips).toHaveCount(2)
   await expect(rail).not.toContainText('Read ')
   await chips.first().hover()
-  const card = page.locator('[data-slot=hover-card-content]')
+  // The previous card stays mounted during its exit animation.
+  const card = page.locator('[data-slot=hover-card-content][data-state=open]')
   await expect(card).toContainText('Found in search · Cited')
   await chips.last().hover()
   await expect(card).toContainText('A session cookie outlives')

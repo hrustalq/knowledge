@@ -86,6 +86,24 @@ switch, `none` by default, zero new hard dependencies:
   share grants no agent history access. Human search, sharing and earlier
   answers stay unchanged. A fork starts with the source's setting and can
   then be changed independently.
+- **History results.** `AssistantHistoryService` lists active and archived
+  chats together, including the owner's saved bot exchanges. It skips the
+  current chat, received shares and excluded chats. It never queries raw
+  channel messages. The human roster keeps its separate archive filter.
+  - A literal, case-insensitive query (up to 200 characters) returns one
+    result per chat. The excerpt shows up to 320 characters around the
+    latest match. A title-only match uses the chat's update time and has
+    no message ID. A blank query returns nothing. Omit it to browse.
+  - Results sort newest first, with IDs breaking ties. A page defaults to
+    five results and holds at most 20. Continue with the same filters and
+    the returned cursor. Dates include the start and exclude the end.
+  - A project filter uses the current project of the visible page the
+    chat was opened from. An agent filter matches only replies carrying
+    that agent key. Unattributed entries cannot match those filters.
+  - A read returns the cited message and up to three turns on each side,
+    or the newest seven without a target. Each turn contains at most
+    2,000 characters of saved prose. Tool arguments, attachment bodies
+    and internal context stay out. Missing or rewound targets fail closed.
 - **Fork.** `POST /v1/assistant/threads/:id/fork` copies all saved messages
   or the prefix through an optional `messageId`. The independent, active
   chat retains its owner, grounding document, model, methodology level and

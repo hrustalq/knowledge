@@ -47,6 +47,28 @@ export function canReceiveAssistantChat(ownerId: string, member: { userId: strin
   return member.userId !== ownerId && !member.disabled && member.role !== 'guest';
 }
 
+/** A bounded hit in the caller's own saved history. Title-only hits have no message. */
+export interface AssistantSessionHit {
+  threadId: string;
+  title: string | null;
+  archived: boolean;
+  date: string;
+  messageId: string | null;
+  excerpt: string;
+}
+
+export interface AssistantSessionPage {
+  sessions: AssistantSessionHit[];
+  nextCursor: string | null;
+}
+
+export interface AssistantSessionWindow {
+  threadId: string;
+  title: string | null;
+  archived: boolean;
+  messages: { messageId: string; role: AssistantMessageRole; date: string; content: string }[];
+}
+
 export interface AssistantThreadSummary {
   /** Only present for a recipient. Only owners receive the grant list. */
   sharedMode?: AssistantShareMode;

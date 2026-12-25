@@ -8,6 +8,7 @@ import { TemplatesCoreModule } from '../templates/templates-core.module.js';
 import { CommunitiesCoreModule } from '../communities/communities-core.module.js';
 import { AnalyticsCoreModule } from '../analytics/analytics-core.module.js';
 import { ChatSearchCoreModule } from '../chat/chat-search-core.module.js';
+import { AssistantHistoryService } from './assistant-history.service.js';
 import { AssistantReadToolsService } from './assistant-read-tools.service.js';
 
 /**
@@ -23,7 +24,7 @@ import { AssistantReadToolsService } from './assistant-read-tools.service.js';
  */
 @Module({
   imports: [PrismaModule, SearchCoreModule, DocumentsCoreModule, AuthCoreModule, TemplatesCoreModule, PermissionsCoreModule, CommunitiesCoreModule, AnalyticsCoreModule, ChatSearchCoreModule],
-  providers: [AssistantReadToolsService],
-  exports: [AssistantReadToolsService],
+  providers: [AssistantReadToolsService, AssistantHistoryService],
+  exports: [AssistantReadToolsService, AssistantHistoryService],
 })
 export class AssistantReadToolsModule {}

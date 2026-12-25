@@ -2313,6 +2313,8 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
 
 
 
+export const ASSISTANT_SESSION_TOOL_NAMES = ['list_sessions', 'search_sessions', 'read_session'] as const;
+
 export const ASSISTANT_SKILL_TOOL_NAMES = ['load_skill', 'list_skill_files', 'read_skill_file', 'run_skill_script'] as const;
 
 /**
@@ -2342,6 +2344,7 @@ export const ASSISTANT_TOOL_NAMES = [
    * workspace has a searchable group; the conversational agents name it.
    */
   'search_chat',
+  ...ASSISTANT_SESSION_TOOL_NAMES,
   'ask_user',
   'request_agent_mode',
   'render_component',

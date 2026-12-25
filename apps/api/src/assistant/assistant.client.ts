@@ -23,7 +23,7 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { SKILL_TOOLS, FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
+import { SESSION_TOOLS, SKILL_TOOLS, FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability';
@@ -97,7 +97,7 @@ function withModelWindow(ctx: AiCallContext, model?: AiDiscoveredModel): AiCallC
 // The model and executor need the original arguments. The live and saved
 // tool traces do not need a copy of a web query or an outbound URL.
 function traceArguments(call: { name: string; arguments: string }): string {
-  return WEB_TOOLS.has(call.name) || SKILL_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
+  return SESSION_TOOLS.has(call.name) || WEB_TOOLS.has(call.name) || SKILL_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
 }
 
 /** How many distinct provider configurations keep a live SDK instance. */
@@ -808,7 +808,7 @@ export class AssistantClient {
       };
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
-        if (!allowed) await loop.onRefused?.(call.name, SKILL_TOOLS.has(call.name) ? '' : call.arguments);
+        if (!allowed) await loop.onRefused?.(call.name, SKILL_TOOLS.has(call.name) || SESSION_TOOLS.has(call.name) ? '' : call.arguments);
         if (!isOffered) {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
@@ -928,7 +928,7 @@ export class AssistantClient {
           partial.set(call.index, slot);
           // Some providers send the id only on the first fragment and some not
           // at all; the index is stable within a round either way.
-          if (onToolArgs && call.function?.arguments && slot.name && !SKILL_TOOLS.has(slot.name)) {
+          if (onToolArgs && call.function?.arguments && slot.name && !SKILL_TOOLS.has(slot.name) && !SESSION_TOOLS.has(slot.name)) {
             onToolArgs({ ...slot, id: slot.id || `call-${call.index}` });
           }
         }

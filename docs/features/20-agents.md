@@ -121,6 +121,18 @@ stub and it has no `users` row, so it is short-circuited to `DEV_PRINCIPAL` —
 the same allowance the merge gates already make for that identity, and a no-op
 under `api-key`, where no real user can hold that id.
 
+## Past conversations
+
+The researcher and author can use `list_sessions`, `search_sessions`
+and `read_session` in private interactive chats. A named agent with an
+allowlist needs the relevant tool names. A workspace grant alone cannot
+enable them in the worker, a bot, a shared chat or a background run.
+The server supplies the owner, workspace and current thread on each call.
+The first private result locks the destination against sharing under the
+same lock used to grant access. Forks inherit that protection. The tools
+omit arguments from traces and do not turn the answer into project memory.
+See [assistant history](09-ai-assistant.md) for limits and exclusion.
+
 ## Why the worker still cannot write
 
 Splitting `AuthCoreModule` out of the guard-registering `AuthModule` made

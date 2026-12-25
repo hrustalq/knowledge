@@ -87,7 +87,7 @@ export function offlineSearch(results: AgentFixture['calls'][number]['results'])
       return { results };
     } } as never,
     { breadcrumbsFor: async () => new Map() } as never, {} as never,
-    { scopeFor: async () => ({}) } as never, {} as never, {} as never, {} as never,
+    { scopeFor: async () => ({}) } as never, {} as never, {} as never, {} as never, {} as never,
   );
   return { tools, searches };
 }

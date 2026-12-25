@@ -47,6 +47,7 @@ import {
   FALLBACK_TOOL_RESULT_CHARS,
   SKILL_TOOLS,
   READ_TOOL_NAMES,
+  SESSION_TOOLS,
   WEB_TOOLS,
 } from './assistant-tool-types.js';
 import type { AssistantToolContext, AssistantToolResult } from './assistant-tool-types.js';
@@ -173,6 +174,7 @@ export class AssistantToolsService {
       draft?: boolean;
       resumeDecision?: boolean;
       chat?: boolean;
+      sessions?: boolean;
       handoff?: boolean;
     } = {},
   ): ChatCompletionFunctionTool[] {
@@ -181,7 +183,7 @@ export class AssistantToolsService {
       // The read half, from the service the background agents also run — one
       // definition list, so what the chat offers and what an agent may call
       // cannot drift apart.
-      ...this.readTools.definitions({ chat: opts.chat }),
+      ...this.readTools.definitions({ chat: opts.chat, sessions: opts.sessions }),
       // Same rule for the repository tools.
       ...this.code.definitions(),
       ...(opts.tasks ? this.tasks.definitions() : []),
@@ -619,7 +621,7 @@ export class AssistantToolsService {
       // it fell through to `default: Unknown tool`, because this switch had its
       // own idea of what the read half contains. One list, read by everyone.
       if (SKILL_TOOLS.has(name)) return ctx.skillTool?.(name, args, ctx.taskRole, ctx.skillSignal) ?? this.fail('Skill unavailable');
-      if (READ_TOOL_NAMES.has(name)) return await this.readTools.execute(name, args, ctx);
+      if (READ_TOOL_NAMES.has(name) || SESSION_TOOLS.has(name)) return await this.readTools.execute(name, args, ctx);
 
       switch (name) {
         case 'read_merge_request':

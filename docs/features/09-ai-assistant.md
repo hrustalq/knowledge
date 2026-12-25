@@ -92,6 +92,15 @@ switch, `none` by default, zero new hard dependencies:
   share grants no agent history access. Human search, sharing and earlier
   answers stay unchanged. A fork starts with the source's setting and can
   then be changed independently.
+- **On-demand lookup.** Ask about an earlier decision in a private chat.
+  The assistant can browse with `list_sessions`, find matches with
+  `search_sessions` and inspect a turn with `read_session`. A dated link
+  points back to the original message. Check current pages for current
+  policy. Past discussions can be wrong or out of date.
+  Returning history makes this chat and future forks permanently private.
+  This keeps replies out of shared memory and prevents a later share.
+  The model receives excerpts as untrusted text. Once it reads history,
+  the rest of that turn can only look up more evidence.
 - **History results.** `AssistantHistoryService` lists active and archived
   chats together, including the owner's saved bot exchanges. It skips the
   current chat, received shares and excluded chats. It never queries raw

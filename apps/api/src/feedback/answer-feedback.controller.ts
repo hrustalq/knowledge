@@ -5,7 +5,7 @@ import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { AnswerFeedbackService } from './answer-feedback.service.js';
-import { AskFeedbackDto, SetMessageFeedbackDto } from './answer-feedback.dto.js';
+import { AskFeedbackDto, ReportMessageDto, SetMessageFeedbackDto } from './answer-feedback.dto.js';
 import { Returns } from '../common/returns.decorator.js';
 
 /**
@@ -35,6 +35,18 @@ export class AnswerFeedbackController {
     @CurrentPrincipal() principal: Principal,
   ): Promise<SetAnswerFeedbackResponse> {
     return { feedback: await this.feedback.vote(id, principal, dto) };
+  }
+
+  @Post('messages/:id/report')
+  @Returns('SetAnswerFeedbackResponse')
+  @Access('viewer', 'assistant-message')
+  @ApiOperation({ summary: 'Report a problem with an assistant reply without changing your vote' })
+  async report(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReportMessageDto,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<SetAnswerFeedbackResponse> {
+    return { feedback: await this.feedback.report(id, principal, dto) };
   }
 
   @Delete('messages/:id/feedback')

@@ -215,7 +215,7 @@ describe('pane follow-up history', () => {
       { tool: 'propose_update', ok: true, label: '!42', arguments: 'private' },
       { tool: 'capture_decision', ok: false, label: '!43', arguments: 'private' },
     ];
-    expect(chatHistory(messages, 0)[0].content.trim()).toBe('[Opened merge requests: !42]');
+    expect(chatHistory(messages, 0)[0].content.trim()).toBe('!42');
   });
 
   it('bounds both the lookup and the wrapped list, without cutting a tag or a page ID', async () => {

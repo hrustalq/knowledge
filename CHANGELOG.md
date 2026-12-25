@@ -13,6 +13,23 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.83.0] — 2026-12-25
+
+### Added
+
+- Flag an assistant reply to describe what went wrong. Workspace admins can
+  filter **Feedback** by **Reply report** to see the explanation, question,
+  reply excerpt and both the message and thread IDs. **Copy Markdown** now
+  appears as an icon beside the other reply actions.
+- Open **Artifacts** beside **Sources** to find merge requests the assistant
+  opened in a chat. Each link shows the title, number and current status.
+  On smaller screens, open **Sources and artifacts** from the chat header.
+
+### Fixed
+
+- Assistant replies keep the explanation when a model echoes a skipped-tool
+  label. Earlier merge requests no longer appear as bracketed history notes.
+
 ## [0.82.0] — 2026-12-24
 
 ### Added
@@ -10205,7 +10222,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.82.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.83.0...HEAD
+[0.83.0]: https://github.com/hrustalq/knowledge/compare/v0.82.0...v0.83.0
 [0.82.0]: https://github.com/hrustalq/knowledge/compare/v0.81.0...v0.82.0
 [0.81.0]: https://github.com/hrustalq/knowledge/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/hrustalq/knowledge/compare/v0.79.0...v0.80.0

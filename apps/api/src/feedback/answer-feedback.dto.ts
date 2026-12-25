@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
@@ -50,6 +51,19 @@ export class SetMessageFeedbackDto extends AnswerVoteDto {
       'Which pane the vote came from. The editor assistant mounts the same chat, so the client says which; ' +
       'omitted reads as "assistant".',
   })
+  @IsOptional()
+  @IsIn(['assistant', 'editor-assistant'])
+  surface?: 'assistant' | 'editor-assistant';
+}
+
+export class ReportMessageDto {
+  @ApiProperty({ minLength: 1, maxLength: ANSWER_FEEDBACK_COMMENT_MAX_CHARS })
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(ANSWER_FEEDBACK_COMMENT_MAX_CHARS, { message: vmsg('maxLength') })
+  comment!: string;
+
+  @ApiPropertyOptional({ enum: ['assistant', 'editor-assistant'] })
   @IsOptional()
   @IsIn(['assistant', 'editor-assistant'])
   surface?: 'assistant' | 'editor-assistant';

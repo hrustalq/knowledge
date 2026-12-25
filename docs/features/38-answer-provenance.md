@@ -127,7 +127,7 @@ defaulted throughout — no backfill, and the previous image runs against it:
 | -------------------------- | ------- | ------------------------------------------------------------------------- |
 | `ANSWER_STALE_SOURCE_DAYS` | `180`   | A cited page whose head changed longer ago counts as stale for confidence |
 
-## Phase 2 — votes and implicit signals
+## Phase 2 — votes, reply reports and implicit signals
 
 ### What
 
@@ -140,6 +140,13 @@ defaulted throughout — no backfill, and the previous image runs against it:
   comment. Pressing the active thumb takes the vote back. A thread read returns
   each reply with the caller's own vote (`AssistantMessageInfo.feedback`), so
   the thumbs survive a reload.
+- **Reply reports.** The flag beside the thumbs opens `ReplyReportForm.vue`.
+  `POST /v1/assistant/messages/:id/report` uses the same owner and workspace
+  checks as a vote and requires a nonblank comment of up to 2,000 characters.
+  The server reads the question, reply excerpt and thread from the message.
+  Private package threads reject feedback. Workspace admins can filter by
+  **Reply report** in **Settings → AI → Feedback**. Reporting leaves votes and
+  cited pages unchanged.
 - **Routes.** `PUT /v1/assistant/messages/:id/feedback` (upsert, one vote per
   person per message), `DELETE …/feedback` (retract), both
   `@Access('viewer', 'assistant-message')` — a new `WorkspaceSource` that
@@ -169,7 +176,7 @@ A vote is the ground truth every later phase needs: a down-vote with
 down-votes and low-confidence misses is a coverage gap (phase 4), and an
 up-vote's cited pages are a labelled retrieval case (phase 5). Storing the
 question text in PostgreSQL is a deliberate exception to "measurements go to
-JSONL": only misses and votes are stored, which is bounded, and the surveyor
+JSONL": only misses, votes and explicit reports are stored, and the surveyor
 needs a transactional read. Retention is phase 3's purge.
 
 ### Decisions
@@ -191,11 +198,17 @@ createdBy])` is the upsert key for chat votes. Rows with no message (`ask`,
 `updateMany`-then-insert on the trace — a partial unique index Prisma cannot
 express, and a race that at worst writes a duplicate the read side tolerates.
 
+**Reports survive vote changes.** For `kind = 'report'`, `trace_id` holds
+the reported message UUID and `message_id` stays null to keep the vote key
+free. Both the write response and the admin list expose it as `messageId`
+alongside `threadId` and `comment`. The normal feedback retention window
+applies. Reports stay out of the surveyor and vote export.
+
 **No FK on `message_id`.** A rewind deletes messages; a vote that outlives its
 message is still a data point for the surveyor and the backtest.
 
 **`ANSWER_FEEDBACK_ENABLED` is a kill switch, not a setting.** Off, the vote
-routes and the MCP tool refuse (403) and the harness records nothing. The web
+and report routes and the MCP tool refuse (403) and the harness records nothing. The web
 still draws the thumbs — the env is a ceiling the UI cannot read — which is the
 one place this phase shows a control that will not work; it is a deliberate
 trade for an operator who must keep question text out of the database.
@@ -203,7 +216,7 @@ trade for an operator who must keep question text out of the database.
 ### Data model
 
 Migration `20261010135843_answer_feedback`: the `answer_feedback` table only
-(expand-only; the previous image runs against it). `kind` (`vote` |
+(expand-only; the previous image runs against it). `kind` (`vote` | `report` |
 `low-confidence` | `no-answer`), `surface`, `rating`, `reason`, `comment`,
 `query`, `answer_excerpt`, `thread_id`, `message_id`, `trace_id`,
 `cited_document_ids`, `confidence`, `created_by`, `api_key_id`. No FK on
@@ -213,7 +226,7 @@ Migration `20261010135843_answer_feedback`: the `answer_feedback` table only
 
 | Var                       | Default | Meaning                                                                       |
 | ------------------------- | ------- | ----------------------------------------------------------------------------- |
-| `ANSWER_FEEDBACK_ENABLED` | `true`  | Off: vote routes and `knowledge_feedback` refuse, no implicit signals written |
+| `ANSWER_FEEDBACK_ENABLED` | `true`  | Off: vote and report routes and `knowledge_feedback` refuse, no implicit signals written |
 
 ## Phase 3 — reports, and the road from a report to a fix
 

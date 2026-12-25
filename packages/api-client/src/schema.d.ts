@@ -7406,6 +7406,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assistant/messages/{id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a problem with an assistant reply without changing your vote */
+        post: operations["AnswerFeedbackController_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assistant/ask/feedback": {
         parameters: {
             query?: never;
@@ -7464,7 +7481,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Votes and implicit signals, newest first (cursor-paginated) */
+        /** Votes, reply reports and implicit signals, newest first (cursor-paginated) */
         get: operations["AnswerFeedbackAdminController_list"];
         put?: never;
         post?: never;
@@ -13520,6 +13537,11 @@ export interface components {
              */
             surface?: "assistant" | "editor-assistant";
         };
+        ReportMessageDto: {
+            comment: string;
+            /** @enum {string} */
+            surface?: "assistant" | "editor-assistant";
+        };
         AskFeedbackDto: {
             /** @enum {string} */
             rating: "up" | "down";
@@ -15899,7 +15921,7 @@ export interface components {
         AnswerFeedbackInfo: {
             id: string;
             workspaceId: string;
-            kind: components["schemas"]["AnswerSignalKind"];
+            kind: components["schemas"]["AnswerFeedbackKind"];
             surface: components["schemas"]["AnswerSurface"];
             rating: components["schemas"]["AnswerRating"] | null;
             reason: components["schemas"]["AnswerFeedbackReason"] | null;
@@ -15913,10 +15935,12 @@ export interface components {
             createdBy: string;
             createdAt: string;
         };
+        /** @enum {string} */
+        AnswerFeedbackKind: "vote" | "low-confidence" | "no-answer" | "report";
         AnswerFeedbackListEntry: {
             id: string;
             workspaceId: string;
-            kind: components["schemas"]["AnswerSignalKind"];
+            kind: components["schemas"]["AnswerFeedbackKind"];
             surface: components["schemas"]["AnswerSurface"];
             rating: components["schemas"]["AnswerRating"] | null;
             reason: components["schemas"]["AnswerFeedbackReason"] | null;
@@ -15965,8 +15989,6 @@ export interface components {
         };
         /** @enum {string} */
         AnswerRating: "up" | "down";
-        /** @enum {string} */
-        AnswerSignalKind: "vote" | "low-confidence" | "no-answer";
         /** @enum {string} */
         AnswerSurface: "assistant" | "editor-assistant" | "ask" | "mcp" | "chat";
         AnswerVote: {
@@ -18500,6 +18522,7 @@ export interface components {
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
             earlierSources?: components["schemas"]["AssistantSource"][];
+            earlierMergeRequests?: number[];
             context: components["schemas"]["AssistantThreadContext"] | null;
         };
         GetStyleguideResponse: {
@@ -22589,6 +22612,7 @@ export interface components {
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
             earlierSources?: components["schemas"]["AssistantSource"][];
+            earlierMergeRequests?: number[];
             context: components["schemas"]["AssistantThreadContext"] | null;
         };
         TrustWeights: {
@@ -47704,6 +47728,52 @@ export interface operations {
             };
         };
     };
+    AnswerFeedbackController_report: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportMessageDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetAnswerFeedbackResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     AnswerFeedbackController_voteOnAsk: {
         parameters: {
             query?: never;
@@ -47842,7 +47912,7 @@ export interface operations {
         parameters: {
             query: {
                 workspaceId: string;
-                kind?: "vote" | "low-confidence" | "no-answer";
+                kind?: "vote" | "low-confidence" | "no-answer" | "report";
                 rating?: "up" | "down";
                 reason?: string;
                 surface?: "assistant" | "editor-assistant" | "ask" | "mcp" | "chat";

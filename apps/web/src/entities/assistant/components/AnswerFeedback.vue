@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Thumbs under an answer (docs/features/38, phase 2).
 //
-// Two buttons, always visible: a vote is the one thing a reader is asked to
-// do here, so it does not hide behind a hover. Thumbs-up sends at once.
+// Thumbs and the flag on persisted replies stay visible without hovering.
+// Thumbs-up sends at once. Reporting a reply leaves the vote untouched.
 // Thumbs-down opens a small form for the reason, because a down-vote with no
 // reason is a number nobody can act on — the API refuses it, and so does the
 // Send button. Pressing the active thumb takes the vote back.
@@ -12,12 +12,13 @@
 // never stored (voted as what the reader saw, kept locally).
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ThumbsDown, ThumbsUp } from 'lucide-vue-next'
+import { Flag, ThumbsDown, ThumbsUp } from 'lucide-vue-next'
 import type { AnswerFeedbackReason, AnswerVote, AssistantSource } from '@knowledge/contracts'
 import { ANSWER_FEEDBACK_REASONS } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@knowledge/ui/popover'
+import ReplyReportForm from './ReplyReportForm.vue'
 import { getWorkspaceId } from '@/shared/api/api'
 import { useFeedbackStore } from '@/entities/assistant/model/feedback.store'
 import { hasDraftBridge } from '@/entities/assistant/model/assistant.store'
@@ -54,6 +55,7 @@ const current = computed<AnswerVote | null>(() =>
 const busy = computed(() => (props.target.kind === 'message' ? store.busy[props.target.messageId] === true : sending.value))
 
 const open = ref(false)
+const reportOpen = ref(false)
 const sending = ref(false)
 const error = ref<string | null>(null)
 const reason = ref<AnswerFeedbackReason | null>(null)
@@ -219,6 +221,22 @@ function pressDown() {
             {{ t('assistant.feedback.send') }}
           </Button>
         </div>
+      </PopoverContent>
+    </Popover>
+
+    <Popover v-if="target.kind === 'message'" v-model:open="reportOpen">
+      <PopoverTrigger as-child>
+        <button
+          type="button"
+          class="kn-thumb"
+          :aria-label="t('assistant.feedback.reportReply')"
+          :title="t('assistant.feedback.reportReply')"
+        >
+          <Flag class="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent class="w-80 max-w-[calc(100vw-2rem)]" align="start" :side-offset="6" :aria-label="t('assistant.feedback.reportReply')">
+        <ReplyReportForm :key="target.messageId" :message-id="target.messageId" @close="reportOpen = false" />
       </PopoverContent>
     </Popover>
 

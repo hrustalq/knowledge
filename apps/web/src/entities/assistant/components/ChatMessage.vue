@@ -810,7 +810,7 @@ function saveEdit() {
       </footer>
 
       <!-- A later stream locks actions that change the conversation. Completed replies stay copyable. -->
-      <div v-if="completed && !qa" class="flex flex-wrap items-center gap-2">
+      <div v-if="completed && !qa" class="flex flex-wrap items-center gap-0.5">
         <AnswerFeedback
           v-if="assistant.ownsThread"
           :class="{ invisible: !canAct }"
@@ -820,11 +820,17 @@ function saveEdit() {
           :sources="message.sources"
           :query="question"
         />
-        <Button v-if="message.content" type="button" variant="ghost" size="xs" @click="copy">
-          <Check v-if="copied" />
-          <Copy v-else />
-          {{ copied ? t('common.copied') : t('chat.copyReply') }}
-        </Button>
+        <button
+          v-if="message.content"
+          type="button"
+          class="kn-msg-action"
+          :aria-label="copied ? t('common.copied') : t('chat.copyReply')"
+          :title="copied ? t('common.copied') : t('chat.copyReply')"
+          @click="copy"
+        >
+          <Check v-if="copied" class="size-3.5 text-primary" />
+          <Copy v-else class="size-3.5" />
+        </button>
         <div :class="{ invisible: !canAct }" :inert="!canAct" class="kn-msg-actions flex items-center gap-0.5">
           <button
             v-if="assistant.ownsThread && canSave"

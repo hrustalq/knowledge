@@ -49,6 +49,7 @@ export const WORKSPACE_TEARDOWN = {
   ApiTestEnvironment: 'workspace',
   DocumentQualityScore: 'workspace',
   // Messages first (explicitly, by thread), then the threads.
+  AssistantRecallPreference: 'workspace',
   AssistantThread: 'workspace',
   // Runs RESTRICT their definition; nodes cascade from the run.
   WorkflowRun: 'workspace',

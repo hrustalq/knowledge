@@ -14,6 +14,7 @@ import { ExportWorkerModule } from './export/export-worker.module.js';
 import { EmbedsWorkerModule } from './embeds/embeds-worker.module.js';
 import { AclWorkerModule } from './permissions/acl-worker.module.js';
 import { AnalyticsWorkerModule } from './analytics/analytics-worker.module.js';
+import { SessionIndexWorkerModule } from './assistant/session-index.sweeper.js';
 import { ChatWorkerModule } from './chat/chat-worker.module.js';
 import { ApiTestRunWorkerModule } from './api-specs/api-test-run-worker.module.js';
 import { MemosWorkerModule } from './memos/memos-worker.module.js';
@@ -39,6 +40,7 @@ import { VoiceWorkerModule } from './voice/voice-worker.module.js';
     AclWorkerModule,
     AnalyticsWorkerModule,
     ChatWorkerModule,
+    SessionIndexWorkerModule,
     ApiTestRunWorkerModule,
     MemosWorkerModule,
     MemoryWorkerModule,

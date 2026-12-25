@@ -22,10 +22,11 @@ import {
   type AssistantLintResponse,
   type AssistantStreamFrame,
 } from '@knowledge/contracts';
-import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Feature, SessionOnly } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { AssistantSkillQueryDto } from '../skill-packages/skill-imports.dto.js';
 import { AssistantService } from './assistant.service.js';
+import { AssistantHistoryService } from './assistant-history.service.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import { StyleLintService } from './style-lint.service.js';
 import {
@@ -36,6 +37,8 @@ import {
   AssistantReviewDto,
   AssistantSuggestDto,
   AssistantMessagesQueryDto,
+  AssistantRecallQueryDto,
+  SetAssistantRecallDto,
   CreateAssistantThreadDto,
   ForkAssistantThreadDto,
   ListAssistantThreadsQueryDto,
@@ -66,6 +69,7 @@ export class AssistantController {
     private readonly assistant: AssistantService,
     private readonly threads: AssistantThreadsService,
     private readonly styleLint: StyleLintService,
+    private readonly history: AssistantHistoryService,
   ) {}
 
   @Post('review')
@@ -120,6 +124,26 @@ export class AssistantController {
   // existing GET /v1/events SSE stream (KnowledgeEvent.subjectId = threadId).
   // -------------------------------------------------------------------------
 
+  @Get('recall')
+  @SessionOnly()
+  @Feature('assistant')
+  @Access('viewer', 'query')
+  @Returns('AssistantRecallPreference')
+  @ApiOperation({ summary: 'Read your automatic lookup preference in this workspace' })
+  recallPreference(@Query() query: AssistantRecallQueryDto, @CurrentPrincipal() principal: Principal) {
+    return this.history.preference(principal.userId, query.workspaceId);
+  }
+
+  @Put('recall')
+  @SessionOnly()
+  @Feature('assistant')
+  @Access('viewer', 'body')
+  @Returns('AssistantRecallPreference')
+  @ApiOperation({ summary: 'Set automatic lookup for your private chats across devices' })
+  setRecallPreference(@Body() dto: SetAssistantRecallDto, @CurrentPrincipal() principal: Principal) {
+    return this.history.setPreference(principal.userId, dto.workspaceId, dto.enabled);
+  }
+
   @Get('skill-choices')
   @Feature('assistant')
   @Access('viewer', 'query')
@@ -166,6 +190,20 @@ export class AssistantController {
     return this.threads.shareThread(id, userId, dto.mode);
   }
 
+  @Get('threads/:id/citations/:messageId')
+  @SessionOnly()
+  @Feature('assistant')
+  @Access('viewer', 'assistant-thread')
+  @Returns('AssistantSessionWindow')
+  @ApiOperation({ summary: 'Open a cited message with up to three neighboring turns on each side' })
+  citation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.history.citation(principal, id, messageId);
+  }
+
   @Get('threads/:id')
   @Feature('assistant')
   @Returns('GetAssistantThreadResponse')
@@ -192,7 +230,7 @@ export class AssistantController {
   @Feature('assistant')
   @Returns('UpdateAssistantThreadResponse')
   @Access('viewer', 'assistant-thread')
-  @ApiOperation({ summary: 'Rename, pin a model, archive or restore a chat thread' })
+  @ApiOperation({ summary: 'Rename a chat, pin a model, change archive or agent search settings' })
   updateThread(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAssistantThreadDto): Promise<UpdateAssistantThreadResponse> {
     return this.threads.updateThread(id, dto);
   }

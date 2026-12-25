@@ -49,8 +49,10 @@ import type {
   ArchiveDocumentResponse,
   AssistantAskResponse,
   AssistantLintResponse,
+  AssistantRecallPreference,
   AssistantRelatedResponse,
   AssistantReviewResponse,
+  AssistantSessionWindow,
   AssistantSkillChoices,
   AssistantSuggestResponse,
   AuthSessionResponse,
@@ -520,8 +522,10 @@ export interface ContractResponses {
   ArchiveDocumentResponse: ArchiveDocumentResponse;
   AssistantAskResponse: AssistantAskResponse;
   AssistantLintResponse: AssistantLintResponse;
+  AssistantRecallPreference: AssistantRecallPreference;
   AssistantRelatedResponse: AssistantRelatedResponse;
   AssistantReviewResponse: AssistantReviewResponse;
+  AssistantSessionWindow: AssistantSessionWindow;
   AssistantSkillChoices: AssistantSkillChoices;
   AssistantSuggestResponse: AssistantSuggestResponse;
   AuthSessionResponse: AuthSessionResponse;

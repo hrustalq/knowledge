@@ -9,6 +9,7 @@
 // bubble would fight every block inside it, and a knowledge base's answers
 // deserve to look like the knowledge base.
 import ReplyAvatar from './ReplyAvatar.vue'
+import { formatDateTime } from '@/shared/utils/format'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -621,6 +622,14 @@ function saveEdit() {
 
       <ScriptReceipt v-if="!assistant.shared && assistant.view.scriptReceipt?.messageId === message.id"
         :outcome="assistant.view.scriptReceipt.outcome" />
+
+      <RouterLink
+        v-if="message.recalledMessage && !assistant.shared"
+        class="inline-flex min-h-8 items-center rounded-sm text-caption text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+        :to="{ path: '/assistant', query: { thread: message.recalledMessage.threadId, message: message.recalledMessage.messageId } }"
+      >
+        {{ t('chat.recall.source', { date: formatDateTime(message.recalledMessage.date) }) }}
+      </RouterLink>
 
       <!-- What it used, and what it read: the receipts for the answer above. -->
       <footer

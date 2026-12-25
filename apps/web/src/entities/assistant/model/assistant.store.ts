@@ -112,6 +112,7 @@ export interface LiveTurn {
 }
 
 interface SendOptions {
+  proactiveRecall?: boolean
   mode?: AssistantChatMode
   attachments?: AssistantChatAttachment[]
   documentRefs?: string[]
@@ -272,6 +273,7 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
 function composerTurn(view: ReturnType<typeof conversation>, content: string, documentId: string | undefined, opts: SendOptions, bridge: DraftBridge | null) {
   const { agentKey, mode, skillProjectId } = view.composer
   const body = turnBody(content, documentId, { ...opts, agentKey: opts.agentKey ?? agentKey, mode: opts.mode ?? mode }, bridge)
+  if (opts.proactiveRecall) body.proactiveRecall = true
   if (!documentId && !view.thread?.documentId) body.skillProjectId = skillProjectId ?? undefined
   return body
 }
@@ -508,6 +510,10 @@ export const useAssistantStore = defineStore('assistant', {
       if (this.view.context) this.view.contextSource = 'cached-view'
     },
 
+    readCitation(id: string, messageId: string, signal: AbortSignal) {
+      return api.get('/v1/assistant/threads/{id}/citations/{messageId}', { path: { id, messageId }, signal })
+    },
+
     async openThread(threadId: string) {
       this.resuming = false
       if (this.view.id === threadId && !this.view.error) return this.reuseView()
@@ -542,12 +548,10 @@ export const useAssistantStore = defineStore('assistant', {
       }
     },
 
-    async archiveThread(thread: AssistantThreadSummary) {
-      const res = await api.patch('/v1/assistant/threads/{id}', {
-        path: { id: thread.id }, body: { archived: !thread.archivedAt },
-      })
+    async updateThreadSettings(id: string, body: { archived?: boolean; excludedFromAgentSearch?: boolean }) {
+      const res = await api.patch('/v1/assistant/threads/{id}', { path: { id }, body })
       this.syncSummary(res.thread)
-      await this.fetchThreads()
+      if (body.archived !== undefined) await this.fetchThreads()
     },
 
     async forkThread(id: string, messageId?: string) {

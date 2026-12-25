@@ -13,6 +13,44 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- Turn on automatic lookup in private assistant chats to see a dated link
+  when a past message helps answer a question. Your setting syncs across
+  devices for each workspace and starts off. (#2158)
+- Session search can find earlier conversations by meaning. Exact message
+  matches come first, with newer discussions first among close matches. (#2156)
+- Ask a private assistant or named agent to find and cite earlier discussions.
+  Once it reads private results, the destination chat and its forks stay
+  private and cannot be shared. (#2153, #2155)
+- Open a cited assistant message in context, including in archived chats.
+  Jump to the latest exchange without restoring the chat. (#2154)
+- Explicitly authorize an MCP connection to read excerpts of your private
+  assistant history. Existing connections gain no access. (#2157)
+- Chat owners can exclude individual chats from future agent searches
+  and include them again. Archiving keeps the setting, and forks inherit it.
+  You can still find excluded chats in your own search. (#2152)
+
+### Operations
+
+- Apply `20271225120000_assistant_recall_preferences` before the API.
+  An empty table keeps automatic lookup off. The previous API ignores
+  this table on rollback. (#2158)
+- With workspace AI and a real embedding provider enabled, eligible private
+  chat excerpts go to the provider automatically. To disable indexing and
+  semantic history search, set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=false`
+  on the worker and readers. Keyword search stays available and the worker
+  removes old vectors over subsequent passes. The separate ArcadeDB type
+  is additive. (#2156, #2158)
+- Apply `20271225110000_assistant_agent_search_exclusion` before rolling out
+  the API. The new boolean defaults to false, so existing chats remain
+  included. The previous API ignores the column on rollback. (#2152)
+- To use an authorized named key over stdio, set `MCP_STDIO_API_KEY` only
+  in the stdio process environment with `AUTH_MODE=api-key`. It defaults
+  to empty. No change is required for HTTP. (#2157)
+
 ## [0.83.0] — 2026-12-25
 
 ### Added

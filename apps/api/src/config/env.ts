@@ -85,6 +85,7 @@ export const envSchema = z.object({
    */
   ARCADE_VECTOR_REBUILD: boolish(false),
 
+  ASSISTANT_HISTORY_EMBEDDINGS_ENABLED: boolish(true),
   EMBEDDINGS_PROVIDER: z.enum(['stub', 'openai-compatible']).default('stub'),
   EMBEDDINGS_BASE_URL: z.string().optional().default(''),
   EMBEDDINGS_MODEL: z.string().optional().default(''),
@@ -1074,6 +1075,7 @@ export const envSchema = z.object({
    * `/.well-known/oauth-*` to the API (see Caddyfile).
    */
   MCP_OAUTH_ENABLED: boolish(false),
+  MCP_STDIO_API_KEY: z.string().default(''),
 
   /**
    * A private Figma OAuth app for the `figma` connector (#557, docs/features/64).

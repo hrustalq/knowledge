@@ -40,6 +40,7 @@ export const USER_TEARDOWN = {
   Notification: 'delete',
   NotificationSubscription: 'delete',
   NotificationPreference: 'delete',
+  AssistantRecallPreference: 'delete',
   Credential: 'delete',
   ChatIdentity: 'delete',
   AssistantThreadShare: 'delete',

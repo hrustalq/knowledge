@@ -1097,7 +1097,7 @@ export interface ApiKeyInfo {
   projectIds: string[] | null;
   /**
    * The MCP toolsets the key is limited to (#945), `core` always among them;
-   * null for every toolset. A key with a list is MCP-only: refused on REST,
+   * null for standard toolsets. Session history always requires explicit selection. A key with a list is MCP-only: refused on REST,
    * the git remote and the plain-markdown URLs.
    */
   toolsets: McpToolset[] | null;
@@ -2246,6 +2246,7 @@ export const MCP_TOOLSETS = {
   },
   embeds: { tools: ['knowledge_get_embed', 'knowledge_find_embeds'] },
   chat: { tools: ['knowledge_search_chat'] },
+  sessions: { feature: 'assistant', tools: ['knowledge_list_sessions', 'knowledge_search_sessions', 'knowledge_read_session'] },
   projects: { tools: ['knowledge_list_blueprints', 'knowledge_scaffold_project'] },
   // Registered over HTTP only, with COLLAB_ENABLED (#316).
   drafts: { tools: ['knowledge_get_draft', 'knowledge_suggest_draft_edit'] },
@@ -2264,7 +2265,7 @@ const TOOLSET_OF_TOOL = new Map<string, McpToolset>(
 );
 
 /**
- * `api_keys.toolsets` as a key's list: null (no list, every toolset) unless an
+ * `api_keys.toolsets` as a key's list: null (standard toolsets only) unless an
  * array was stored. A stored value the catalogue no longer holds reads as
  * absent from the list, never as "all"; `core` is always in a list.
  */

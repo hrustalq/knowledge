@@ -1,3 +1,4 @@
+import { MCP_TOOLSET_KEYS } from '@knowledge/contracts';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -180,7 +181,7 @@ function registeredToolNames(): string[] {
   });
   const mcp = new McpService(...(Array(80).fill(deps) as ConstructorParameters<typeof McpService>));
   const { server } = mcp.buildServer({
-    ...DEV_PRINCIPAL, mode: 'api-key', apiKey: { id: 'k', workspaceId: 'workspace', scope: 'write' },
+    ...DEV_PRINCIPAL, mode: 'api-key', apiKey: { id: 'k', workspaceId: 'workspace', scope: 'write', toolsets: MCP_TOOLSET_KEYS },
   }, {
     instructions: '',
     noTrack: true,

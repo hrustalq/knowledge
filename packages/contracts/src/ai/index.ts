@@ -47,11 +47,39 @@ export function canReceiveAssistantChat(ownerId: string, member: { userId: strin
   return member.userId !== ownerId && !member.disabled && member.role !== 'guest';
 }
 
+/** A bounded hit in the caller's own saved history. Title-only hits have no message. */
+export interface AssistantSessionHit {
+  threadId: string;
+  title: string | null;
+  archived: boolean;
+  date: string;
+  messageId: string | null;
+  excerpt: string;
+}
+
+export interface AssistantRecallPreference {
+  enabled: boolean;
+}
+
+export interface AssistantSessionPage {
+  sessions: AssistantSessionHit[];
+  nextCursor: string | null;
+}
+
+export interface AssistantSessionWindow {
+  threadId: string;
+  title: string | null;
+  archived: boolean;
+  messages: { messageId: string; role: AssistantMessageRole; date: string; content: string }[];
+}
+
 export interface AssistantThreadSummary {
   /** Only present for a recipient. Only owners receive the grant list. */
   sharedMode?: AssistantShareMode;
   shares?: { userId: string; mode: AssistantShareMode }[];
   archivedAt?: string | null;
+  /** Visible only to the owner. Independent of archive state. */
+  excludedFromAgentSearch?: boolean;
   id: string;
   workspaceId: string;
   documentId: string | null;
@@ -459,6 +487,8 @@ export interface UpdateKnowledgeIssueResponse {
 }
 
 export interface AssistantMessageInfo {
+  /** Dated source supplied automatically to this private reply. No excerpt is copied here. */
+  recalledMessage?: { threadId: string; messageId: string; date: string };
   /** Explicit selections on a user turn. These are requests, separate from reply citations. */
   documentRefs?: string[];
   skillIds?: string[];
@@ -599,6 +629,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
+  /** Allow automatic history lookup for this private turn if the saved preference is on. */
+  proactiveRecall?: boolean;
   /** A selected chat agent or 'auto'. Omit to follow the level or mode default. */
   agentKey?: string;
   /** Overrides the legacy reasoning flag for one private streamed reply. */
@@ -2289,6 +2321,8 @@ export const ASSISTANT_MESSAGE_MAX_CHARS = 32_000;
 
 
 
+export const ASSISTANT_SESSION_TOOL_NAMES = ['list_sessions', 'search_sessions', 'read_session'] as const;
+
 export const ASSISTANT_SKILL_TOOL_NAMES = ['load_skill', 'list_skill_files', 'read_skill_file', 'run_skill_script'] as const;
 
 /**
@@ -2318,6 +2352,7 @@ export const ASSISTANT_TOOL_NAMES = [
    * workspace has a searchable group; the conversational agents name it.
    */
   'search_chat',
+  ...ASSISTANT_SESSION_TOOL_NAMES,
   'ask_user',
   'request_agent_mode',
   'render_component',

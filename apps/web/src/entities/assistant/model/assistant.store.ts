@@ -508,6 +508,10 @@ export const useAssistantStore = defineStore('assistant', {
       if (this.view.context) this.view.contextSource = 'cached-view'
     },
 
+    readCitation(id: string, messageId: string, signal: AbortSignal) {
+      return api.get('/v1/assistant/threads/{id}/citations/{messageId}', { path: { id, messageId }, signal })
+    },
+
     async openThread(threadId: string) {
       this.resuming = false
       if (this.view.id === threadId && !this.view.error) return this.reuseView()

@@ -17,6 +17,8 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Open a cited assistant message in context, including in archived chats.
+  Jump to the latest exchange without restoring the chat. (#2154)
 - Chat owners can exclude individual chats from future agent searches
   and include them again. Archiving keeps the setting, and forks inherit it.
   You can still find excluded chats in your own search. (#2152)

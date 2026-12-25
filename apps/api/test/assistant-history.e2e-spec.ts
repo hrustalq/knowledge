@@ -64,6 +64,9 @@ describe('agent session history', () => {
 
   it('returns only bounded prose around the anchor and leaves the source intact', async () => {
     const window = await history.read(ctx, archived, ids[5]);
+    expect(await history.citation(ctx.principal, archived, ids[5])).toEqual(window);
+    await expect(history.citation(ctx.principal, shared, ids[5])).rejects.toMatchObject({ status: 404 });
+    await expect(history.citation(ctx.principal, active, ids[5])).rejects.toMatchObject({ status: 404 });
     expect(window.messages.map(m => m.messageId)).toEqual(ids.slice(2, 9));
     expect(window.messages[3].content).toHaveLength(2000);
     expect(JSON.stringify(window)).not.toMatch(/private tool|internal model/);

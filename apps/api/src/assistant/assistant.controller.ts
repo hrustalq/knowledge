@@ -22,10 +22,11 @@ import {
   type AssistantLintResponse,
   type AssistantStreamFrame,
 } from '@knowledge/contracts';
-import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Feature, SessionOnly } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { AssistantSkillQueryDto } from '../skill-packages/skill-imports.dto.js';
 import { AssistantService } from './assistant.service.js';
+import { AssistantHistoryService } from './assistant-history.service.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import { StyleLintService } from './style-lint.service.js';
 import {
@@ -66,6 +67,7 @@ export class AssistantController {
     private readonly assistant: AssistantService,
     private readonly threads: AssistantThreadsService,
     private readonly styleLint: StyleLintService,
+    private readonly history: AssistantHistoryService,
   ) {}
 
   @Post('review')
@@ -164,6 +166,20 @@ export class AssistantController {
     @Body() dto: AssistantThreadShareDto,
   ): Promise<UpdateAssistantThreadResponse> {
     return this.threads.shareThread(id, userId, dto.mode);
+  }
+
+  @Get('threads/:id/citations/:messageId')
+  @SessionOnly()
+  @Feature('assistant')
+  @Access('viewer', 'assistant-thread')
+  @Returns('AssistantSessionWindow')
+  @ApiOperation({ summary: 'Open a cited message with up to three neighboring turns on each side' })
+  citation(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.history.citation(principal, id, messageId);
   }
 
   @Get('threads/:id')

@@ -2,6 +2,42 @@ import { expect, test } from '@playwright/test'
 import { API, createChat, hydrated } from './fixtures/editor-ai-panel'
 
 for (const width of [1280, 390]) {
+  test(`focus an archived citation, reload and leave the bounded window at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])
+    const title = 'Citation ' + crypto.randomUUID()
+    const id = await createChat(request, title)
+    const url = '/v1/assistant/threads/' + id
+    const messages = Array.from({ length: 60 }, (_, i) => ({
+      messageId: crypto.randomUUID(), date: new Date().toISOString(), role: 'user',
+      content: 'Turn ' + i + ' ' + 'longtext'.repeat(130),
+    }))
+    const message = messages[5]!.messageId
+    try {
+      expect((await request.patch(API + url, { data: { archived: true } })).ok()).toBe(true)
+      await page.route('**' + url + '/citations/' + message, route => route.fulfill({
+        json: { threadId: id, title, archived: true, messages: messages.slice(2, 9) },
+      }))
+      await page.goto('/assistant?thread=' + id + '&message=' + message)
+      for (const reload of [false, true]) {
+        if (reload) await page.reload()
+        const target = page.locator('article[aria-current]')
+        await expect(target).toBeFocused()
+        await expect(target).toBeInViewport()
+        await expect(target).toContainText('Turn 5 ')
+        await expect(page.locator('article')).toHaveCount(7)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      }
+      await page.getByRole('button', { name: 'Jump to latest' }).click()
+      await expect(page).toHaveURL('/assistant?thread=' + id)
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      await expect(page.locator('article[aria-current]')).toHaveCount(0)
+      expect((await (await request.get(API + url)).json()).thread.archivedAt).toBeTruthy()
+    } finally {
+      await request.delete(API + url)
+    }
+  })
+
   test(`exclude an active chat and include it again from the archive at ${width}px`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])
@@ -134,5 +170,35 @@ test('archive, reopen, fork and restore a conversation', async ({ page, request 
     await expect(row).toBeVisible()
   } finally {
     for (const chat of chats) await request.delete(API + '/v1/assistant/threads/' + chat)
+  }
+})
+
+test('a missing citation stays unavailable and a pending citation cannot replace the selected chat', async ({ page, request }) => {
+  await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])
+  const title = 'Selected ' + crypto.randomUUID()
+  const id = await createChat(request, title)
+  const message = crypto.randomUUID()
+  const link = '/assistant?thread=' + id + '&message=' + message
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  try {
+    await page.goto(link)
+    await expect(page.getByText('This message is unavailable.')).toBeVisible()
+    await expect(page.locator('article')).toHaveCount(0)
+    await page.route('**/citations/' + message, async route => {
+      await pending
+      await route.fulfill({ json: { threadId: id, messages: [{ messageId: message, content: 'Late excerpt' }] } })
+    })
+    const reading = page.waitForRequest('**/citations/' + message)
+    await page.reload()
+    await reading
+    await page.getByRole('button', { name: new RegExp('^' + title) }).click()
+    await expect(page).toHaveURL('/assistant?thread=' + id)
+    release()
+    await expect(page.getByRole('heading', { name: title })).toBeVisible()
+    await expect(page.getByText('Late excerpt')).toHaveCount(0)
+  } finally {
+    release()
+    await request.delete(API + '/v1/assistant/threads/' + id)
   }
 })

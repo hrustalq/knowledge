@@ -7,15 +7,16 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
-import { ANSWER_FEEDBACK_REASONS, ANSWER_SURFACES } from '@knowledge/contracts'
+import { ANSWER_FEEDBACK_KINDS, ANSWER_FEEDBACK_REASONS, ANSWER_SURFACES } from '@knowledge/contracts'
 import type {
+  AnswerFeedbackKind,
   AnswerFeedbackListEntry,
   AnswerFeedbackReason,
   AnswerFeedbackSummary,
   AnswerSurface,
   ListAnswerFeedbackResponse,
 } from '@knowledge/contracts'
-import { Download, MessageSquareWarning, ThumbsDown, ThumbsUp, TriangleAlert, CircleHelp } from 'lucide-vue-next'
+import { Download, Flag, MessageSquareWarning, ThumbsDown, ThumbsUp, TriangleAlert, CircleHelp } from 'lucide-vue-next'
 import { requestFile } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime, saveFile } from '@/shared/api/api'
@@ -33,9 +34,7 @@ defineProps<{ canManage: boolean }>()
 
 const workspaceId = getWorkspaceId()
 
-const KINDS = ['vote', 'low-confidence', 'no-answer'] as const
-type Kind = (typeof KINDS)[number]
-const kind = ref<Kind | ''>('')
+const kind = ref<AnswerFeedbackKind | ''>('')
 const rating = ref<'' | 'up' | 'down'>('')
 const reason = ref<AnswerFeedbackReason | ''>('')
 const surface = ref<AnswerSurface | ''>('')
@@ -43,6 +42,16 @@ const surface = ref<AnswerSurface | ''>('')
 const cursor = ref<string | undefined>(undefined)
 /** Pages before the current one; the query holds the newest page. */
 const older = ref<AnswerFeedbackListEntry[]>([])
+
+// Restart pagination on filter changes and clear vote filters when they disappear.
+watch([kind, rating, reason, surface], ([value]) => {
+  if (value && value !== 'vote') {
+    rating.value = ''
+    reason.value = ''
+  }
+  older.value = []
+  cursor.value = undefined
+})
 
 const summaryQuery = useQuery(apiQueryOptions('/v1/ai/feedback/summary', { query: { workspaceId } }))
 const summary = computed(() => summaryQuery.data.value as AnswerFeedbackSummary | undefined)
@@ -68,13 +77,6 @@ const query = useQuery(
 )
 const page = computed(() => query.data.value as ListAnswerFeedbackResponse | undefined)
 const entries = computed(() => [...older.value, ...(page.value?.entries ?? [])])
-
-// Changing a filter restarts pagination — otherwise the accumulated pages
-// would be a mix of two different filters.
-watch([kind, rating, reason, surface], () => {
-  older.value = []
-  cursor.value = undefined
-})
 
 function loadMore() {
   const next = page.value?.nextCursor
@@ -157,7 +159,7 @@ function kindOf(e: AnswerFeedbackListEntry): string {
     <div class="flex flex-wrap items-center gap-3">
       <div class="flex flex-wrap gap-1">
         <Button :variant="kind === '' ? 'secondary' : 'ghost'" size="sm" @click="kind = ''">{{ t('common.all') }}</Button>
-        <Button v-for="k in KINDS" :key="k" :variant="kind === k ? 'secondary' : 'ghost'" size="sm" @click="kind = k">
+        <Button v-for="k in ANSWER_FEEDBACK_KINDS" :key="k" :variant="kind === k ? 'secondary' : 'ghost'" size="sm" @click="kind = k">
           {{ t(`ai.feedback.kind.${k}`) }}
         </Button>
       </div>
@@ -213,6 +215,7 @@ function kindOf(e: AnswerFeedbackListEntry): string {
                   <span class="inline-flex items-center gap-1.5">
                     <ThumbsUp v-if="e.kind === 'vote' && e.rating === 'up'" class="size-3.5 text-panel-tip-ink" />
                     <ThumbsDown v-else-if="e.kind === 'vote'" class="text-destructive size-3.5" />
+                    <Flag v-else-if="e.kind === 'report'" class="size-3.5" />
                     <TriangleAlert v-else-if="e.kind === 'low-confidence'" class="size-3.5 text-panel-warning-ink" />
                     <CircleHelp v-else class="text-muted-foreground size-3.5" />
                     <span>{{ kindOf(e) }}</span>
@@ -247,7 +250,19 @@ function kindOf(e: AnswerFeedbackListEntry): string {
               <!-- The comment gets the full row width instead of a truncated cell. -->
               <TableRow v-if="e.comment" class="border-0 hover:bg-transparent">
                 <TableCell />
-                <TableCell colspan="5" class="text-muted-foreground pt-0 text-xs italic">{{ e.comment }}</TableCell>
+                <TableCell colspan="5" class="max-w-0 space-y-2 pt-0 text-xs whitespace-normal">
+                  <p class="whitespace-pre-wrap wrap-anywhere" dir="auto">{{ e.comment }}</p>
+                  <template v-if="e.kind === 'report'">
+                    <details v-if="e.answerExcerpt" class="text-muted-foreground">
+                      <summary class="w-fit cursor-pointer">{{ t('ai.feedback.replyExcerpt') }}</summary>
+                      <p class="mt-1 whitespace-pre-wrap wrap-anywhere" dir="auto">{{ e.answerExcerpt }}</p>
+                    </details>
+                    <div class="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                      <span>{{ t('ai.feedback.messageId') }} <code class="select-all">{{ e.messageId }}</code></span>
+                      <span>{{ t('ai.feedback.threadId') }} <code class="select-all">{{ e.threadId }}</code></span>
+                    </div>
+                  </template>
+                </TableCell>
               </TableRow>
             </template>
           </TableBody>

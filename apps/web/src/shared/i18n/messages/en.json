@@ -2612,6 +2612,11 @@
       "up": "Helpful",
       "down": "Not helpful",
       "thanks": "Thanks — noted.",
+      "reportReply": "Report reply",
+      "reportHint": "Workspace admins will see your report, the question and a reply excerpt, along with the message and thread IDs.",
+      "sendReport": "Send report",
+      "reportSent": "Report sent",
+      "reportError": "Couldn’t send the report. Try again.",
       "reasonTitle": "What went wrong?",
       "reason": {
         "wrong": "Wrong",
@@ -3036,6 +3041,9 @@
     "dictate": "Dictate",
     "canAlsoWrite": "Can also write: new pages go live, edits open a merge request.",
     "deleteChatBody": "“{name}” and its whole message history will be removed, and this cannot be undone. Pages the assistant created and merge requests it opened are not affected.",
+    "detailsTitle": "Sources and artifacts",
+    "artifactsTitle": "Artifacts",
+    "noArtifactsYet": "Merge requests the assistant opens in this chat will appear here.",
     "sourcesTitle": "Sources",
     "fromTheWeb": "From the web",
     "webNotSaved": "Web results are not saved to the workspace.",
@@ -3960,9 +3968,13 @@
       "reasonFilter": "Reason",
       "anySurface": "Any surface",
       "emptyTitle": "No feedback yet",
-      "emptyBody": "Votes under assistant replies, answers the harness scored weak and reports on pages land here. Nothing matches the current filters.",
+      "emptyBody": "No votes, reply reports or automatic feedback match these filters.",
+      "messageId": "Message ID",
+      "threadId": "Thread ID",
+      "replyExcerpt": "Reply excerpt",
       "deletedPage": "(deleted page)",
       "kind": {
+        "report": "Reply report",
         "vote": "Vote",
         "low-confidence": "Low confidence",
         "no-answer": "No answer"
@@ -3972,7 +3984,7 @@
         "down": "Not helpful",
         "lowConfidence": "Low confidence",
         "noAnswer": "No answer",
-        "openReports": "Open reports"
+        "openReports": "Open page reports"
       },
       "col": {
         "what": "What",

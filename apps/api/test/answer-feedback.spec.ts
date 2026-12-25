@@ -4,7 +4,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { AnswerConfidence } from '@knowledge/contracts';
 import { AnswerFeedbackService, signalKindFor } from '../src/feedback/answer-feedback.service.js';
-import { AnswerVoteDto } from '../src/feedback/answer-feedback.dto.js';
+import { AnswerVoteDto, ReportMessageDto } from '../src/feedback/answer-feedback.dto.js';
 import { AccessService } from '../src/auth/access.service.js';
 import type { Principal } from '../src/auth/principal.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
@@ -170,6 +170,41 @@ describe('AnswerFeedbackService.vote', () => {
     expect(prisma.answerFeedback.deleteMany).toHaveBeenCalledWith({
       where: { messageId: REPLY, createdBy: 'u-alice', kind: 'vote' },
     });
+  });
+});
+
+describe('reply reports', () => {
+  it('validates a required explanation and the two chat surfaces', async () => {
+    for (const comment of [undefined, null, 1, '', '  \n ', 'x'.repeat(2001)]) {
+      expect(await validate(plainToInstance(ReportMessageDto, { comment }))).toMatchObject([{ property: 'comment' }]);
+    }
+    expect(await validate(plainToInstance(ReportMessageDto, { comment: 'wrong', surface: 'ask' }))).toMatchObject([{ property: 'surface' }]);
+    expect(await validate(plainToInstance(ReportMessageDto, { comment: 'x'.repeat(2000) }))).toEqual([]);
+  });
+
+  it('stores the server-side reply context independently of a vote', async () => {
+    const prisma = prismaWith(thread);
+    const info = await service(prisma).report(REPLY, readKey, { surface: 'editor-assistant', comment: '  Wrong timeout  ' });
+    expect(info).toMatchObject({
+      workspaceId: WS, messageId: REPLY, threadId: THREAD, surface: 'editor-assistant',
+      comment: 'Wrong timeout', kind: 'report', rating: null, traceId: null, createdBy: alice.userId,
+    });
+    expect(prisma.store).toMatchObject([{
+      messageId: null, traceId: REPLY, threadId: THREAD, comment: 'Wrong timeout', apiKeyId: 'k-1',
+      query: thread[0].content, answerExcerpt: thread[1].content, citedDocumentIds: ['doc-a'],
+    }]);
+    expect(prisma.answerFeedback.upsert).not.toHaveBeenCalled();
+  });
+
+  it('requires enabled feedback and a persisted assistant reply outside a private package', async () => {
+    const prisma = prismaWith(thread);
+    const report = (id: string, enabled = true) => service(prisma, enabled).report(id, alice, { comment: 'Wrong timeout' });
+    await expect(report(REPLY, false)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(report(QUESTION)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(report('missing')).rejects.toBeInstanceOf(NotFoundException);
+    prisma.assistantMessage.findUnique.mockResolvedValueOnce({ ...thread[1], thread: { id: THREAD, workspaceId: WS, privatePackage: true } } as never);
+    await expect(report(REPLY)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.answerFeedback.create).not.toHaveBeenCalled();
   });
 });
 

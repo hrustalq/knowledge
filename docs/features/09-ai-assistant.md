@@ -67,8 +67,8 @@ switch, `none` by default, zero new hard dependencies:
   100. Pass `nextCursor` as `cursor` to read the page before it. The cursor is
   the oldest message ID on the current page and belongs to that thread.
   The newest page supplies the context meter and `earlierSources`, the latest
-  copy of each citation from older pages. The sources rail can show the full
-  thread before the reader scrolls. Rewinding returns a new first page.
+  copy of each citation from older pages. It also supplies `earlierMergeRequests`
+  for writes before that page. Rewinding recomputes both lists.
   The web client requests six rows for server rendering and estimates two
   screens from the mounted transcript height and the virtualizer's row estimate.
   The top marker loads earlier pages while the virtualizer keeps the reader's
@@ -455,6 +455,20 @@ Chat history, excerpts and references share a 60,000-character ceiling.
 The extra allowance shrinks for small windows and large current prompts.
 Handoffs carry their own references. Structured answers and external chat
 bots skip the extra history and page lookup.
+
+### Sources and artifacts
+
+The **Artifacts** tab beside **Sources** lists merge requests opened in the
+thread, newest first. Both tabs move into a sheet below the desktop layout.
+Only successful `propose_update` and `capture_decision` calls carrying an
+assigned number count. The client combines older numbers with the loaded
+messages, removes duplicates and resolves titles and states with the
+viewer's current workspace access when the tab opens. Each batch has ten rows.
+
+The model sees ordinary `!number` references in earlier turns. The server
+removes standalone bracketed history notes and skipped-tool prefixes from
+replies while streaming, before calculating citations and when reading older
+messages. Fenced examples and user messages keep their original text.
 
 ### Investigating a missing fact
 

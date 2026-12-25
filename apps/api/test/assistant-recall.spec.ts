@@ -45,6 +45,7 @@ function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
     document: { findMany, findUnique: () => null },
   };
   const threads = new AssistantThreadsService(prisma as never, {} as never, {} as never, {} as never);
+  const reply = vi.fn(() => 'OK');
   const requests: string[] = [];
   const selections: string[] = [];
   const verdict = vi.fn(() => '0');
@@ -70,7 +71,7 @@ function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
       }));
       return [{ choices: [{ delta: { tool_calls } }] }];
     }
-    let content = 'OK';
+    let content = reply();
     if (last.role === 'tool') content = '<a2ui>{"components":[{"id":"root","component":"MergeRequest","number":42}]}</a2ui>';
     if (last.content.endsWith(followUp)) {
       const text = request.messages.map(m => m.content).join('\n');
@@ -80,7 +81,7 @@ function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
     if (last.role === 'tool') {
       return [chunk, { choices: [], usage: { prompt_tokens: 40_000, completion_tokens: 910, total_tokens: 40_910 } }];
     }
-    return [chunk];
+    return Array.from(content, char => ({ choices: [{ delta: { content: char } }] }));
   };
   const client = new AssistantClient({ record: vi.fn() } as never);
   Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }) });
@@ -111,8 +112,54 @@ function chat(rows: AssistantMessage[] = [], calls?: typeof resourceCalls) {
     await service.streamMessage(threadId, { content, mode: 'agent', skillProjectId: 'project', ...refs }, DEV_PRINCIPAL, frame => frames.push(frame));
     return frames.find(frame => frame.type === 'done')?.message;
   }
-  return { send, threads, thread, service, rows, requests, denied, findMany, getContent, selections, verdict };
+  return { reply, send, threads, thread, service, rows, requests, denied, findMany, getContent, selections, verdict };
 }
+
+it('keeps MR recall out of synthetic assistant prose', async () => {
+  const { send, requests, rows } = chat();
+  await send(opening);
+  const result = await send('Continue');
+  expect(result?.content).toBe('OK');
+  expect(rows.at(-1)?.content).toBe('OK');
+  expect(requests.at(-1)).toContain('!42');
+  expect(requests.at(-1)).not.toContain('[Opened merge requests:');
+});
+
+it('keeps internal annotations out of the stream and saved reply', async () => {
+  const { send, rows, reply } = chat();
+  reply.mockReturnValueOnce('[capture_decision] не вызывал: это не новое решение, а сверка кода с уже записанным.\n\n[Opened merge requests: !755]');
+  const frames: AssistantStreamFrame[] = [];
+  const message = await send('Сверь код.', frames);
+  for (const text of [message?.content, rows.at(-1)?.content, frames.flatMap(f => f.type === 'delta' ? [f.text] : []).join('')]) {
+    expect(text?.trim()).toBe('Это не новое решение, а сверка кода с уже записанным.');
+  }
+});
+
+it('preserves quoted code, ordinary request references and Markdown links', async () => {
+  const { send, reply } = chat();
+  const text = '[capture_decision](https://example.com) and !42.\n~~~\n[capture_decision] skipped: example\n[Opened merge requests: !42]\n~~~';
+  reply.mockReturnValueOnce(text);
+  const frames: AssistantStreamFrame[] = [];
+  expect((await send('Explain this example', frames))?.content).toBe(text);
+  expect(frames.flatMap(f => f.type === 'delta' ? [f.text] : []).join('')).toBe(text);
+});
+
+it('cleans earlier replies on read without moving the citation off its sentence or editing the user', async () => {
+  const { threads, rows } = chat();
+  const prefix = '[capture_decision] skipped: ';
+  const sentence = 'Already recorded. [S1]';
+  const text = prefix + sentence + '\n\n[Opened merge requests: !42]';
+  await threads.appendMessage(threadId, 'user', text);
+  await threads.appendMessage(threadId, 'assistant', text, {
+    citations: [{ start: 0, end: prefix.length + sentence.length, cites: ['S1'] }],
+    contextUsage: { pin: null, model: 'test', usedTokens: 20, limitTokens: null, estimated: true },
+  });
+  expect((await threads.getThread(threadId)).messages).toMatchObject([
+    { content: text },
+    { content: sentence, citations: [{ start: 0, end: sentence.length, cites: ['S1'] }] },
+  ]);
+  expect(rows.at(-1)).toMatchObject({ content: text, citations: [{ end: prefix.length + sentence.length }] });
+});
 
 it('selects by the caller’s recent requests and reconsiders on each turn without persisting an explicit pick', async () => {
   const { service, send, requests, selections, verdict, threads, rows } = chat();

@@ -17,7 +17,7 @@ import type { WorkItemConflictRule, WorkItemIssueRule, WorkItemVerificationRule 
 import type { FlowAnswer, FlowKey } from '@knowledge/contracts/flows';
 import type { NoteAuditDropReason, NoteAuditFinding } from '@knowledge/contracts/notes';
 import type { WorkspaceFeature, WorkspaceUse } from '@knowledge/contracts/identity';
-import type { LintPolicy, ReviewThreadAnchor } from '@knowledge/contracts/reviews';
+import { mergeRequestNumber, type LintPolicy, type ReviewThreadAnchor } from '@knowledge/contracts/reviews';
 import type { WorkflowGraph, WorkflowTrigger } from '@knowledge/contracts/workflows';
 import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui';
 
@@ -30,6 +30,15 @@ import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui';
 // ---------------------------------------------------------------------------
 
 export type AssistantMessageRole = 'user' | 'assistant';
+
+// Only server-assigned labels on successful writes are evidence of a new MR.
+// A number in prose, a review card or a read tool can refer to any request.
+export function openedMergeRequests(calls: Pick<AssistantToolCall, 'tool' | 'label' | 'ok'>[]): number[] {
+  return calls.flatMap(({ tool, ok, label }) => {
+    if (!ok || (tool !== 'propose_update' && tool !== 'capture_decision') || !label?.startsWith('!')) return [];
+    return mergeRequestNumber(label.slice(1)) ?? [];
+  });
+}
 
 export const ASSISTANT_SHARE_MODES = ['read-only', 'cowork'] as const;
 export type AssistantShareMode = (typeof ASSISTANT_SHARE_MODES)[number];
@@ -268,13 +277,17 @@ export const ANSWER_FEEDBACK_REASONS = [
 export type AnswerFeedbackReason = (typeof ANSWER_FEEDBACK_REASONS)[number];
 
 /**
- * What one `answer_feedback` row records: an explicit vote, or a miss the
+ * Signals used for coverage analysis: an explicit vote, or a miss the
  * harness noticed on its own. Misses only — a good answer nobody rated writes
  * nothing, which keeps the table bounded and keeps measurement in the JSONL
  * stream where it belongs.
  */
 export const ANSWER_SIGNAL_KINDS = ['vote', 'low-confidence', 'no-answer'] as const;
 export type AnswerSignalKind = (typeof ANSWER_SIGNAL_KINDS)[number];
+
+/** A manual report is independent of the vote and does not imply a coverage gap. */
+export const ANSWER_FEEDBACK_KINDS = [...ANSWER_SIGNAL_KINDS, 'report'] as const;
+export type AnswerFeedbackKind = (typeof ANSWER_FEEDBACK_KINDS)[number];
 
 export const ANSWER_FEEDBACK_COMMENT_MAX_CHARS = 2_000;
 
@@ -290,7 +303,7 @@ export interface AnswerVote {
 export interface AnswerFeedbackInfo {
   id: string;
   workspaceId: string;
-  kind: AnswerSignalKind;
+  kind: AnswerFeedbackKind;
   surface: AnswerSurface;
   rating: AnswerRating | null;
   reason: AnswerFeedbackReason | null;
@@ -311,7 +324,7 @@ export interface AnswerFeedbackInfo {
 
 // PUT /v1/assistant/messages/:id/feedback, POST /v1/assistant/ask/feedback
 /**
- * One row of the admin Feedback tab (phase 5): a vote or an implicit signal,
+ * One row of the admin Feedback tab (phase 5): a vote, a report or an implicit signal,
  * with the first part of the answer and the cited pages resolved to titles.
  */
 export interface AnswerFeedbackListEntry extends AnswerFeedbackInfo {
@@ -500,6 +513,8 @@ export interface GetAssistantThreadResponse {
   messages: AssistantMessageInfo[];
   /** Latest occurrence of each source before the first page, oldest first. */
   earlierSources?: AssistantSource[];
+  /** Merge requests opened before the first page, oldest first. */
+  earlierMergeRequests?: number[];
   /** How full the thread's context window is (#1790); null before the first call. */
   context: AssistantThreadContext | null;
 }
@@ -566,6 +581,8 @@ export interface TruncateAssistantThreadResponse {
   messages: AssistantMessageInfo[];
   /** Latest occurrence of each source before the first page, oldest first. */
   earlierSources?: AssistantSource[];
+  /** Merge requests opened before the first page, oldest first. */
+  earlierMergeRequests?: number[];
   /** Recomputed for the surviving history (#1790). */
   context: AssistantThreadContext | null;
 }

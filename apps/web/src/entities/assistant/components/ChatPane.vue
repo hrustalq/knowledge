@@ -248,6 +248,8 @@ function startNewThread() {
         <span class="sr-only sm:not-sr-only">{{ t('chat.newChat') }}</span>
       </Button>
 
+      <slot name="details" />
+
       <ThreadMenu
         v-if="assistant.activeThread"
         :thread="assistant.activeThread"

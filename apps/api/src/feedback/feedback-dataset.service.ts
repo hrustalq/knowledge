@@ -2,20 +2,18 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AnswerFeedback } from '@prisma/client';
 import type {
-  AnswerConfidence,
   AnswerFeedbackListEntry,
   AnswerFeedbackReason,
   AnswerFeedbackSummary,
   AnswerRating,
-  AnswerSignalKind,
   AnswerSurface,
   FeedbackBacktestCase,
   ListAnswerFeedbackResponse,
 } from '@knowledge/contracts';
 import {
+  ANSWER_FEEDBACK_KINDS,
   ANSWER_FEEDBACK_REASONS,
   ANSWER_RATINGS,
-  ANSWER_SIGNAL_KINDS,
   ANSWER_SURFACES,
   KNOWLEDGE_ISSUE_STATUSES,
   REJECTING_FEEDBACK_REASONS,
@@ -23,6 +21,7 @@ import {
 } from '@knowledge/contracts';
 import { stringArray } from '@knowledge/utils/string-array';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { answerFeedbackInfo } from './answer-feedback.service.js';
 import { t } from '../i18n/t.js';
 
 const LIST_PAGE_SIZE = 50;
@@ -194,7 +193,7 @@ export class FeedbackDatasetService {
   }
 
   private whereFor(workspaceId: string, f: FeedbackListFilter): Prisma.AnswerFeedbackWhereInput {
-    const kind = oneOf('kind', f.kind, ANSWER_SIGNAL_KINDS);
+    const kind = oneOf('kind', f.kind, ANSWER_FEEDBACK_KINDS);
     const rating = oneOf('rating', f.rating, ANSWER_RATINGS);
     const reason = oneOf('reason', f.reason, ANSWER_FEEDBACK_REASONS);
     const surface = oneOf('surface', f.surface, ANSWER_SURFACES);
@@ -291,24 +290,10 @@ function voteOf(row: AnswerFeedback) {
 }
 
 function toEntry(row: AnswerFeedback, titles: Map<string, string>): AnswerFeedbackListEntry {
-  const cited = citedIds(row);
+  const info = answerFeedbackInfo(row);
   return {
-    id: row.id,
-    workspaceId: row.workspaceId,
-    kind: row.kind as AnswerSignalKind,
-    surface: row.surface as AnswerSurface,
-    rating: (row.rating as AnswerRating | null) ?? null,
-    reason: (row.reason as AnswerFeedbackReason | null) ?? null,
-    comment: row.comment,
-    query: row.query,
-    messageId: row.messageId,
-    threadId: row.threadId,
-    traceId: row.traceId,
-    citedDocumentIds: cited,
-    confidence: (row.confidence ?? null) as unknown as AnswerConfidence | null,
-    createdBy: row.createdBy,
-    createdAt: row.createdAt.toISOString(),
+    ...info,
     answerExcerpt: row.answerExcerpt,
-    citedDocuments: cited.map((id) => ({ id, title: titles.get(id) ?? null })),
+    citedDocuments: info.citedDocumentIds.map((id) => ({ id, title: titles.get(id) ?? null })),
   };
 }

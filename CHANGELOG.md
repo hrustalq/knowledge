@@ -13,6 +13,23 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- Flag an assistant reply to describe what went wrong. Workspace admins can
+  filter **Feedback** by **Reply report** to see the explanation, question,
+  reply excerpt and both the message and thread IDs. **Copy Markdown** now
+  appears as an icon beside the other reply actions.
+- Open **Artifacts** beside **Sources** to find merge requests the assistant
+  opened in a chat. Each link shows the title, number and current status.
+  On smaller screens, open **Sources and artifacts** from the chat header.
+
+### Fixed
+
+- Assistant replies keep the explanation when a model echoes a skipped-tool
+  label. Earlier merge requests no longer appear as bracketed history notes.
+
 ## [0.82.0] — 2026-12-24
 
 ### Added

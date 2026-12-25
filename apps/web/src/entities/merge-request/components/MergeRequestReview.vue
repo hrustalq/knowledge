@@ -5,14 +5,14 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuery } from '@tanstack/vue-query'
 import { ChevronDown, GitMerge, ThumbsUp } from 'lucide-vue-next'
-import { mergeRequestNumber, type ListWorkspaceMergeRequestsResponse, type MergeRequestDiffResponse } from '@knowledge/contracts'
+import type { MergeRequestDiffResponse } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@knowledge/ui/popover'
 import { usePreviewPopover } from '@/shared/composables/use-preview-popover'
 import { mrIcon } from '../model/mr-ui'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { DiffView } from '@/entities/document'
-import { getWorkspaceId } from '@/shared/api/api'
+import { useMergeRequestSummary } from '../model/use-merge-request-summary'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { useFeaturesStore } from '@/stores/features'
 import { useAuthStore } from '@/stores/auth'
@@ -24,14 +24,7 @@ const props = defineProps<{ number: number }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const features = useFeaturesStore()
-const valid = computed(() => Number.isInteger(props.number) && !!mergeRequestNumber(String(props.number)))
-const lookup = useQuery(computed(() => ({
-  ...apiQueryOptions('/v1/merge-requests', { query: { workspaceId: getWorkspaceId(), search: `!${props.number}` } }),
-  enabled: valid.value,
-  staleTime: 0,
-})))
-const summary = computed(() => (lookup.data.value as ListWorkspaceMergeRequestsResponse | undefined)
-  ?.mergeRequests.find((row) => row.number === props.number))
+const { valid, lookup, summary } = useMergeRequestSummary(() => props.number)
 const id = computed(() => summary.value?.mergeRequestId)
 const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
 const canReview = usePermission('merge-request:contribute', id)

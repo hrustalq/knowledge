@@ -210,6 +210,16 @@ describe('FeedbackDatasetService', () => {
     expect(rest.nextCursor).toBeNull();
   });
 
+  it('filters reply reports with both IDs and the explanation, keeping them out of the vote export', async () => {
+    const report = row({ kind: 'report', rating: null, threadId: 'thread', traceId: 'reply', comment: 'Wrong time' });
+    const service = new FeedbackDatasetService(prismaWith([report, row({})]) as never);
+    const page = await service.list(WS, { kind: 'report' });
+    expect(page.entries).toMatchObject([{
+      kind: 'report', messageId: 'reply', threadId: 'thread', traceId: null, comment: 'Wrong time', answerExcerpt: report.answerExcerpt,
+    }]);
+    expect((await collect(service)).end.read).toBe(1);
+  });
+
   it('list refuses a value outside the vocabulary and a bad date with a 400', async () => {
     const service = new FeedbackDatasetService(prismaWith([]) as never);
     await expect(service.list(WS, { reason: 'bogus' })).rejects.toBeInstanceOf(BadRequestException);

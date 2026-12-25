@@ -1,7 +1,7 @@
 import { Controller, Get, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { ANSWER_SURFACES } from '@knowledge/contracts';
+import { ANSWER_FEEDBACK_KINDS, ANSWER_SURFACES } from '@knowledge/contracts';
 import type { AnswerFeedbackSummary, ListAnswerFeedbackResponse } from '@knowledge/contracts';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
@@ -99,7 +99,7 @@ export class AnswerFeedbackAdminController {
   @Returns('ListAnswerFeedbackResponse')
   @Access('admin', 'query')
   @ApiQuery({ name: 'workspaceId', required: true })
-  @ApiQuery({ name: 'kind', required: false, enum: ['vote', 'low-confidence', 'no-answer'] })
+  @ApiQuery({ name: 'kind', required: false, enum: [...ANSWER_FEEDBACK_KINDS] })
   @ApiQuery({ name: 'rating', required: false, enum: ['up', 'down'] })
   @ApiQuery({ name: 'reason', required: false })
   @ApiQuery({ name: 'surface', required: false, enum: [...ANSWER_SURFACES] })
@@ -107,7 +107,7 @@ export class AnswerFeedbackAdminController {
   @ApiQuery({ name: 'to', required: false })
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  @ApiOperation({ summary: 'Votes and implicit signals, newest first (cursor-paginated)' })
+  @ApiOperation({ summary: 'Votes, reply reports and implicit signals, newest first (cursor-paginated)' })
   list(
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
     @Query('kind') kind?: string,

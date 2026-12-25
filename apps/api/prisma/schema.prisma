@@ -1270,8 +1270,8 @@ model AssistantMessage {
 }
 
 /// One signal about one answer (docs/features/38, issue #67 phase 2): an
-/// explicit vote, or an implicit miss the harness recorded itself
-/// (low confidence / no answer). Misses only — a good answer that nobody rated
+/// explicit vote, a reply report, or an implicit miss the harness recorded itself
+/// (low confidence / no answer). A good answer with no explicit feedback
 /// writes nothing, which keeps the volume bounded and keeps the measurement
 /// stream in JSONL where it belongs. No FK on workspace_id / created_by (house
 /// policy: the dev principal has no users row) and none on message_id either —
@@ -1280,7 +1280,7 @@ model AssistantMessage {
 model AnswerFeedback {
   id               String   @id @default(uuid()) @db.Uuid
   workspaceId      String   @map("workspace_id") @db.Uuid
-  /// ANSWER_SIGNAL_KINDS: vote | low-confidence | no-answer
+  /// ANSWER_FEEDBACK_KINDS: vote | low-confidence | no-answer | report
   kind             String
   /// ANSWER_SURFACES: assistant | editor-assistant | ask | mcp
   surface          String
@@ -1294,7 +1294,8 @@ model AnswerFeedback {
   answerExcerpt    String?  @map("answer_excerpt")
   threadId         String?  @map("thread_id") @db.Uuid
   messageId        String?  @map("message_id") @db.Uuid
-  /// MCP: the knowledge_search call the agent built its answer from.
+  /// MCP vote: search trace. Reply report: the assistant message UUID,
+  /// leaving message_id free for the reporter's independent vote.
   traceId          String?  @map("trace_id")
   citedDocumentIds Json     @default("[]") @map("cited_document_ids")
   /// AnswerConfidence snapshot at answer time.

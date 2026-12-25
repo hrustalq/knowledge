@@ -11,6 +11,24 @@ If a reply pauses, **Working…** appears below the text. When the assistant
 uses a tool, the status names the action. Open **Show steps** to review
 what it has done so far.
 
+## Copy or report a reply
+
+Use the copy icon below a reply to copy its Markdown. To report a problem,
+select the flag, describe what went wrong and choose **Send report**.
+Workspace admins can see your explanation, the question, a reply excerpt
+and the message and chat IDs in **Settings → AI → Feedback**. Reporting
+leaves your rating unchanged.
+
+## Find a merge request from this chat
+
+Open **Artifacts** beside **Sources**. On a small screen, use **Sources and
+artifacts** in the chat header. Select a request to open it for review.
+
+The list includes merge requests the assistant opened in this conversation,
+newest first. Looking up an existing request or mentioning its number leaves
+the list unchanged. A request you can no longer access shows only its number
+and an availability notice.
+
 ## The tools it has
 
 The assistant can search the knowledge base, read documents and explore the

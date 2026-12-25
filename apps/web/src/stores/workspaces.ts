@@ -1,7 +1,8 @@
+import { scopedPath, memberPath } from '@/shared/route-scope'
 import { defineStore } from 'pinia'
 import type { ListWorkspacesResponse, WorkspaceSummary } from '@knowledge/contracts'
 import { apiQueryOptions, bindStoreQuery } from '@/shared/api/queries'
-import { getWorkspaceId, setActiveWorkspace } from '@/shared/api/api'
+import { getWorkspaceId, setSidebarPane } from '@/shared/api/api'
 
 /**
  * Workspace roster + the one place the active workspace is switched. Mirrors
@@ -12,12 +13,7 @@ export const useWorkspacesStore = defineStore('workspaces', {
   state: () => ({
     items: [] as WorkspaceSummary[],
     loaded: false,
-    /**
-     * The workspace the server rendered with, when it had to pick another than
-     * the cookie's (#479). entry-client adopts it. Its own field: the roster is
-     * loaded on every render now (#643), so `loaded` no longer says it.
-     */
-    fallbackId: null as string | null,
+    activeId: null as string | null,
   }),
   actions: {
     fetchList(opts: { fresh?: boolean } = {}): Promise<void> {
@@ -56,18 +52,16 @@ export const useWorkspacesStore = defineStore('workspaces', {
         this.items = this.items.filter((w) => w.workspaceId !== workspaceId)
       })
       if (workspaceId !== getWorkspaceId()) return
-      setActiveWorkspace(this.items[0]?.workspaceId ?? null)
       window.location.assign('/')
     },
-    /**
-     * Full reload, for the same reason switching project does one: the page
-     * tree, query cache and live subscription are all scoped to the selection.
-     */
-    /** `to` is where the reload lands; the home by default. */
-    switchWorkspace(workspaceId: string, to = '/') {
+    /** Reload so the new workspace gets its own query cache and live subscription. */
+    async switchWorkspace(workspaceId: string, to = '/', slug?: string, projectSlug: string | null = null) {
       if (workspaceId === getWorkspaceId()) return
-      setActiveWorkspace(workspaceId)
-      window.location.assign(to)
+      if (!slug && !this.items.some((w) => w.workspaceId === workspaceId)) await this.fetchList({ fresh: true })
+      const target = slug ?? this.items.find((w) => w.workspaceId === workspaceId)?.slug
+      if (!target) return
+      setSidebarPane('projects')
+      window.location.assign(scopedPath(target, projectSlug, memberPath(to)))
     },
   },
 })

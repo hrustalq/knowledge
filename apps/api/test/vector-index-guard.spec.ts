@@ -71,8 +71,8 @@ function fakeArcade(opts: { indexes?: Record<string, number | null>; rebuild?: b
 const vectorDdl = (state: { ddl: string[] }): string[] =>
   state.ddl.filter((s) => s.startsWith('DROP INDEX') || s.includes('LSM_VECTOR'));
 
-/** The store of the 2026-12-09 incident: four text indexes at 4096, voice at 192. */
-const incidentStore = () => ({ Chunk: 4096, ChatChunk: 4096, MemoryUnit: 4096, NoteChunk: 4096, VoiceProfile: 192 });
+/** The store of the 2026-12-09 incident: five text indexes at 4096, voice at 192. */
+const incidentStore = () => ({ Chunk: 4096, ChatChunk: 4096, SessionMessage: 4096, MemoryUnit: 4096, NoteChunk: 4096, VoiceProfile: 192 });
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -135,7 +135,7 @@ describe('the vector-index dimension guard (#1704)', () => {
   });
 
   it('issues no DDL when the index already matches the configured dimension', async () => {
-    const { graph, state } = fakeArcade({ indexes: { Chunk: 384, ChatChunk: 384, MemoryUnit: 384, NoteChunk: 384, VoiceProfile: 192 } });
+    const { graph, state } = fakeArcade({ indexes: { Chunk: 384, ChatChunk: 384, SessionMessage: 384, MemoryUnit: 384, NoteChunk: 384, VoiceProfile: 192 } });
     await expect(graph.ensureSchema(384)).resolves.toBeUndefined();
     expect(vectorDdl(state)).toEqual([]);
   });
@@ -143,7 +143,7 @@ describe('the vector-index dimension guard (#1704)', () => {
   it('VoiceProfile never consults the flag: it keeps its unconditional rebuild', async () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     // The text types match; only VoiceProfile differs — and the flag is off.
-    const { graph, state } = fakeArcade({ indexes: { Chunk: 384, ChatChunk: 384, MemoryUnit: 384, NoteChunk: 384, VoiceProfile: 999 } });
+    const { graph, state } = fakeArcade({ indexes: { Chunk: 384, ChatChunk: 384, SessionMessage: 384, MemoryUnit: 384, NoteChunk: 384, VoiceProfile: 999 } });
     await expect(graph.ensureSchema(384)).resolves.toBeUndefined();
     expect(state.ddl).toContain('DROP INDEX `VoiceProfile[embedding]`');
     expect(state.indexDims.VoiceProfile).toBe(192);

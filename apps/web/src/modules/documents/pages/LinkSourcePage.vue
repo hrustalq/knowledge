@@ -11,13 +11,15 @@
  * crawled tree: the page opens at once and the crawl fills in beneath it.
  */
 import { computed, nextTick, ref } from 'vue'
+import { useRouteScope } from '@/shared/route-scope'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Globe, KeyRound } from 'lucide-vue-next'
 import { SOURCE_DEFAULT_INTERVAL_MIN } from '@knowledge/contracts'
 import { definedProperties } from '@knowledge/utils/defined-properties'
 import { when } from '@knowledge/utils/when'
-import { getProjectId, getWorkspaceId } from '@/shared/api/api'
+import { ProjectDestination } from '@/entities/project'
+import { getWorkspaceId } from '@/shared/api/api'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { Button } from '@knowledge/ui/button'
@@ -29,6 +31,8 @@ import { PageLayout } from '@knowledge/ui/layout'
 import { SOURCE_INTERVAL_OPTIONS, intervalValue, toInterval } from '../model/source-intervals'
 
 const { t } = useI18n()
+const routeScope = useRouteScope()
+const destination = ref(routeScope.projectId ?? '')
 const route = useRoute()
 const router = useRouter()
 
@@ -42,7 +46,7 @@ const error = ref<string | null>(null)
 const reading = ref(false)
 const credentialInput = ref<InstanceType<typeof Input> | null>(null)
 
-const canSubmit = computed(() => url.value.trim() !== '' && !reading.value && (!needsCredential.value || credential.value.trim() !== ''))
+const canSubmit = computed(() => !!destination.value && url.value.trim() !== '' && !reading.value && (!needsCredential.value || credential.value.trim() !== ''))
 
 async function submit() {
   if (!canSubmit.value) return
@@ -55,7 +59,7 @@ async function submit() {
     const res = await api.post('/v1/sources', {
       body: {
         workspaceId: getWorkspaceId(),
-        projectId: getProjectId() ?? '',
+        projectId: destination.value,
         ...definedProperties({
           parentId,
           title: when(trimmedTitle, trimmedTitle),
@@ -85,6 +89,7 @@ async function submit() {
     <p class="kn-measure -mt-2 mb-6 text-sm text-muted-foreground">{{ t('sources.link.lede') }}</p>
 
     <form class="max-w-xl space-y-5" novalidate @submit.prevent="submit">
+      <ProjectDestination v-if="!routeScope.projectId" v-model="destination" />
       <div class="space-y-1.5">
         <Label for="source-url">{{ t('sources.link.url') }}</Label>
         <div class="relative">

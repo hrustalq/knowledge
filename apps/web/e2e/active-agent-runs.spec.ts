@@ -22,19 +22,9 @@ for (const lang of ['en', 'ru']) {
     await page.setViewportSize({ width, height: 800 })
     await context.addCookies([{ name: 'kn_lang', value: lang, url: baseURL! }])
     await page.addInitScript(({ workspaceId, lang }) => {
-      localStorage.setItem('kn_ws', workspaceId)
       localStorage.setItem('kn_lang', lang)
-      // SSR can hydrate a different roster from the runner's database.
-      // Let the shell refresh it from the same fixture as project switches.
-      let queries: unknown
-      Object.defineProperty(window, '__QUERIES__', {
-        configurable: true,
-        get: () => queries,
-        set: state => {
-          state.queries = state.queries.filter((q: { queryKey: string[] }) => q.queryKey[0] !== '/v1/projects')
-          queries = state
-        },
-      })
+      Object.defineProperty(window, '__PINIA__', { configurable: true, set() {}, get: () => undefined })
+      document.addEventListener('readystatechange', () => document.querySelector('#app')?.replaceChildren(), { once: true })
       Object.defineProperty(window, 'EventSource', { value: class {
         onmessage?: (event: MessageEvent) => void
         onopen?: () => void
@@ -75,8 +65,8 @@ for (const lang of ['en', 'ru']) {
         me: { mode: 'session', userId: 'owner', emailVerified: true, displayName: 'Owner', memberships: [{ workspaceId, role: 'viewer' }] },
         'documents/tree': { roots: [] },
         'me/permissions': { 'workspace:view': true },
-        projects: { projects: [{ projectId: 'billing', name: 'Billing' }, { projectId: 'returns', name: 'Returns' }] },
-        workspaces: { workspaces: [{ id: workspaceId, workspaceId, name: 'Example' }] },
+        projects: { projects: [{ projectId: 'billing', slug: 'billing', name: 'Billing' }, { projectId: 'returns', slug: 'returns', name: 'Returns' }] },
+        workspaces: { workspaces: [{ id: workspaceId, workspaceId, slug: 'example', name: 'Example' }] },
         [`workspaces/${workspaceId}/features`]: { disabled: [], unavailable: [], purposeAsked: true },
         [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
         'auth/url-ticket': { ticket: 'kt_fixture' }, 'ai/agents/runs': { runs: [], counts: {}, nextCursor: null },
@@ -98,9 +88,9 @@ for (const lang of ['en', 'ru']) {
     await expect(a).toContainText('example-model')
     await expect(b).toContainText(mobile ? 'Ожидает агента Arbiter' : 'Waiting for Arbiter')
     await expect(b).toContainText(mobile ? 'Модель ещё не определена' : 'Model pending')
-    await expect(a).toHaveAttribute('href', '/agents/runs/run-a')
-    await expect(b).toHaveAttribute('href', '/agents/runs/run-b')
-    await expect(panel.getByRole('link', { name: mobile ? 'Запуски' : 'Runs', exact: true })).toHaveAttribute('href', '/settings/ai/runs')
+    await expect(a).toHaveAttribute('href', '/example/agents/runs/run-a')
+    await expect(b).toHaveAttribute('href', '/example/agents/runs/run-b')
+    await expect(panel.getByRole('link', { name: mobile ? 'Запуски' : 'Runs', exact: true })).toHaveAttribute('href', '/example/settings/ai/runs')
     if (!mobile) {
       await page.keyboard.press('Tab')
       await expect(a).toBeFocused()

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
-import { chooseSkillOption, skillGrants, switchToOrbit } from './fixtures/skill-library'
+import { chooseSkillOption, skillGrants } from './fixtures/skill-library'
 
 const installationId = crypto.randomUUID()
 const path = 'scripts/a&b.py'
@@ -276,7 +276,9 @@ for (const shared of [false, true]) {
     await expect(page.locator('pre[aria-label="stderr"]')).toHaveText('Warning')
     await expect(page.getByText(/Output shortened/)).toBeVisible()
     await expect(page.locator('#leak')).toHaveCount(0)
-    await switchToOrbit(page)
+    await page.getByRole('button', { name: /Apply skills to/ }).press('Enter')
+    await page.getByRole('combobox', { name: 'Project skills' }).selectOption('p1')
+    await page.keyboard.press('Escape')
     await expect(receipt).toHaveCount(0)
     await input.fill('Another review')
     await input.press('Enter')

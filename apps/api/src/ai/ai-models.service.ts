@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type AiModel } from '@prisma/client';
-import { isModelTier, type AiModelSource, type AiModelSummary, type AiProvider, type CostCurrency } from '@knowledge/contracts';
+import { isModelTier, type AiDiscoveredModel, type AiModelSource, type AiModelSummary, type AiProvider, type CostCurrency } from '@knowledge/contracts';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { readCapabilityOverride } from '../agents/model-capabilities.js';
 import { t } from '../i18n/t.js';
@@ -14,14 +14,19 @@ const WITH_PROVIDER = { provider: { select: { name: true, provider: true, enable
 
 export type AiModelRow = Prisma.AiModelGetPayload<{ include: typeof WITH_PROVIDER }>;
 
+export type ProviderLimits = Pick<AiDiscoveredModel, 'inputLimit' | 'outputLimit' | 'toolResultLimit' | 'maxToolCalls'>;
+
+export interface ModelLimits {
+  contextLimit?: number;
+  providerLimits?: ProviderLimits;
+}
+
 /** One model to add: its code and, from discovery, the list price and window it published (#1789, #1790). */
-export interface AddModelItem {
+export interface AddModelItem extends ModelLimits {
   code: string;
   pricePromptPerMTok?: number;
   priceCompletionPerMTok?: number;
   priceCachedPerMTok?: number;
-  /** Discovery's `limit.context`, in tokens (#1790). */
-  contextLimit?: number;
 }
 
 export interface UpdateModelInput {
@@ -100,6 +105,7 @@ export class AiModelsService {
         source,
         createdBy: actorId ?? null,
         ...listedPrice(item),
+        providerLimits: item.providerLimits,
       })),
       skipDuplicates: true,
     });

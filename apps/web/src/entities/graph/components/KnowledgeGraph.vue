@@ -4,6 +4,7 @@
  * GraphRenderer, shared unchanged by the main thread and one dedicated worker.
  * Vue owns DOM events, accessibility, navigation, sheets, theme and measurement.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener, useResizeObserver } from '@vueuse/core'
@@ -87,7 +88,8 @@ const focus = shallowRef<GraphFocus>({ hovered: null, pinned: null, point: null 
 const hoverPoint = computed(() => focus.value.point)
 const cardNode = computed(() => focus.value.hovered ?? focus.value.pinned)
 const preview = shallowRef<{ id: string; title: string } | null>(null)
-const pageHref = (id: string) => `/documents/${id}`
+const routeScope = useRouteScope()
+const pageHref = (id: string) => routeScope.href(`/documents/${id}`)
 
 function mark(name: string) {
   performance.clearMarks(name)

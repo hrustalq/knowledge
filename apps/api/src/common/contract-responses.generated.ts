@@ -49,8 +49,10 @@ import type {
   ArchiveDocumentResponse,
   AssistantAskResponse,
   AssistantLintResponse,
+  AssistantRecallPreference,
   AssistantRelatedResponse,
   AssistantReviewResponse,
+  AssistantSessionWindow,
   AssistantSkillChoices,
   AssistantSuggestResponse,
   AuthSessionResponse,
@@ -140,6 +142,7 @@ import type {
   DocumentDetailResponse,
   DocumentEmbedsResponse,
   DocumentGraphResponse,
+  DocumentLocationResponse,
   DocumentNavResponse,
   DocumentPermissionsResponse,
   DocumentQualityResponse,
@@ -520,8 +523,10 @@ export interface ContractResponses {
   ArchiveDocumentResponse: ArchiveDocumentResponse;
   AssistantAskResponse: AssistantAskResponse;
   AssistantLintResponse: AssistantLintResponse;
+  AssistantRecallPreference: AssistantRecallPreference;
   AssistantRelatedResponse: AssistantRelatedResponse;
   AssistantReviewResponse: AssistantReviewResponse;
+  AssistantSessionWindow: AssistantSessionWindow;
   AssistantSkillChoices: AssistantSkillChoices;
   AssistantSuggestResponse: AssistantSuggestResponse;
   AuthSessionResponse: AuthSessionResponse;
@@ -611,6 +616,7 @@ export interface ContractResponses {
   DocumentDetailResponse: DocumentDetailResponse;
   DocumentEmbedsResponse: DocumentEmbedsResponse;
   DocumentGraphResponse: DocumentGraphResponse;
+  DocumentLocationResponse: DocumentLocationResponse;
   DocumentNavResponse: DocumentNavResponse;
   DocumentPermissionsResponse: DocumentPermissionsResponse;
   DocumentQualityResponse: DocumentQualityResponse;

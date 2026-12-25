@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import type { MePermissionsResponse, NoteDetail, NoteFindingGroup, NoteSegment, SpeakerMatch } from '@knowledge/contracts'
+import type { CreateWorkspaceResponse, MePermissionsResponse, NoteDetail, NoteFindingGroup, NoteSegment, SpeakerMatch } from '@knowledge/contracts'
 import { execute, requireIds } from './db'
 
 /*
@@ -312,16 +312,16 @@ export async function openTab(page: Page, name: RegExp): Promise<void> {
 export async function seedWorkspace(
   request: APIRequestContext,
   name: string,
-  onCreated?: (workspace: { workspaceId: string; name: string }) => void,
-): Promise<{ workspaceId: string; name: string }> {
+  onCreated?: (workspace: CreateWorkspaceResponse) => void,
+): Promise<CreateWorkspaceResponse> {
   const created = await expectOk(await request.post(`${API}/v1/workspaces`, { data: { name } }), 'POST /v1/workspaces')
-  const workspaceId = ((await created.json()) as { workspaceId: string }).workspaceId
-  onCreated?.({ workspaceId, name })
+  const workspace = await created.json() as CreateWorkspaceResponse
+  onCreated?.(workspace)
   await expectOk(
-    await request.put(`${API}/v1/workspaces/${workspaceId}/purpose`, { data: { uses: [], disabled: [] } }),
+    await request.put(`${API}/v1/workspaces/${workspace.workspaceId}/purpose`, { data: { uses: [], disabled: [] } }),
     'PUT /v1/workspaces/:id/purpose',
   )
-  return { workspaceId, name }
+  return workspace
 }
 
 /** A project in that workspace; its name is what the library row's badge must read, so it is returned with the id. */

@@ -17,6 +17,7 @@ import type { RelationWithProvenance } from '@knowledge/contracts'
 const API = process.env.E2E_API_URL ?? 'http://localhost:3000'
 const WORKSPACE = '11111111-1111-4111-8111-111111111111'
 
+const targetPath = /\/[^/]+\/[^/]+\/documents\/relation-target-page$/
 const PAGE_TARGET = 'Relation target page'
 const ENTITY_TARGET = 'Billing webhook'
 /** Long enough to truncate inside a chip at any width the rail takes. */
@@ -128,7 +129,7 @@ test('a page target links, an entity target does not, and both carry the card', 
   // Only the `doc:` target is a link; the entity is a focusable span, so its
   // card still opens from the keyboard but nothing offers a navigation.
   expect(await chips(page).nth(0).evaluate((el) => el.tagName)).toBe('A')
-  await expect(chips(page).nth(0)).toHaveAttribute('href', `/documents/${targetId}`)
+  await expect(chips(page).nth(0)).toHaveAttribute('href', targetPath)
   expect(await chips(page).nth(1).evaluate((el) => el.tagName)).toBe('SPAN')
   await expect(chips(page).nth(1)).toHaveAttribute('tabindex', '0')
 
@@ -145,7 +146,7 @@ test('a page target links, an entity target does not, and both carry the card', 
   await expect(card(page)).toBeVisible()
   await expect(card(page)).toContainText(PAGE_TARGET)
   await expect(card(page)).toContainText('frontmatter · confidence 1')
-  await expect(card(page).getByRole('link', { name: 'Open page' })).toHaveAttribute('href', `/documents/${targetId}`)
+  await expect(card(page).getByRole('link', { name: 'Open page' })).toHaveAttribute('href', targetPath)
 
   await page.keyboard.press('Escape')
   await expect(card(page)).toBeHidden()
@@ -171,7 +172,7 @@ test('a page target links, an entity target does not, and both carry the card', 
 
   // A press on the page target opens that page…
   await chips(page).nth(0).click()
-  await expect(page).toHaveURL(new RegExp(`/documents/${targetId}$`))
+  await expect(page).toHaveURL(targetPath)
   await expect(page.getByRole('heading', { level: 1, name: PAGE_TARGET })).toBeVisible()
 
   // …and a press on an entity target stays where it is. The whole URL is
@@ -195,7 +196,7 @@ test('the twelve-item preview and the and-more control behave as before', async 
   await more.click()
   await expect(chips(page)).toHaveCount(14)
   // Expanding does not change the chip shape: the page target is still a link.
-  await expect(chips(page).nth(0)).toHaveAttribute('href', `/documents/${targetId}`)
+  await expect(chips(page).nth(0)).toHaveAttribute('href', targetPath)
 
   await page.getByRole('button', { name: 'Show fewer' }).click()
   await expect(chips(page)).toHaveCount(12)
@@ -257,9 +258,9 @@ test.describe('on a touch screen', () => {
     await expect(panel).toBeVisible()
     await expect(panel).toContainText('frontmatter · confidence 1')
     expect(page.url()).toBe(opened)
-    await expect(panel.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', `/documents/${targetId}`)
+    await expect(panel.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', targetPath)
 
     await panel.getByRole('link', { name: 'Open page' }).click()
-    await expect(page).toHaveURL(new RegExp(`/documents/${targetId}$`))
+    await expect(page).toHaveURL(targetPath)
   })
 })

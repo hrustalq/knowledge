@@ -33,6 +33,7 @@ import type {
   DocumentBacklinksResponse,
   DocumentConnectorResponse,
   DocumentDetailResponse,
+  DocumentLocationResponse,
   DocumentGraphResponse,
   DocumentSummary,
   DocumentThreadResponse,
@@ -261,7 +262,7 @@ export class DocumentsController {
 
   /**
    * The ⌘P quick navigator's index (#1602): titles across every project of the
-   * workspace, at most `{ documentId, title, projectId, parentId }` per page.
+   * workspace, at most `{ documentId, slug, title, projectId, parentId }` per page.
    * Declared before `@Get(':id')`, like `tree` and `graph` — `nav` would
    * otherwise parse as a document id.
    */
@@ -275,6 +276,31 @@ export class DocumentsController {
   ): Promise<DocumentNavResponse> {
     const scope = await this.permissions.scopeFor(principal, workspaceId);
     return this.documents.listNav(scope);
+  }
+
+  @Get('resolve')
+  @Returns('DocumentLocationResponse')
+  @Access('viewer', 'query', { guests: true })
+  @ApiOperation({ summary: 'Resolve a page slug within its workspace and project' })
+  async resolve(
+    @CurrentPrincipal() principal: Principal,
+    @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
+    @Query('projectId', ParseUUIDPipe) projectId: string,
+    @Query('slug') slug: string,
+  ): Promise<DocumentLocationResponse> {
+    if (typeof slug !== 'string' || !slug) throw new BadRequestException();
+    return this.documents.location(await this.permissions.scopeFor(principal, workspaceId), { projectId, urlSlug: slug });
+  }
+
+  @Get(':id/location')
+  @Returns('DocumentLocationResponse')
+  @Access('viewer', 'document')
+  @ApiOperation({ summary: 'Resolve a legacy page link to its current location' })
+  async location(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<DocumentLocationResponse> {
+    return this.documents.location(await this.permissions.scopeForDocument(principal, id), { id });
   }
 
   @Get(':id')

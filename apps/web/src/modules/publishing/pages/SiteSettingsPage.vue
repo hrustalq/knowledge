@@ -12,6 +12,7 @@
  * Builds run in the worker, so a version shows `building` for a moment after
  * any change; the query polls while one does, and stops when none is.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -53,12 +54,13 @@ import SiteAskPanel from '@/modules/publishing/components/SiteAskPanel.vue'
 import SiteAudiencePanel from '@/modules/publishing/components/SiteAudiencePanel.vue'
 
 const { t } = useI18n()
+const routeScope = useRouteScope()
 const route = useRoute()
 const router = useRouter()
 const projects = useProjectsStore()
 const queryClient = useQueryClient()
 
-const projectId = computed(() => route.params.id as string)
+const projectId = computed(() => routeScope.projectId as string)
 const project = computed(() => projects.items.find((p) => p.projectId === projectId.value) ?? null)
 const canManage = usePermission('workspace:admin')
 

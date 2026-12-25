@@ -48,7 +48,7 @@ const { t } = useI18n()
 defineProps<{ canManage: boolean }>()
 
 const projects = useProjectsStore()
-const projectOnly = ref(false)
+const skillProject = ref<string | null>(null)
 const workspaceId = getWorkspaceId()
 const historyId = ref<string>()
 const query = useQuery({
@@ -108,7 +108,7 @@ const editing = ref<AiSkillSummary | null>(null)
 const form = ref({ name: '', description: '', instructions: '', triggers: '', enabled: true })
 
 function openNew() {
-  projectOnly.value = false
+  skillProject.value = null
   editing.value = null
   form.value = { name: '', description: '', instructions: '', triggers: '', enabled: true }
   open.value = true
@@ -144,7 +144,7 @@ async function submit() {
       await updateSkill.mutateAsync({ path: { id: editing.value.id }, body })
       toast.success(t('ai.skillUpdated'))
     } else {
-      const projectId = projectOnly.value ? projects.active?.projectId : undefined
+      const projectId = skillProject.value ?? undefined
       await createSkill.mutateAsync({ body: { workspaceId, projectId, ...body } })
       toast.success(t('ai.skillCreated'))
     }
@@ -325,9 +325,12 @@ async function remove(skill: AiSkillSummary) {
         </p>
 
         <form id="skill-form" class="space-y-4" @submit.prevent="submit">
-          <label v-if="!editing && projects.active" class="flex items-center gap-2 text-sm">
-            <Checkbox v-model="projectOnly" />
-            {{ t('ai.skills.projectOnly', { name: projects.active.name }) }}
+          <label v-if="!editing && projects.items.length" class="block space-y-1">
+            <span class="text-muted-foreground text-xs font-medium">{{ t('skillChoice.project') }}</span>
+            <select v-model="skillProject" class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+              <option :value="null">{{ t('skillChoice.workspace') }}</option>
+              <option v-for="project in projects.items" :key="project.projectId" :value="project.projectId">{{ project.name }}</option>
+            </select>
           </label>
           <label class="block space-y-1">
             <span class="text-muted-foreground text-xs font-medium">{{ t('ai.name') }}</span>

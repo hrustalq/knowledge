@@ -46,7 +46,7 @@ for (const lang of ['en', 'ru']) {
     await expect(save).toBeEnabled()
     const unloading = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
     expect(await unloading()).toBe(true)
-    const health = page.locator('a[href="/settings/ai/health"]').first()
+    const health = page.locator('a[href$="/settings/ai/health"]').first()
     await health.click()
     const warning = page.getByRole('alertdialog')
     await expect(warning).toBeVisible()

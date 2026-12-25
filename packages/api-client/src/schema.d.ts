@@ -1616,6 +1616,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a page slug within its workspace and project */
+        get: operations["DocumentsController_resolve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/{id}/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a legacy page link to its current location */
+        get: operations["DocumentsController_location"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}": {
         parameters: {
             query?: never;
@@ -3298,6 +3332,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assistant/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read your automatic lookup preference in this workspace */
+        get: operations["AssistantController_recallPreference"];
+        /** Set automatic lookup for your private chats across devices */
+        put: operations["AssistantController_setRecallPreference"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assistant/skill-choices": {
         parameters: {
             query?: never;
@@ -3350,6 +3402,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assistant/threads/{id}/citations/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open a cited message with up to three neighboring turns on each side */
+        get: operations["AssistantController_citation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assistant/threads/{id}": {
         parameters: {
             query?: never;
@@ -3365,7 +3434,7 @@ export interface paths {
         delete: operations["AssistantController_deleteThread"];
         options?: never;
         head?: never;
-        /** Rename, pin a model, archive or restore a chat thread */
+        /** Rename a chat, pin a model, change archive or agent search settings */
         patch: operations["AssistantController_updateThread"];
         trace?: never;
     };
@@ -10535,8 +10604,8 @@ export interface components {
             workspaceId?: string;
             /** @description Pin a 'capture' key to these projects (at most 20); omit for every project. Refused on any other scope. */
             projectIds?: string[];
-            /** @description Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs. */
-            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts")[];
+            /** @description Limit the key to these MCP toolsets ('core' is always added); omit for standard toolsets. Private session history requires explicit selection. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs. */
+            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "sessions" | "projects" | "drafts")[];
             /** @description Days until the key stops working (1–365); omit for no expiry. */
             expiresInDays?: number;
             /** @description A setup key (#1371): accepted only by the skill and capture-kit installer routes, and only for an hour (INSTALL_KEY_TTL_MINUTES). The Connect wizard mints one for a client that signs in through the browser. Refused together with expiresInDays. */
@@ -11562,6 +11631,11 @@ export interface components {
             /** @description Default: 5. */
             limit?: number;
         };
+        SetAssistantRecallDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            enabled: boolean;
+        };
         CreateAssistantThreadDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -11588,6 +11662,8 @@ export interface components {
         };
         UpdateAssistantThreadDto: {
             archived?: boolean;
+            /** @description Exclude this chat from future agent history searches and reads. */
+            excludedFromAgentSearch?: boolean;
             /** @description null clears the manual title so the auto-derived one shows again */
             title?: string | null;
             /**
@@ -11653,6 +11729,8 @@ export interface components {
             action: components["schemas"]["A2uiActionBodyDto"];
         };
         PostAssistantMessageDto: {
+            /** @description Allow one earlier message on this private turn if the saved preference is on. */
+            proactiveRecall?: boolean;
             /**
              * @description Effort for this private streamed reply. Takes precedence over reasoning.
              * @enum {string}
@@ -14083,8 +14161,8 @@ export interface components {
             workspaceId?: string;
             /** @description Pin a 'capture' key to these projects (at most 20); omit for every project. Refused on any other scope. */
             projectIds?: string[];
-            /** @description Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs. */
-            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts")[];
+            /** @description Limit the key to these MCP toolsets ('core' is always added); omit for standard toolsets. Private session history requires explicit selection. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs. */
+            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "sessions" | "projects" | "drafts")[];
             /** @description A setup key (#1371): accepted only by the skill and capture-kit installer routes, and only for an hour (INSTALL_KEY_TTL_MINUTES). The Connect wizard mints one for a client that signs in through the browser. Refused together with expiresInDays. */
             install?: boolean;
             /** @description Days until the grant ends (1–365); omitted means 90. */
@@ -16418,6 +16496,11 @@ export interface components {
             dropped: number;
         };
         AssistantMessageInfo: {
+            recalledMessage?: {
+                threadId: string;
+                messageId: string;
+                date: string;
+            };
             documentRefs?: string[];
             skillIds?: string[];
             scriptOutcome?: components["schemas"]["SkillScriptOutcome"];
@@ -16475,6 +16558,9 @@ export interface components {
             description?: string;
             recommended?: boolean;
         };
+        AssistantRecallPreference: {
+            enabled: boolean;
+        };
         AssistantRelatedResponse: {
             results: components["schemas"]["SearchResult"][];
             related?: components["schemas"]["RelatedDocumentResult"][];
@@ -16483,6 +16569,17 @@ export interface components {
             enabled: boolean;
             issues: components["schemas"]["AssistantIssue"][];
             summary: string;
+        };
+        AssistantSessionWindow: {
+            threadId: string;
+            title: string | null;
+            archived: boolean;
+            messages: {
+                messageId: string;
+                role: components["schemas"]["AssistantMessageRole"];
+                date: string;
+                content: string;
+            }[];
         };
         /** @enum {string} */
         AssistantShareMode: "read-only" | "cowork";
@@ -16520,6 +16617,7 @@ export interface components {
                 mode: components["schemas"]["AssistantShareMode"];
             }[];
             archivedAt?: string | null;
+            excludedFromAgentSearch?: boolean;
             id: string;
             workspaceId: string;
             documentId: string | null;
@@ -17804,6 +17902,7 @@ export interface components {
             };
         };
         CreateWorkspaceResponse: {
+            slug: string;
             workspaceId: string;
             name: string;
         };
@@ -18006,7 +18105,14 @@ export interface components {
             edges: components["schemas"]["DocumentGraphEdge"][];
             resolvedAsOf?: components["schemas"]["ResolvedAsOf"];
         };
+        DocumentLocationResponse: {
+            workspaceId: string;
+            projectId: string;
+            documentId: string;
+            slug: string;
+        };
         DocumentNavItem: {
+            slug: string;
             documentId: string;
             title: string;
             projectId: string | null;
@@ -18079,6 +18185,7 @@ export interface components {
             header: string;
         };
         DocumentSummary: {
+            slug: string;
             documentId: string;
             workspaceId: string;
             projectId: string;
@@ -18136,6 +18243,7 @@ export interface components {
             thread: components["schemas"]["DocumentThread"];
         };
         DocumentTreeNode: {
+            slug: string;
             documentId: string;
             workspaceId: string;
             projectId: string;
@@ -19507,7 +19615,7 @@ export interface components {
             readOnly: boolean;
         };
         /** @enum {string} */
-        McpToolset: "core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts";
+        McpToolset: "core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "sessions" | "projects" | "drafts";
         /** @enum {string} */
         McpToolsetOffReason: "section-off" | "key-toolsets" | "person-off" | "workspace-required" | "workspace-access" | "unknown";
         MePermissionsResponse: {
@@ -20738,6 +20846,7 @@ export interface components {
             cascade: components["schemas"]["ProjectCascadeCounts"];
         };
         ProjectDetailResponse: {
+            slug: string;
             projectId: string;
             workspaceId: string;
             name: string;
@@ -20868,6 +20977,7 @@ export interface components {
             };
         };
         ProjectSummary: {
+            slug: string;
             projectId: string;
             workspaceId: string;
             name: string;
@@ -23042,6 +23152,7 @@ export interface components {
             shares: components["schemas"]["ShareLinkSummary"][];
         };
         WorkspaceSummary: {
+            slug: string;
             workspaceId: string;
             name: string;
             createdAt: string;
@@ -24170,7 +24281,7 @@ export interface operations {
     SsoProvidersController_providers: {
         parameters: {
             query?: {
-                /** @description The workspace whose buttons to show (the kn_ws cookie's) */
+                /** @description Workspace ID for the sign-in provider buttons */
                 workspaceId?: string;
             };
             header?: {
@@ -28611,6 +28722,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentNavResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    DocumentsController_resolve: {
+        parameters: {
+            query: {
+                workspaceId: string;
+                projectId: string;
+                slug: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLocationResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    DocumentsController_location: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLocationResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
@@ -34002,6 +34199,92 @@ export interface operations {
             };
         };
     };
+    AssistantController_recallPreference: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantRecallPreference"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AssistantController_setRecallPreference: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAssistantRecallDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantRecallPreference"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     AssistantController_skillChoices: {
         parameters: {
             query: {
@@ -34168,6 +34451,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateAssistantThreadResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AssistantController_citation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSessionWindow"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

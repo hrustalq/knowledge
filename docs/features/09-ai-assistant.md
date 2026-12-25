@@ -28,7 +28,7 @@ switch, `none` by default, zero new hard dependencies:
   Both modes include the full saved history, sources and future replies. Review
   existing answers for private material before sharing. Only the owner can
   change access, rename, archive, fork, rewind, delete or pin a model.
-  **Copy link** uses `/assistant?thread=<id>` and grants no access itself.
+  **Copy link** uses `/<workspace>/assistant/<threadId>` and grants no access itself.
 - **Chat names** (#1871). The opening line supplies a short fallback. The
   server masks recognizable credentials and contact details before clipping
   it. If nothing usable remains, the chat shows **New chat** in the request
@@ -62,6 +62,12 @@ switch, `none` by default, zero new hard dependencies:
   memory in a shared chat. Page grounding and read tools use the workspace
   audience filter. Sharing a chat grants no additional page permissions.
   Other participants' messages enter the prompt as untrusted context.
+- **Message links.** `/<workspace>/assistant/<threadId>?message=<messageId>`
+  opens a read-only excerpt of the owner's eligible chat, with up to three
+  messages on each side and 2,000 characters per message. The browser session
+  must still have access. Missing, excluded and mismatched targets show the
+  same unavailable state. **Jump to latest** opens the ordinary thread without
+  changing its archive status.
 - **Conversation history.** `GET /v1/assistant/threads/:id` returns the newest
   page in chronological order. The default `limit` is 12 and the maximum is
   100. Pass `nextCursor` as `cursor` to read the page before it. The cursor is
@@ -78,6 +84,83 @@ switch, `none` by default, zero new hard dependencies:
   `{ archived: true }` or `{ archived: false }`. The default roster and
   search include active chats. Use `archived=true` to browse the archive.
   Archived chats can still be opened, continued and forked.
+- **Agent search.** Existing and new chats are included by default, even in
+  the archive. Only the owner can see and change `excludedFromAgentSearch`
+  on the thread. Set it to `true` with the same PATCH to block future agent
+  searches and direct history reads, or `false` to include the chat again.
+  Each lookup checks current workspace access and ownership. Receiving a
+  share grants no agent history access. Human search, sharing and earlier
+  answers stay unchanged. A fork starts with the source's setting and can
+  then be changed independently.
+- **On-demand lookup.** Ask about an earlier decision in a private chat.
+  The assistant can browse with `list_sessions`, find matches with
+  `search_sessions` and inspect a turn with `read_session`. A dated link
+  points back to the original message. Check current pages for current
+  policy. Past discussions can be wrong or out of date.
+  Returning history makes this chat and future forks permanently private.
+  This keeps replies out of shared memory and prevents a later share.
+  The model receives excerpts as untrusted text. Once it reads history,
+  the rest of that turn can only look up more evidence.
+- **Automatic lookup.** Open **Past chats** in the composer and select
+  **Search past chats automatically**. This starts off. The choice applies
+  to your private chats in this workspace across devices. The composer
+  refreshes the setting when opened or when you return to the tab.
+  Turn it off to stop automatic searches from the next message. You can
+  still ask for a search. Existing replies and their links remain.
+  - Only a new private message with `proactiveRecall: true` can trigger
+    lookup. The server checks the stored opt-in before each search, so
+    turning it off also stops a stale client. Read your setting with
+    `GET /v1/assistant/recall?workspaceId=…`. To change it, send
+    `workspaceId` and `enabled` to `PUT /v1/assistant/recall`. Both require
+    a signed-in session and use the caller's identity.
+    The agent must have `search_sessions`. Shared chats, background
+    runs, form answers, handoffs and interface actions skip it.
+  - Messages over 200 characters and short prompts without a ticket ID
+    or two distinct words of at least five characters skip lookup. Search
+    uses the ticket ID or the request text. An exact match or a semantic
+    score of at least 0.85 can supply one message excerpt of up to 320
+    characters. A title alone is insufficient. The lookup waits at most
+    one second and needs 1,200 spare context characters.
+  - The assistant shows **Earlier chat** and the date under the reply.
+    Open that link to check the original exchange. As with manual lookup,
+    using an excerpt prevents sharing the chat or its forks and disables
+    actions that could publish its contents for that turn.
+- **History results.** `AssistantHistoryService` lists active and archived
+  chats together, including the owner's saved bot exchanges. It skips the
+  current chat, received shares and excluded chats. It never queries raw
+  channel messages. The human roster keeps its separate archive filter.
+  - A literal, case-insensitive query (up to 200 characters) returns one
+    result per chat. The excerpt shows up to 320 characters around the
+    latest match. A title-only match uses the chat's update time and has
+    no message ID. A blank query returns nothing. Omit it to browse.
+  - Literal hits sort newest first, with IDs breaking ties. A page defaults to
+    five results and holds at most 20. Continue with the same filters and
+    the returned cursor. Dates include the start and exclude the end.
+  - A project filter uses the current project of the visible page the
+    chat was opened from. An agent filter matches only replies carrying
+    that agent key. Unattributed entries cannot match those filters.
+  - A read returns the cited message and up to three turns on each side,
+    or the newest seven without a target. Each turn contains at most
+    2,000 characters of saved prose. Tool arguments, attachment bodies
+    and internal context stay out. Missing or rewound targets fail closed.
+- **Semantic search.** Eligible private excerpts go to the configured
+  embedding provider automatically when the assistant section, workspace
+  chat provider and a real embedding provider are enabled. This indexing
+  is independent of automatic lookup. Set `ASSISTANT_HISTORY_EMBEDDINGS_ENABLED=false`
+  on readers and the worker to disable it and retain keyword search. The worker
+  rotates through workspaces in batches of up to 32 saved turns, embedding
+  the first 2,000 characters. The separate `SessionMessage` index stores
+  vectors and identifiers. It does not feed page, channel or operator queries.
+  Each pass also removes obsolete vectors. PostgreSQL checks ownership,
+  exclusion and filters even before cleanup catches up.
+  - Among up to 80 vector candidates, cosine must reach at least 0.4 and
+    the deployment search floor. Literal messages take priority, then
+    semantic matches in 0.05 score bands, newest first within each band.
+    An unavailable index or an 800 ms timeout leaves literal search working.
+  - The fixed-vector fixture in `test/session-index.e2e-spec.ts` searches
+    for “why reject retries” against “Avoid duplicate deliveries”. Keyword
+    search finds neither turn. Hybrid search finds both, newer first. An
+    exact incident ID stays first even with two semantic competitors.
 - **Fork.** `POST /v1/assistant/threads/:id/fork` copies all saved messages
   or the prefix through an optional `messageId`. The independent, active
   chat retains its owner, grounding document, model, methodology level and
@@ -304,12 +387,26 @@ action as the reply’s bookmark button.
 
 ## Ask harness & access control
 
-Chat and background tool loops read the selected model’s limits from
-`GET /models`. Each connection shares a ten-minute cache. Discovery has a
-two-second timeout and falls back to the known window if unavailable.
-`ASSISTANT_MAX_TOOL_CALLS` caps executions per turn (default and maximum
-64). An explicit provider call count or a smaller workflow budget narrows
-that ceiling. Models reporting no tool support receive no tool definitions.
+Chat and background tool loops use the selected model’s [saved limits](12-ai-settings.md)
+and refresh them from `GET /models`. Each connection shares a ten-minute cache.
+A lookup times out after two seconds. Each limit missing from a live response
+falls back to its saved value. A provider that disables tools receives no tool
+definitions. A provider’s explicit call cap counts every execution, including forms.
+
+`ASSISTANT_MAX_TOOL_CALLS` limits work to 256 calls by default (0–1024).
+Zero disables all tools. Agent and workflow budgets can reduce the work allowance.
+Three consecutive identical batches of read calls with unchanged results also
+end research. A closing question can still use `ask_user` or `request_agent_mode`
+if the pane offered it and the provider allows it. A successful question ends tool
+use. When no tools remain, the assistant is instructed to ask in plain text and
+only refer to a form after a successful call.
+
+The loop checks elapsed time (`ASSISTANT_TURN_TIME_MS`, default 600000) and
+cumulative input plus output tokens (`ASSISTANT_TURN_TOKENS`, default 10000000)
+between rounds. These soft limits allow an in-flight batch to finish and one
+final answer. Repeated prompt tokens count each time, including cached tokens.
+A separate round ceiling leaves eight extra rounds for closing or refused calls,
+with a minimum of 12 and a maximum of 264.
 
 Before running a batch, the harness compares the provider’s token count
 with its local prompt estimate. It reserves 10% of the window for the

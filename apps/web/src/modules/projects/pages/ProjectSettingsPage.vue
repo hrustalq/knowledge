@@ -15,9 +15,10 @@
  * own route, so a refusal names the group it came from. A group whose section
  * is switched off (its read 404s) is absent, not disabled.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import {
@@ -51,12 +52,12 @@ import ProjectSettingRow from '@/modules/projects/components/ProjectSettingRow.v
 import ProjectMethodologySection from '@/modules/projects/components/ProjectMethodologySection.vue'
 
 const { t } = useI18n()
-const route = useRoute()
+const routeScope = useRouteScope()
 const projects = useProjectsStore()
 const documents = useDocumentsStore()
 const workspaceId = getWorkspaceId()
 
-const projectId = computed(() => String(route.params.id ?? ''))
+const projectId = computed(() => routeScope.projectId ?? '')
 const project = computed(() => projects.items.find((p) => p.projectId === projectId.value) ?? null)
 const path = computed(() => ({ path: { id: projectId.value } }))
 // A switched-off section answers 404: asking again would not change that.

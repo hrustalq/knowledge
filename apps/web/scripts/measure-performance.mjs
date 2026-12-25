@@ -11,16 +11,25 @@ if (!workspaceId || !projectId || !documentId || !sharePath) {
   throw new Error('Set PERF_WORKSPACE_ID, PERF_PROJECT_ID, PERF_DOCUMENT_ID and PERF_SHARE_PATH')
 }
 const runs = Number(process.env.PERF_RUNS ?? 3)
+const read = async path => (await fetch(api + '/v1/' + path)).json()
+const [workspaces, project, location] = await Promise.all([
+  read('workspaces'), read('projects/' + projectId), read('documents/' + documentId + '/location'),
+])
+const workspace = workspaces.workspaces.find(w => w.workspaceId === workspaceId)
+if (project.workspaceId !== workspaceId || location.projectId !== projectId) throw new Error('Performance fixture scope mismatch')
+const prefix = '/' + encodeURIComponent(workspace?.slug ?? '~demo')
+const projectPrefix = prefix + '/' + encodeURIComponent(project.slug)
 const routes = [
   { name: 'documents-graph', path: '/documents', view: 'graph', tab: 1 },
   { name: 'documents-tree', path: '/documents', view: 'tree', tab: 2 },
   { name: 'documents-list', path: '/documents', view: 'list', tab: 0 },
-  { name: 'long-document', path: `/documents/${documentId}`, action: 'toc' },
-  { name: 'editor', path: `/documents/${documentId}/edit`, action: 'editor' },
+  { name: 'long-document', path: `/documents/${encodeURIComponent(location.slug)}`, action: 'toc' },
+  { name: 'editor', path: `/documents/${encodeURIComponent(location.slug)}/edit`, action: 'editor' },
   { name: 'search', path: '/search', action: 'search' },
   { name: 'assistant', path: '/assistant', action: 'assistant' },
   { name: 'public-reader', path: sharePath, action: 'toc', public: true },
 ]
+for (const route of routes) if (!route.public) route.path = (route.path.startsWith('/documents') ? projectPrefix : prefix) + route.path
 const profiles = [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, cpu: 1, network: null },
   { name: 'mobile-390', viewport: { width: 390, height: 844 }, cpu: 4, network: { latency: 150, downloadThroughput: 1.6 * 1024 * 1024 / 8, uploadThroughput: 750 * 1024 / 8 } },
@@ -34,7 +43,7 @@ const ssr = {}
 for (const route of routes) {
   const render = () => route.public
     ? reader.render(route.path, { locale: 'en', forwardedFor: '127.0.0.1' })
-    : member.render(route.path, { workspaceId, projectId, locale: 'en' })
+    : member.render(route.path, { locale: 'en' })
   await render()
   const samples = []
   for (let i = 0; i < 5; i++) {
@@ -54,8 +63,6 @@ for (const profile of profiles) {
       const context = await browser.newContext({ viewport: profile.viewport, serviceWorkers: 'block' })
       if (!route.public) {
         await context.addCookies([
-          { name: 'kn_ws', value: workspaceId, url: base },
-          { name: 'kn_proj', value: projectId, url: base },
           // The remembered view as the app now stores it (#1282): the server reads the cookie.
           ...(route.view ? [{ name: 'kn_docs_view', value: route.view, url: base }] : []),
         ])

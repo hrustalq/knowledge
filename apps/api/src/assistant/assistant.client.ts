@@ -23,7 +23,7 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { SKILL_TOOLS, FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
+import { SESSION_TOOLS, SKILL_TOOLS, FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability';
@@ -88,16 +88,19 @@ export function withLocaleDirective(
 
 // Use a fresh catalogue ceiling for this turn without mutating the cached route.
 function withModelWindow(ctx: AiCallContext, model?: AiDiscoveredModel): AiCallContext {
-  const limit = model?.contextLimit;
-  if (!limit || (ctx.config.contextLimit && limit >= ctx.config.contextLimit)) return ctx;
-  ctx.contextMeter?.setWindow(limit);
-  return { ...ctx, config: { ...ctx.config, contextLimit: limit } };
+  if (!model) return ctx;
+  let contextLimit = ctx.config.contextLimit;
+  if (model.contextLimit && (!contextLimit || model.contextLimit < contextLimit)) {
+    contextLimit = model.contextLimit;
+    ctx.contextMeter?.setWindow(contextLimit);
+  }
+  return { ...ctx, config: { ...ctx.config, contextLimit, providerLimits: model } };
 }
 
 // The model and executor need the original arguments. The live and saved
 // tool traces do not need a copy of a web query or an outbound URL.
 function traceArguments(call: { name: string; arguments: string }): string {
-  return WEB_TOOLS.has(call.name) || SKILL_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
+  return SESSION_TOOLS.has(call.name) || WEB_TOOLS.has(call.name) || SKILL_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
 }
 
 /** How many distinct provider configurations keep a live SDK instance. */
@@ -107,43 +110,26 @@ const CLIENT_CACHE_MAX = 32;
 const MODEL_LIST_MAX = 2_000;
 const CATALOGUE_TTL_MS = 10 * 60_000;
 
-/**
- * Harness rounds, derived from the tool budget rather than fixed.
- *
- * The budget alone no longer bounds the loop now that some tools are free, so
- * this is what guarantees a turn ends at all. But a constant 12 also silently
- * capped the budget: once a turn needed more than twelve rounds to spend its
- * calls, raising ASSISTANT_MAX_TOOL_CALLS bought nothing.
- *
- * MIN_ROUNDS keeps the old floor, so no turn that worked before gets shorter.
- * The +8 is headroom for narration rounds and for the free tools (ask_user,
- * request_agent_mode) that consume a round without consuming budget — the exact
- * hazard the fixed ceiling existed to contain. ROUNDS_CEILING keeps the
- * termination guarantee absolute, whatever a workspace configures.
- */
-const MIN_ROUNDS = 12;
-const ROUNDS_CEILING = 64 + 8;
-const roundsFor = (budget: number): number =>
-  Math.min(ROUNDS_CEILING, Math.max(MIN_ROUNDS, budget + 8));
+// A batch can spend many calls, and a refused call spends none. Bound both axes.
+const roundsFor = (budget: number): number => Math.min(264, Math.max(12, budget + 8));
 
-/**
- * Added to the final round, the one that runs with no tools attached.
- *
- * Without it a model that still wants a tool has nowhere to put the request
- * and writes the call out as prose instead — real transcripts came back as a
- * wall of `<|DSML|tool_calls><|DSML|invoke name="read_document">…`, presented
- * to the reader as the answer. Saying the budget is gone gives it somewhere to
- * go: summarize what you already have.
- */
+const FINISH = 'Finish your answer using what you gathered. Say plainly what you could not check. ' +
+  'Never write tool-call syntax. Only refer to a form or button if its tool already succeeded.';
+
 const LAST_ROUND_NUDGE: ChatCompletionMessageParam = {
   role: 'system',
-  content:
-    'Your tool budget for this turn is spent — no more searching, reading or writing. Answer now, using only ' +
-    'what you already gathered, and say plainly if something could not be checked. Never write tool-call ' +
-    'syntax into your answer. If your answer would end by asking the user something, you may still call ' +
-    'ask_user or request_agent_mode: ask with the form, not with a paragraph — and still answer here whatever ' +
-    'you can answer.',
+  content: FINISH + ' No more tools are available. Ask any outstanding question in plain text.',
 };
+
+function closingInstruction(offered: ChatCompletionFunctionTool[], promptSent: boolean): ChatCompletionMessageParam {
+  if (promptSent) return { role: 'system', content: FINISH + ' The question was sent. Do not repeat it.' };
+  if (!offered.length) return LAST_ROUND_NUDGE;
+  return {
+    role: 'system',
+    content: FINISH + ' No further research is available. You may still use ' +
+      offered.map(t => t.function.name).join(' or ') + ' if needed.',
+  };
+}
 
 /**
  * Last-resort scrub of tool-call markup that reached the prose anyway.
@@ -385,8 +371,8 @@ export class AssistantClient {
 
   /** Share one short lookup across simultaneous runs. A missing /models route
    * cannot block tool use or cause a retry on each round. */
-  private async toolModel(config: ResolvedAiConfig, tools: ChatCompletionFunctionTool[]) {
-    if (!tools.length || !config.enabled || !config.baseUrl) return;
+  async cachedModels(config: ResolvedAiConfig): Promise<AiDiscoveredModel[]> {
+    if (!config.enabled || !config.baseUrl) return [];
     const client = this.clientFor(config);
     let entry = this.catalogues.get(client);
     if (!entry || entry.until <= Date.now()) {
@@ -394,7 +380,13 @@ export class AssistantClient {
       entry = { until: Date.now() + CATALOGUE_TTL_MS, models };
       this.catalogues.set(client, entry);
     }
-    return (await entry.models).find(row => row.code === config.model);
+    return entry.models;
+  }
+
+  private async toolModel(config: ResolvedAiConfig, tools: ChatCompletionFunctionTool[]) {
+    if (!tools.length) return;
+    const live = (await this.cachedModels(config)).find(row => row.code === config.model);
+    return { code: config.model, ...config.providerLimits, ...live };
   }
 
   private async listModelsForTools(client: OpenAI, timeoutMs: number): Promise<AiDiscoveredModel[]> {
@@ -636,6 +628,13 @@ export class AssistantClient {
     const { limits = {}, locale = 'source' } = loop;
     const maxRounds = roundsFor(Math.min(maxToolCalls, limits.calls ?? Infinity));
     let callsLeft = limits.calls ?? Infinity;
+    let serverLeft = limits.serverCalls ?? Infinity;
+    const deadline = Date.now() + (limits.timeMs ?? Infinity);
+    let tokensLeft = limits.tokens ?? Infinity;
+    let previousReads = '';
+    let repeatedReads = 0;
+    let promptSent = false;
+    let closingAttempted = false;
     let used = 0;
     let contextFull = false;
     // Prose from the round that asked the user something (#1186): kept as part of
@@ -665,15 +664,19 @@ export class AssistantClient {
       // A successful load in the preceding round may have unlocked one explicit request.
       const script = loop.scriptTool?.();
       const available = script ? [...tools, script] : tools;
-      const candidates = budgetLeft > 0 ? available : free;
+      const onlyQuestions = serverLeft <= 0 || repeatedReads >= 3;
+      const closing = budgetLeft <= 0 || onlyQuestions;
+      let candidates = closing ? free : available;
+      if (onlyQuestions) candidates = free.filter(t => PROMPT_TOOLS.has(t.function.name));
       if (limits.input !== undefined && !contextFull) {
         const estimate = estimatePrompt(withLocaleDirective(convo, locale), candidates);
         contextFull = Math.max(used, estimate) >= limits.input;
       }
-      const finalRound = contextFull || callsLeft <= 0 || round$ >= maxRounds - 1;
+      const finalRound = contextFull || callsLeft <= 0 || limits.serverCalls === 0 || promptSent || closingAttempted ||
+        tokensLeft <= 0 || Date.now() >= deadline || round$ >= maxRounds - 1;
       const offered = finalRound ? [] : candidates;
       const round = await loop.complete({
-        messages: round$ > 0 && (finalRound || budgetLeft <= 0) ? [...convo, LAST_ROUND_NUDGE] : convo,
+        messages: (finalRound || closing) && tools.length ? [...convo, closingInstruction(offered, promptSent)] : convo,
         ...(offered.length > 0 ? { tools: offered } : {}),
         ...(loop.jsonFinalRound && offered.length === 0
           ? { response_format: { type: 'json_object' as const } }
@@ -688,10 +691,12 @@ export class AssistantClient {
         };
       if (round.toolCalls.length === 0) {
         const result: ToolLoopResult = { content: answer(round.content), trace, cancelled: false };
-        if (trace.length && (finalRound || budgetLeft <= 0)) result.budgetExhausted = true;
+        if (trace.length && (closing || (finalRound && !promptSent))) result.budgetExhausted = true;
         return result;
       }
 
+      // A refused closing question must not reopen research or loop on invalid arguments.
+      if (onlyQuestions || finalRound) closingAttempted = true;
       loop.roundEnd?.(round.content);
       const continuation = round.continuation ? { reasoning_content: round.continuation } : {};
       convo.push(
@@ -728,16 +733,21 @@ export class AssistantClient {
       used = Math.max((round.used ?? 0) + estimatePrompt([LAST_ROUND_NUDGE]), estimate);
       const chars = resultChars(limits, used, round.toolCalls.length);
       if (!chars) contextFull = true;
+      tokensLeft -= round.used ?? estimate;
       let spent = 0;
+      let promptPlanned = false;
       const planned = round.toolCalls.map((call) => {
         const isOffered = offeredNames.has(call.name);
-        const allowed = isOffered && !contextFull && callsLeft > 0 && (FREE_TOOLS.has(call.name) || spent++ < budgetLeft);
-        if (allowed) callsLeft--;
+        const prompt = PROMPT_TOOLS.has(call.name);
+        const allowed = isOffered && !contextFull && callsLeft > 0 &&
+          (prompt ? !promptPlanned : serverLeft > 0) && (FREE_TOOLS.has(call.name) || spent++ < budgetLeft);
+        if (allowed) {
+          callsLeft--;
+          if (prompt) promptPlanned = true;
+          else serverLeft--;
+        }
         return { call, isOffered, allowed };
       });
-      // An unoffered mode switch cannot smuggle an earlier round into the final answer.
-      if (planned.some(({ allowed, call }) => allowed && PROMPT_TOOLS.has(call.name)) && round.content.trim())
-        asked = round.content.trim();
       const results: (ToolExecutionResult | undefined)[] = [];
 
       const runOne = async (
@@ -798,6 +808,17 @@ export class AssistantClient {
         await runOne(p.call, p.at);
       }
 
+      // Compare only consecutive read batches. Different arguments or fresh data
+      // indicate progress. Never persist these raw values in the saved trace.
+      if (live.length && live.every(p => PARALLEL_SAFE_TOOLS.has(p.call.name))) {
+        const reads = JSON.stringify(live.map(({ call, at }) => [call.name, call.arguments, results[at]?.content]));
+        repeatedReads = reads === previousReads ? repeatedReads + 1 : 1;
+        previousReads = reads;
+      } else {
+        repeatedReads = 0;
+        previousReads = '';
+      }
+
       // Replayed in the order the model asked, whatever order they finished in:
       // this transcript is what the next round reads, and it should not depend
       // on which fetch happened to return first.
@@ -808,7 +829,7 @@ export class AssistantClient {
       };
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
-        if (!allowed) await loop.onRefused?.(call.name, SKILL_TOOLS.has(call.name) ? '' : call.arguments);
+        if (!allowed) await loop.onRefused?.(call.name, SKILL_TOOLS.has(call.name) || SESSION_TOOLS.has(call.name) ? '' : call.arguments);
         if (!isOffered) {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
@@ -825,6 +846,10 @@ export class AssistantClient {
         if (!result) {
           replay(call.id, JSON.stringify({ error: 'Tool budget for this turn is exhausted; answer with what you have.' }));
           continue;
+        }
+        if (PROMPT_TOOLS.has(call.name) && result.ok !== false) {
+          promptSent = true;
+          asked = round.content.trim();
         }
         trace.push({
           tool: call.name,
@@ -928,7 +953,7 @@ export class AssistantClient {
           partial.set(call.index, slot);
           // Some providers send the id only on the first fragment and some not
           // at all; the index is stable within a round either way.
-          if (onToolArgs && call.function?.arguments && slot.name && !SKILL_TOOLS.has(slot.name)) {
+          if (onToolArgs && call.function?.arguments && slot.name && !SKILL_TOOLS.has(slot.name) && !SESSION_TOOLS.has(slot.name)) {
             onToolArgs({ ...slot, id: slot.id || `call-${call.index}` });
           }
         }
@@ -959,16 +984,17 @@ export class AssistantClient {
     const toolCalls = [...partial.entries()]
       .map(([index, c]) => ({ ...c, id: c.id || `call-${index}` }))
       .filter((c) => c.name);
+    const tokens = reported ?? estimateFor(messages, content, params.tools, [...partial.values()]);
     this.bill(
       ctx,
-      reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
+      tokens,
       startedAt,
       {
         ok: true,
         toolCallCount: toolCalls.length,
       },
     );
-    return { content, toolCalls, cancelled: false, continuation, used: reported?.totalTokens };
+    return { content, toolCalls, cancelled: false, continuation, used: tokens.totalTokens };
   }
 
   private async create(
@@ -1084,8 +1110,8 @@ export class AssistantClient {
     messages: ChatCompletionMessageParam[],
     tools?: unknown,
   ): void {
-    const limit = config.contextLimit;
-    if (!limit) return;
+    const limit = Math.min(config.contextLimit || Infinity, config.providerLimits?.inputLimit || Infinity);
+    if (!Number.isFinite(limit)) return;
     const estimate = estimatePrompt(messages, tools);
     if (estimate <= limit) return;
     throw new BadRequestException(

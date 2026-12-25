@@ -34,7 +34,7 @@ import { stripA2uiBlocks, type A2uiActionMessage } from '@knowledge/a2ui'
 import { assistantSourceKey, openedMergeRequests } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
-import { getProjectId, getWorkspaceId } from '@/shared/api/api'
+import { getWorkspaceId } from '@/shared/api/api'
 import { onForgetSignedIn } from '@/shared/utils/signed-in-storage'
 import { assistantMode } from './use-mode'
 import type { ChatReference } from './chat-references'
@@ -112,6 +112,7 @@ export interface LiveTurn {
 }
 
 interface SendOptions {
+  proactiveRecall?: boolean
   mode?: AssistantChatMode
   attachments?: AssistantChatAttachment[]
   documentRefs?: string[]
@@ -233,7 +234,7 @@ function composerState() {
     agentKey: '',
     effort: null as ReasoningEffort | null,
     mode: assistantMode.value,
-    skillProjectId: getProjectId(),
+    skillProjectId: null as string | null,
     draft: '',
     mentions: [] as ChatReference[],
     attachments: [] as AssistantChatAttachment[],
@@ -272,7 +273,8 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
 function composerTurn(view: ReturnType<typeof conversation>, content: string, documentId: string | undefined, opts: SendOptions, bridge: DraftBridge | null) {
   const { agentKey, mode, skillProjectId } = view.composer
   const body = turnBody(content, documentId, { ...opts, agentKey: opts.agentKey ?? agentKey, mode: opts.mode ?? mode }, bridge)
-  if (!documentId && !view.thread?.documentId) body.skillProjectId = skillProjectId ?? undefined
+  if (opts.proactiveRecall) body.proactiveRecall = true
+  if (!documentId && !view.thread?.documentId && skillProjectId) body.skillProjectId = skillProjectId
   return body
 }
 
@@ -508,6 +510,10 @@ export const useAssistantStore = defineStore('assistant', {
       if (this.view.context) this.view.contextSource = 'cached-view'
     },
 
+    readCitation(id: string, messageId: string, signal: AbortSignal) {
+      return api.get('/v1/assistant/threads/{id}/citations/{messageId}', { path: { id, messageId }, signal })
+    },
+
     async openThread(threadId: string) {
       this.resuming = false
       if (this.view.id === threadId && !this.view.error) return this.reuseView()
@@ -542,12 +548,10 @@ export const useAssistantStore = defineStore('assistant', {
       }
     },
 
-    async archiveThread(thread: AssistantThreadSummary) {
-      const res = await api.patch('/v1/assistant/threads/{id}', {
-        path: { id: thread.id }, body: { archived: !thread.archivedAt },
-      })
+    async updateThreadSettings(id: string, body: { archived?: boolean; excludedFromAgentSearch?: boolean }) {
+      const res = await api.patch('/v1/assistant/threads/{id}', { path: { id }, body })
       this.syncSummary(res.thread)
-      await this.fetchThreads()
+      if (body.archived !== undefined) await this.fetchThreads()
     },
 
     async forkThread(id: string, messageId?: string) {

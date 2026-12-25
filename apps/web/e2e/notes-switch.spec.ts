@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { asMember, expectOk, seedWorkspace, switchNotes } from './fixtures/notes'
 
@@ -78,21 +79,10 @@ async function setMemos(request: APIRequestContext, on: boolean): Promise<void> 
   )
 }
 
+let prefix: string
 test.beforeEach(async ({ context, page, baseURL }) => {
-  await context.addCookies([
-    { name: 'kn_ws', value: ownedWorkspace?.workspaceId ?? '', url: baseURL! },
-    { name: 'kn_lang', value: 'en', url: baseURL! },
-  ])
-  // The server render reads the cookie; the client's `getWorkspaceId()` reads
-  // localStorage. Both are set before the app's first script runs, so the shell
-  // and the settings page resolve the same tenant.
-  await context.addInitScript((id) => {
-    try {
-      localStorage.setItem('kn_ws', id)
-    } catch {
-      /* storage unavailable */
-    }
-  }, ownedWorkspace?.workspaceId ?? '')
+  prefix = await memberPrefix(context.request, ownedWorkspace!.workspaceId)
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
   navigations = []
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) navigations.push(frame.url())
@@ -138,7 +128,7 @@ test.describe('the page', () => {
   ] as const) {
     test(`admin at ${width}: the notes block and the workspace form sit on one page`, async ({ page }) => {
       await page.setViewportSize({ width, height })
-      await page.goto('/settings/features')
+      await page.goto(prefix + '/settings/features')
 
       await expect(page.getByRole('heading', { name: 'Features', level: 1 })).toBeVisible()
       await expect(notesSwitch(page)).toBeVisible()
@@ -158,7 +148,7 @@ test.describe('the page', () => {
     test(`member at ${width}: the notes block and the admin-only note, no workspace toggles`, async ({ page }) => {
       await page.setViewportSize({ width, height })
       await asMember(page)
-      await page.goto('/settings/features')
+      await page.goto(prefix + '/settings/features')
 
       await expect(notesSwitch(page)).toBeVisible()
       await expect(page.getByText('Your notes are in the sidebar, under Notes.')).toBeVisible()
@@ -177,12 +167,12 @@ test.describe('the page', () => {
 
   test('the member reaches Features from the settings rail and the ⌘P palette', async ({ page }) => {
     await asMember(page)
-    await page.goto('/settings/features')
+    await page.goto(prefix + '/settings/features')
 
     // The rail row is the settings-page nav, and the palette lists the same
     // rows as destinations — one list, so a member who may open the page finds
     // it in both surfaces.
-    await expect(page.locator('a[href="/settings/features"]').first()).toBeVisible()
+    await expect(page.locator('a[href$="/settings/features"]').first()).toBeVisible()
     await openPalette(page)
     await expect(page.getByRole('option', { name: /Features/ })).toBeVisible()
     await expect(page.getByRole('dialog', { name: 'Go to…' })).toBeVisible()
@@ -199,10 +189,10 @@ test.describe('the write', () => {
     // Recordings off as well: with them on, the merged row outlives the
     // person's switch (#1596), and the rail would not be proving `/me`.
     await setMemos(request, false)
-    await page.goto('/settings/features')
+    await page.goto(prefix + '/settings/features')
     const toggle = notesSwitch(page)
     await expect(toggle).not.toBeChecked()
-    await expect(page.locator('a[href="/notes"]')).toHaveCount(0)
+    await expect(page.locator('a[href$="/notes"]')).toHaveCount(0)
     const loads = navigations.length
 
     const on = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().includes('/v1/me/notes'))
@@ -212,7 +202,7 @@ test.describe('the write', () => {
     // `/me.notesEnabled` is the rail's own source (`AppSidebar`), so the row
     // appearing — with no navigation — is the read-back the criterion asks for.
     await expect(toggle).toBeChecked()
-    await expect(page.locator('a[href="/notes"]')).toHaveCount(1)
+    await expect(page.locator('a[href$="/notes"]')).toHaveCount(1)
     await expect(page.getByText('Notes are on.')).toBeVisible()
     await expect(page.getByText('Your notes are in the sidebar, under Notes.')).toBeVisible()
     expect(navigations.length, 'a reload would navigate the page again').toBe(loads)
@@ -222,7 +212,7 @@ test.describe('the write', () => {
     await toggle.click()
     expect((await off).status()).toBe(200)
     await expect(toggle).not.toBeChecked()
-    await expect(page.locator('a[href="/notes"]')).toHaveCount(0)
+    await expect(page.locator('a[href$="/notes"]')).toHaveCount(0)
     await expect(page.getByText('Notes are off.')).toBeVisible()
     expect(navigations.length, 'a reload would navigate the page again').toBe(loads)
 
@@ -236,9 +226,9 @@ test.describe('the write', () => {
     await setMemos(request, false)
 
     // The library's switch-off state carries the link that turns notes on.
-    await page.goto('/notes')
+    await page.goto(prefix + '/notes')
     const library = page.getByRole('link', { name: 'Open the notes setting' })
-    await expect(library).toHaveAttribute('href', '/settings/features')
+    await expect(library).toHaveAttribute('href', prefix + '/settings/features')
     await library.click()
     await expect(page).toHaveURL(/\/settings\/features$/)
 
@@ -246,10 +236,10 @@ test.describe('the write', () => {
     // switch is off, so a note that does not exist is enough to draw it. The
     // URL assertion is what keeps the library's identical link from standing in
     // for this page's: a redirect back to `/notes` would find the same text.
-    await page.goto(`/notes/${UNREAD_NOTE}`)
+    await page.goto(prefix + `/notes/${UNREAD_NOTE}`)
     await expect(page).toHaveURL(new RegExp(`/notes/${UNREAD_NOTE}$`))
     const detail = page.getByRole('link', { name: 'Open the notes setting' })
-    await expect(detail).toHaveAttribute('href', '/settings/features')
+    await expect(detail).toHaveAttribute('href', prefix + '/settings/features')
     await detail.click()
     await expect(page).toHaveURL(/\/settings\/features$/)
 
@@ -262,7 +252,7 @@ test.describe('the write', () => {
     // The page's two halves left it in #1594 and #1595: a bookmark lands on the
     // page that owns the switch, and the provider rows are the Connections
     // gate's subject (`notes-providers.spec.ts`).
-    await page.goto('/settings/notes')
+    await page.goto(prefix + '/settings/notes')
     await expect(page).toHaveURL(/\/settings\/features$/)
     await expect(page.getByRole('heading', { name: 'Features', level: 1 })).toBeVisible()
     await expect(notesSwitch(page)).toBeVisible()
@@ -275,7 +265,7 @@ test.describe('the server ceiling', () => {
   test.skip(!CEILING, 'needs an API booted with NOTES_ENABLED=false (E2E_NOTES_CEILING=1)')
 
   test('a stored true that /me reports false shows the server-off state, never a success toast', async ({ page }) => {
-    await page.goto('/settings/features')
+    await page.goto(prefix + '/settings/features')
     const toggle = notesSwitch(page)
     // The click stores `true` (whatever the row held), while the ceiling keeps
     // `/me` reporting the effective false — the state the person sees.
@@ -291,10 +281,10 @@ test.describe('the server ceiling', () => {
     // Not a success: the toast container stays empty, and nothing joins /notes.
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
     await expect(page.getByText('Notes are on.')).toHaveCount(0)
-    await expect(page.locator('a[href="/notes"]')).toHaveCount(0)
+    await expect(page.locator('a[href$="/notes"]')).toHaveCount(0)
 
-    await page.goto('/notes')
+    await page.goto(prefix + '/notes')
     await expect(page.getByText('Notes are off for you')).toBeVisible()
-    await expect(page.locator('a[href="/settings/features"]').first()).toBeVisible()
+    await expect(page.locator('a[href$="/settings/features"]').first()).toBeVisible()
   })
 })

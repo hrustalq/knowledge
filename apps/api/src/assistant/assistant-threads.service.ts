@@ -35,7 +35,7 @@ import { openFlow, type ChainMessage, type DecisionDraft, type StoredPrompt } fr
 
 // The resolved agent belongs to the same call as the model pin. A reply
 // without metering still has an identity, but no token counts to display.
-type StoredTurnContext = { pin: string | null; agentKey?: string } & (AssistantThreadContext | { model?: never });
+type StoredTurnContext = Pick<AssistantMessageInfo, 'recalledMessage' | 'agentKey'> & { pin: string | null } & (AssistantThreadContext | { model?: never });
 
 // User rows carry only the requested IDs. Resolve names with the viewer's
 // roster, and always recheck access when using the IDs to ground a new turn.
@@ -51,7 +51,8 @@ function requestedContext({ documentRefs, skillIds }: RequestedContext): Request
 
 function messageContext(message: AssistantMessage) {
   if (message.role === 'user') return requestedContext((message.contextUsage ?? {}) as RequestedContext);
-  return { agentKey: (message.contextUsage as StoredTurnContext | null)?.agentKey };
+  const { agentKey, recalledMessage } = (message.contextUsage as StoredTurnContext | null) ?? {};
+  return { agentKey, recalledMessage };
 }
 
 const withShares = { shares: { select: { userId: true, mode: true } } } as const;
@@ -190,7 +191,7 @@ export class AssistantThreadsService {
 
   async updateThread(
     threadId: string,
-    patch: { title?: string | null; modelId?: string | null; archived?: boolean },
+    patch: { title?: string | null; modelId?: string | null; archived?: boolean; excludedFromAgentSearch?: boolean },
   ): Promise<UpdateAssistantThreadResponse> {
     const current = await this.getThreadOrThrow(threadId);
     // A pin from another tenant would route this workspace's turns — and its
@@ -214,6 +215,7 @@ export class AssistantThreadsService {
       data.titleVersion = { increment: 1 };
     }
     if (patch.modelId !== undefined) data.modelId = patch.modelId;
+    if (patch.excludedFromAgentSearch !== undefined) data.excludedFromAgentSearch = patch.excludedFromAgentSearch;
     if (patch.archived !== undefined) data.archivedAt = patch.archived ? new Date() : null;
     const thread = await this.prisma.assistantThread.update({ where: { id: threadId }, data, include: withShares });
     if (patch.title !== undefined) await this.notifyTitle(thread);
@@ -241,6 +243,7 @@ export class AssistantThreadsService {
       const thread = await tx.assistantThread.create({
         data: {
           workspaceId, createdBy, documentId, modelId, level, privatePackage, privateContextAt,
+          excludedFromAgentSearch: source.excludedFromAgentSearch,
           titleOrigin: 'fork',
           title: source.title ? t('assistant.forkTitle', { title: source.title }).slice(0, 300) : null,
         },
@@ -429,7 +432,7 @@ export class AssistantThreadsService {
     if (!reply) return null;
     const usage = reply.contextUsage as unknown as StoredTurnContext | null;
     if (!usage?.model) return this.threadContext(thread, reply.createdAt);
-    const { pin, agentKey: _agentKey, ...saved } = usage;
+    const { pin, agentKey: _agentKey, recalledMessage: _recalled, ...saved } = usage;
     // A selected agent may run on its own model. Keep that actual window
     // unless the reader has since switched the thread's model.
     if (pin === thread.modelId) return saved;
@@ -572,7 +575,7 @@ export class AssistantThreadsService {
     const grant = shares.find(s => s.userId === viewerId);
     if (viewerId !== thread.createdBy && !grant) throw new NotFoundException(t('error.assistant.threadNotFound', { id: thread.id }));
     return {
-      ...(grant ? { sharedMode: grant.mode } : { shares }),
+      ...(grant ? { sharedMode: grant.mode } : { shares, excludedFromAgentSearch: thread.excludedFromAgentSearch }),
       id: thread.id,
       archivedAt: thread.archivedAt?.toISOString() ?? null,
       workspaceId: thread.workspaceId,

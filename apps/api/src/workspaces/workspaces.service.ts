@@ -60,6 +60,7 @@ export class WorkspacesService {
     return {
       workspaces: workspaces.map((w) => ({
         workspaceId: w.id,
+        slug: w.slug,
         name: w.name,
         createdAt: w.createdAt.toISOString(),
         memberCount: w._count.members,
@@ -94,7 +95,7 @@ export class WorkspacesService {
       target: workspace.id,
       ok: true,
     });
-    return { workspaceId: workspace.id, name: workspace.name };
+    return { workspaceId: workspace.id, slug: workspace.slug, name: workspace.name };
   }
 
   /** Rename (#478). The audit row keeps both names, so the old one can still be searched for. */

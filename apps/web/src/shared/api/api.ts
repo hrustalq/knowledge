@@ -9,8 +9,6 @@ const base = import.meta.env.SSR
   ? (process.env.API_URL_INTERNAL ?? 'http://localhost:3000')
   : (import.meta.env.VITE_API_URL ?? '/api')
 
-const WS_KEY = 'kn_ws'
-const PROJECT_KEY = 'kn_proj'
 const PANE_KEY = 'kn_pane'
 const RAIL_KEY = 'kn_rail'
 const RAIL_OPEN_KEY = 'kn_railopen'
@@ -96,7 +94,7 @@ export function requestTraceId(): string {
 }
 
 const clientWorkspaceId = shallowRef<string | null>(null)
-let clientProjectId: string | null = null
+const clientProjectId = shallowRef<string | null>(null)
 let clientPane: string | null = null
 let clientRail: string | null = null
 let clientRailOpen: string | null = null
@@ -116,8 +114,6 @@ if (!import.meta.env.SSR) {
     // on the page (#278). Storage alone misses the Accept-Language fallback.
     const rendered = document.documentElement.lang
     if (isLocale(rendered)) clientLocale = rendered
-    clientWorkspaceId.value = localStorage.getItem(WS_KEY)
-    clientProjectId = localStorage.getItem(PROJECT_KEY)
     clientPane = localStorage.getItem(PANE_KEY)
     clientRail = localStorage.getItem(RAIL_KEY)
     clientRailOpen = localStorage.getItem(RAIL_OPEN_KEY)
@@ -158,54 +154,27 @@ export function getWorkspaceId(): string {
   return (import.meta.env.SSR ? ssrContext()?.workspaceId : clientWorkspaceId.value) ?? DEMO_WORKSPACE_ID
 }
 
+/** In-memory mirrors for API callers outside Vue setup. The router owns selection. */
 export function setActiveWorkspace(workspaceId: string | null): void {
-  if (import.meta.env.SSR) return
-  clientWorkspaceId.value = workspaceId
-  // Projects belong to a workspace, so the remembered one no longer applies —
-  // and with no project to be inside, the rail belongs back at its top level.
+  if (getWorkspaceId() === workspaceId) return
+  const ctx = ssrContext()
+  if (ctx) ctx.workspaceId = workspaceId
+  else if (!import.meta.env.SSR) clientWorkspaceId.value = workspaceId
   setActiveProject(null)
-  setSidebarPane('projects')
-  try {
-    if (workspaceId) {
-      localStorage.setItem(WS_KEY, workspaceId)
-      document.cookie = `${WS_KEY}=${workspaceId}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`
-    } else {
-      localStorage.removeItem(WS_KEY)
-      document.cookie = `${WS_KEY}=; path=/; max-age=0`
-    }
-  } catch {
-    /* ignore */
-  }
 }
 
-/**
- * Active project (Workspace > Project > Document). Unlike getWorkspaceId there
- * is no fallback constant — project ids are created by the backfill migration,
- * so until the projects store resolves one this returns null and the API is
- * called without a projectId, which means "the whole workspace".
- */
 export function getProjectId(): string | null {
-  return (import.meta.env.SSR ? ssrContext()?.projectId : clientProjectId) ?? null
+  return (import.meta.env.SSR ? ssrContext()?.projectId : clientProjectId.value) ?? null
 }
 
 export function setActiveProject(projectId: string | null): void {
-  if (import.meta.env.SSR) return
-  clientProjectId = projectId
-  try {
-    if (projectId) {
-      localStorage.setItem(PROJECT_KEY, projectId)
-      document.cookie = `${PROJECT_KEY}=${projectId}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`
-    } else {
-      localStorage.removeItem(PROJECT_KEY)
-      document.cookie = `${PROJECT_KEY}=; path=/; max-age=0`
-    }
-  } catch {
-    /* ignore */
-  }
+  const ctx = ssrContext()
+  if (ctx) ctx.projectId = projectId
+  else if (!import.meta.env.SSR) clientProjectId.value = projectId
 }
 
 /**
- * Sidebar navigation stack level. Persisted exactly like the active project —
+ * Sidebar navigation stack level. The pane alone is a preference, saved in
  * localStorage for the client plus a cookie so the SSR pass renders the same
  * pane the client is about to hydrate, instead of flashing the other one.
  */

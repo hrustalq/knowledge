@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@knowledge/ui/dropdown-menu'
 import { Input } from '@knowledge/ui/input'
 import { UserAvatar, useMembers } from '@/entities/person'
+import { useRouteScope } from '@/shared/route-scope'
 import { api } from '@/shared/api/queries'
 import { useAssistantStore } from '../model/assistant.store'
 import { threadLabel } from '../model/thread-label'
@@ -17,6 +18,7 @@ const props = defineProps<{ thread: AssistantThreadSummary }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const assistant = useAssistantStore()
+const scope = useRouteScope()
 const { members, memberOf, nameOf, query } = useMembers(() => props.thread.workspaceId)
 const search = ref('')
 const busy = ref('')
@@ -49,8 +51,7 @@ async function setAccess(userId: string, mode: AssistantShareMode | null) {
 }
 
 async function copyLink() {
-  const url = new URL('/assistant', location.origin)
-  url.searchParams.set('thread', props.thread.id)
+  const url = new URL(scope.href('/assistant/' + encodeURIComponent(props.thread.id)), location.origin)
   try {
     await navigator.clipboard.writeText(url.href)
     toast.success(t('common.copied'))

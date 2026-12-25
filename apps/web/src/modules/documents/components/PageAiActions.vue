@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouteScope } from '@/shared/route-scope'
 /**
  * The page's AI actions menu (issue #68): hand this page to an AI tool.
  *
@@ -41,6 +42,7 @@ import {
   DropdownMenuTrigger,
 } from '@knowledge/ui/dropdown-menu'
 
+const routeScope = useRouteScope()
 const props = defineProps<{
   documentId: string
   title: string
@@ -113,7 +115,7 @@ async function openIn(vendor: ExternalVendor) {
   }
   const action = openInVendor(
     vendor,
-    { id: props.documentId, title: props.title, markdown: md },
+    { id: props.documentId, path: routeScope.href(`/documents/${props.documentId}`), title: props.title, markdown: md },
     { webBase: webBase(), maxChars: pageActions.value?.inlineMaxChars ?? 6000 },
   )
   if (action.kind === 'url') {

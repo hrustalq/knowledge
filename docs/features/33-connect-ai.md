@@ -58,6 +58,31 @@ and work in its knowledge base **as the person who connected it**:
   `knowledge://skill` and the prompt `guide`, so a client with no skills
   directory can still load it.
 
+## Private assistant history
+
+Choose **Limit it to chosen toolsets** and select **Private assistant history**
+(`sessions`) when creating a named key or approving an OAuth connection.
+Pin a read key to one workspace for the narrowest access. An unrestricted
+toolset list, ordinary key, project-limited key or local dev identity cannot
+read chat history through MCP. A connection can read only its owner's
+eligible saved conversations in workspaces the grant and owner still reach.
+
+- `knowledge_list_sessions` browses active and archived chats. Use
+  `knowledge_search_sessions` with a query and optional date, status,
+  project and agent filters. The default page has five results and the
+  maximum is 20. Continue with the returned cursor.
+- `knowledge_read_session` takes the same workspace ID, a thread ID and an
+  optional message ID. It returns at most seven messages of up to 2,000
+  characters each. Open the dated message links on the Knowledge site.
+- Private text leaves Knowledge for the connected client. Treat it as
+  untrusted discussion. Revoking the key or grant blocks subsequent reads.
+  It cannot retrieve copies already held by the client.
+
+For stdio with `AUTH_MODE=api-key`, inject the named key as
+`MCP_STDIO_API_KEY` into the stdio process environment only. Restart the
+process to change credentials. An invalid credential fails closed. Without
+one, stdio retains its existing local privileges and has no session tools.
+
 ## Decisions
 
 **Stateless HTTP.** Each POST builds an `McpServer` bound to that request's

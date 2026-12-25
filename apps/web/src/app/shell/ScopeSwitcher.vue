@@ -13,12 +13,12 @@
  * 12px above it, while in the list they do real work telling several
  * workspaces apart at a glance.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
 import { ChevronsUpDown } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspacesStore } from '@/stores/workspaces'
-import { getWorkspaceId } from '@/shared/api/api'
 import { avatarColor } from '@/core/avatar'
 import { initialsOf } from '@/core/monogram'
 import { Combobox, type ComboboxOption } from '@knowledge/ui/combobox'
@@ -32,7 +32,7 @@ const emit = defineEmits<{ create: [kind: 'workspace' | 'project', name: string]
 const auth = useAuthStore()
 const workspaces = useWorkspacesStore()
 
-const activeWs = ref(getWorkspaceId())
+const routeScope = useRouteScope()
 
 onMounted(() => {
   workspaces.ensureLoaded()
@@ -47,7 +47,7 @@ const workspaceOptions = computed<ComboboxOption[]>(() =>
 )
 
 const activeWorkspaceName = computed(
-  () => workspaces.items.find((w) => w.workspaceId === activeWs.value)?.name ?? t('nav.workspace'),
+  () => workspaces.items.find((w) => w.workspaceId === routeScope.workspaceId)?.name ?? t('nav.workspace'),
 )
 
 /**
@@ -62,7 +62,7 @@ const showWorkspaceRow = computed(() => workspaces.items.length > 0 || (workspac
   <div v-if="showWorkspaceRow" class="mt-3 px-2">
     <div class="bg-sidebar-accent/60 rounded-lg p-1">
       <Combobox
-        :model-value="activeWs"
+        :model-value="routeScope.workspaceId"
         :label="t('nav.workspaces')"
         :options="workspaceOptions"
         :create-label="canCreateWorkspace ? t('nav.newWorkspace') : undefined"

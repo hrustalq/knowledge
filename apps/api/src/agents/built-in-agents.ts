@@ -1,5 +1,6 @@
 import {
   ASSISTANT_CODE_TOOL_NAMES,
+  ASSISTANT_SESSION_TOOL_NAMES,
   ASSISTANT_SKILL_TOOL_NAMES,
   ASSISTANT_TASK_READ_TOOL_NAMES,
   ASSISTANT_WRITE_TOOL_NAMES,
@@ -165,7 +166,7 @@ const WEB_TOOLS = ['web_search', 'web_fetch'];
  * background agent's findings become proposals, and a proposal resting on an
  * unreviewed message is the wrong default. Inert until a group is searchable.
  */
-const CHAT_TOOLS = ['search_chat'];
+const CHAT_TOOLS = ['search_chat', ...ASSISTANT_SESSION_TOOL_NAMES];
 /**
  * A connected repository (docs/features/31). Same footing as the web pair:
  * named in the two conversational lists, and inert until the workspace has a

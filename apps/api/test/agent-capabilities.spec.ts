@@ -42,7 +42,7 @@ describe('agent document capabilities', () => {
     const tasks = Object.create(WorkItemToolsService.prototype) as WorkItemToolsService;
     const chat = Object.assign(Object.create(AssistantToolsService.prototype), { readTools, code, tasks }) as AssistantToolsService;
     const names = (tools: ReturnType<typeof chat.definitions>) => tools.map(tool => tool.function.name).sort();
-    const opts = { web: true, tasks: true, code: true, draft: true, chat: true };
+    const opts = { web: true, tasks: true, code: true, draft: true, chat: true, sessions: true };
     // Turn-specific package tools join the general read loop after role and consent checks.
     const withSkills = (tools: ReturnType<typeof chat.definitions>) => [...names(tools), ...ASSISTANT_SKILL_TOOL_NAMES].sort();
     const ask = withSkills(chat.definitions('ask', opts));

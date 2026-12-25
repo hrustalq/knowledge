@@ -2437,7 +2437,7 @@
             "name": "workspaceId",
             "required": false,
             "in": "query",
-            "description": "The workspace whose buttons to show (the kn_ws cookie's)",
+            "description": "Workspace ID for the sign-in provider buttons",
             "schema": {
               "type": "string"
             }
@@ -9595,6 +9595,150 @@
           }
         },
         "summary": "Title index of every page the caller may open, for the ⌘P quick navigator",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/v1/documents/resolve": {
+      "get": {
+        "operationId": "DocumentsController_resolve",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentLocationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Resolve a page slug within its workspace and project",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/v1/documents/{id}/location": {
+      "get": {
+        "operationId": "DocumentsController_location",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentLocationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Resolve a legacy page link to its current location",
         "tags": [
           "documents"
         ]
@@ -18381,6 +18525,135 @@
         ]
       }
     },
+    "/v1/assistant/recall": {
+      "get": {
+        "operationId": "AssistantController_recallPreference",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantRecallPreference"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read your automatic lookup preference in this workspace",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "put": {
+        "operationId": "AssistantController_setRecallPreference",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAssistantRecallDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantRecallPreference"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set automatic lookup for your private chats across devices",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/v1/assistant/skill-choices": {
       "get": {
         "operationId": "AssistantController_skillChoices",
@@ -18735,6 +19008,78 @@
         ]
       }
     },
+    "/v1/assistant/threads/{id}/citations/{messageId}": {
+      "get": {
+        "operationId": "AssistantController_citation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantSessionWindow"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Open a cited message with up to three neighboring turns on each side",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/v1/assistant/threads/{id}": {
       "get": {
         "operationId": "AssistantController_getThread",
@@ -18886,7 +19231,7 @@
             }
           }
         },
-        "summary": "Rename, pin a model, archive or restore a chat thread",
+        "summary": "Rename a chat, pin a model, change archive or agent search settings",
         "tags": [
           "assistant"
         ]
@@ -56527,7 +56872,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.82.0",
+    "version": "0.83.0",
     "contact": {}
   },
   "tags": [],
@@ -56697,7 +57042,7 @@
           },
           "toolsets": {
             "type": "array",
-            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
+            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for standard toolsets. Private session history requires explicit selection. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
             "items": {
               "type": "string",
               "enum": [
@@ -56721,6 +57066,7 @@
                 "sharing",
                 "embeds",
                 "chat",
+                "sessions",
                 "projects",
                 "drafts"
               ]
@@ -59569,6 +59915,22 @@
           "text"
         ]
       },
+      "SetAssistantRecallDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "enabled"
+        ]
+      },
       "CreateAssistantThreadDto": {
         "type": "object",
         "properties": {
@@ -59621,6 +59983,10 @@
         "properties": {
           "archived": {
             "type": "boolean"
+          },
+          "excludedFromAgentSearch": {
+            "type": "boolean",
+            "description": "Exclude this chat from future agent history searches and reads."
           },
           "title": {
             "type": "string",
@@ -59805,6 +60171,10 @@
       "PostAssistantMessageDto": {
         "type": "object",
         "properties": {
+          "proactiveRecall": {
+            "type": "boolean",
+            "description": "Allow one earlier message on this private turn if the saved preference is on."
+          },
           "effort": {
             "type": "string",
             "enum": [
@@ -65925,7 +66295,7 @@
           },
           "toolsets": {
             "type": "array",
-            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
+            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for standard toolsets. Private session history requires explicit selection. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
             "items": {
               "type": "string",
               "enum": [
@@ -65949,6 +66319,7 @@
                 "sharing",
                 "embeds",
                 "chat",
+                "sessions",
                 "projects",
                 "drafts"
               ]
@@ -74909,6 +75280,25 @@
       "AssistantMessageInfo": {
         "type": "object",
         "properties": {
+          "recalledMessage": {
+            "type": "object",
+            "properties": {
+              "threadId": {
+                "type": "string"
+              },
+              "messageId": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "threadId",
+              "messageId",
+              "date"
+            ]
+          },
           "documentRefs": {
             "type": "array",
             "items": {
@@ -75175,6 +75565,17 @@
           "label"
         ]
       },
+      "AssistantRecallPreference": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
       "AssistantRelatedResponse": {
         "type": "object",
         "properties": {
@@ -75215,6 +75616,53 @@
           "enabled",
           "issues",
           "summary"
+        ]
+      },
+      "AssistantSessionWindow": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "messageId": {
+                  "type": "string"
+                },
+                "role": {
+                  "$ref": "#/components/schemas/AssistantMessageRole"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "messageId",
+                "role",
+                "date",
+                "content"
+              ]
+            }
+          }
+        },
+        "required": [
+          "threadId",
+          "title",
+          "archived",
+          "messages"
         ]
       },
       "AssistantShareMode": {
@@ -75368,6 +75816,9 @@
           "archivedAt": {
             "type": "string",
             "nullable": true
+          },
+          "excludedFromAgentSearch": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -80937,6 +81388,9 @@
       "CreateWorkspaceResponse": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "workspaceId": {
             "type": "string"
           },
@@ -80945,6 +81399,7 @@
           }
         },
         "required": [
+          "slug",
           "workspaceId",
           "name"
         ]
@@ -81796,9 +82251,35 @@
           "edges"
         ]
       },
+      "DocumentLocationResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "projectId",
+          "documentId",
+          "slug"
+        ]
+      },
       "DocumentNavItem": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "documentId": {
             "type": "string"
           },
@@ -81815,6 +82296,7 @@
           }
         },
         "required": [
+          "slug",
           "documentId",
           "title",
           "projectId",
@@ -82129,6 +82611,9 @@
       "DocumentSummary": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "documentId": {
             "type": "string"
           },
@@ -82292,6 +82777,7 @@
           }
         },
         "required": [
+          "slug",
           "documentId",
           "workspaceId",
           "projectId",
@@ -82375,6 +82861,9 @@
       "DocumentTreeNode": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "documentId": {
             "type": "string"
           },
@@ -82557,6 +83046,7 @@
           "headRevisionStatus",
           "parentId",
           "projectId",
+          "slug",
           "title",
           "workspaceId"
         ]
@@ -88497,6 +88987,7 @@
           "sharing",
           "embeds",
           "chat",
+          "sessions",
           "projects",
           "drafts"
         ]
@@ -93773,6 +94264,9 @@
       "ProjectDetailResponse": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "projectId": {
             "type": "string"
           },
@@ -93820,6 +94314,7 @@
           "name",
           "permissions",
           "projectId",
+          "slug",
           "workspaceId"
         ]
       },
@@ -94345,6 +94840,9 @@
       "ProjectSummary": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "projectId": {
             "type": "string"
           },
@@ -94380,6 +94878,7 @@
           }
         },
         "required": [
+          "slug",
           "projectId",
           "workspaceId",
           "name",
@@ -103763,6 +104262,9 @@
       "WorkspaceSummary": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "workspaceId": {
             "type": "string"
           },
@@ -103785,6 +104287,7 @@
           }
         },
         "required": [
+          "slug",
           "workspaceId",
           "name",
           "createdAt",

@@ -119,11 +119,8 @@ projects; members last). **A new table must be filed before it ships.**
 - After a delete, `useWorkspacesStore().forget(id)` refreshes the roster. If the
   deleted workspace was the active one, it switches to the first remaining one
   with a full reload, as any switch does.
-- A `kn_ws` cookie that names a workspace the caller cannot see makes the SSR
-  shell (`prefetchShell`) fetch the roster and render the first listed
-  workspace. That happens when the projects fetch fails, or comes back empty,
-  as it does under `AUTH_MODE=none`. `entry-client` adopts the same id before
-  hydrating, so the client's API calls agree with the HTML.
+- Opening a bookmarked path for a deleted workspace shows the missing-page
+  screen. A bare member URL picks the first available workspace.
 
 ## Also fixed
 

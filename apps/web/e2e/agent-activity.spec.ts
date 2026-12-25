@@ -10,7 +10,10 @@ for (const width of [1280, 360]) {
   test(`agent activity survives a lost update and reload at ${width}px`, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
     await page.setViewportSize({ width, height: 800 })
-    await page.addInitScript(ws => localStorage.setItem('kn_ws', ws), workspaceId)
+    await page.addInitScript(() => {
+      Object.defineProperty(window, '__PINIA__', { configurable: true, set() {}, get: () => undefined })
+      document.addEventListener('readystatechange', () => document.querySelector('#app')?.replaceChildren(), { once: true })
+    })
     let unavailable = false
     const run = { id, workspaceId, agentName: agent.name, agentKey: agent.key, trigger: 'manual', createdAt,
       status: 'running', attempt: 0, findings: [], findingCount: 0, startedAt: createdAt, finishedAt: null as string | null }
@@ -32,7 +35,7 @@ for (const width of [1280, 360]) {
       const data: Record<string, unknown> = {
         me: { mode: 'session', userId: 'owner', emailVerified: true, displayName: 'Owner', memberships: [{ workspaceId, role: 'admin' }] },
         'me/permissions': { 'workspace:admin': true, 'workspace:contribute': true, 'workspace:read': true },
-        workspaces: { workspaces: [{ id: workspaceId, workspaceId, name: 'Example' }] },
+        workspaces: { workspaces: [{ id: workspaceId, workspaceId, slug: 'example', name: 'Example' }] },
         [`workspaces/${workspaceId}/features`]: { disabled: [], unavailable: [], purposeAsked: true },
         [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
         'auth/url-ticket': { ticket: 'kt_fixture' }, 'ai/agents': { agents: [agent] }, 'ai/models': { models: [] },

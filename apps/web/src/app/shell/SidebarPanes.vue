@@ -10,6 +10,7 @@
  * The stack is the only thing that moves. The brand, the workspace switcher
  * and the primary nav above it are the frame, and holding still is their job.
  */
+import { memberPath, supportsProject, useRouteScope } from '@/shared/route-scope'
 import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDocumentsStore } from '@/stores/documents'
@@ -23,6 +24,7 @@ defineEmits<{ create: [] }>()
 const documents = useDocumentsStore()
 const projects = useProjectsStore()
 const nav = useSidebarNavStore()
+const routeScope = useRouteScope()
 const route = useRoute()
 const router = useRouter()
 
@@ -45,18 +47,15 @@ async function open(projectId: string) {
     return
   }
 
-  // A document you are *reading* belongs to the scope you just left, so its
-  // route no longer makes sense; a document you are *editing* holds unsaved
-  // work, and nothing about a scope switch is worth throwing that away.
-  const leavingStaleDoc = route.path.startsWith('/documents/') && !route.path.endsWith('/edit')
-
-  await projects.switchProject(projectId)
-  if (!leavingStaleDoc) return
-  // #1076: this navigation is the switch itself, so the phone drawer stays
-  // open on the pages it just pushed to (the shell closes it on any other).
-  nav.holdDrawerFor = '/documents'
+  // Navigate first so the editor can refuse a switch with unsaved changes.
+  // The successful navigation rescopes the tree, including on Back/Forward.
+  const path = memberPath(route.fullPath)
+  const destination = !supportsProject(path) || path.startsWith('/documents/') || path.startsWith('/create')
+    ? '/documents' : path
+  const to = routeScope.projectPath(projectId, destination)
+  nav.holdDrawerFor = router.resolve(to).path
   try {
-    await router.push('/documents')
+    await router.push(to)
   } finally {
     nav.holdDrawerFor = null
   }

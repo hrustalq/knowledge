@@ -1,12 +1,11 @@
+import type { CreateWorkspaceResponse } from '@knowledge/contracts'
+import { API, seedWorkspace } from './fixtures/notes'
 import { expect, test } from '@playwright/test'
 
-const API = process.env.E2E_API_URL ?? 'http://localhost:3000'
-let owned: { workspaceId: string; name: string } | null = null
+let owned: CreateWorkspaceResponse | null = null
 
 test.beforeAll(async ({ request }) => {
-  const res = await request.post(`${API}/v1/workspaces`, { data: { name: `General settings ${Date.now()}` } })
-  expect(res.ok()).toBe(true)
-  owned = (await res.json()) as { workspaceId: string; name: string }
+  await seedWorkspace(request, `General settings ${Date.now()}`, workspace => { owned = workspace })
 })
 
 test.afterAll(async ({ request }) => {
@@ -18,7 +17,8 @@ for (const width of [390, 1440]) {
   test(`workspace controls live under General at ${width}px`, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
     await page.setViewportSize({ width, height: 900 })
-    await page.goto('/settings/general')
+    const prefix = '/' + encodeURIComponent(owned!.slug)
+    await page.goto(prefix + '/settings/general')
 
     await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Workspace name' })).toBeVisible()
@@ -30,7 +30,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('button', { name: 'Delete workspace', exact: true })).toBeDisabled()
     await page.getByRole('button', { name: 'Cancel' }).click()
 
-    await page.goto('/settings/access?tab=members')
+    await page.goto(prefix + '/settings/access?tab=members')
     await expect(page.getByRole('tab', { name: /Members/ })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('textbox', { name: 'Workspace name' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Delete workspace…' })).toHaveCount(0)

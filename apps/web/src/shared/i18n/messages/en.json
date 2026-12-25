@@ -243,6 +243,8 @@
     "retryFailed": "Could not queue another review. Check the current status and retry limit."
   },
   "skillChoice": {
+    "project": "Project skills",
+    "workspace": "No project",
     "selected": "Selected skills · {count}",
     "recipient": "Recipient",
     "chooseRecipient": "Choose a recipient",
@@ -2908,12 +2910,25 @@
     "resetConversationTo": "Reset the conversation to before this message",
     "discardReply": "Discard this reply and ask again",
     "askAgain": "Ask again",
+    "recall": {
+      "title": "Past chats",
+      "on": "Past chats, automatic lookup on",
+      "off": "Past chats, automatic lookup off",
+      "enable": "Search past chats automatically",
+      "failed": "Could not save your past chat preference.",
+      "retry": "Retry loading your preference",
+      "hint": "Applies to your private chats in this workspace across devices. The assistant may use one relevant message and link to it. Chats that use history stay private. You can still ask to search when this is off.",
+      "source": "Earlier chat · {date}"
+    },
     "browseChats": "Browse chats",
     "untitled": "Untitled chat",
     "newChat": "New chat",
     "archivedChats": "Archived chats",
     "activeChats": "Active chats",
     "archiveEmpty": "No archived chats.",
+    "excludeFromAgentSearch": "Exclude from agent search",
+    "includeInAgentSearch": "Include in agent search",
+    "agentSearchHint": "Archiving a chat keeps this setting.",
     "archive": "Archive",
     "restore": "Restore",
     "fork": "Fork chat",
@@ -3028,6 +3043,9 @@
     "rename": "Rename",
     "delete": "Delete",
     "loadingMore": "Loading more…",
+    "citation": "Cited message",
+    "citationUnavailable": "This message is unavailable.",
+    "you": "You",
     "jumpToLatest": "Jump to latest",
     "workspaceDefault": "Workspace default",
     "skillsAutoApply": "The assistant can match a skill to your request and recent messages. Pick one here to specify which to use.",
@@ -3779,7 +3797,6 @@
       "reviewUpstreamDesc": "{path} changed in the repository. The skill keeps its current instructions until you accept — a commit never changes what an enabled skill says.",
       "acceptUpstream": "Accept upstream",
       "acceptedUpstream": "Upstream text accepted",
-      "projectOnly": "Only use this skill in {name}",
       "repoEditNote": "Imported from {path}. While the skill is disabled it follows the repository; once enabled, upstream changes wait for your review.",
       "deleteTitle": "Delete {name}?",
       "deleteBody": "The skill and its instructions are deleted. This cannot be undone.",
@@ -5457,6 +5474,18 @@
       "running": "Writing into the page",
       "done": "Wrote into the page"
     },
+    "list_sessions": {
+      "running": "Listing past chats",
+      "done": "Listed past chats"
+    },
+    "search_sessions": {
+      "running": "Searching past chats",
+      "done": "Searched past chats"
+    },
+    "read_session": {
+      "running": "Reading a past chat",
+      "done": "Read a past chat"
+    },
     "search_chat": {
       "running": "Searching team chats",
       "done": "Searched team chats"
@@ -6725,6 +6754,10 @@
       "writeTag": "write"
     },
     "toolsets": {
+      "sessions": {
+        "label": "Private assistant history",
+        "description": "Allow this client to read excerpts from your saved chats, including archived chats. Private text leaves Knowledge. Revoke the connection to stop future reads."
+      },
       "core": {
         "label": "Core",
         "description": "Search, read pages and the page tree, rate an answer, report a page."

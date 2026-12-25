@@ -7101,6 +7101,25 @@
   "AssistantMessageInfo": {
     "type": "object",
     "properties": {
+      "recalledMessage": {
+        "type": "object",
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "messageId",
+          "date"
+        ]
+      },
       "documentRefs": {
         "type": "array",
         "items": {
@@ -7367,6 +7386,17 @@
       "label"
     ]
   },
+  "AssistantRecallPreference": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "enabled"
+    ]
+  },
   "AssistantRelatedResponse": {
     "type": "object",
     "properties": {
@@ -7407,6 +7437,53 @@
       "enabled",
       "issues",
       "summary"
+    ]
+  },
+  "AssistantSessionWindow": {
+    "type": "object",
+    "properties": {
+      "threadId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string",
+        "nullable": true
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "messageId": {
+              "type": "string"
+            },
+            "role": {
+              "$ref": "#/components/schemas/AssistantMessageRole"
+            },
+            "date": {
+              "type": "string"
+            },
+            "content": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "messageId",
+            "role",
+            "date",
+            "content"
+          ]
+        }
+      }
+    },
+    "required": [
+      "threadId",
+      "title",
+      "archived",
+      "messages"
     ]
   },
   "AssistantShareMode": {
@@ -7560,6 +7637,9 @@
       "archivedAt": {
         "type": "string",
         "nullable": true
+      },
+      "excludedFromAgentSearch": {
+        "type": "boolean"
       },
       "id": {
         "type": "string"
@@ -13129,6 +13209,9 @@
   "CreateWorkspaceResponse": {
     "type": "object",
     "properties": {
+      "slug": {
+        "type": "string"
+      },
       "workspaceId": {
         "type": "string"
       },
@@ -13137,6 +13220,7 @@
       }
     },
     "required": [
+      "slug",
       "workspaceId",
       "name"
     ]
@@ -13988,9 +14072,35 @@
       "edges"
     ]
   },
+  "DocumentLocationResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string"
+      },
+      "documentId": {
+        "type": "string"
+      },
+      "slug": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "workspaceId",
+      "projectId",
+      "documentId",
+      "slug"
+    ]
+  },
   "DocumentNavItem": {
     "type": "object",
     "properties": {
+      "slug": {
+        "type": "string"
+      },
       "documentId": {
         "type": "string"
       },
@@ -14007,6 +14117,7 @@
       }
     },
     "required": [
+      "slug",
       "documentId",
       "title",
       "projectId",
@@ -14321,6 +14432,9 @@
   "DocumentSummary": {
     "type": "object",
     "properties": {
+      "slug": {
+        "type": "string"
+      },
       "documentId": {
         "type": "string"
       },
@@ -14484,6 +14598,7 @@
       }
     },
     "required": [
+      "slug",
       "documentId",
       "workspaceId",
       "projectId",
@@ -14567,6 +14682,9 @@
   "DocumentTreeNode": {
     "type": "object",
     "properties": {
+      "slug": {
+        "type": "string"
+      },
       "documentId": {
         "type": "string"
       },
@@ -14749,6 +14867,7 @@
       "headRevisionStatus",
       "parentId",
       "projectId",
+      "slug",
       "title",
       "workspaceId"
     ]
@@ -20689,6 +20808,7 @@
       "sharing",
       "embeds",
       "chat",
+      "sessions",
       "projects",
       "drafts"
     ]
@@ -25965,6 +26085,9 @@
   "ProjectDetailResponse": {
     "type": "object",
     "properties": {
+      "slug": {
+        "type": "string"
+      },
       "projectId": {
         "type": "string"
       },
@@ -26012,6 +26135,7 @@
       "name",
       "permissions",
       "projectId",
+      "slug",
       "workspaceId"
     ]
   },
@@ -26537,6 +26661,9 @@
   "ProjectSummary": {
     "type": "object",
     "properties": {
+      "slug": {
+        "type": "string"
+      },
       "projectId": {
         "type": "string"
       },
@@ -26572,6 +26699,7 @@
       }
     },
     "required": [
+      "slug",
       "projectId",
       "workspaceId",
       "name",
@@ -35955,6 +36083,9 @@
   "WorkspaceSummary": {
     "type": "object",
     "properties": {
+      "slug": {
+        "type": "string"
+      },
       "workspaceId": {
         "type": "string"
       },
@@ -35977,6 +36108,7 @@
       }
     },
     "required": [
+      "slug",
       "workspaceId",
       "name",
       "createdAt",

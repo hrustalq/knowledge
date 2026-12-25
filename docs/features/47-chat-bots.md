@@ -188,8 +188,8 @@ Sources follow the answer: cited ones first, in citation order, up to
 
 `cutAnswer` cuts an over-long answer at a paragraph or sentence boundary,
 closes an open code fence and adds **Open the full answer** →
-`/assistant?thread=<id>`. That page now honours `?thread=` as an opening
-instruction.
+`/assistant?thread=<id>`. The web app resolves the link to
+`/<workspace>/assistant/<id>` after checking access.
 
 If Telegram refuses the HTML, or a button URL (a localhost URL in development
 is refused), the adapter resends once as plain text with the button targets

@@ -18,6 +18,8 @@
  * Nothing here is load-bearing: storage may be unavailable and the network
  * saving data, and the app behaves the same either way, only slower.
  */
+import { memberPath } from '@/shared/route-scope'
+import { useDocumentsStore } from '@/stores/documents'
 import { shallowRef } from 'vue'
 import type { RouteLocationNormalized, RouteRecordNormalized, Router } from 'vue-router'
 import type { Pinia } from 'pinia'
@@ -52,7 +54,7 @@ export const slowNavigation = shallowRef<RouteLocationNormalized | null>(null)
 /** Whether the rail's link to `to` is the one being waited on (a redirect counts). */
 export function isSlowTarget(to: string): boolean {
   const n = slowNavigation.value
-  return !!n && (n.path === to || n.redirectedFrom?.path === to)
+  return !!n && (memberPath(n.path) === to || n.redirectedFrom?.path === to)
 }
 
 export function installNavigation(router: Router, pinia: Pinia, queryClient: QueryClient) {
@@ -91,9 +93,14 @@ export function installNavigation(router: Router, pinia: Pinia, queryClient: Que
   function prefetchPage(path: string) {
     if (pageReads >= MAX_PAGE_PREFETCH || !auth.authenticated || savingData()) return
     const route = router.resolve(path)
-    if (route.matched.at(-1)?.path !== '/documents/:id' || refusal(route, auth, features, permissions)) return
+    if (!/^\/documents\/[^/]+$/.test(memberPath(path)) || refusal(route, auth, features, permissions)) return
+    const store = useDocumentsStore(pinia)
+    const project = router.currentRoute.value.meta.scope
+    const id = route.params.id ?? (route.params.workspaceSlug === project?.workspaceSlug && route.params.projectSlug === project?.projectSlug
+      ? store.bySlug(String(route.params.documentSlug)) : null)
+    if (typeof id !== 'string') return
     pageReads++
-    void prefetchDocument(queryClient, route.params.id as string).finally(() => pageReads--)
+    void prefetchDocument(queryClient, id).finally(() => pageReads--)
   }
 
   const leafOf = (p: string) => router.resolve(p).matched.at(-1)?.path

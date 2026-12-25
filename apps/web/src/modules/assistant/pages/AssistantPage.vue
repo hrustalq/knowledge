@@ -15,13 +15,14 @@
 import { PanelRight } from 'lucide-vue-next'
 import { Button } from '@knowledge/ui/button'
 import { useI18n } from 'vue-i18n'
-import { onMounted, onServerPrefetch, ref, watch } from 'vue'
+import { computed, onMounted, onServerPrefetch, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAssistantStore } from '@/entities/assistant'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@knowledge/ui/sheet'
 import { PageLayout } from '@knowledge/ui/layout'
 import { ChatRail } from '@/entities/assistant'
 import { ChatPane } from '@/entities/assistant'
+import ChatCitation from '../components/ChatCitation.vue'
 import ThreadDocuments from '@/modules/assistant/components/ThreadDocuments.vue'
 import { ThreadDialogs } from '@/entities/assistant'
 import { useWorkspacesStore } from '@/stores/workspaces'
@@ -47,19 +48,30 @@ function onSheetAutoFocus(event: Event) {
 
 // Open a linked chat (#71). Keep the URL on the subsequent selection so
 // reloading or returning with Back cannot resurrect the original link.
-const linked = typeof route.query.thread === 'string' ? route.query.thread : null
+const linked = computed(() => typeof route.params.threadId === 'string' ? route.params.threadId : '')
+const citing = computed(() => 'message' in route.query)
+const message = computed(() => typeof route.query.message === 'string' ? route.query.message : '')
 
-watch(() => assistant.view.id, (thread) => {
-  if (route.path !== '/assistant' || route.query.thread === thread) return
-  void router.replace({ query: { ...route.query, thread }, hash: route.hash })
+watch(() => assistant.view.id, () => {
+  if (!citing.value) syncSelection()
 })
 
-/** The opening move: the linked chat, else the latest one. */
+function syncSelection() {
+  const thread = assistant.view.id
+  if (!('threadId' in route.params) || (!citing.value && linked.value === (thread ?? ''))) return
+  void router.replace({
+    path: thread ? '/assistant/' + encodeURIComponent(thread) : '/assistant',
+    query: { ...route.query, message: undefined }, hash: route.hash,
+  })
+}
+
+/** The opening move: the cited excerpt, linked chat, else the latest one. */
 function open() {
+  if (citing.value) return assistant.threadsLoaded ? null : assistant.fetchThreads()
   // A linked chat opens by id, which loads no roster: ask for it too, or the
   // rail waits on skeletons for good.
-  if (linked) {
-    return Promise.all([assistant.openThread(linked), assistant.threadsLoaded ? null : assistant.fetchThreads()])
+  if (linked.value) {
+    return Promise.all([assistant.openThread(linked.value), assistant.threadsLoaded ? null : assistant.fetchThreads()])
   }
   if (!assistant.activeThread) return assistant.openLatest()
   assistant.reuseView()
@@ -73,14 +85,23 @@ onServerPrefetch(() => open()?.catch(() => undefined))
 const openedOnServer = hydration.active && assistant.threadsLoaded && !assistant.error
 // Set during setup, so the server render and the first paint already show a
 // chat loading instead of an empty "New chat" that is about to be replaced (#931).
-if (!hydration.active && !assistant.activeThread) assistant.resuming = true
-onMounted(async () => {
-  if (!openedOnServer) await open()
+if (!citing.value && !hydration.active && !assistant.activeThread) assistant.resuming = true
+watch([linked, citing], () => {
+  if (!('threadId' in route.params) || citing.value) return
+  if (linked.value) void openLinked()
+  else if (assistant.view.id) assistant.startBlank()
+})
+onMounted(() => openLinked(openedOnServer))
+
+async function openLinked(hydrated = false) {
+  if (!hydrated) await open()
+  if (citing.value) return
   // The authorized thread determines which workspace supplies live events,
   // models and page pickers when a shared link opens in another workspace.
   const thread = assistant.activeThread
-  if (thread?.workspaceId && thread.id === linked) workspaces.switchWorkspace(thread.workspaceId, route.fullPath)
-})
+  if (thread && !linked.value) syncSelection()
+  if (thread?.workspaceId && thread.id === linked.value) workspaces.switchWorkspace(thread.workspaceId, route.fullPath)
+}
 </script>
 
 <template>
@@ -99,9 +120,13 @@ onMounted(async () => {
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <!-- Below lg the rail would eat a phone screen, so it moves into a sheet
            opened from the chat header instead of stacking above the transcript. -->
-      <ChatRail class="hidden lg:flex" @rename="dialogs?.rename($event)" @delete="dialogs?.remove($event)" />
+      <ChatRail class="hidden lg:flex" @opened="syncSelection" @rename="dialogs?.rename($event)" @delete="dialogs?.remove($event)" />
 
-      <ChatPane @rename="dialogs?.rename($event)" @delete="dialogs?.remove($event)" @browse="railOpen = true">
+      <ChatCitation
+        v-if="citing" :key="route.fullPath" :thread="linked" :message="message"
+        @browse="railOpen = true" @latest="router.replace({ query: { ...route.query, message: undefined } })" @blank="syncSelection"
+      />
+      <ChatPane v-else @rename="dialogs?.rename($event)" @delete="dialogs?.remove($event)" @browse="railOpen = true">
         <template #details>
           <Button
             variant="ghost" size="icon-sm" class="shrink-0 xl:hidden"
@@ -112,7 +137,7 @@ onMounted(async () => {
         </template>
       </ChatPane>
 
-      <ThreadDocuments class="hidden xl:flex" />
+      <ThreadDocuments v-if="!citing" class="hidden xl:flex" />
     </div>
   </PageLayout>
 
@@ -133,7 +158,7 @@ onMounted(async () => {
         class="flex"
         @rename="dialogs?.rename($event)"
         @delete="dialogs?.remove($event)"
-        @opened="railOpen = false"
+        @opened="railOpen = false; syncSelection()"
       />
     </SheetContent>
   </Sheet>

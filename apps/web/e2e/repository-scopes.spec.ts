@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type APIRequestContext, type APIResponse, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import type {
   ConnectorRunInfo,
@@ -147,26 +148,15 @@ test.afterAll(async ({ request }) => {
 })
 
 /** The server render reads the cookie; `getWorkspaceId()` on the client reads localStorage. */
-async function selectWorkspace(context: BrowserContext, baseURL: string, id: string, lang: 'en' | 'ru'): Promise<void> {
-  await context.addCookies([
-    { name: 'kn_ws', value: id, url: baseURL },
-    { name: 'kn_lang', value: lang, url: baseURL },
-  ])
-  await context.addInitScript(
-    ([workspace, language]) => {
-      try {
-        localStorage.setItem('kn_ws', workspace)
-        localStorage.setItem('kn_lang', language)
-      } catch {
-        /* storage unavailable */
-      }
-    },
-    [id, lang],
-  )
+let prefix: string
+async function selectWorkspace(context: BrowserContext, baseURL: string, id: string, lang: 'en' | 'ru') {
+  await context.addCookies([{ name: 'kn_lang', value: lang, url: baseURL }])
+  await context.addInitScript(language => localStorage.setItem('kn_lang', language), lang)
+  return memberPrefix(context.request, id)
 }
 
 test.beforeEach(async ({ context, baseURL }) => {
-  await selectWorkspace(context, baseURL!, workspaceId, 'en')
+  prefix = await selectWorkspace(context, baseURL!, workspaceId, 'en')
 })
 
 /**
@@ -176,7 +166,7 @@ test.beforeEach(async ({ context, baseURL }) => {
  * Returns the open dialog.
  */
 async function openResources(page: Page, use = 'Use'): Promise<Locator> {
-  await page.goto('/settings/connectors?tab=connections')
+  await page.goto(prefix + '/settings/connectors?tab=connections')
   await expect(page.getByRole('heading', { level: 1, name: use === 'Use' ? 'Connectors' : 'Коннекторы' })).toBeVisible()
   const dialog = page.getByRole('dialog')
   // A click can land before hydration; retry only while the dialog is still closed.
@@ -211,7 +201,7 @@ const scopeCard = (page: Page) =>
  * rendered section, not a longer timeout on every following assertion.
  */
 async function openScopeSection(page: Page): Promise<Locator> {
-  await page.goto('/settings/connectors?tab=connections')
+  await page.goto(prefix + '/settings/connectors?tab=connections')
   await expect(page.getByRole('heading', { level: 1, name: 'Connectors' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Repository scopes' })).toBeVisible({ timeout: 20_000 })
   return scopeCard(page)
@@ -443,7 +433,7 @@ test('Reconcile now runs the real worker, and the card reports the three childre
   }
 
   // --- the connectors the reconcile created ---------------------------------
-  await page.goto('/settings/connectors')
+  await page.goto(prefix + '/settings/connectors')
   for (const name of ['repo-a', 'repo-b', 'repo-c']) {
     await expect(page.getByRole('link', { name: `acme/platform/${name} · ${PROJECT}`, exact: true })).toBeVisible()
   }
@@ -527,7 +517,7 @@ test('Delete asks with the "connectors stay" sentence and leaves the connectors 
   await expect(page.getByRole('region', { name: 'Repository scopes' })).toHaveCount(0)
 
   // The three connectors survive as ordinary connectors: no Scope badge.
-  await page.goto('/settings/connectors')
+  await page.goto(prefix + '/settings/connectors')
   for (const name of ['repo-a', 'repo-b', 'repo-c']) {
     await expect(page.getByRole('link', { name: `acme/platform/${name} · ${PROJECT}`, exact: true })).toBeVisible()
   }
@@ -543,7 +533,7 @@ test('Delete asks with the "connectors stay" sentence and leaves the connectors 
 test('All repositories is still the flat listing, and a plain git connection creates through the typed fields', async ({ browser, baseURL, request }) => {
   const main = await browser.newContext({ baseURL })
   try {
-    await selectWorkspace(main, baseURL!, workspaceId, 'en')
+    prefix = await selectWorkspace(main, baseURL!, workspaceId, 'en')
     const page = await main.newPage()
     const reads: URL[] = []
     page.on('request', (request) => {
@@ -579,9 +569,9 @@ test('All repositories is still the flat listing, and a plain git connection cre
 
     const other = await browser.newContext({ baseURL })
     try {
-      await selectWorkspace(other, baseURL!, seeded.workspaceId, 'en')
+      const otherPrefix = await selectWorkspace(other, baseURL!, seeded.workspaceId, 'en')
       const typed = await other.newPage()
-      await typed.goto('/settings/connectors?tab=connections')
+      await typed.goto(otherPrefix + '/settings/connectors?tab=connections')
       await expect(typed.getByRole('heading', { level: 1, name: 'Connectors' })).toBeVisible()
       const dialog = typed.getByRole('dialog')
       await expect(async () => {
@@ -625,7 +615,7 @@ test('All repositories is still the flat listing, and a plain git connection cre
 test('the Russian catalogue drives the tree, the form, the card and the delete sentence', async ({ browser, baseURL, request }) => {
   const context = await browser.newContext({ baseURL })
   try {
-    await selectWorkspace(context, baseURL!, workspaceId, 'ru')
+    prefix = await selectWorkspace(context, baseURL!, workspaceId, 'ru')
     const page = await context.newPage()
     const dialog = await openResources(page, 'Выбрать')
 

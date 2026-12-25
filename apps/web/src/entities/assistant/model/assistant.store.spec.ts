@@ -34,16 +34,18 @@ describe('project skills', () => {
     expect(stream.mock.calls.at(-1)![0].body).toMatchObject(question)
   })
 
-  it('only supplies the active project when no page grounds the turn', async () => {
+  it('only supplies an explicitly selected skill project when no page grounds the turn', async () => {
     setActivePinia(createPinia())
     const store = useAssistantStore()
     for (const documentId of [null, 'page']) {
       const thread = { id: documentId ?? 'standalone', documentId }
       fetchApi.mockResolvedValueOnce({ thread, messages: [] })
       await store.openThread(thread.id)
+      expect(store.view.composer.skillProjectId).toBeNull()
+      store.view.composer.skillProjectId = 'choice'
       await store.sendMessage('test', undefined, { skillIds: ['picked', 'picked'], taskRole: 'handoff-ui' })
       const body = stream.mock.calls.at(-1)![0].body
-      expect(body.skillProjectId).toBe(documentId ? undefined : 'active-project')
+      expect(body.skillProjectId).toBe(documentId ? undefined : 'choice')
       expect(body.skillIds).toEqual(['picked'])
       expect(body.taskRole).toBe('handoff-ui')
       expect(body).not.toHaveProperty('skillScript')
@@ -194,20 +196,21 @@ describe('thread navigation', () => {
     fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two')).mockResolvedValueOnce(page(old, 'one'))
     await store.openThread(old.id)
     store.view.composer.agentKey = 'auditor'
+    store.view.composer.skillProjectId = 'explicit'
     project.mockReturnValue('switched')
     try {
       stream.mockImplementation(async ({ onFrame }) => {
         onFrame({ type: 'done', message: { ...store.messages.at(-1)!, role: 'assistant' } })
       })
       await store.sendMessage('after switching')
-      expect(stream.mock.calls[0]![0].body).toMatchObject({ skillProjectId: 'active-project', agentKey: 'auditor' })
+      expect(stream.mock.calls[0]![0].body).toMatchObject({ skillProjectId: 'explicit', agentKey: 'auditor' })
       await store.openThread(other.id)
       expect(store.view.composer.agentKey).toBe('')
       await store.sendMessage('in another chat')
-      expect(stream.mock.calls[1]![0].body.skillProjectId).toBe('switched')
+      expect(stream.mock.calls[1]![0].body).not.toHaveProperty('skillProjectId')
       await store.openThread(old.id)
       await store.sendMessage('resumed')
-      expect(stream.mock.calls[2]![0].body).toMatchObject({ skillProjectId: 'active-project', agentKey: 'auditor' })
+      expect(stream.mock.calls[2]![0].body).toMatchObject({ skillProjectId: 'explicit', agentKey: 'auditor' })
     } finally {
       project.mockReturnValue('active-project')
     }

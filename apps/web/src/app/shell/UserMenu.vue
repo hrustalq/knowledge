@@ -14,7 +14,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { ChevronDown, LogOut, Settings, UserRound } from 'lucide-vue-next'
 import {
   DropdownMenu,
@@ -29,13 +29,13 @@ import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const auth = useAuthStore()
-const router = useRouter()
 
 const roleLabel = computed(() => (auth.roleLabel ? t(`role.${auth.roleLabel}`) : t('nav.noRole')))
 
 async function logout() {
   await auth.logout()
-  void router.push('/login')
+  // Drop the session's rosters and live connection along with its query cache.
+  window.location.replace('/login')
 }
 </script>
 

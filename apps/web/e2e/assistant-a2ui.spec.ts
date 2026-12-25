@@ -225,7 +225,7 @@ async function checkMeterReturn(page: Page) {
   const reading = async () => JSON.parse(await meter.getAttribute('data-context-diagnostic') ?? 'null')
   await expect.poll(reading).toEqual({ ...savedMeter, source: 'thread-response' })
   await page.getByRole('button', { name: 'Account menu' }).click()
-  await page.locator('a[href="/settings/profile"]').click()
+  await page.locator('a[href$="/settings/profile"]').click()
   await expect(page).toHaveURL(/settings\/profile/)
   await page.goBack()
   await expect.poll(reading).toEqual({ ...savedMeter, source: 'cached-view' })
@@ -281,7 +281,7 @@ test('progress follows the language when returning to the same running reply', a
   // Change language without sending another frame or starting a new turn.
   async function switchTo(language: 'Русский' | 'English') {
     await page.getByRole('button', { name: /Account menu|Меню аккаунта/ }).click()
-    await page.locator('a[href="/settings/profile"]').click()
+    await page.locator('a[href$="/settings/profile"]').click()
     await surfaceButton(page, language).click()
     await expect(page.locator('html')).toHaveAttribute('lang', language === 'Русский' ? 'ru' : 'en')
     await page.goBack()
@@ -596,7 +596,7 @@ for (const width of [1280, 390]) {
       { ...messages[0], content: 'Review !42' },
       { ...messages[1], uiBlocks: [review] },
     ], savedMeter)
-    await expect(page.getByRole('link', { name: '!42', exact: true })).toHaveAttribute('href', '/merge-requests/42')
+    await expect(page.getByRole('link', { name: '!42', exact: true })).toHaveAttribute('href', /\/merge-requests\/42$/)
     const row = page.getByRole('button', { name: /!42 Update/ })
     await expect(row).toBeVisible()
     expect((await row.boundingBox())!.height).toBeLessThanOrEqual(48)
@@ -634,7 +634,7 @@ for (const width of [1280, 390]) {
     await expect(page.getByText('Conflicts', { exact: true })).toBeVisible()
     await expect(page.getByText('Draft', { exact: true })).toBeVisible()
     await expect(page.getByText('Maya Chen').first()).toBeVisible()
-    await expect(page.getByRole('link', { name: /!43 Update/ })).toHaveAttribute('href', '/merge-requests/43')
+    await expect(page.getByRole('link', { name: /!43 Update/ })).toHaveAttribute('href', /\/merge-requests\/43$/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }

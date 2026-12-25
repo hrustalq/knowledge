@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type Page } from '@playwright/test'
 
 const API = process.env.E2E_API_URL ?? 'http://localhost:3000'
@@ -29,13 +30,10 @@ test.beforeAll(async ({ request }) => {
   ;({ documentId: targetId } = await target.json())
 })
 
+let prefix: string
 test.beforeEach(async ({ context, baseURL }) => {
-  await context.addCookies([
-    { name: 'kn_lang', value: 'en', url: baseURL! },
-    { name: 'kn_ws', value: WORKSPACE, url: baseURL! },
-    { name: 'kn_proj', value: projectId, url: baseURL! },
-    { name: 'kn_docs_view', value: 'graph', url: baseURL! },
-  ])
+  prefix = await memberPrefix(context.request, WORKSPACE, projectId)
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }, { name: 'kn_docs_view', value: 'graph', url: baseURL! }])
 })
 
 function fixture(count: number) {
@@ -67,7 +65,7 @@ async function ready(page: Page) {
 
 async function openGraph(page: Page, count: number) {
   await serveGraph(page, count)
-  await page.goto('/documents')
+  await page.goto(prefix + '/documents')
   await ready(page)
 }
 
@@ -129,7 +127,7 @@ test('dense worker handles hover, modified click, filters during settling, resiz
   const cdp = await context.newCDPSession(page)
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
   await serveGraph(page, 600)
-  await page.goto('/documents')
+  await page.goto(prefix + '/documents')
   await page.locator('canvas[role=application]').waitFor({ timeout: 30000 })
   await expect(page.locator('canvas')).toHaveAttribute('data-renderer', 'worker')
 
@@ -274,7 +272,7 @@ test('worker startup failure after transfer recovers on a fresh main canvas', as
     }
   })
   await serveGraph(page, 600)
-  await page.goto('/documents')
+  await page.goto(prefix + '/documents')
   await ready(page)
   await expect(page.locator('canvas')).toHaveAttribute('data-renderer', 'main')
   expect(await page.evaluate(() => {
@@ -310,7 +308,7 @@ async function openPair(page: Page, mobile = false) {
   }))
   const pageLinks = [{ from: rootId, to: targetId }, { from: targetId, to: rootId }]
   await page.route('**/api/v1/documents/graph?**', (route) => route.fulfill({ json: { ...data, nodes, edges, pageLinks } }))
-  await page.goto('/documents')
+  await page.goto(prefix + '/documents')
   await ready(page)
   const box = (await page.locator('canvas[role=application]').boundingBox())!
   // The only pair is centred in the unobscured canvas, between the controls and timeline.
@@ -398,7 +396,7 @@ for (const backend of ['worker', 'main']) {
       reads++
       return route.fulfill({ json: { ...data, nodes, edges: [], pageLinks, truncated: true } })
     })
-    await page.goto('/documents')
+    await page.goto(prefix + '/documents')
     await ready(page)
     await expect(page.locator('canvas[role=application]')).toHaveAttribute('data-renderer', backend)
     await expect(page.getByText(/Partial graph/)).toBeVisible()

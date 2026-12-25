@@ -479,7 +479,7 @@ test('a new chat keeps its agent and effort through creation, follow-ups and thr
   await page.getByRole('button', { name: /^Pinned chat/ }).click()
   await expect(input).toHaveValue('My follow-up')
   expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader', effort: 'high' })
-  await expect(page).toHaveURL(new RegExp('thread=' + created.id))
+  await expect(page).toHaveURL(new RegExp('/assistant/' + created.id + '$'))
   await page.reload()
   await expect(page.getByRole('button', { name: 'Agent: Proofreader' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')

@@ -590,6 +590,7 @@ export class ProjectsService {
 function toSummary(project: Project, documentCount: number): ProjectSummary {
   return {
     projectId: project.id,
+    slug: project.slug,
     workspaceId: project.workspaceId,
     name: project.name,
     description: project.description,

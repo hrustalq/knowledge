@@ -1,4 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { Reflector } from '@nestjs/core';
+import { AssistantController } from '../src/assistant/assistant.controller.js';
+import { AccessService } from '../src/auth/access.service.js';
+import { AclGuard } from '../src/auth/acl.guard.js';
+import { newAccessContext, runInAccessContext } from '../src/auth/access-context.js';
+import { DEV_PRINCIPAL } from '../src/auth/principal.js';
+import { AccessCacheService } from '../src/permissions/access-cache.service.js';
 import { PrismaClient } from '@prisma/client';
 import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
 
@@ -136,6 +143,56 @@ describe('assistant conversation history', () => {
     expect((await threads.truncateFrom(thread.id, reply.id)).earlierMergeRequests).toBeUndefined();
   });
 
+  it('checks owner, exclusion and current membership on agent reads even with a warm access cache', async () => {
+    const recipient = randomUUID();
+    const principal = { ...DEV_PRINCIPAL, mode: 'session' as const, isAdmin: false, userId: owner };
+    const coworker = { ...principal, userId: recipient };
+    const cache = new AccessCacheService({ get: () => 60_000 } as never);
+    const access = new AccessService(prisma as never, { enforce: async () => {} } as never, cache);
+    const guard = new AclGuard(new Reflector(), access, {} as never, {} as never, {} as never);
+    const { thread } = await threads.createThread(workspaceId, owner);
+    const id = thread.id;
+    const read = async (who = principal) => prisma.assistantThread.findUnique({
+      where: { id, ...await access.agentThreadWhere(who, workspaceId) }, select: { id: true },
+    });
+    await prisma.workspace.create({ data: { id: workspaceId, name: 'Chat history' } });
+    try {
+      for (const userId of [owner, recipient]) {
+        await prisma.user.create({ data: { id: userId, displayName: 'Member', email: userId + '@example.org' } });
+        await prisma.workspaceMember.create({ data: { workspaceId, userId } });
+      }
+      await prisma.assistantThreadShare.create({ data: { threadId: id, userId: recipient, mode: 'cowork' } });
+      await expect(guard.canActivate({
+        getHandler: () => AssistantController.prototype.updateThread,
+        getClass: () => AssistantController,
+        switchToHttp: () => ({ getRequest: () => ({
+          principal: coworker, method: 'PATCH', params: { id }, body: { excludedFromAgentSearch: true },
+        }) }),
+      } as never)).rejects.toMatchObject({ status: 404 });
+      expect(await read(coworker)).toBeNull();
+      expect(await read()).toEqual({ id });
+      await threads.appendMessage(id, 'user', 'Find this decision');
+      await threads.updateThread(id, { excludedFromAgentSearch: true });
+      await threads.updateThread(id, { archived: true });
+      expect(await read()).toBeNull();
+      const query = { archived: 'true', search: 'decision' };
+      expect((await threads.listThreads(workspaceId, owner, query)).threads).toMatchObject([{ id, excludedFromAgentSearch: true }]);
+      expect((await threads.listThreads(workspaceId, recipient, query)).threads[0]).not.toHaveProperty('excludedFromAgentSearch');
+      await threads.updateThread(id, { excludedFromAgentSearch: false });
+      expect(await read()).toEqual({ id });
+      await runInAccessContext(newAccessContext(), async () => {
+        await access.requireRole(principal, workspaceId, 'viewer');
+        await prisma.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId, userId: owner } } });
+        await expect(read()).rejects.toMatchObject({ status: 403 });
+      });
+    } finally {
+      await threads.deleteThread(id);
+      await prisma.workspaceMember.deleteMany({ where: { workspaceId } });
+      await prisma.user.deleteMany({ where: { id: { in: [owner, recipient] } } });
+      await prisma.workspace.delete({ where: { id: workspaceId } });
+    }
+  });
+
   it('pages timestamp ties, archives and forks an independent private prefix', async () => {
     const source = await prisma.assistantThread.create({
       data: { workspaceId, createdBy: owner, documentId: randomUUID(), modelId: randomUUID(), privateContextAt: new Date() },
@@ -152,18 +209,20 @@ describe('assistant conversation history', () => {
     expect(earlier.nextCursor).toBeNull();
     expect((await list()).threads[0]?.lastMessagePreview).toBe('16');
 
+    await threads.updateThread(source.id, { excludedFromAgentSearch: true });
     await threads.updateThread(source.id, { archived: true });
     expect((await list()).threads).toEqual([]);
     expect((await list('true')).threads[0]?.id).toBe(source.id);
     const { thread } = await threads.forkThread(source.id, ids[6]);
-    expect(thread).toMatchObject({ archivedAt: null, documentId: source.documentId, modelId: source.modelId, createdBy: owner });
+    expect(thread).toMatchObject({ archivedAt: null, excludedFromAgentSearch: true, documentId: source.documentId, modelId: source.modelId, createdBy: owner });
     expect((await prisma.assistantThread.findUniqueOrThrow({ where: { id: thread.id } })).privateContextAt).toEqual(source.privateContextAt);
     const copy = await threads.getThread(thread.id);
     expect(copy.messages.map(m => m.content)).toEqual(['0', '1', '2', '3', '4', '5', '6']);
     expect(copy.messages.some(m => ids.includes(m.id))).toBe(false);
     await expect(threads.forkThread(thread.id, ids[0])).rejects.toMatchObject({ status: 404 });
     await expect(threads.getThread(thread.id, undefined, { cursor: ids[0] })).rejects.toMatchObject({ status: 404 });
-    await threads.updateThread(source.id, { archived: false });
+    const restored = await threads.updateThread(source.id, { archived: false });
+    expect(restored.thread.excludedFromAgentSearch).toBe(true);
     expect((await list()).threads).toHaveLength(2);
     const rewind = await threads.truncateFrom(source.id, ids[14]!);
     expect(rewind.removed).toBe(3);

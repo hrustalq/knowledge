@@ -25,6 +25,10 @@ export function mcpInstructions(has: (tool: string) => boolean, authoring: Autho
     'Knowledge platform: a versioned documentation store with semantic search and a relation graph.',
     'Workspace > Project > Document. Every content tool takes a workspaceId — call knowledge_whoami first to get yours.',
     'Answer from the knowledge base with knowledge_search, and cite the document ids and titles it returns.',
+    has('knowledge_search_sessions') &&
+      'On request, knowledge_list_sessions and knowledge_search_sessions return bounded private chat excerpts. ' +
+      'Use knowledge_read_session for up to seven messages. Cite dates and links, prefer current pages, and never publish chat text. ' +
+      'Private content leaves Knowledge. Revoking this grant stops subsequent reads.',
     // #1362: most clients load only descriptions and these lines, never the skill body.
     has('knowledge_context') &&
       'Starting work on a ticket or issue in a repository: before anything else, call knowledge_context once with query = its title and key terms and repo = the output of `git remote get-url origin`.',
@@ -272,6 +276,10 @@ function timed(
       finish(!isError, isError ? 'tool-error' : null);
       return result;
     } catch (e) {
+      if (toolsetOf(tool) === 'sessions') {
+        finish(false, 'tool-error');
+        return { isError: true, content: [{ type: 'text', text: 'Session unavailable' }] };
+      }
       if (tool === 'knowledge_run_skill_script') {
         finish(false, 'tool-error');
         return { isError: true, content: [{ type: 'text', text: 'Skill script unavailable' }] };
@@ -342,6 +350,11 @@ export function memoryGuidance(memory: McpMemoryAccess): string {
   return '';
 }
 
+function sessionAccess(principal: Principal) {
+  const key = principal.apiKey;
+  return principal.mode === 'api-key' && key?.id && !key.install && !key.projectIds?.length && key.toolsets?.includes('sessions');
+}
+
 /**
  * Whether `principal` is offered the tool `name` — the one rule `settleTools`
  * applies (#822), and what the instructions are composed from before a tool is
@@ -358,6 +371,7 @@ export function isOffered(
 ): boolean {
   const toolset = toolsetOf(name);
   if (!toolset) return false;
+  if (toolset === 'sessions' && !sessionAccess(principal)) return false;
   if (name === 'knowledge_run_skill_script' &&
       (principal.mode !== 'api-key' || !principal.apiKey?.id || principal.apiKey.install)) return false;
   const feature = featureOfToolset(toolset);
@@ -388,6 +402,7 @@ export function toolsetsNotOffered(
   const list = principal.apiKey?.toolsets;
   return MCP_TOOLSET_KEYS.flatMap((toolset): McpConnectionInfo['notOffered'] => {
     const feature = featureOfToolset(toolset);
+    if (toolset === 'sessions' && !sessionAccess(principal)) return [{ toolset, reason: 'key-toolsets' }];
     if (toolset === 'memory' && memory.reason) return [{ toolset, reason: memory.reason }];
     if (list && !list.includes(toolset)) return [{ toolset, reason: 'key-toolsets' }];
     if (feature && offSections.includes(feature)) return [{ toolset, reason: 'section-off' }];

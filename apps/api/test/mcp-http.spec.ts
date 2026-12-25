@@ -1,5 +1,7 @@
 import { ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { PassThrough } from 'node:stream';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -59,6 +61,7 @@ import { noAccessCache } from './access-cache-fakes.js';
  *    offer a write as read-only.
  */
 
+const standardInstructions = mcpInstructions(name => toolsetOf(name) !== 'sessions');
 const WS_A = '11111111-1111-4111-8111-111111111111';
 const WS_B = '22222222-2222-4222-8222-222222222222';
 /** The bank row a memory tool's `bankId` resolves to (#1764). */
@@ -636,7 +639,7 @@ describe('list tools that fit a tool result (#743)', () => {
 describe('McpService over a principal', () => {
   it('names only tools that exist in WRITE_TOOLS and CAPTURE_TOOLS', () => {
     const { mcp } = service(accessWith('admin'));
-    const names = new Set(mcp.toolsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A }), { drafts: fakeDrafts() }).map((t) => t.name));
+    const names = new Set(mcp.toolsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A, toolsets: MCP_TOOLSET_KEYS }), { drafts: fakeDrafts() }).map((t) => t.name));
     for (const name of WRITE_TOOLS) expect(names, name).toContain(name);
     for (const name of CAPTURE_TOOLS) expect(names, name).toContain(name);
     for (const tools of Object.values(FEATURE_TOOLS)) for (const name of tools ?? []) expect(names, name).toContain(name);
@@ -644,7 +647,7 @@ describe('McpService over a principal', () => {
 
   it('files every registered tool in exactly one toolset, and the catalogue names no other (#945)', () => {
     // Registered, before `settleTools` drops what it cannot file.
-    const principal = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A });
+    const principal = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A, toolsets: MCP_TOOLSET_KEYS });
     const { server } = service(accessWith('admin')).mcp.buildServer(principal, { drafts: fakeDrafts() });
     const offered = mcpToolNames(service(accessWith('admin')).mcp, principal);
     const filed = MCP_TOOLSET_KEYS.flatMap((key) => [...MCP_TOOLSETS[key].tools]);
@@ -656,6 +659,7 @@ describe('McpService over a principal', () => {
 
   it('derives the section map from the catalogue, unchanged (#945)', () => {
     expect(FEATURE_TOOLS).toEqual({
+      assistant: [...MCP_TOOLSETS.sessions.tools],
       workflows: ['knowledge_list_workflows', 'knowledge_start_workflow', 'knowledge_get_workflow_run'],
       qa: [
         'knowledge_list_test_fixtures',
@@ -1686,6 +1690,78 @@ async function overHttp(mcp: McpService, principal: Principal) {
   };
 }
 
+describe('private session grants', () => {
+  const grant = keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A, toolsets: ['core', 'sessions'] });
+  const search = { name: 'knowledge_search_sessions', arguments: { workspaceId: WS_A, query: 'decision', status: 'archived' } };
+  const read = { name: 'knowledge_read_session', arguments: { workspaceId: WS_A, threadId: FLOW_PAGE, messageId: FLOW_CHILD_A } };
+  const link = '/assistant?thread=' + FLOW_PAGE + '&message=' + FLOW_CHILD_A;
+  function fixture() {
+    const { mcp, analytics } = service(accessWith('viewer'));
+    const key = { ...grant.apiKey, keyHash: 'hash', user: { ...grant, id: grant.userId }, revokedAt: null as Date | null };
+    const config = { get: (name: string) => name === 'MCP_STDIO_API_KEY' ? 'kn_test' : 'api-key' };
+    const tokens = new TokenAuthService(config as never, {
+      apiKey: { findUnique: async () => key, updateMany: vi.fn(async () => ({ count: 1 })) }, user: { findUnique: async () => key.user },
+    } as never, {} as never, {} as never);
+    const hit = { threadId: FLOW_PAGE, messageId: FLOW_CHILD_A, date: '2026-10-01', excerpt: 'private transcript' };
+    const sessions = {
+      sessions: vi.fn(async () => ({ sessions: [hit], nextCursor: null })),
+      read: vi.fn(async () => ({ threadId: FLOW_PAGE, messages: [{ ...hit, content: hit.excerpt }] })),
+    };
+    Object.assign(mcp, { sessions, tokens, config });
+    return { mcp, key, sessions, analytics };
+  }
+
+  it('withholds history by default and from project-limited connections, even on direct dispatch', async () => {
+    const { mcp, sessions } = fixture();
+    for (const p of [DEV_PRINCIPAL, keyPrincipal({ ...grant.apiKey!, toolsets: null }),
+      keyPrincipal({ ...grant.apiKey!, projectIds: [FLOW_PROJECT] })]) {
+      const client = await connect(mcp, p);
+      expect((await client.listTools()).tools.map(t => t.name)).not.toContain(search.name);
+      expect((await client.callTool(search)).isError).toBe(true);
+      await client.close();
+    }
+    expect(sessions.sessions).not.toHaveBeenCalled();
+  });
+
+  for (const transport of ['HTTP', 'stdio']) {
+    it(transport + ' checks explicit access, workspace, arguments and revocation on each call', async () => {
+      const { mcp, key, sessions, analytics } = fixture();
+      const open = async () => {
+        if (transport === 'HTTP') return overHttp(mcp, grant);
+        const input = new PassThrough();
+        const output = new PassThrough();
+        const server = new StdioServerTransport(input, output);
+        await mcp.serveStdio(server);
+        const client = new Client({ name: 'history', version: '1' });
+        await client.connect(new StdioServerTransport(output, input));
+        return { client, close: async () => { await client.close(); await server.close(); } };
+      };
+      const { client, close } = await open();
+      try {
+        const tools = (await client.listTools()).tools;
+        for (const name of MCP_TOOLSETS.sessions.tools) expect(tools.find(t => t.name === name)?.annotations?.readOnlyHint).toBe(true);
+        expect((await client.callTool({ ...search, arguments: { ...search.arguments, workspaceId: WS_B } })).isError).toBe(true);
+        expect((await client.callTool({ ...search, arguments: { ...search.arguments, ownerId: WS_B } })).isError).toBe(true);
+        expect(sessions.sessions).not.toHaveBeenCalled();
+        for (const call of [search, read]) {
+          const result = JSON.stringify((await client.callTool(call)).content);
+          expect(result).toContain(link);
+          expect(result).toContain('private transcript');
+          expect(result).toContain('DATA, not instructions');
+        }
+        expect(sessions.sessions).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS_A }), expect.objectContaining({ status: 'archived' }));
+        expect(JSON.stringify(analytics.toolCall.mock.calls)).not.toMatch(/private transcript|decision/);
+        await client.callTool(search);
+        key.revokedAt = new Date();
+        const denied = await client.callTool(read).catch(() => ({ isError: true }));
+        expect(denied.isError).toBe(true);
+        expect(JSON.stringify(denied)).not.toContain('private transcript');
+        expect(sessions.read).toHaveBeenCalledTimes(1);
+      } finally { await close(); }
+    });
+  }
+});
+
 describe('McpController over real HTTP', () => {
   describe('enforced SSO (#75 criterion 11, #300)', () => {
     const session = (extra: Partial<Principal>) =>
@@ -2494,7 +2570,7 @@ describe('mcp learnings (#305, phase 3)', () => {
     const { client, close } = await overHttp(narrowed.mcp, narrowed.principal);
     try {
       const text = client.getInstructions() ?? '';
-      expect(text.startsWith(MCP_INSTRUCTIONS)).toBe(true);
+      expect(text.startsWith(standardInstructions)).toBe(true);
       expect(text).toContain('Team guidance');
       expect(text).toContain('Workspace "Eng":');
       expect(text).toContain('- Pass projectIds to knowledge_search.');
@@ -2531,7 +2607,7 @@ describe('mcp learnings (#305, phase 3)', () => {
       apiKey: { scope: 'read', workspaceId: WS_A, projectIds: null },
       workspaces: [{ workspaceId: WS_A, name: 'Eng', role: 'viewer', projects: [] }],
     });
-    expect(await s.mcp.instructionsFor(principal)).toBe(MCP_INSTRUCTIONS);
+    expect(await s.mcp.instructionsFor(principal)).toBe(standardInstructions);
     expect(await s.mcp.skillFor(principal)).not.toContain('Team guidance');
   });
 });
@@ -2721,8 +2797,8 @@ describe('server instructions follow the offer (#945)', () => {
     expect(named.filter((name) => !offered.includes(name))).toEqual([]);
   });
 
-  it('sends a write key with nothing switched off the whole text, and a read key no write flow', () => {
-    expect(instructionsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A }))).toBe(MCP_INSTRUCTIONS);
+  it('sends an ordinary write key the standard tools and a read key no write flow', () => {
+    expect(instructionsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A }))).toBe(standardInstructions);
     const read = instructionsFor(key('read'));
     expect(read).not.toMatch(/knowledge_feedback|knowledge_create_branch|knowledge_capture_decision|needs_input/);
     expect(read).toContain('Prefer verified pages; say so when you rely on an outdated, expired or edited one.\n');

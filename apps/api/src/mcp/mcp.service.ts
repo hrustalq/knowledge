@@ -119,8 +119,8 @@ import { PRODUCT_VERSION } from '../config/version.js';
  * binds every tool to a caller: each one runs the same `requireRole` its REST
  * twin's `@Access` does, and every write is attributed to that caller.
  *
- *   stdio (mcp.main.ts)      → DEV_PRINCIPAL: full access, writes attributed to
- *                              the zeros stub. Local process access is the trust.
+ *   stdio (mcp.main.ts)      → optional named key, otherwise the local dev principal
+ *                              without private session access.
  *   HTTP  (POST /v1/mcp)     → the bearer's principal, narrowed by its key's
  *                              scope and workspace pin. A read-only key is not
  *                              even offered the write tools.
@@ -159,13 +159,29 @@ export interface McpExtras {
 export class McpService extends McpServices {
   private readonly logger = new Logger(McpService.name);
 
-  async serveStdio(): Promise<void> {
+  async serveStdio(transport = new StdioServerTransport()): Promise<void> {
+    const key = this.config.get('MCP_STDIO_API_KEY', { infer: true });
+    const principal = key ? await this.tokens.resolve(key, { mcp: true }) : DEV_PRINCIPAL;
+    if (key && (principal.mode !== 'api-key' || !key.startsWith('kn_'))) throw new ForbiddenException();
     // ponytail: learnings read once at startup; a learning approved later reaches a restarted stdio server.
     // Likewise the sections and the person's own switches: one turned off later is refused per call
     // until a restart drops its tools.
-    const { offSections, memory, offToolsets } = await this.discoveryFor(DEV_PRINCIPAL);
-    const instructions = await this.instructionsFor(DEV_PRINCIPAL, offSections, offToolsets, memory);
-    await this.buildServer(DEV_PRINCIPAL, { instructions, offSections, offToolsets, memory }).server.connect(new StdioServerTransport());
+    const { offSections, memory, offToolsets } = await this.discoveryFor(principal);
+    const instructions = await this.instructionsFor(principal, offSections, offToolsets, memory);
+    const { server } = this.buildServer(principal, { instructions, offSections, offToolsets, memory });
+    if (key) {
+      // Gate discovery and resources as well as calls. The SDK installs onmessage before start.
+      const start = transport.start.bind(transport);
+      transport.start = async () => {
+        const receive = transport.onmessage!;
+        transport.onmessage = async message => {
+          if (await this.tokens.isCurrent(principal).catch(() => false)) receive(message);
+          else if ('id' in message) await transport.send({ jsonrpc: '2.0', id: message.id, error: { code: -32001, message: 'Credential expired or revoked' } });
+        };
+        await start();
+      };
+    }
+    await server.connect(transport);
   }
 
   /** The instructions for the tools this caller is offered, plus the team guidance it is given (#305). */

@@ -1,6 +1,5 @@
 import { ASSISTANT_SESSION_TOOL_NAMES } from '@knowledge/contracts';
 import { z } from 'zod';
-import { wrapUntrusted } from '../common/untrusted.js';
 import type { AssistantHistoryService, HistoryContext } from './assistant-history.service.js';
 
 const filters = {
@@ -44,12 +43,12 @@ export async function sessionResult(history: AssistantHistoryService, ctx: Histo
     const { threadId, messageId } = SESSION_INPUTS.read_session.parse(args);
     const window = await history.read(ctx, threadId, messageId);
     const messages = window.messages.map(m => ({ ...m, link: link(threadId, m.messageId) }));
-    return wrapUntrusted(JSON.stringify({ ...window, messages }), name, 'conversation');
+    return { ...window, messages };
   }
   const input = name === 'search_sessions' ? SESSION_INPUTS.search_sessions.parse(args) : SESSION_INPUTS.list_sessions.parse(args);
   const page = await history.sessions(ctx, {
     ...input, from: input.from ? new Date(input.from) : undefined, to: input.to ? new Date(input.to) : undefined,
   });
   const sessions = page.sessions.map(s => ({ ...s, link: link(s.threadId, s.messageId) }));
-  return sessions.length ? wrapUntrusted(JSON.stringify({ ...page, sessions }), name, 'conversation') : null;
+  return { ...page, sessions };
 }

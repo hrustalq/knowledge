@@ -1074,6 +1074,7 @@ export const envSchema = z.object({
    * `/.well-known/oauth-*` to the API (see Caddyfile).
    */
   MCP_OAUTH_ENABLED: boolish(false),
+  MCP_STDIO_API_KEY: z.string().default(''),
 
   /**
    * A private Figma OAuth app for the `figma` connector (#557, docs/features/64).

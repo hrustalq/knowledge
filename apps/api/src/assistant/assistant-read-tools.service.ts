@@ -312,9 +312,9 @@ export class AssistantReadToolsService {
           select: { id: true },
         });
         if (!destination) return this.fail('History unavailable');
-        const text = await sessionResult(this.history, { principal, workspaceId, currentThreadId: destination.id }, name, args);
-        if (!text) return { content: '{"sessions":[],"nextCursor":null}', ok: true, sources: [] };
-        await session.seal();
+        const data = await sessionResult(this.history, { principal, workspaceId, currentThreadId: destination.id }, name, args);
+        if ('messages' in data || data.sessions.length) await session.seal();
+        const text = wrapUntrusted(JSON.stringify(data), name, 'conversation');
         return { content: clipToolResult(text, ctx.maxResultChars ?? FALLBACK_TOOL_RESULT_CHARS), ok: true, sources: [] };
       }
       switch (name) {

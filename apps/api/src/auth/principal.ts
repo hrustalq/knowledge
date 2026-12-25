@@ -67,8 +67,8 @@ export interface Principal {
     workspaceId: string | null;
     projectIds?: string[] | null;
     /**
-     * The MCP toolsets the key is limited to (#945); absent or null for every
-     * toolset. A key with a list is MCP-only: `TokenAuthService.resolve`
+     * The MCP toolsets the key is limited to (#945); absent or null for standard
+     * toolsets. Private sessions always require explicit selection. A key with a list is MCP-only: `TokenAuthService.resolve`
      * refuses it at every door that does not say it is the MCP endpoint.
      */
     toolsets?: McpToolset[] | null;

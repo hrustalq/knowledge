@@ -21,6 +21,7 @@ export const SECRET_ENV_KEYS: ReadonlySet<string> = new Set([
   'EMBEDDINGS_API_KEY',
   'EXTRACTOR_API_KEY',
   'ASSISTANT_API_KEY',
+  'MCP_STDIO_API_KEY',
   'TRANSCRIPTION_API_KEY',
   'MEMORY_RERANKER_API_KEY',
   'MAIL_SMTP_PASS',
@@ -72,7 +73,7 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   ARCADE_: 'storage',
 
   AUTH_: 'auth',
-  MCP_OAUTH_: 'auth',
+  MCP_: 'auth',
   AUDIT_: 'auth',
   ACL_: 'auth',
   ACCESS_: 'auth',

@@ -1,3 +1,5 @@
+import { AssistantReadToolsModule } from '../assistant/assistant-read-tools.module.js';
+import { AuthTokensModule } from '../auth/auth-tokens.module.js';
 import { Module } from '@nestjs/common';
 import { RedisModule } from '../redis/redis.module.js';
 import { SkillScriptsCoreModule } from '../skill-packages/skill-scripts-core.module.js';
@@ -69,6 +71,8 @@ import { McpService } from './mcp.service.js';
     SkillImportsCoreModule,
     SkillScriptsCoreModule,
     AuthCoreModule,
+    AuthTokensModule,
+    AssistantReadToolsModule,
     // Every tool call, and the page reads among them, is recorded (#79).
     AnalyticsCoreModule,
     // Page-level checks behind guard.doc/mr/project and scoped tree/graph tools (#76).

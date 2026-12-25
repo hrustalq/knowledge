@@ -42,7 +42,7 @@ export class CreateApiKeyDto {
     type: [String],
     enum: MCP_TOOLSET_KEYS,
     description:
-      "Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works " +
+      "Limit the key to these MCP toolsets ('core' is always added); omit for standard toolsets. Private session history requires explicit selection. A key with a list works " +
       'over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.',
   })
   @IsOptional()

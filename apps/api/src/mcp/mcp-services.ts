@@ -1,3 +1,6 @@
+import { TokenAuthService } from '../auth/token-auth.service.js';
+import { AssistantHistoryService } from '../assistant/assistant-history.service.js';
+import { isOffered } from './mcp-tools.js';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { MemberCapability, WorkspaceRole } from '@knowledge/contracts';
 import { ConfigService } from '@nestjs/config';
@@ -161,6 +164,8 @@ export class McpServices {
     readonly packageFiles: SkillPackageFilesService,
     readonly redis: SharedRedis,
     readonly scriptBroker: SkillScriptBroker,
+    readonly tokens: TokenAuthService,
+    readonly sessions: AssistantHistoryService,
   ) {}
 
   webUrl(): string {
@@ -178,6 +183,13 @@ export class McpServices {
       await this.access.requireRole(principal, await resolve(), role, operator, { capture });
     };
     return {
+      sessions: async (workspaceId: string) => {
+        await check(() => this.access.workspaceExists(workspaceId), 'viewer');
+        const live = await this.tokens.sessionGrant(principal);
+        if (!live || !isOffered('knowledge_list_sessions', live)) throw new ForbiddenException();
+        await this.access.requireRole(live, workspaceId, 'viewer');
+        return { principal: live, workspaceId };
+      },
       ws: (workspaceId: string, role: WorkspaceRole, operator = false) =>
         check(() => this.access.workspaceExists(workspaceId), role, operator),
       /**

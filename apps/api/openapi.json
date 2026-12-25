@@ -56769,7 +56769,7 @@
           },
           "toolsets": {
             "type": "array",
-            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
+            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for standard toolsets. Private session history requires explicit selection. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
             "items": {
               "type": "string",
               "enum": [
@@ -56793,6 +56793,7 @@
                 "sharing",
                 "embeds",
                 "chat",
+                "sessions",
                 "projects",
                 "drafts"
               ]
@@ -66005,7 +66006,7 @@
           },
           "toolsets": {
             "type": "array",
-            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
+            "description": "Limit the key to these MCP toolsets ('core' is always added); omit for standard toolsets. Private session history requires explicit selection. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs.",
             "items": {
               "type": "string",
               "enum": [
@@ -66029,6 +66030,7 @@
                 "sharing",
                 "embeds",
                 "chat",
+                "sessions",
                 "projects",
                 "drafts"
               ]
@@ -88646,6 +88648,7 @@
           "sharing",
           "embeds",
           "chat",
+          "sessions",
           "projects",
           "drafts"
         ]

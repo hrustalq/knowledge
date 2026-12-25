@@ -27,6 +27,8 @@ in the pull request that introduces them — see
   private and cannot be shared. (#2155)
 - Open a cited assistant message in context, including in archived chats.
   Jump to the latest exchange without restoring the chat. (#2154)
+- Explicitly authorize an MCP connection to read excerpts of your private
+  assistant history. Existing connections gain no access. (#2157)
 - Chat owners can exclude individual chats from future agent searches
   and include them again. Archiving keeps the setting, and forks inherit it.
   You can still find excluded chats in your own search. (#2152)
@@ -54,6 +56,10 @@ in the pull request that introduces them — see
 - Apply `20271225110000_assistant_agent_search_exclusion` before rolling out
   the API. The new boolean defaults to false, so existing chats remain
   included. The previous API ignores the column on rollback. (#2152)
+
+- To use an authorized named key over stdio, set `MCP_STDIO_API_KEY` only
+  in the stdio process environment with `AUTH_MODE=api-key`. It defaults
+  to empty. No change is required for HTTP. (#2157)
 
 ## [0.82.0] — 2026-12-24
 

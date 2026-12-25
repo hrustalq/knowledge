@@ -6751,6 +6751,10 @@
       "writeTag": "write"
     },
     "toolsets": {
+      "sessions": {
+        "label": "Private assistant history",
+        "description": "Allow this client to read excerpts from your saved chats, including archived chats. Private text leaves Knowledge. Revoke the connection to stop future reads."
+      },
       "core": {
         "label": "Core",
         "description": "Search, read pages and the page tree, rate an answer, report a page."

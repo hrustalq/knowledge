@@ -172,6 +172,16 @@ export class TokenAuthService {
     return { ...this.keyPrincipal(row, new Date()), locale: owner.locale };
   }
 
+  /** A long-lived transport must not keep the grant it saw at initialization. */
+  async sessionGrant(owner: Principal): Promise<Principal | null> {
+    const key = owner.apiKey;
+    if (!key?.id || !key.toolsets?.includes('sessions')) return null;
+    const row = await this.ownedKey(owner, key.id);
+    if (!row || row.user.disabledAt || row.purpose || !keyToolsetsOf(row.toolsets)?.includes('sessions')) return null;
+    if (row.oauthClientId ? !oauthEnabled(this.config) : !row.keyHash) return null;
+    return this.keyPrincipal(row);
+  }
+
   /** Resolve a caller-owned MCP grant for a consent check. This is not a sign-in or a key use. */
   async mcpConnection(owner: Principal, id: string): Promise<Principal | null> {
     const row = await this.ownedKey(owner, id);

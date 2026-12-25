@@ -120,6 +120,22 @@ describe('assistant conversation history', () => {
     expect(rewind.messages[0].sources).toEqual([{ ...page, title: 'Old' }, web]);
   });
 
+  it('keeps only confirmed writes from earlier replies and drops them on rewind', async () => {
+    const { thread } = await threads.createThread(workspaceId, randomUUID());
+    const reply = await threads.appendMessage(thread.id, 'assistant', 'Review !755', {
+      contextUsage: { model: 'test', pin: null, usedTokens: 20, limitTokens: null, estimated: true },
+      toolCalls: [
+        { tool: 'propose_update', ok: true, label: '!755', arguments: 'private' },
+        { tool: 'capture_decision', ok: false, label: '!756', arguments: '' },
+        { tool: 'read_merge_request', ok: true, label: '!757', arguments: '' },
+      ],
+    });
+    await threads.appendMessage(thread.id, 'user', 'Next');
+    const latest = await threads.getThread(thread.id, undefined, { limit: 1 });
+    expect(latest.earlierMergeRequests).toEqual([755]);
+    expect((await threads.truncateFrom(thread.id, reply.id)).earlierMergeRequests).toBeUndefined();
+  });
+
   it('pages timestamp ties, archives and forks an independent private prefix', async () => {
     const source = await prisma.assistantThread.create({
       data: { workspaceId, createdBy: owner, documentId: randomUUID(), modelId: randomUUID(), privateContextAt: new Date() },

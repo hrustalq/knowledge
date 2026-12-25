@@ -40255,6 +40255,80 @@
         ]
       }
     },
+    "/v1/assistant/messages/{id}/report": {
+      "post": {
+        "operationId": "AnswerFeedbackController_report",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetAnswerFeedbackResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Report a problem with an assistant reply without changing your vote",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/v1/assistant/ask/feedback": {
       "post": {
         "operationId": "AnswerFeedbackController_voteOnAsk",
@@ -40498,7 +40572,8 @@
               "enum": [
                 "vote",
                 "low-confidence",
-                "no-answer"
+                "no-answer",
+                "report"
               ],
               "type": "string"
             }
@@ -40616,7 +40691,7 @@
             }
           }
         },
-        "summary": "Votes and implicit signals, newest first (cursor-paginated)",
+        "summary": "Votes, reply reports and implicit signals, newest first (cursor-paginated)",
         "tags": [
           "ai"
         ]
@@ -56452,7 +56527,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.80.0",
+    "version": "0.82.0",
     "contact": {}
   },
   "tags": [],
@@ -64394,6 +64469,26 @@
         },
         "required": [
           "rating"
+        ]
+      },
+      "ReportMessageDto": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "assistant",
+              "editor-assistant"
+            ]
+          }
+        },
+        "required": [
+          "comment"
         ]
       },
       "AskFeedbackDto": {
@@ -72659,7 +72754,7 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/AnswerSignalKind"
+            "$ref": "#/components/schemas/AnswerFeedbackKind"
           },
           "surface": {
             "$ref": "#/components/schemas/AnswerSurface"
@@ -72738,6 +72833,15 @@
           "createdAt"
         ]
       },
+      "AnswerFeedbackKind": {
+        "type": "string",
+        "enum": [
+          "vote",
+          "low-confidence",
+          "no-answer",
+          "report"
+        ]
+      },
       "AnswerFeedbackListEntry": {
         "type": "object",
         "properties": {
@@ -72748,7 +72852,7 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/AnswerSignalKind"
+            "$ref": "#/components/schemas/AnswerFeedbackKind"
           },
           "surface": {
             "$ref": "#/components/schemas/AnswerSurface"
@@ -72981,14 +73085,6 @@
         "enum": [
           "up",
           "down"
-        ]
-      },
-      "AnswerSignalKind": {
-        "type": "string",
-        "enum": [
-          "vote",
-          "low-confidence",
-          "no-answer"
         ]
       },
       "AnswerSurface": {
@@ -83990,6 +84086,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AssistantSource"
+            }
+          },
+          "earlierMergeRequests": {
+            "type": "array",
+            "items": {
+              "type": "number"
             }
           },
           "context": {
@@ -101822,6 +101924,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AssistantSource"
+            }
+          },
+          "earlierMergeRequests": {
+            "type": "array",
+            "items": {
+              "type": "number"
             }
           },
           "context": {

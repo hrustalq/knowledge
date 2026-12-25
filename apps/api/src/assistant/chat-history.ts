@@ -1,4 +1,4 @@
-import { isPageSource, UUID_RE, type AssistantAskSource, type AssistantMessageInfo } from '@knowledge/contracts';
+import { isPageSource, openedMergeRequests, UUID_RE, type AssistantAskSource, type AssistantMessageInfo } from '@knowledge/contracts';
 import { LISTED_PAGE } from '../common/listed-page.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
@@ -15,12 +15,11 @@ const OMITTED = '\n[… clipped …]\n';
 
 /** A review card or a stopped reply can have a completed write and no text. */
 function historyText(message: AssistantMessageInfo) {
-  const opened = message.toolCalls.filter(call =>
-    call.ok && (call.tool === 'propose_update' || call.tool === 'capture_decision')
-    && /^![1-9]\d{0,9}$/.test(call.label ?? ''),
-  ).map(call => call.label);
+  const opened = openedMergeRequests(message.toolCalls);
+  // Use ordinary references. A bracketed receipt here teaches the model to
+  // write another receipt on the next turn, even when it made no changes.
   if (!opened.length) return message.content;
-  return `${message.content}\n[Opened merge requests: ${opened.join(', ')}]`;
+  return [message.content, opened.map(n => '!' + n).join(', ')].filter(Boolean).join('\n');
 }
 
 /** Spend spare room on the newest messages. A long reply often puts its conclusion or MR link last. */

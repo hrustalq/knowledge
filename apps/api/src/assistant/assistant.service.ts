@@ -81,6 +81,7 @@ import { AssistantToolsService, FLOW_TOOLS } from './assistant.tools.js';
 import { toolCallLabel } from './assistant-tool-label.js';
 import { acceptsAnswer, FLOW_TOOL, type ActiveFlow, type DecisionDraft } from './flow-chain.js';
 import { ContextMeter } from './context-meter.js';
+import { chatDeltas, chatProse } from './chat-prose.js';
 import { chatHistory, paneHistory, recentPages } from './chat-history.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import {
@@ -1039,6 +1040,7 @@ export class AssistantService {
       && effortLevels(config, config.model).includes(requested) ? requested : undefined;
     if (requested && !effort) emit({ type: 'reasoning-unavailable' });
 
+    const prose = chatDeltas(text => emit({ type: 'delta', text }));
     const { content, trace, cancelled, budgetExhausted } = await this.client.runWithToolsStream(
       { ...call, config, effort, operation: 'chat-stream', sensitive: !!turn.taskRole || thread.privatePackage },
       turn.messages,
@@ -1049,14 +1051,12 @@ export class AssistantService {
       turn.brief ? { delta() {}, roundEnd() {}, toolStart() {}, toolEnd() {} } : {
         scriptTool: turn.selection?.scriptTool,
         summary: effort && supportsReasoning(config, config.model) ? text => emit({ type: 'reasoning-summary', text }) : undefined,
-        delta: (text) => emit({ type: 'delta', text }),
+        delta: prose.delta,
         toolArgs: (call) => {
           if (call.name === 'edit_draft')
             previewDraftEdit(call.id, call.arguments);
         },
-        roundEnd: () => {
-          /* the tool-call frame that follows is the client's cue to close the round */
-        },
+        roundEnd: prose.flush,
         toolStart: (tool, args) => {
           emit({ type: 'tool-call', phase: 'started', tool, arguments: args });
         },
@@ -1084,6 +1084,8 @@ export class AssistantService {
       },
       signal,
     );
+
+    prose.flush();
 
     // Stopped early. Whatever the model had written is kept — people stop
     // because they already have what they needed, and an answer that visibly
@@ -1303,7 +1305,7 @@ export class AssistantService {
     const compiled = this.compileSurface(thread.id, content, turn.paneUi && !turn.brief);
     const settled = await this.settleAnswer(
       thread.workspaceId,
-      compiled.prose,
+      chatProse(compiled.prose),
       [...turn.collected.values()],
       turn.labels,
       trace,
@@ -2194,7 +2196,8 @@ export class AssistantService {
         'Do not guess inaccessible requests. Cite requests as !number. Merge request tools do not display review controls. ' +
         'For a summary or lookup, answer in prose. Only when inviting the user to inspect, approve or merge a specific request, ' +
         'include an A2UI MergeRequest component with its returned number. ' +
-        'Approval and merge are human actions.' : '') +
+        'Approval and merge are human actions. Describe outcomes in ordinary language. Omit internal tool labels, ' +
+        'lists of skipped tools and receipts from earlier turns. Mention an earlier request only when relevant.' : '') +
       // The matrix's handoff (#1478): an agent whose allowlist reaches no page
       // write names the agent that takes the request. Code-written — the
       // built-in prompts stay as they are, and a custom agent gets it too.

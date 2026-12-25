@@ -12,6 +12,8 @@
 // Rename and delete are confirmed by ThreadDialogs, shared with the editor's
 // assistant panel — the same wording from the rail's row menu, the chat header
 // or the panel.
+import { PanelRight } from 'lucide-vue-next'
+import { Button } from '@knowledge/ui/button'
 import { useI18n } from 'vue-i18n'
 import { onMounted, onServerPrefetch, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -34,6 +36,7 @@ const workspaces = useWorkspacesStore()
 
 /** Small screens only: the rail lives in a sheet rather than beside the chat. */
 const railOpen = ref(false)
+const detailsOpen = ref(false)
 
 const dialogs = ref<InstanceType<typeof ThreadDialogs> | null>(null)
 
@@ -98,7 +101,16 @@ onMounted(async () => {
            opened from the chat header instead of stacking above the transcript. -->
       <ChatRail class="hidden lg:flex" @rename="dialogs?.rename($event)" @delete="dialogs?.remove($event)" />
 
-      <ChatPane @rename="dialogs?.rename($event)" @delete="dialogs?.remove($event)" @browse="railOpen = true" />
+      <ChatPane @rename="dialogs?.rename($event)" @delete="dialogs?.remove($event)" @browse="railOpen = true">
+        <template #details>
+          <Button
+            variant="ghost" size="icon-sm" class="shrink-0 xl:hidden"
+            :aria-label="t('chat.detailsTitle')" aria-haspopup="dialog" @click="detailsOpen = true"
+          >
+            <PanelRight class="size-4" />
+          </Button>
+        </template>
+      </ChatPane>
 
       <ThreadDocuments class="hidden xl:flex" />
     </div>
@@ -123,6 +135,15 @@ onMounted(async () => {
         @delete="dialogs?.remove($event)"
         @opened="railOpen = false"
       />
+    </SheetContent>
+  </Sheet>
+
+  <Sheet v-model:open="detailsOpen">
+    <SheetContent side="right" :aria-describedby="undefined" class="w-80 max-w-full p-0" @open-auto-focus="onSheetAutoFocus">
+      <SheetHeader class="sr-only">
+        <SheetTitle>{{ t('chat.detailsTitle') }}</SheetTitle>
+      </SheetHeader>
+      <ThreadDocuments in-sheet class="flex" />
     </SheetContent>
   </Sheet>
 

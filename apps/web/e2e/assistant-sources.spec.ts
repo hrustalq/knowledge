@@ -368,7 +368,7 @@ test.describe('the Источники rail', () => {
       await openThread(page, RAIL_SOURCES)
 
       const rail = page.locator('[data-rail=sources]')
-      const scroller = rail.locator('.quiet-scroll')
+      const scroller = rail.getByRole('tabpanel')
       const rows = rail.locator('.kn-source-row')
       await expect(rows).toHaveCount(2)
       const hint = rail.getByText(width === 1440 ? /модель уже не видит отрывки/ : /model no longer sees the excerpts/)
@@ -507,4 +507,127 @@ test.describe('web provenance on touch screens', () => {
     await expect(panel(page)).not.toContainText(/Cited|Found in search/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
   })
+})
+
+test('an empty artifacts tab explains which actions will appear', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openThread(page, [], 'Read !755 for more information.')
+  await expect(page.getByRole('heading', { name: thread.title })).toBeVisible()
+  const rail = page.locator('[data-rail=sources]')
+  await rail.getByRole('tab', { name: 'Artifacts', exact: true }).click()
+  await expect(rail).toContainText('Merge requests the assistant opens')
+  await expect(rail.getByRole('link')).toHaveCount(0)
+})
+
+for (const mobile of [false, true]) {
+  test.describe(mobile ? 'mobile artifacts' : 'desktop artifacts', () => {
+    test.use(mobile ? { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } } : { viewport: { width: 1440, height: 900 } })
+    test('shows verified writes across pages, preserves the source list and ignores plain mentions', async ({ page }) => {
+      await page.context().addCookies([{ name: 'kn_lang', value: mobile ? 'ru' : 'en', url: test.info().project.use.baseURL! }])
+      const toolCalls = [
+        { tool: 'propose_update', ok: true, label: '!755', arguments: '' },
+        { tool: 'read_merge_request', ok: true, label: '!800', arguments: '' },
+        { tool: 'capture_decision', ok: false, label: '!801', arguments: '' },
+        { tool: 'capture_decision', ok: true, label: '!756', arguments: '' },
+      ]
+      const reply = { ...messages[1], toolCalls, content: 'See !999 for comparison. [S1]', sources: SOURCES.slice(0, 1) }
+      await page.route('**/v1/assistant/threads**', route => route.fulfill({ json:
+        new URL(route.request().url()).pathname.endsWith(THREAD_ID)
+          ? { thread, messages: [messages[0], reply], earlierMergeRequests: [700, 755] }
+          : { threads: [thread], nextCursor: null },
+      }))
+      const requests: number[] = []
+      await page.route('**/v1/merge-requests?*', route => {
+        const number = Number(new URL(route.request().url()).searchParams.get('search')?.slice(1))
+        requests.push(number)
+        const title = number === 755 ? 'Session expiry and token refresh' : 'Регламент согласования изменений в архитектуре платформы и порядок обновления'
+        const mr = { number, title, status: number === 755 ? 'merged' : 'open', isDraft: false }
+        return route.fulfill({ json: { mergeRequests: number === 700 ? [] : [mr] } })
+      })
+      await page.goto('/assistant?thread=' + THREAD_ID)
+      await expect(page.getByRole('heading', { name: thread.title })).toBeVisible()
+      if (mobile) await page.getByRole('button', { name: 'Источники и артефакты' }).tap()
+      const rail = page.locator('[data-rail=sources]:visible')
+      await expect(rail).toContainText(SOURCES[0].title)
+      expect(requests).toEqual([])
+      const tab = rail.getByRole('tab', { name: mobile ? /Артефакты 3/ : /Artifacts 3/ })
+      if (mobile) await tab.tap()
+      else await rail.getByRole('tab', { name: 'Sources' }).press('ArrowRight')
+      await expect(tab).toHaveAttribute('aria-selected', 'true')
+      const links = rail.getByRole('link')
+      await expect(links).toHaveCount(2)
+      await expect(links.first()).toHaveAttribute('href', '/merge-requests/756')
+      await expect(links.last()).toHaveAttribute('href', '/merge-requests/755')
+      await expect(links.last()).toContainText('Session expiry')
+      await expect(links.last()).toContainText(mobile ? 'Влит' : 'Merged')
+      await expect(rail).toContainText('!700')
+      await expect(rail).not.toContainText('!999')
+      expect(requests.sort()).toEqual([700, 755, 756])
+      expect(await rail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await rail.getByRole('tab', { name: mobile ? 'Источники' : 'Sources' }).click()
+      await expect(rail).toContainText(SOURCES[0].title)
+      if (mobile) {
+        await page.keyboard.press('Escape')
+        await expect(rail).toBeHidden()
+      }
+    })
+  })
+}
+
+test('copy and report are icon actions, and a failed report keeps its explanation for retry', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const reports: unknown[] = []
+  await page.route('**/v1/assistant/messages/message-2/report', route => {
+    reports.push(route.request().postDataJSON())
+    if (reports.length === 1) return route.fulfill({ status: 400, json: { message: 'Try again' } })
+    return route.fulfill({ status: 201, json: { feedback: { kind: 'report', messageId: 'message-2', threadId: THREAD_ID } } })
+  })
+  await openThread(page)
+  const thumb = page.getByRole('button', { name: 'Helpful', exact: true })
+  const copy = page.getByRole('button', { name: 'Copy Markdown' })
+  const report = page.getByRole('button', { name: 'Report reply' })
+  await expect(thumb).toBeVisible()
+  for (const button of [copy, report]) {
+    await expect(button).toHaveText('')
+    await expect(button).toHaveCSS('width', await thumb.evaluate(el => getComputedStyle(el).width))
+    await expect(button).toHaveCSS('height', await thumb.evaluate(el => getComputedStyle(el).height))
+  }
+  await copy.press('Enter')
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(messages[1]!.content)
+  await report.click()
+  const detail = page.getByRole('textbox', { name: 'What went wrong?' })
+  const send = page.getByRole('button', { name: 'Send report' })
+  await detail.fill('   ')
+  await expect(send).toBeDisabled()
+  await detail.fill('  The timeout is wrong.  ')
+  await send.click()
+  await expect(panel(page).getByRole('alert')).toBeVisible()
+  await expect(detail).toHaveValue('  The timeout is wrong.  ')
+  await send.click()
+  await expect(detail).toBeHidden()
+  await expect(page.getByText('Report sent', { exact: true })).toBeVisible()
+  await expect(thumb).toHaveAttribute('aria-pressed', 'false')
+  expect(reports).toEqual(Array(2).fill({ comment: 'The timeout is wrong.', surface: 'assistant' }))
+})
+
+test('admins can filter reply reports after filtering votes and inspect both IDs', async ({ page }) => {
+  const report = {
+    id: 'report-1', kind: 'report', messageId: messages[1]!.id, threadId: THREAD_ID, surface: 'assistant',
+    comment: 'Wrong session duration', answerExcerpt: messages[1]!.content, query: messages[0]!.content,
+    citedDocuments: [], createdAt: new Date().toISOString(),
+  }
+  await page.route('**/v1/ai/feedback?*', route => {
+    const params = new URL(route.request().url()).searchParams
+    const show = params.get('kind') === 'report' && !params.has('rating')
+    return route.fulfill({ json: { workspaceId: WORKSPACE, entries: show ? [report] : [], nextCursor: null } })
+  })
+  await page.goto('/settings/ai/feedback')
+  await page.getByRole('button', { name: 'Helpful', exact: true }).click()
+  await page.getByRole('button', { name: 'Reply report', exact: true }).click()
+  const row = page.getByRole('row').filter({ hasText: report.comment })
+  await expect(row).toBeVisible()
+  await expect(row).toContainText(THREAD_ID)
+  await expect(row).toContainText(report.messageId)
+  await row.getByText('Reply excerpt').click()
+  await expect(row.getByText(report.answerExcerpt)).toBeVisible()
 })

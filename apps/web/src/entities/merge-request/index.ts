@@ -4,3 +4,4 @@ export { default as MergeRequestReview } from './components/MergeRequestReview.v
 export { default as MergeRequestList } from './components/MergeRequestList.vue'
 export { default as ThreadCard } from './components/ThreadCard.vue'
 export { fullTime, mrIcon, timelineTime } from './model/mr-ui'
+export { useMergeRequestSummary } from './model/use-merge-request-summary'

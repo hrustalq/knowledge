@@ -5,6 +5,7 @@ import type { AnswerFeedback } from '@prisma/client';
 import type {
   AnswerConfidence,
   AnswerFeedbackInfo,
+  AnswerFeedbackKind,
   AnswerFeedbackReason,
   AnswerRating,
   AnswerSignalKind,
@@ -15,6 +16,7 @@ import type {
 import { isPageSource } from '@knowledge/contracts';
 import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { errorText } from '@knowledge/utils/error-text';
+import { stringArray } from '@knowledge/utils/string-array';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Principal } from '../auth/principal.js';
 import { t } from '../i18n/t.js';
@@ -57,9 +59,9 @@ export interface AnswerSignalInput {
 }
 
 /**
- * Votes and implicit signals on answers (docs/features/38, issue #67 phase 2).
+ * Votes, reply reports and implicit signals on answers (docs/features/38, issue #67 phase 2).
  *
- * One table, four surfaces. A vote from the chat pane keys on its message; a
+ * A vote from the chat pane keys on its message; a
  * vote on a one-shot `/ask` answer or over MCP has no message to key on, so
  * `/ask` stores every vote and MCP dedupes on the `traceId` the agent quotes
  * back from `knowledge_search`. Implicit signals (`low-confidence`,
@@ -101,6 +103,45 @@ export class AnswerFeedbackService {
     principal: Principal,
     input: VoteInput & { surface?: Extract<AnswerSurface, 'assistant' | 'editor-assistant' | 'chat'> },
   ): Promise<AnswerFeedbackInfo> {
+    const { attribution, snapshot } = await this.replyContext(messageId, principal);
+    const fields = {
+      ...snapshot,
+      surface: input.surface ?? 'assistant',
+      rating: input.rating,
+      reason: input.reason ?? null,
+      comment: blankToNull(input.comment),
+    };
+    const row = await this.prisma.answerFeedback.upsert({
+      where: { messageId_createdBy: { messageId, createdBy: principal.userId } },
+      create: { ...attribution, ...fields, kind: 'vote', messageId },
+      // `kind`: a signal an image from before #754 keyed on this message, in the deploy window.
+      update: { ...fields, kind: 'vote' },
+    });
+    return answerFeedbackInfo(row);
+  }
+
+  /** Keep each report even if the owner subsequently changes or retracts their vote. */
+  async report(
+    messageId: string,
+    principal: Principal,
+    input: { comment: string; surface?: 'assistant' | 'editor-assistant' },
+  ): Promise<AnswerFeedbackInfo> {
+    const { attribution, snapshot } = await this.replyContext(messageId, principal);
+    const row = await this.prisma.answerFeedback.create({
+      data: {
+        ...attribution,
+        ...snapshot,
+        kind: 'report',
+        surface: input.surface ?? 'assistant',
+        comment: input.comment.trim(),
+        // (message_id, created_by) is reserved for the vote. The report traces the same reply independently.
+        traceId: messageId,
+      },
+    });
+    return answerFeedbackInfo(row);
+  }
+
+  private async replyContext(messageId: string, principal: Principal) {
     this.assertEnabled();
     const message = await this.prisma.assistantMessage.findUnique({
       where: { id: messageId },
@@ -125,39 +166,25 @@ export class AnswerFeedbackService {
       select: { content: true },
     });
     const sources = (message.sources ?? []) as unknown as AssistantSource[];
-    const fields = {
-      surface: input.surface ?? 'assistant',
-      rating: input.rating,
-      reason: input.reason ?? null,
-      comment: blankToNull(input.comment),
+    const snapshot = {
       query: (question?.content ?? '').slice(0, QUERY_MAX_CHARS),
       answerExcerpt: message.content.slice(0, EXCERPT_MAX_CHARS),
       citedDocumentIds: citedIds(sources) as object,
       confidence: message.confidence ?? Prisma.DbNull,
     };
-    // The model is the reply's, found once on the first vote: a re-vote is
-    // about the same reply, so the update leaves it alone.
     const model = await this.modelOf({
       workspaceId: message.thread.workspaceId,
       threadId: message.thread.id,
       createdAt: { lte: new Date(message.createdAt.getTime() + BILLING_SLACK_MS) },
     });
-    const row = await this.prisma.answerFeedback.upsert({
-      where: { messageId_createdBy: { messageId, createdBy: principal.userId } },
-      create: {
-        workspaceId: message.thread.workspaceId,
-        kind: 'vote',
-        threadId: message.thread.id,
-        messageId,
-        createdBy: principal.userId,
-        apiKeyId: principal.apiKey?.id ?? null,
-        ...model,
-        ...fields,
-      },
-      // `kind`: a signal an image from before #754 keyed on this message, in the deploy window.
-      update: { ...fields, kind: 'vote' },
-    });
-    return toInfo(row);
+    const attribution = {
+      workspaceId: message.thread.workspaceId,
+      threadId: message.thread.id,
+      createdBy: principal.userId,
+      apiKeyId: principal.apiKey?.id ?? null,
+      ...model,
+    };
+    return { attribution, snapshot };
   }
 
   /** Take a vote back. The end state is "no vote" either way, so a missing one is not an error. */
@@ -207,7 +234,7 @@ export class AnswerFeedbackService {
         apiKeyId: principal.apiKey?.id ?? null,
       },
     });
-    return toInfo(row);
+    return answerFeedbackInfo(row);
   }
 
   /**
@@ -235,7 +262,7 @@ export class AnswerFeedbackService {
       const updated = await this.prisma.answerFeedback.updateMany({ where, data: fields });
       if (updated.count > 0) {
         const row = await this.prisma.answerFeedback.findFirst({ where, orderBy: { createdAt: 'desc' } });
-        if (row) return { feedback: toInfo(row), deduplicated: true };
+        if (row) return { feedback: answerFeedbackInfo(row), deduplicated: true };
       }
     }
     const row = await this.prisma.answerFeedback.create({
@@ -249,7 +276,7 @@ export class AnswerFeedbackService {
         ...fields,
       },
     });
-    return { feedback: toInfo(row), deduplicated: false };
+    return { feedback: answerFeedbackInfo(row), deduplicated: false };
   }
 
   /** A client names these ids, so only pages of the workspace it voted in are kept (#789). */
@@ -344,20 +371,20 @@ export function signalKindFor(confidence: AnswerConfidence | null): Exclude<Answ
   return null;
 }
 
-function toInfo(row: AnswerFeedback): AnswerFeedbackInfo {
+export function answerFeedbackInfo(row: AnswerFeedback): AnswerFeedbackInfo {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
-    kind: row.kind as AnswerSignalKind,
+    kind: row.kind as AnswerFeedbackKind,
     surface: row.surface as AnswerSurface,
     rating: (row.rating as AnswerRating | null) ?? null,
     reason: (row.reason as AnswerFeedbackReason | null) ?? null,
     comment: row.comment,
     query: row.query,
-    messageId: row.messageId,
+    messageId: row.kind === 'report' ? row.traceId : row.messageId,
     threadId: row.threadId,
-    traceId: row.traceId,
-    citedDocumentIds: (row.citedDocumentIds ?? []) as unknown as string[],
+    traceId: row.kind === 'report' ? null : row.traceId,
+    citedDocumentIds: stringArray(row.citedDocumentIds),
     confidence: (row.confidence ?? null) as unknown as AnswerConfidence | null,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),

@@ -31,7 +31,7 @@ import type {
   ReasoningEffort,
 } from '@knowledge/contracts'
 import { stripA2uiBlocks, type A2uiActionMessage } from '@knowledge/a2ui'
-import { assistantSourceKey } from '@knowledge/contracts'
+import { assistantSourceKey, openedMergeRequests } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
 import { getProjectId, getWorkspaceId } from '@/shared/api/api'
@@ -250,6 +250,7 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
     thread: thread ?? null,
     messages: [] as AssistantMessageInfo[],
     earlierSources: [] as AssistantSource[],
+    earlierMergeRequests: [] as number[],
     cursor: null as string | null,
     olderLoading: false,
     olderError: null as string | null,
@@ -329,6 +330,10 @@ export const useAssistantStore = defineStore('assistant', {
     readOnly: (state) => state.view.thread?.sharedMode === 'read-only',
     shared: (state) => !!state.view.thread?.sharedMode || !!state.view.thread?.shares?.length,
     canSend: (state) => state.view.thread?.sharedMode !== 'read-only' && !state.view.loading && (!state.view.id || !!state.view.thread) && !state.view.abort && !state.view.creating,
+    openedRequests(state): number[] {
+      const current = state.view.messages.flatMap(m => m.role === 'assistant' ? openedMergeRequests(m.toolCalls) : [])
+      return [...new Set([...state.view.earlierMergeRequests, ...current].reverse())]
+    },
     /** Documents referenced or written to in this thread, most recent first, deduped. */
     documentsTouched(state): AssistantSource[] {
       // Keyed by source identity — a document by its id, a web page by its URL
@@ -626,6 +631,7 @@ export const useAssistantStore = defineStore('assistant', {
       view.cursor = res.nextCursor
       useFeedbackStore().hydrate(res.messages)
       view.earlierSources = res.earlierSources ?? []
+      view.earlierMergeRequests = res.earlierMergeRequests ?? []
       view.context = res.context
       view.contextSource = 'thread-response'
       view.live = null
@@ -903,6 +909,7 @@ export const useAssistantStore = defineStore('assistant', {
           view.cursor = res.nextCursor
         }
         view.earlierSources = res.earlierSources ?? []
+        view.earlierMergeRequests = res.earlierMergeRequests ?? []
         view.context = res.context
         view.contextSource = 'thread-response'
         view.live = null

@@ -20,7 +20,7 @@ import type {
   TruncateAssistantThreadResponse,
   UpdateAssistantThreadResponse,
 } from '@knowledge/contracts';
-import { canReceiveAssistantChat } from '@knowledge/contracts';
+import { canReceiveAssistantChat, openedMergeRequests } from '@knowledge/contracts';
 import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -30,6 +30,7 @@ import { t } from '../i18n/t.js';
 import { openingTitle, substantive, titleExcerpt } from './thread-title.js';
 import { AnswerFeedbackService } from '../feedback/answer-feedback.service.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
+import { chatProse } from './chat-prose.js';
 import { openFlow, type ChainMessage, type DecisionDraft, type StoredPrompt } from './flow-chain.js';
 
 // The resolved agent belongs to the same call as the model pin. A reply
@@ -364,9 +365,27 @@ export class AssistantThreadsService {
       messages: messages.map((m) =>
         m.role === 'assistant' ? { ...this.toMessageInfo(m), feedback: votes.get(m.id) ?? null } : this.toMessageInfo(m),
       ),
-      ...(!cursor && rows.length > limit ? { earlierSources: await this.earlierSources(threadId, messages[0]!.id) } : {}),
+      ...(!cursor && rows.length > limit ? await this.earlierReferences(threadId, messages[0]!.id) : {}),
       context: cursor ? null : await this.contextForMessages(thread, messages, rows.length > limit),
     };
+  }
+
+  private async earlierReferences(threadId: string, before: string) {
+    const [earlierSources, calls] = await Promise.all([
+      this.earlierSources(threadId, before),
+      this.prisma.$queryRaw<Pick<AssistantToolCall, 'tool' | 'label' | 'ok'>[]>`
+        SELECT c->>'tool' AS tool, c->>'label' AS label, true AS ok
+        FROM assistant_messages m
+        CROSS JOIN LATERAL jsonb_array_elements(m.tool_calls) WITH ORDINALITY AS calls(c, ord)
+        WHERE m.thread_id = ${threadId}::uuid AND m.role = 'assistant'
+          AND c->'ok' = 'true'::jsonb AND c->>'label' LIKE '!%'
+          AND (m.created_at, m.id) < (
+            SELECT created_at, id FROM assistant_messages WHERE thread_id = ${threadId}::uuid AND id = ${before}::uuid
+          )
+        ORDER BY m.created_at, m.id, ord
+      `,
+    ]);
+    return { earlierSources, earlierMergeRequests: openedMergeRequests(calls) };
   }
 
   // The sources rail covers the whole authorized thread, even when only a
@@ -575,18 +594,22 @@ export class AssistantThreadsService {
     const stored = m.prompt as unknown as StoredPrompt | null;
     const prompt = stored ? { ...stored } : null;
     if (prompt) delete prompt.decisionDraft;
+    const legacy = m.role === 'assistant' && m.content?.includes('[');
+    const storedCitations = (m.citations ?? []) as unknown as AnswerCitation[];
+    const citations = legacy ? storedCitations.map(c => ({ ...c })) : storedCitations;
+    const content = legacy ? chatProse(m.content, citations) : m.content;
     return {
       id: m.id,
       threadId: m.threadId,
       role: m.role as AssistantMessageRole,
       authorId: m.authorId,
       ...messageContext(m),
-      content: m.content,
+      content: content === m.content ? content : content.trimEnd(),
       toolCalls: (m.toolCalls ?? []) as unknown as AssistantToolCall[],
       sources: (m.sources ?? []) as unknown as AssistantSource[],
       uiBlocks: (m.uiBlocks ?? []) as unknown as AssistantUiBlock[],
       prompt,
-      citations: (m.citations ?? []) as unknown as AnswerCitation[],
+      citations,
       confidence: (m.confidence ?? null) as unknown as AnswerConfidence | null,
       answer: (m.answer ?? null) as unknown as AssistantFlowAnswer | null,
       createdAt: m.createdAt.toISOString(),

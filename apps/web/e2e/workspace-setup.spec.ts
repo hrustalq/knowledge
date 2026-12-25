@@ -49,9 +49,10 @@ async function setup(page: Page, initial: typeof account | null) {
       workspaces: { workspaces: [{ workspaceId, name: 'Acme', slug: 'acme', memberCount: 1 }] },
       [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: !admin },
       [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
-      projects: { projects: [{ projectId: 'manuals', slug: 'api-manuals', name: 'API manuals' }] },
+      projects: { projects: [{ projectId: 'manuals', slug: 'api-manuals', name: 'API manuals', createdAt: '2026-01-01' }] },
       'documents/tree': { roots: [] },
       'documents/graph': { nodes: [], edges: [], pageLinks: [] },
+      'mcp/connection': { url: 'https://example.test/v1/mcp', serverName: 'knowledge', authMode: 'none' },
       'auth/url-ticket': { ticket: 'kt_fixture' },
       'ai/agents/runs/active': { total: 0, runs: [], offset: 0 },
     }
@@ -180,16 +181,20 @@ test('two tabs keep their projects through a sidebar switch, Back and reload', a
   await expect(page).toHaveURL(billing)
 })
 
-test('chat upgrades a bookmark and uses project skills only when chosen', async ({ page }) => {
-  await setup(page, { ...account, memberships: [{ workspaceId, role: 'viewer' }] })
-  const id = 'ed43bb8b-031b-4109-a21a-ec11d20430c7'
+async function mockThread(page: Page, id: string) {
   const thread = { id, workspaceId, title: 'Release notes', createdBy: 'owner', documentId: null, updatedAt: new Date().toISOString() }
-  const key = 'kn_assistant:' + workspaceId + ':owner:' + id
-  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({ skillProjectId: 'manuals' })), key)
   await page.route('**/v1/assistant/threads**', route => {
     const detail = new URL(route.request().url()).pathname.endsWith('/' + id)
     return route.fulfill({ json: detail ? { thread, messages: [] } : { threads: [thread], nextCursor: null } })
   })
+}
+
+test('chat upgrades a bookmark and uses project skills only when chosen', async ({ page }) => {
+  await setup(page, { ...account, memberships: [{ workspaceId, role: 'viewer' }] })
+  const id = 'ed43bb8b-031b-4109-a21a-ec11d20430c7'
+  await mockThread(page, id)
+  const key = 'kn_assistant:' + workspaceId + ':owner:' + id
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({ skillProjectId: 'manuals' })), key)
   const choices: (string | null)[] = []
   await page.route('**/v1/assistant/skill-choices?*', route => {
     choices.push(new URL(route.request().url()).searchParams.get('skillProjectId'))
@@ -209,4 +214,100 @@ test('chat upgrades a bookmark and uses project skills only when chosen', async 
   await hydrated(page)
   await expect.poll(() => choices.at(-1)).toBeNull()
   await expect(page).toHaveURL('/acme/assistant/' + id)
+})
+
+// Observe the actual Chrome snapshots. A second navigation can interrupt the
+// first between capture and cleanup, so check the name on both sides.
+async function observeTransitions(page: Page) {
+  await page.addInitScript(() => {
+    const start = document.startViewTransition.bind(document)
+    const pane = () => Array.from(document.querySelectorAll<HTMLElement>('[data-kn-pane]'))
+      .find(el => getComputedStyle(el).viewTransitionName === 'kn-page')?.dataset.knPane
+    document.startViewTransition = (update) => {
+      performance.mark('transition-start')
+      const before = pane()
+      const transition = start(update)
+      void transition.ready.then(() => {
+        const old = getComputedStyle(document.documentElement, '::view-transition-old(kn-page)')
+        performance.mark('old-position', { detail: old.objectPosition })
+        performance.mark('transition-ready', { detail: [before, pane(), document.documentElement.dataset.navDir] })
+      }, () => {})
+      return transition
+    }
+  })
+  return () => page.evaluate(() => performance.getEntriesByName('transition-ready').map(e => (e as PerformanceMark).detail))
+}
+
+test('project settings reuse the rails and reverse just the detail on Back', async ({ page }) => {
+  await setup(page, { ...account, memberships: [{ workspaceId, role: 'viewer' }] })
+  const moves = await observeTransitions(page)
+  const roster = '/acme/settings/projects'
+  const detail = '/acme/api-manuals/settings'
+  await page.goto(roster)
+  await hydrated(page)
+  const project = page.locator(`main a[href="${detail}"]`)
+  await expect(project).toBeVisible()
+  expect(await page.evaluate(() => performance.getEntriesByName('transition-start').length)).toBe(0)
+  // Keep the first animation alive while Back starts the next one.
+  await page.addStyleTag({ content: ':root { --pane-duration: 5s }' })
+  await project.click()
+  await expect.poll(moves).toEqual([['3', '3', 'push']])
+  await expect(page.locator(`main a[href="${roster}"]`)).toHaveAttribute('aria-current', 'location')
+  await page.goBack()
+  await expect.poll(moves).toEqual([['3', '3', 'push'], ['3', '3', 'pop']])
+})
+
+test('phone settings keep the selected section visible on a scoped URL', async ({ page }) => {
+  await setup(page, { ...account, memberships: [{ workspaceId, role: 'viewer' }] })
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto('/acme/settings/docs')
+  await hydrated(page)
+  await expect(page.locator('.kn-subrail a[href="/acme/settings/docs"]')).toBeInViewport()
+})
+
+test('resuming a chat and starting a blank chat leave the assistant frame still', async ({ page }) => {
+  await setup(page, { ...account, memberships: [{ workspaceId, role: 'viewer' }] })
+  const id = crypto.randomUUID()
+  await mockThread(page, id)
+  await observeTransitions(page)
+  await page.goto('/acme/assistant')
+  await hydrated(page)
+  await expect(page).toHaveURL('/acme/assistant/' + id)
+  await page.getByRole('button', { name: 'New chat', exact: true }).first().click()
+  await expect(page).toHaveURL('/acme/assistant')
+  expect(await page.evaluate(() => performance.getEntriesByName('transition-start').length)).toBe(0)
+})
+
+test('scrolled settings keep the outgoing view aligned and distinguish repeated history entries', async ({ page }) => {
+  await setup(page, { ...account, memberships: [{ workspaceId, role: 'viewer' }] })
+  const moves = await observeTransitions(page)
+  await page.setViewportSize({ width: 1360, height: 660 })
+  await page.goto('/acme/settings/docs')
+  await hydrated(page)
+  const docs = page.locator('.kn-subrail a[href="/acme/settings/docs"]')
+  await expect(docs).toBeInViewport()
+  await page.locator('main').evaluate(el => { el.scrollTop = 200 })
+  await page.locator('.kn-subrail a[href="/acme/settings/projects"]').click()
+  await expect.poll(moves).toEqual([['2', '2', 'push']])
+  expect(await page.evaluate(() => (performance.getEntriesByName('old-position')[0] as PerformanceMark).detail)).toContain('-200px')
+  await docs.click()
+  await expect.poll(moves).toHaveLength(2)
+  await page.goBack()
+  await expect.poll(moves).toHaveLength(3)
+  await page.goBack()
+  await expect.poll(moves).toHaveLength(4)
+  await page.goForward()
+  await expect.poll(moves).toEqual([
+    ['2', '2', 'push'], ['2', '2', 'push'], ['2', '2', 'pop'], ['2', '2', 'pop'], ['2', '2', 'push'],
+  ])
+})
+
+test('closing a full-screen task brings the replacement shell back into view', async ({ page }) => {
+  await setup(page, { ...account, memberships: [{ workspaceId, role: 'viewer' }] })
+  const moves = await observeTransitions(page)
+  await page.goto('/acme/setup/connect?next=/settings/docs')
+  await hydrated(page)
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL('/acme/settings/docs')
+  await expect.poll(moves).toEqual([['1', '1', 'pop']])
 })

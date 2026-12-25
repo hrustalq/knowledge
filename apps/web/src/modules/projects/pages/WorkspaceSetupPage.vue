@@ -52,8 +52,8 @@ async function create() {
 
 // The reload picks up the new membership and the normal purpose guard. It
 // also carries a request to start from a blueprint through that interview.
-function finish(to = '/documents') {
-  if (workspace.value) workspaces.switchWorkspace(workspace.value.workspaceId, to)
+function finish(to = '/documents', projectSlug?: string) {
+  if (workspace.value) workspaces.switchWorkspace(workspace.value.workspaceId, to, workspace.value.slug, projectSlug)
 }
 
 async function checkAccess() {
@@ -99,7 +99,7 @@ async function signOut() {
           :workspace-id="workspace.workspaceId"
           :workspace-name="workspace.name"
           :initial-name="role ? t(`workspaceSetup.projects.${role}`) : undefined"
-          @created="finish()"
+          @created="finish('/documents', $event.slug)"
           @skip="finish()"
           @wizard="finish('/projects/new')"
         />

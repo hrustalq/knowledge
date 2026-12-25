@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
 
 /**
@@ -77,21 +78,10 @@ test.afterAll(async ({ request }) => {
   }
 })
 
+let prefix: string
 test.beforeEach(async ({ context, baseURL }) => {
-  await context.addCookies([
-    { name: 'kn_ws', value: workspaceId, url: baseURL! },
-    { name: 'kn_lang', value: 'en', url: baseURL! },
-  ])
-  // The server render reads the cookie; the client's `getWorkspaceId()` reads
-  // localStorage. Both are set before the app's first script runs, so the
-  // shell, the project roster and the palette all resolve the same tenant.
-  await context.addInitScript((id) => {
-    try {
-      localStorage.setItem('kn_ws', id)
-    } catch {
-      /* storage unavailable */
-    }
-  }, workspaceId)
+  prefix = await memberPrefix(context.request, workspaceId, platformProject)
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
 })
 
 /** The palette's dialog, opened by the real chord. Retried while the SSR app is still hydrating. */
@@ -261,7 +251,7 @@ test.describe('desktop 1440', () => {
 
     // A route other than the page just opened, so the empty state's recents
     // have to come from the device rather than from the page under the dialog.
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
 
     await page.evaluate(() => {
       ;(window as unknown as { __quickNavPrint: boolean | null }).__quickNavPrint = null
@@ -315,7 +305,7 @@ test.describe('desktop 1440', () => {
   })
 
   test('a Cyrillic query and a Latin query both reach pages in another project, arrows and Enter open one', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     const input = page.getByRole('combobox')
     await expect(input).toBeFocused()
@@ -346,12 +336,12 @@ test.describe('desktop 1440', () => {
     }
     await expect(pageRow).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(new RegExp(`/documents/${installing}$`))
+    await expect(page).toHaveURL(prefix + '/documents/installing-the-stack')
     await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
   })
 
   test('a page created while the palette is open is found without a reload', async ({ page, request }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     const input = page.getByRole('combobox')
     await expect(input).toBeFocused()
@@ -366,7 +356,7 @@ test.describe('desktop 1440', () => {
   })
 
   test('the field holds still while the results resize, and the dialog stays inside the viewport', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     await expect(page.getByRole('combobox')).toBeFocused()
     await holdFieldStill(page)
@@ -418,7 +408,7 @@ test.describe('scope strip and commands', () => {
   })
 
   test('the Actions scope lists the whole catalogue and names its empty state', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     await page.getByRole('tab', { name: 'Actions', exact: true }).click()
 
@@ -434,7 +424,7 @@ test.describe('scope strip and commands', () => {
   })
 
   test('create finds New page and Enter lands on /create', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     const input = page.getByRole('combobox')
     await input.fill('create')
@@ -459,7 +449,7 @@ test.describe('scope strip and commands', () => {
       ['Merge requests', /\/merge-requests$/],
     ]
     for (const [label, url] of landing) {
-      await page.goto('/')
+      await page.goto(prefix)
       await openQuickNav(page)
       await page.getByRole('tab', { name: 'Actions', exact: true }).click()
       await page.getByRole('option', { name: label, exact: true }).click()
@@ -469,7 +459,7 @@ test.describe('scope strip and commands', () => {
   })
 
   test('New page from template opens the gallery with the palette gone', async ({ page }) => {
-    await page.goto('/')
+    await page.goto(prefix)
     await openQuickNav(page)
     await page.getByRole('tab', { name: 'Actions', exact: true }).click()
     await page.getByRole('option', { name: 'New page from template', exact: true }).click()
@@ -487,7 +477,7 @@ test.describe('scope strip and commands', () => {
   })
 
   test('Search content opens the search sheet with its input focused', async ({ page }) => {
-    await page.goto('/')
+    await page.goto(prefix)
     await openQuickNav(page)
     await page.getByRole('tab', { name: 'Actions', exact: true }).click()
     await page.getByRole('option', { name: 'Search content', exact: true }).click()
@@ -500,7 +490,7 @@ test.describe('scope strip and commands', () => {
 
   test('a Russian keyword finds the command in the Russian catalogue', async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     const dialog = page.getByRole('dialog', { name: 'Перейти…' })
     await expect(async () => {
       await page.keyboard.press('Control+p')
@@ -516,7 +506,7 @@ test.describe('scope strip and commands', () => {
   })
 
   test('Tab reaches the strip, arrows change scope, and ↑ hands the field back', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     await expect(page.getByRole('combobox')).toBeFocused()
 
@@ -540,7 +530,7 @@ test.describe('phone 390', () => {
   test.use({ viewport: { width: 390, height: 800 } })
 
   test('the palette fits the phone and the keyboard path works', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     const dialog = page.getByRole('dialog', { name: 'Go to…' })
     // The trigger's click handler exists once the SSR app has hydrated; a
     // click that lands before it does nothing, so retry until the dialog shows.
@@ -562,18 +552,18 @@ test.describe('phone 390', () => {
     await page.keyboard.press('Home')
     await expect(input).toHaveAttribute('aria-activedescendant', /.+/)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(new RegExp(`/documents/${deployment}$`))
+    await expect(page).toHaveURL(prefix + '/documents/deployment-guide')
   })
 
   test('the field holds still while the results resize, and the dialog stays inside the viewport', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     await expect(page.getByRole('combobox')).toBeFocused()
     await holdFieldStill(page)
   })
 
   test('the scope strip fits the phone without clipping and switches scope', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     const dialog = page.getByRole('dialog', { name: 'Go to…' })
     await expect(async () => {
       await page.locator('#global-quick-nav-trigger').click()
@@ -605,7 +595,7 @@ test.describe('reduced motion', () => {
   test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
 
   test('the results still change height and the field still does not move', async ({ page }) => {
-    await page.goto('/merge-requests')
+    await page.goto(prefix + '/merge-requests')
     await openQuickNav(page)
     const input = page.getByRole('combobox')
     await expect(page.getByRole('group', { name: 'Destinations' })).toBeVisible()
@@ -652,11 +642,11 @@ test('agent aliases allow keyboard selection and cancellation, restoring focus w
     launches.push(route.request().url())
     return route.abort()
   })
-  await page.goto('/merge-requests')
+  await page.goto(prefix + '/merge-requests')
   const palette = await openQuickNav(page)
   await palette.getByRole('combobox').fill(`Operations ${RUN}`)
   await palette.getByRole('option', { name: `Operations ${RUN}`, exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/projects/${operationsProject}$`))
+  await expect(page).toHaveURL(new RegExp(`/operations-${RUN}$`))
   const trigger = page.locator('#global-quick-nav-trigger')
   await trigger.focus()
   await openQuickNav(page)
@@ -742,7 +732,7 @@ for (const width of [1440, 390]) {
 }
 
 test('agent repository selection requires an eligible target and never guesses between two', async ({ page }) => {
-  await page.goto('/')
+  await page.goto(prefix)
   const dialog = await chooseAgent(page, 'document repository', 'Archaeologist')
   await expect(dialog.getByText(/Connect a codebase/)).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()

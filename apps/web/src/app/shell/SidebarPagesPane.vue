@@ -13,9 +13,10 @@
  *
  * This pane also owns the tree's horizontal window — see ./tree-window.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, provide, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { Braces, ChevronDown, ChevronLeft, FilePlus2, FileUp, FlaskConical, Globe, LayoutTemplate, Plus } from 'lucide-vue-next'
 import type { DocumentTreeNode } from '@knowledge/contracts'
 import { usePermission } from '@/stores/permissions'
@@ -45,7 +46,7 @@ const projects = useProjectsStore()
 const store = useDocumentsStore()
 const sidebar = useSidebarStore()
 const templates = useTemplatesStore()
-const route = useRoute()
+const routeScope = useRouteScope()
 
 // No active project means the API is answering workspace-wide, so the title
 // tells the truth about what is listed rather than naming a project we are
@@ -66,7 +67,7 @@ onMounted(() => {
 })
 
 const activeDocId = computed(() =>
-  route.path.startsWith('/documents/') ? ((route.params.id as string) ?? null) : null,
+  routeScope.documentId,
 )
 
 function depthOf(nodes: DocumentTreeNode[], id: string, depth = 0): number | null {

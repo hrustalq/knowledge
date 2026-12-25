@@ -1,3 +1,4 @@
+import { ROUTE_SCOPE } from './shared/route-scope'
 import { createSSRApp, markRaw } from 'vue'
 import { createPinia } from 'pinia'
 import { VueQueryPlugin } from '@tanstack/vue-query'
@@ -24,11 +25,11 @@ export function createApp() {
   pinia.use(() => ({ queryClient: markRaw(queryClient) }))
   app.use(i18n)
   app.use(pinia)
-  app.use(router)
   app.use(VueQueryPlugin, { queryClient })
   // v-feature (#604): hides what the workspace switched off.
   app.directive('feature', featureDirective(pinia))
-  installAuthGuard(router, pinia)
+  app.provide(ROUTE_SCOPE, installAuthGuard(router, pinia))
+  app.use(router)
   installViewTransitions(router)
   return { app, router, pinia, i18n, queryClient }
 }

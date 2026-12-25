@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type Page } from '@playwright/test'
 import { API, hydrated, WORKSPACE } from './fixtures/editor-ai-panel'
 
@@ -14,14 +15,14 @@ async function rename(page: Page, name: string) {
 }
 
 test('two clients keep a rename through delayed stream delivery, clear, navigation and reload', async ({ context, page, request, baseURL }) => {
-  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }, { name: 'kn_ws', value: WORKSPACE, url: baseURL! }])
-  await context.addInitScript(id => localStorage.setItem('kn_ws', id), WORKSPACE)
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
+  const prefix = await memberPrefix(request, WORKSPACE)
   const mobile = await context.newPage()
   await mobile.setViewportSize({ width: 360, height: 740 })
   const created = await request.post(API + '/v1/assistant/threads', { data: { workspaceId: WORKSPACE } })
   expect(created.ok()).toBe(true)
   const { thread } = await created.json()
-  const url = '/assistant?thread=' + thread.id
+  const url = prefix + '/assistant/' + thread.id
   const path = API + '/v1/assistant/threads/' + thread.id
   const heading = (client: Page) => client.locator('header h1')
   const row = page.locator('li button[aria-current="true"]').filter({ hasText: /Hello|Billing/ })

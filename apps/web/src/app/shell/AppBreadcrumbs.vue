@@ -8,6 +8,7 @@
 // that. What stays here is the rendering and the fetching that fills the trail
 // in — the composable is deliberately free of side effects so the shell can
 // read it without triggering a second load.
+import { memberPath, useRouteScope } from '@/shared/route-scope'
 import { onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
@@ -21,6 +22,7 @@ defineProps<{ crumbs: Crumb[] }>()
 
 const { t } = useI18n()
 
+const routeScope = useRouteScope()
 const route = useRoute()
 const store = useDocumentsStore()
 const projects = useProjectsStore()
@@ -33,7 +35,7 @@ onMounted(() => {
   // The last crumb on a builder URL is the workflow's name. The store already
   // de-duplicates this against the document rail's Run button, which wants the
   // same roster.
-  if (route.path.startsWith('/settings/workflows/')) void workflows.ensureLoaded()
+  if (memberPath(route.path).startsWith('/settings/workflows/')) void workflows.ensureLoaded()
 })
 
 /**
@@ -43,7 +45,7 @@ onMounted(() => {
  * the sidebar, which wants the same trail for the same reason.
  */
 watch(
-  () => (route.path.startsWith('/documents/') ? (route.params.id as string) : null),
+  () => (routeScope.documentId),
   (id) => {
     if (id) void store.revealPath(id)
   },

@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import type { NoteProviderCheckResponse, NoteSlackLinkResponse, NoteZoomLinkResponse } from '@knowledge/contracts'
 import { asMember, expectOk, seedWorkspace, switchNotes } from './fixtures/notes'
@@ -143,21 +144,10 @@ async function rowLayout(page: Page, provider: 'zoom' | 'slack'): Promise<{ name
 
 /* --------------------------------------------------------------- the setup */
 
+let prefix: string
 test.beforeEach(async ({ context, page, baseURL }) => {
-  await context.addCookies([
-    { name: 'kn_lang', value: 'en', url: baseURL! },
-    { name: 'kn_ws', value: ownedWorkspace?.workspaceId ?? '', url: baseURL! },
-  ])
-  // The server render reads the cookie; the client's `getWorkspaceId()` reads
-  // localStorage. Both are set before the app's first script runs, so the shell
-  // and the connectors page resolve the same tenant.
-  await context.addInitScript((id) => {
-    try {
-      localStorage.setItem('kn_ws', id)
-    } catch {
-      /* storage unavailable */
-    }
-  }, ownedWorkspace?.workspaceId ?? '')
+  prefix = await memberPrefix(context.request, ownedWorkspace!.workspaceId)
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
   status = { zoom: DISCONNECTED, slack: DISCONNECTED }
   check = { zoom: CHECK_OK, slack: CHECK_OK }
   opened.length = 0
@@ -211,7 +201,7 @@ test.afterAll(async ({ request }) => {
 /* ---------------------------------------------------------------- the gates */
 
 test('both rows render in English, and neither says a raw key', async ({ page }) => {
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
 
   await expect(group(page)).toBeVisible()
   await expect(row(page, 'zoom')).toContainText('Zoom')
@@ -237,7 +227,7 @@ test('both rows render in English, and neither says a raw key', async ({ page })
 
 test('both rows render in Russian', async ({ context, page, baseURL }) => {
   await context.addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
   await page.reload()
 
   await expect(group(page, 'Личные подключения')).toBeVisible()
@@ -263,7 +253,7 @@ test('both rows render in Russian', async ({ context, page, baseURL }) => {
 
 test('the rows stack at 390 px with no horizontal scroll, and sit side by side on a desktop', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
   await expect(row(page, 'zoom')).toBeVisible()
 
   const phone = await overflow(page)
@@ -294,7 +284,7 @@ test('the rows stack at 390 px with no horizontal scroll, and sit side by side o
 
 test('the keyboard walks connect → test → disconnect, Enter asks and Space tests', async ({ page }) => {
   status = { zoom: CONNECTED, slack: DISCONNECTED }
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
 
   // The first control of the row is its connect/reconnect button; the next two
@@ -329,7 +319,7 @@ test('the keyboard walks connect → test → disconnect, Enter asks and Space t
 })
 
 test('connect opens the authorize tab, and the return reads connected without a reload', async ({ page }) => {
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
   await expect(row(page, 'zoom').getByRole('button', { name: 'Connect Zoom' })).toBeVisible()
 
   const [popup] = await Promise.all([
@@ -363,7 +353,7 @@ test('connect opens the authorize tab, and the return reads connected without a 
 
 test('disconnect asks first, then answers 204 and flips the row — and deletes no note', async ({ page }) => {
   status = { zoom: CONNECTED, slack: DISCONNECTED }
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
 
   await row(page, 'zoom').getByRole('button', { name: 'Disconnect' }).click()
@@ -389,7 +379,7 @@ test('disconnect asks first, then answers 204 and flips the row — and deletes 
 
 test('test names the account on success, and shows the API’s sentence on a refused grant', async ({ page }) => {
   status = { zoom: CONNECTED, slack: DISCONNECTED }
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
 
   await row(page, 'zoom').getByRole('button', { name: 'Test the connection' }).click()
@@ -416,7 +406,7 @@ test('the OAuth landing’s way back leads to the Connections tab', async ({ pag
 test('a member sees the personal rows, and none of the workspace list’s admin controls', async ({ page }) => {
   status = { zoom: CONNECTED, slack: DISCONNECTED }
   await asMember(page)
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
 
   // The grant is the caller's own: no admin grant is needed to see or connect it.
   await expect(group(page)).toBeVisible()
@@ -436,7 +426,7 @@ test('a deployment with no provider app shows the one-line hint instead of an em
     zoom: { available: false, connected: false, accountLabel: null, expiresAt: null },
     slack: { available: false, connected: false, accountLabel: null, expiresAt: null },
   }
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
 
   await expect(page.locator('[data-provider]')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: GROUP })).toHaveCount(0)
@@ -448,7 +438,7 @@ test('one provider offered, the other not: only the configured row renders', asy
     zoom: { available: false, connected: false, accountLabel: null, expiresAt: null },
     slack: { ...SLACK_CONNECTED, available: true },
   }
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
 
   await expect(row(page, 'zoom')).toHaveCount(0)
   await expect(row(page, 'slack')).toBeVisible()
@@ -465,11 +455,11 @@ test('with the person’s switch off the group is gone, and the page never claim
   // Connections tab is reached client-side: a reload would drop the cache and
   // the case would prove nothing about the flag.
   status = { zoom: CONNECTED, slack: SLACK_CONNECTED }
-  await page.goto(CONNECTIONS_TAB)
+  await page.goto(prefix + CONNECTIONS_TAB)
   await expect(row(page, 'zoom')).toBeVisible()
   await expect(row(page, 'slack')).toBeVisible()
 
-  await page.locator('a[href="/settings/features"]').first().click()
+  await page.locator('a[href$="/settings/features"]').first().click()
   await expect(page.getByRole('heading', { name: 'Features', level: 1 })).toBeVisible()
   const toggle = page.locator('section[aria-labelledby="notes-switch"]').getByRole('checkbox')
   await expect(toggle).toBeVisible()
@@ -482,7 +472,7 @@ test('with the person’s switch off the group is gone, and the page never claim
   // property survives a route change and not a reload.
   await page.evaluate(() => Reflect.set(window, '__knNotesWarm', 'kept'))
   try {
-    await page.locator('a[href="/settings/connectors"]').first().click()
+    await page.locator('a[href$="/settings/connectors"]').first().click()
     await page.getByRole('tab', { name: 'Connections' }).click()
     await expect(page.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true')
     expect(
@@ -494,13 +484,13 @@ test('with the person’s switch off the group is gone, and the page never claim
   } finally {
     // The switch is the person's and every later case needs it on: back to its
     // own page, and turned on through the same control.
-    await page.locator('a[href="/settings/features"]').first().click()
+    await page.locator('a[href$="/settings/features"]').first().click()
     await expect(toggle).toBeEnabled()
     const on = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().includes('/v1/me/notes'))
     await toggle.click()
     await on
   }
-  await page.locator('a[href="/settings/connectors"]').first().click()
+  await page.locator('a[href$="/settings/connectors"]').first().click()
   await page.getByRole('tab', { name: 'Connections' }).click()
   await expect(row(page, 'zoom')).toBeVisible()
 })

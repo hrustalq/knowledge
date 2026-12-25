@@ -12,7 +12,7 @@ import type { AccessScope } from '../src/permissions/access-scope.js';
  * 2. **Only listed, live pages** — archived rows and a page still behind a
  *    merge request never reach the palette, and neither does another
  *    workspace's page.
- * 3. **The read stays compact** — exactly `{ id, title, projectId, parentId }`
+ * 3. **The read stays compact** — exactly `{ id, title, urlSlug, projectId, parentId }`
  *    is selected and the answer is ordered by title, so the response cannot
  *    quietly grow back into a tree.
  */
@@ -143,6 +143,10 @@ function fakePrisma() {
         if (!row.restrictedBy.some((id) => hasSome.includes(id))) return false;
         continue;
       }
+      if (key === 'urlSlug' || ((key === 'projectId' || key === 'id') && typeof value === 'string')) {
+        if ((key === 'urlSlug' ? row.title.toLowerCase() : row[key]) !== value) return false;
+        continue;
+      }
       if (key === 'projectId') {
         if (!(value as { in: string[] }).in.includes(row.projectId ?? '')) return false;
         continue;
@@ -176,7 +180,11 @@ function fakePrisma() {
     return found.map((row) => Object.fromEntries(Object.keys(args.select!).map((key) => [key, (row as unknown as Record<string, unknown>)[key]])));
   });
 
-  return { document: { findMany } };
+  const findFirst = async ({ where }: { where: Record<string, unknown> }) => {
+    const row = rows.find((r) => matches(r, where));
+    return row && { ...row, urlSlug: row.title.toLowerCase() };
+  };
+  return { document: { findMany, findFirst } };
 }
 
 function build() {
@@ -241,12 +249,12 @@ describe('DocumentsService.listNav', () => {
     expect(titles).not.toContain('Another tenant');
   });
 
-  it('answers exactly the four fields the palette draws with', async () => {
+  it('answers exactly the fields for palette labels and links', async () => {
     const { svc } = build();
     const { workspaceId, pages } = await svc.listNav(memberScope());
     expect(workspaceId).toBe(WS);
     for (const page of pages) {
-      expect(Object.keys(page).sort()).toEqual(['documentId', 'parentId', 'projectId', 'title']);
+      expect(Object.keys(page).sort()).toEqual(['documentId', 'parentId', 'projectId', 'slug', 'title']);
     }
     expect(pages.find((p) => p.title === 'Deployment')).toMatchObject({ projectId: 'project-b', parentId: rows[0]!.id });
   });
@@ -255,10 +263,24 @@ describe('DocumentsService.listNav', () => {
     const { svc, prisma } = build();
     await svc.listNav(memberScope());
     const args = prisma.document.findMany.mock.calls[0]![0];
-    expect(args.select).toEqual({ id: true, title: true, projectId: true, parentId: true });
+    expect(args.select).toEqual({ id: true, title: true, urlSlug: true, projectId: true, parentId: true });
     expect(args.orderBy).toEqual([{ title: 'asc' }, { id: 'asc' }]);
     // The predicate is the tree's own: live, listed pages scoped to the tenant.
     expect(args.where).toMatchObject({ workspaceId: WS, archivedAt: null, pendingMergeRequestId: null });
     expect(args.where).toHaveProperty('AND');
+  });
+});
+
+describe('DocumentsService.location', () => {
+  it('resolves only the exact tenant, project and visible page, including for ID links', async () => {
+    const { svc } = build();
+    const by = { projectId: 'project-b', urlSlug: 'deployment' };
+    const location = await svc.location(memberScope(), by);
+    expect(location).toEqual({ workspaceId: WS, projectId: by.projectId, documentId: rows[1]!.id, slug: by.urlSlug });
+    await expect(svc.location(memberScope(), { id: location.documentId })).resolves.toEqual(location);
+    await expect(svc.location(memberScope(), { ...by, projectId: 'project-a' })).rejects.toMatchObject({ status: 404 });
+    await expect(svc.location({ ...memberScope(), workspaceId: OTHER_WS }, by)).rejects.toMatchObject({ status: 404 });
+    await expect(svc.location(memberScope(), { projectId: 'project-a', urlSlug: 'salaries' })).rejects.toMatchObject({ status: 404 });
+    await expect(svc.location(guestScope(), by)).rejects.toMatchObject({ status: 404 });
   });
 });

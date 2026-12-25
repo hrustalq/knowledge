@@ -626,7 +626,7 @@ function saveEdit() {
       <RouterLink
         v-if="message.recalledMessage && !assistant.shared"
         class="inline-flex min-h-8 items-center rounded-sm text-caption text-primary underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
-        :to="{ path: '/assistant', query: { thread: message.recalledMessage.threadId, message: message.recalledMessage.messageId } }"
+        :to="{ path: '/assistant/' + message.recalledMessage.threadId, query: { message: message.recalledMessage.messageId } }"
       >
         {{ t('chat.recall.source', { date: formatDateTime(message.recalledMessage.date) }) }}
       </RouterLink>

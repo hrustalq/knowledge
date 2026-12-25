@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test } from '@playwright/test'
 import { API, createChat, hydrated, WORKSPACE } from './fixtures/editor-ai-panel'
 
@@ -5,8 +6,8 @@ for (const width of [1280, 390]) {
   test('manage chat access and open each shared mode at ' + width + 'px', async ({ page, request }) => {
     await page.setViewportSize({ width, height: 800 })
     const url = test.info().project.use.baseURL!
-    await page.context().addCookies([{ name: 'kn_lang', value: 'en', url }, { name: 'kn_ws', value: WORKSPACE, url }])
-    await page.addInitScript(id => localStorage.setItem('kn_ws', id), WORKSPACE)
+    await page.context().addCookies([{ name: 'kn_lang', value: 'en', url }])
+    const prefix = await memberPrefix(request, WORKSPACE)
     const title = 'Sharing ' + crypto.randomUUID()
     const id = await createChat(request, title)
     const first = await createChat(request, 'First ' + title)
@@ -22,7 +23,7 @@ for (const width of [1280, 390]) {
         const { mode } = route.request().postDataJSON()
         return route.fulfill({ json: { thread: { ...thread, shares: mode ? [{ userId, mode }] : [] } } })
       })
-      await page.goto('/assistant?thread=' + id)
+      await page.goto(prefix + '/assistant/' + id)
       await hydrated(page)
       await expect(menu).toBeVisible()
       await menu.click()
@@ -43,7 +44,7 @@ for (const width of [1280, 390]) {
             toolCalls: [], sources: [], uiBlocks: [], prompt: null, citations: [] }],
           nextCursor: null, context: null,
         } }))
-        await page.goto('/assistant?thread=' + first)
+        await page.goto(prefix + '/assistant/' + first)
         await hydrated(page)
         if (width < 1024) await page.getByRole('button', { name: 'Browse chats' }).click()
         await page.getByRole('button', { name: new RegExp('^' + title) }).click()

@@ -33,7 +33,36 @@ in the pull request that introduces them — see
   and include them again. Archiving keeps the setting, and forks inherit it.
   You can still find excluded chats in your own search. (#2152)
 
+### Changed
+
+- Member links include workspace, project and page names. Each tab follows its
+  own URL. Renaming a workspace, project or page preserves its link. Older
+  page links with a UUID still open the page. (#2181)
+- Workspace chats open without a pinned project. Choose project skills in the
+  composer for the current conversation. Reloading clears that choice. (#2181)
+- Model registration saves provider limits for use when discovery is unavailable.
+  Long assistant investigations can continue past 64 calls. Repeated identical
+  reads end research, and a closing question can still use a form when the
+  provider permits one. (#2181)
+
+### Fixed
+
+- When the assistant runs out of tools, it now receives instructions to ask
+  in plain text. Previously it was told to offer a form it could no longer create. (#2181)
+
 ### Operations
+
+- Apply `20271225140000_member_url_slugs` before updating the API and web app.
+  The migration backfills all three tables and creates unique indexes. Allow
+  time for the table locks on large installations. Insert triggers keep the
+  previous API and worker compatible on rollback.
+- Apply `20271225130000_ai_model_provider_limits` before updating the API and
+  worker. Older versions ignore the nullable column on rollback. Existing
+  models continue to use live discovery.
+- The default `ASSISTANT_MAX_TOOL_CALLS` rises from 64 to 256, which can increase
+  usage. Explicit settings still apply. The new `ASSISTANT_TURN_TIME_MS` and
+  `ASSISTANT_TURN_TOKENS` defaults stop further tool rounds after 10 minutes
+  or 10 million cumulative tokens. The final answer can exceed these thresholds.
 
 - Apply `20271225120000_assistant_recall_preferences` before the API.
   An empty table keeps automatic lookup off. The previous API ignores

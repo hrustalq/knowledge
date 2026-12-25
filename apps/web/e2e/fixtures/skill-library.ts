@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { WORKSPACE as workspaceId } from './editor-ai-panel'
 
-export const projects = ['Atlas', 'Orbit'].map((name, i) => ({ projectId: 'p' + i, name, workspaceId }))
+export const projects = ['Atlas', 'Orbit'].map((name, i) => ({ projectId: 'p' + i, slug: name.toLowerCase(), name, workspaceId }))
 
 export async function skillGrants(page: Page, actor: 'member' | 'manager' | 'admin') {
   // Supply the same roster and caller grants to hydration and subsequent reads.

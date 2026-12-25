@@ -12,6 +12,7 @@ export const routes: RouteRecordRaw[] = [
   // The end of an SSO round trip (#75): trades the fragment code for a session.
   { path: '/auth/sso/complete', component: () => import('./pages/SsoCompletePage.vue'), meta: { public: true, authCard: true } },
   { path: '/403', component: () => import('./pages/ForbiddenPage.vue'), meta: { public: true } },
+  { path: '/404', component: () => import('./pages/NotFoundPage.vue'), meta: { public: true } },
   // Any path no module claims (#1051). The router ranks by specificity, so a
   // catch-all wins only when nothing else matched, wherever it is listed.
   { path: '/:pathMatch(.*)*', component: () => import('./pages/NotFoundPage.vue'), meta: { public: true } },

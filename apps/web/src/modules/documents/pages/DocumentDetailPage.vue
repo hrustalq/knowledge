@@ -12,6 +12,7 @@
  * The content itself is the editor in read mode (feature 15), so what you read
  * is what you would edit, and any passage in it can be commented on.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
 import { formatDate, formatDateTime } from '@/shared/utils/format'
 import { errorMessage, isRestrictedRefusal } from '@/shared/api/errors'
@@ -155,6 +156,7 @@ const RevisionsView = defineAsyncComponent(() => import('@/modules/documents/com
 
 const { t } = useI18n()
 
+const routeScope = useRouteScope()
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
@@ -167,7 +169,7 @@ const store = useDocumentsStore()
  * page's own level, not the workspace role. An editor on a page restricted to
  * view sees no Edit, and a guest granted edit does. entry-server prefetches it.
  */
-const pageId = () => route.params.id as string
+const pageId = () => routeScope.documentId as string
 const mayEdit = usePermission('document:edit', pageId)
 
 /*
@@ -230,7 +232,7 @@ const RAIL_WIDGETS = [
 ] as const
 type RailWidget = (typeof RAIL_WIDGETS)[number]['id']
 
-const documentId = computed(() => route.params.id as string)
+const documentId = computed(() => routeScope.documentId as string)
 
 /**
  * Edits to this page kept in this browser and not yet published — the way
@@ -758,7 +760,7 @@ async function openFixChat(agent: string, passage: string, feedback: string) {
   try {
     const { useAssistantStore } = await import('@/entities/assistant')
     const thread = await useAssistantStore().createDiscussionChat(id, agent, title, draft)
-    await router.push({ path: '/assistant', query: { thread } })
+    await router.push('/assistant/' + encodeURIComponent(thread))
   } catch (error) {
     toast.error(errorMessage(error, t))
   }

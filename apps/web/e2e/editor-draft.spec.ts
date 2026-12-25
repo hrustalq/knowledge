@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test } from '@playwright/test'
 
 // A page created from the editor's Save draft must stay readable (#1462): the
@@ -26,6 +27,7 @@ const MARKDOWN = [
 
 test.describe('new page saved as a draft', () => {
   let projectId: string
+  let prefix: string
 
   test.beforeAll(async ({ request }) => {
     const project = await request.post(`${API}/v1/projects`, {
@@ -33,10 +35,11 @@ test.describe('new page saved as a draft', () => {
     })
     expect(project.ok()).toBe(true)
     ;({ project: { projectId } } = await project.json())
+    prefix = await memberPrefix(request, WORKSPACE, projectId)
   })
 
   test('a refused body upload leaves no page its author cannot open, and the next Save lands it', async ({ page, request }) => {
-    await page.goto(`/create?project=${projectId}`)
+    await page.goto(prefix + '/create')
     await page.getByRole('textbox', { name: 'Page title' }).fill('Draft save retry')
     const body = page.locator('.ProseMirror').first()
     await body.click()
@@ -61,13 +64,13 @@ test.describe('new page saved as a draft', () => {
 
     // The editor took the page over instead of leaving it behind: the author
     // keeps the text and the next Save writes this same page.
-    await expect(page).toHaveURL(new RegExp(`/documents/${documentId}/edit$`))
+    await expect(page).toHaveURL(prefix + '/documents/draft-save-retry/edit')
     await expect(page.getByText(/did not reach storage/)).toBeVisible()
     await expect(body).toContainText('Retried heading')
 
     await page.unroute(upload)
     await page.getByRole('button', { name: 'Save draft' }).click()
-    await expect(page).toHaveURL(new RegExp(`/documents/${documentId}$`))
+    await expect(page).toHaveURL(prefix + '/documents/draft-save-retry')
     await expect(page.getByText('Retried heading')).toBeVisible()
     await page.reload()
     await expect(page.getByText('Retried heading')).toBeVisible()
@@ -78,7 +81,7 @@ test.describe('new page saved as a draft', () => {
   })
 
   test('the Markdown view carries the page both ways, and saves from either', async ({ page, request }) => {
-    await page.goto(`/create?project=${projectId}`)
+    await page.goto(prefix + '/create')
     await page.getByRole('textbox', { name: 'Page title' }).fill('Source round trip')
 
     const toggle = page.getByRole('button', { name: 'Markdown', exact: true })
@@ -108,15 +111,18 @@ test.describe('new page saved as a draft', () => {
     await expect(source).toHaveValue(/```ts/)
     await expect(source).toHaveValue(/\| Column A \| Column B \|/)
 
+    const created = page.waitForResponse(
+      r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/v1/documents'),
+    )
     // Saving from the source view is the same revision path as from the editor.
     await page.getByRole('button', { name: 'Save draft' }).click()
-    await expect(page).toHaveURL(/\/documents\/[0-9a-f-]{36}$/)
+    await expect(page).toHaveURL(prefix + '/documents/source-round-trip')
     await page.reload()
 
     for (const text of ['Pasted heading', 'first bullet', 'const answer = 42', 'Column A', 'one']) {
       await expect(page.getByText(text, { exact: false }).first()).toBeVisible()
     }
-    const documentId = page.url().split('/').pop()!
+    const { documentId } = await (await created).json()
     const { markdown } = await (await request.get(`${API}/v1/documents/${documentId}/content`)).json()
     // The shapes that were pasted, not the serializer's exact spelling of them.
     expect(markdown).toContain('## Pasted heading')

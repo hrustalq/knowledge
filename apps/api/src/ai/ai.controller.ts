@@ -227,7 +227,11 @@ export class AiController {
   ): Promise<AiProviderSummary> {
     const { workspaceId, pricePromptPerMTok, priceCompletionPerMTok, priceCachedPerMTok, priceCurrency, ...input } = dto;
     const price = { pricePromptPerMTok, priceCompletionPerMTok, priceCachedPerMTok, priceCurrency };
-    const provider = await this.providers.create(workspaceId, { ...input, price }, principal?.userId);
+    const code = input.model?.trim();
+    const limits = code && input.enabled !== false
+      ? (await this.settings.modelLimits(workspaceId, input)).get(code)
+      : undefined;
+    const provider = await this.providers.create(workspaceId, { ...input, price, limits }, principal?.userId);
     if (dto.makeDefault) this.aiConfig.invalidate(workspaceId);
     await this.activity.record({
       workspaceId,
@@ -327,7 +331,9 @@ export class AiController {
   @ApiOperation({ summary: 'Add models to a provider by code name, with the price discovery reported. One it already has is skipped.' })
   async addModels(@Body() dto: AddAiModelsDto, @CurrentPrincipal() principal: Principal): Promise<ListAiModelsResponse> {
     const providerId = dto.providerId ?? null;
-    await this.models.add(dto.workspaceId, providerId, dto.models, dto.source, principal?.userId);
+    const limits = await this.settings.modelLimits(dto.workspaceId, { providerId: providerId ?? undefined });
+    const items = dto.models.map(item => ({ ...item, ...limits.get(item.code.trim()) }));
+    await this.models.add(dto.workspaceId, providerId, items, dto.source, principal?.userId);
     await this.activity.record({
       workspaceId: dto.workspaceId,
       actor: principal?.userId,

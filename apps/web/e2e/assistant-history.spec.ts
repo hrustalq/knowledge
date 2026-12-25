@@ -1,5 +1,11 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test } from '@playwright/test'
 import { API, WORKSPACE, createChat, hydrated } from './fixtures/editor-ai-panel'
+
+let prefix: string
+test.beforeEach(async ({ request }) => {
+  prefix = await memberPrefix(request, WORKSPACE)
+})
 
 for (const width of [1280, 390]) {
   test(`opt in to past chats and switch off for the next message at ${width}px`, async ({ page, request, browser, baseURL }) => {
@@ -31,7 +37,7 @@ for (const width of [1280, 390]) {
       await expect(page.getByText(content + ' answered', { exact: true })).toBeVisible()
     }
     try {
-      await page.goto('/assistant?thread=' + id)
+      await page.goto(prefix + '/assistant/' + id)
       await hydrated(page)
       if (enabled) {
         await request.put(endpoint, { data: { workspaceId: WORKSPACE, enabled: false } })
@@ -48,7 +54,7 @@ for (const width of [1280, 390]) {
       const other = await browser.newPage({ baseURL })
       try {
         await other.context().addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
-        await other.goto('/assistant?thread=' + id)
+        await other.goto(prefix + '/assistant/' + id)
         await expect(other.getByRole('button', { name: /^Past chats, automatic lookup on/ })).toBeVisible()
       } finally {
         await other.close()
@@ -58,7 +64,7 @@ for (const width of [1280, 390]) {
       await expect(toggle).toHaveAccessibleName(/lookup on/)
       await submit('Review INC-71', true)
       const link = page.getByRole('link', { name: /^Earlier chat/ })
-      await expect(link).toHaveAttribute('href', '/assistant?thread=' + source.threadId + '&message=' + source.messageId)
+      await expect(link).toHaveAttribute('href', prefix + '/assistant/' + source.threadId + '?message=' + source.messageId)
       await expect(link).toContainText('2026')
       await toggle.click()
       await checkbox.click()
@@ -96,7 +102,7 @@ for (const width of [1280, 390]) {
       await page.route('**' + url + '/citations/' + message, route => route.fulfill({
         json: { threadId: id, title, archived: true, messages: messages.slice(2, 9) },
       }))
-      await page.goto('/assistant?thread=' + id + '&message=' + message)
+      await page.goto(prefix + '/assistant/' + id + '?message=' + message)
       for (const reload of [false, true]) {
         if (reload) await page.reload()
         const target = page.locator('article[aria-current]')
@@ -107,7 +113,7 @@ for (const width of [1280, 390]) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       }
       await page.getByRole('button', { name: 'Jump to latest' }).click()
-      await expect(page).toHaveURL('/assistant?thread=' + id)
+      await expect(page).toHaveURL(prefix + '/assistant/' + id)
       await expect(page.getByRole('heading', { name: title })).toBeVisible()
       await expect(page.locator('article[aria-current]')).toHaveCount(0)
       expect((await (await request.get(API + url)).json()).thread.archivedAt).toBeTruthy()
@@ -131,7 +137,7 @@ for (const width of [1280, 390]) {
       expect((await saved).ok()).toBe(true)
     }
     try {
-      await page.goto('/assistant?thread=' + id)
+      await page.goto(prefix + '/assistant/' + id)
       await hydrated(page)
       await menu.click()
       await choose('Exclude from agent search')
@@ -180,7 +186,7 @@ for (const width of [1280, 390]) {
         })
         await route.fulfill({ json: { thread: { id, title }, messages, nextCursor: messages[0]!.id, context: null } })
       })
-      await page.goto('/assistant?thread=' + first)
+      await page.goto(prefix + '/assistant/' + first)
       await hydrated(page)
       if (width < 1024) await page.getByRole('button', { name: 'Browse chats' }).click()
       await page.getByRole('button', { name: new RegExp('^' + title) }).click()
@@ -224,7 +230,7 @@ test('archive, reopen, fork and restore a conversation', async ({ page, request 
   const row = page.getByRole('button', { name: new RegExp('^' + title) })
   try {
     await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])
-    await page.goto('/assistant?thread=' + id)
+    await page.goto(prefix + '/assistant/' + id)
     await hydrated(page)
     await menu.click()
     await page.getByRole('menuitem', { name: 'Archive', exact: true }).click()
@@ -256,7 +262,7 @@ test('a missing citation stays unavailable and a pending citation cannot replace
   const title = 'Selected ' + crypto.randomUUID()
   const id = await createChat(request, title)
   const message = crypto.randomUUID()
-  const link = '/assistant?thread=' + id + '&message=' + message
+  const link = prefix + '/assistant/' + id + '?message=' + message
   let release!: () => void
   const pending = new Promise<void>(resolve => { release = resolve })
   try {
@@ -271,7 +277,7 @@ test('a missing citation stays unavailable and a pending citation cannot replace
     await page.reload()
     await reading
     await page.getByRole('button', { name: new RegExp('^' + title) }).click()
-    await expect(page).toHaveURL('/assistant?thread=' + id)
+    await expect(page).toHaveURL(prefix + '/assistant/' + id)
     release()
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
     await expect(page.getByText('Late excerpt')).toHaveCount(0)

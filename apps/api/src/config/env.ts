@@ -441,8 +441,11 @@ export const envSchema = z.object({
   ASSISTANT_BASE_URL: z.string().optional().default(''),
   ASSISTANT_MODEL: z.string().optional().default(''),
   ASSISTANT_API_KEY: z.string().optional().default(''),
-  /** Server ceiling per turn. The active model and remaining context can reduce it. */
-  ASSISTANT_MAX_TOOL_CALLS: z.coerce.number().int().min(0).max(64).default(64),
+  /** Emergency ceiling for work per turn. A provider can impose a smaller total. */
+  ASSISTANT_MAX_TOOL_CALLS: z.coerce.number().int().min(0).max(1024).default(256),
+  /** Stop starting new rounds of work after either threshold. */
+  ASSISTANT_TURN_TIME_MS: z.coerce.number().int().positive().default(600_000),
+  ASSISTANT_TURN_TOKENS: z.coerce.number().int().positive().default(10_000_000),
   /** Upstream request timeout for the assistant provider. */
   ASSISTANT_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   /**

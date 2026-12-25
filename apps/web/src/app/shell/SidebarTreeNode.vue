@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouteScope } from '@/shared/route-scope'
 // Navigation tree node — the page tree drawn as a graph: indent rails,
 // live indexing-status dots, active-trail auto-expansion. The row and the
 // branch are drawn by TreeRow / TreeBranch, which the public site reader
@@ -22,6 +23,7 @@ import { isSlowTarget } from '@/app/router/navigation'
 
 defineOptions({ name: 'SidebarTreeNode' })
 const { t } = useI18n()
+const routeScope = useRouteScope()
 const props = defineProps<{ node: TreeNode; depth: number; activeId: string | null }>()
 
 /** The lifecycle dot's name: colour alone is not a state a screen reader can read. */
@@ -137,7 +139,7 @@ const dnd = useTreeDndRow({
     <TreeRow
       :ref="dnd.setEl"
       :title="node.title"
-      :href="`/documents/${node.documentId}`"
+      :href="routeScope.href(`/documents/${node.documentId}`)"
       :has-children="hasChildren"
       :open="open"
       :loading="loading || pending"

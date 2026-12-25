@@ -1,3 +1,4 @@
+import { memberPath, useRouteScope } from '@/shared/route-scope'
 import { useFeaturesStore } from '@/stores/features'
 import { computed, type ComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -78,6 +79,7 @@ const SETTINGS: Record<string, string> = {
 
 export function useCrumbs(): ComputedRef<Crumb[]> {
   const { t } = useI18n()
+  const routeScope = useRouteScope()
   const route = useRoute()
   const store = useDocumentsStore()
   const projects = useProjectsStore()
@@ -89,7 +91,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
    * own, by the same key, so it shares that request rather than adding one; off
    * the route it is disabled.
    */
-  const mrId = computed(() => (route.path.startsWith('/merge-requests/') ? String(route.params.id) : null))
+  const mrId = computed(() => (memberPath(route.path).startsWith('/merge-requests/') ? String(route.params.id) : null))
   const mrQuery = useQuery(
     computed(() => ({
       ...apiQueryOptions('/v1/merge-requests/{id}', { path: { id: mrId.value ?? '' } }),
@@ -98,7 +100,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
   )
 
   /** A memo's crumb is its title (#874), from the memo page's own query like a merge request's. */
-  const memoId = computed(() => (route.path.startsWith('/memos/') ? String(route.params.id) : null))
+  const memoId = computed(() => (memberPath(route.path).startsWith('/memos/') ? String(route.params.id) : null))
   const memoQuery = useQuery(
     computed(() => ({
       ...apiQueryOptions('/v1/memos/{id}', { path: { id: memoId.value ?? '' } }),
@@ -107,7 +109,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
   )
 
   /** A note's crumb is its title (#1453), from the note page's own query — the memo detail's shape. */
-  const noteId = computed(() => (route.path.startsWith('/notes/') ? String(route.params.id) : null))
+  const noteId = computed(() => (memberPath(route.path).startsWith('/notes/') ? String(route.params.id) : null))
   const noteQuery = useQuery(
     computed(() => ({
       ...apiQueryOptions('/v1/notes/{id}', { path: { id: noteId.value ?? '' } }),
@@ -121,7 +123,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
    * the same key, prefetched for the server render. A page the reader may not
    * open has no detail (403/404), so it is still never named.
    */
-  const docId = computed(() => (route.path.startsWith('/documents/') ? String(route.params.id) : null))
+  const docId = computed(() => (routeScope.documentId))
   const docQuery = useQuery(
     computed(() => ({ ...documentDetailQuery(docId.value ?? ''), enabled: docId.value !== null })),
   )
@@ -136,7 +138,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
   }
 
   function documentCrumbs(path: string): Crumb[] {
-    const id = route.params.id as string
+    const id = routeScope.documentId as string
     const trail = store.pathTo(id)
     const doc = trail.length === 0 ? docQuery.data.value?.document : undefined
     const list: Crumb[] = pageRoot(doc?.projectId ?? projects.activeId)
@@ -164,8 +166,8 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
         { label: t('nav.docs'), to: '/settings/docs' },
       ]
     }
-    if (path.startsWith('/settings/projects/')) {
-      const id = route.params.id as string
+    if (routeScope.projectId) {
+      const id = routeScope.projectId
       const name = projects.items.find((p) => p.projectId === id)?.name ?? id.slice(0, 8)
       return [
         { label: t('nav.settings'), to: '/settings' },
@@ -230,6 +232,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
   }
 
   function itemCrumbs(path: string): Crumb[] | undefined {
+    if (path.startsWith('/assistant/')) return [{ label: t('nav.assistant') }]
     if (path.startsWith('/merge-requests/')) {
       const mr = (mrQuery.data.value as { mergeRequest: MergeRequestInfo } | undefined)?.mergeRequest
       return [
@@ -250,7 +253,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
   }
 
   return computed<Crumb[]>(() => {
-    const path = route.path
+    const path = memberPath(route.path)
     if (path === '/documents') return pageRoot()
     if (path.startsWith('/documents/')) return documentCrumbs(path)
     // A project's own page (docs/features/24). Leads with the roster, then the
@@ -258,8 +261,8 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
     // the read side rather than the form.
     // The wizard (#716) draws no trail, but its crumb is the tab title.
     if (path === '/projects/new') return [{ label: t('nav.projects'), to: '/settings/projects' }, { label: t('scaffold.title') }]
-    if (path.startsWith('/projects/')) {
-      const id = route.params.id as string
+    if (path === '/' && routeScope.projectId) {
+      const id = routeScope.projectId
       const name = projects.items.find((p) => p.projectId === id)?.name ?? id.slice(0, 8)
       return [{ label: t('nav.projects'), to: '/settings/projects' }, { label: name }]
     }

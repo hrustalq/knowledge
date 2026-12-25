@@ -90,10 +90,15 @@ same way category filtering works.
 
 ## Switching scope in the app
 
-The workspace and project pickers sit at the top of the sidebar. Both persist in cookies
-(`kn_ws`, `kn_proj`) so the server-rendered pass already knows which scope you are in
-rather than flashing the wrong one. Changing the project re-scopes the page tree, the
-glossary, the workflow roster and the search default in one move.
+Choose a workspace and project in the sidebar. Each tab follows its own address.
+For example, `/acme/platform/documents/quick-start` opens Quick Start in
+Acme’s Platform project. You can bookmark the page or send the link to a teammate
+who has access. Renaming a workspace, project or page keeps the link working.
+Moving a page to another project changes its address.
+
+Workspace settings and the assistant work without a project. To use a project’s
+skills in chat, open **Apply skills** and choose **Project skills**. Reloading
+clears that choice. A chat about a page uses the page’s own project.
 
 Manage projects at [Settings → Projects](/settings/projects), members at
 [Settings → Access](/settings/access).

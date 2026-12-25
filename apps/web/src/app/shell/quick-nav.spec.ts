@@ -24,6 +24,7 @@ import {
  */
 
 const page = (over: Partial<NavPage> & { documentId: string; title: string }): NavPage => ({
+  slug: over.documentId,
   projectId: null,
   parentId: null,
   ...over,
@@ -45,7 +46,7 @@ const action = (over: Partial<QuickNavAction> & { key: string; label: string }):
 const pages: NavPage[] = [
   page({ documentId: 'p-setup', title: 'Установка окружения', projectId: 'proj-oms' }),
   page({ documentId: 'p-install', title: 'Installing the stack', projectId: 'proj-oms' }),
-  page({ documentId: 'p-deploy', title: 'Deployment guide', projectId: 'proj-infra', parentId: 'p-install' }),
+  page({ documentId: 'p-deploy', slug: 'deployment-guide', title: 'Deployment guide', projectId: 'proj-infra', parentId: 'p-install' }),
   page({ documentId: 'p-design', title: 'Design principles' }),
   page({ documentId: 'p-audit', title: 'Audit checklist' }),
 ]
@@ -95,7 +96,7 @@ describe('buildQuickNav', () => {
   it('leads an empty query with recents, then commands, then destinations', () => {
     const sections = build('', { recentIds: ['p-deploy', 'p-setup'] })
     expect(sections.map((s) => s.key)).toEqual(['recents', 'actions', 'destinations'])
-    expect(sections[0]!.rows.map((r) => r.to)).toEqual(['/documents/p-deploy', '/documents/p-setup'])
+    expect(sections[0]!.rows.map((r) => r.to)).toEqual(['/documents/deployment-guide', '/documents/p-setup'])
     expect(sections[1]!.rows.map((r) => r.key)).toEqual([
       'action:new-page',
       'action:new-project',

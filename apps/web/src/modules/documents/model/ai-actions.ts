@@ -29,6 +29,7 @@ export const VENDOR_FOR: Record<ExternalVendor, AiActionId> = {
 }
 
 export interface PageRef {
+  path?: string
   id: string
   title: string
 }
@@ -55,7 +56,7 @@ export function chatPrompt(
   page: PageRef & { markdown: string },
   opts: { webBase: string; maxChars: number },
 ): { text: string; truncated: boolean } {
-  const url = pageUrl(opts.webBase, page.id)
+  const url = page.path ? trimBase(opts.webBase) + page.path : pageUrl(opts.webBase, page.id)
   const head = `Here is a page from our knowledge base, "${page.title}" (${url}). Read it, then answer my questions about it.\n\n---\n\n`
   const body = page.markdown.trim()
   const budget = Math.max(0, opts.maxChars - head.length)

@@ -5,6 +5,7 @@ import type {
   DocumentCategory,
   DocumentSort,
   DocumentSummary,
+  DocumentLocationResponse,
   SortOrder,
   DocumentTreeNode,
   WorkspaceGraphResponse,
@@ -146,6 +147,7 @@ function mergeNodes(prev: DocumentTreeNode[], next: DocumentTreeNode[]): Documen
     if (prev[index] !== existing) identical = false
     // Assigning an unchanged value is already a no-op in Vue's reactivity, so
     // these only wake the rows whose facts actually moved.
+    existing.slug = incoming.slug
     existing.title = incoming.title
     existing.category = incoming.category
     existing.parentId = incoming.parentId
@@ -240,6 +242,7 @@ export const useDocumentsStore = defineStore('documents', {
   state: () => ({
     /** Everything loaded so far — the list appends as it is scrolled. */
     items: [] as DocumentSummary[],
+    location: null as DocumentLocationResponse | null,
     loaded: false,
     listBusy: false,
     filters: { ...EMPTY_FILTERS } as DocumentFilters,
@@ -317,6 +320,17 @@ export const useDocumentsStore = defineStore('documents', {
   },
 
   actions: {
+    bySlug(slug: string): string | undefined {
+      function find(nodes: DocumentTreeNode[]): string | undefined {
+        for (const node of nodes) {
+          if (node.slug === slug) return node.documentId
+          const hit = find(node.children)
+          if (hit) return hit
+        }
+      }
+      return find(this.tree)
+    },
+
     /* ------------------------------------------------------------ the list */
 
     /**
@@ -333,8 +347,8 @@ export const useDocumentsStore = defineStore('documents', {
       if (this.listBusy) return
       if (!opts.reset && this.loaded && this.nextCursor === null) return
       this.listBusy = true
+      const { projectId, ...scope } = scopeQuery(this.showArchived)
       try {
-        const { projectId, ...scope } = scopeQuery(this.showArchived)
         const query = {
           ...scope,
           limit: String(LIST_PAGE),
@@ -353,11 +367,12 @@ export const useDocumentsStore = defineStore('documents', {
         // Fresh: this store has its own live path (the events store calls
         // `invalidate`), so a cached answer here would only be an older one.
         const res = await fetchApi(this.queryClient, '/v1/documents', { query }, { fresh: true })
+        if (projectId !== getProjectId()) return
         this.items = opts.reset ? res.items : [...this.items, ...res.items]
         this.nextCursor = res.nextCursor
         this.loaded = true
       } finally {
-        this.listBusy = false
+        if (projectId === getProjectId()) this.listBusy = false
       }
     },
 
@@ -400,13 +415,13 @@ export const useDocumentsStore = defineStore('documents', {
       const pending = treeFetches.get(toRaw(this))
       if (pending) return pending
 
-      const job = (async () => {
-        const res = await fetchApi(
-          this.queryClient,
-          '/v1/documents/tree',
-          { query: { ...scopeQuery(this.showArchived), depth: '1' } },
-          { fresh: true },
-        )
+      const job = fetchApi(
+        this.queryClient,
+        '/v1/documents/tree',
+        { query: { ...scopeQuery(this.showArchived), depth: '1' } },
+        { fresh: true },
+      ).then((res) => {
+        if (treeFetches.get(toRaw(this)) !== job) return
         // Folded onto what we hold rather than replacing it, so a refresh does
         // not empty every open branch and re-render every row — see mergeNodes.
         // `expanded` survives with the children it describes; the one caller
@@ -414,8 +429,8 @@ export const useDocumentsStore = defineStore('documents', {
         const merged = mergeNodes(this.tree, res.roots)
         if (merged !== this.tree) this.tree = merged
         this.treeLoaded = true
-      })().finally(() => {
-        treeFetches.delete(toRaw(this))
+      }).finally(() => {
+        if (treeFetches.get(toRaw(this)) === job) treeFetches.delete(toRaw(this))
       })
 
       treeFetches.set(toRaw(this), job)
@@ -672,8 +687,9 @@ export const useDocumentsStore = defineStore('documents', {
       // full reload (`stores/workspaces.ts`), which rebuilds the cache anyway.
       // Invalidating on every rescope refetched the whole index for the same
       // workspace (#1602 review).
-      const wantList = this.loaded
-      const wantTree = this.treeLoaded
+      const wantList = this.loaded || this.listBusy
+      const wantTree = this.treeLoaded || treeFetches.has(toRaw(this))
+      treeFetches.delete(toRaw(this))
       const wantGraph = this.graphLoaded
       this.items = []
       this.loaded = false

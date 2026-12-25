@@ -5,7 +5,7 @@ import { installNavigation } from './app/router/navigation'
 import { ensureLocaleMessages } from './shared/i18n'
 import { hydration } from './shared/utils/hydration'
 import { followSystemTheme } from './shared/utils/theme'
-import { getLocale, getProjectId, getWorkspaceId, setActiveProject, setActiveWorkspace } from './shared/api/api'
+import { getLocale, setActiveProject, setActiveWorkspace } from './shared/api/api'
 import { useProjectsStore } from './stores/projects'
 import { useWorkspacesStore } from './stores/workspaces'
 
@@ -23,16 +23,11 @@ const messagesReady = ensureLocaleMessages(i18n, getLocale())
 
 if (window.__PINIA__) {
   pinia.state.value = window.__PINIA__
-  // The server replaced a workspace the cookie named but the caller cannot see
-  // (deleted, #479) with the first one listed. First, because adopting a
-  // workspace clears the remembered project the next lines then adopt.
+  // Adopt the same request-local scope before rebinding scoped query keys.
   const workspaces = useWorkspacesStore(pinia)
-  if (workspaces.fallbackId && workspaces.fallbackId !== getWorkspaceId()) setActiveWorkspace(workspaces.fallbackId)
-  // The server may have resolved the active project against the roster (a
-  // remembered one that is gone, or none yet). Adopt what it rendered with,
-  // or every API call this page makes would ask for another scope (#279).
   const projects = useProjectsStore(pinia)
-  if (projects.loaded && projects.activeId !== getProjectId()) setActiveProject(projects.activeId)
+  if (workspaces.activeId) setActiveWorkspace(workspaces.activeId)
+  if (projects.loaded) setActiveProject(projects.activeId)
   // The answers those stores were filled from (#472). Re-reading them binds the
   // stores to their keys — so a live invalidation reaches them — from the
   // cache, without a request.

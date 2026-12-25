@@ -211,9 +211,9 @@ user's documents to the next.
 ## Per-request context without module state
 
 `shared/api/api.ts` is imported by everything and has to answer "what is the current
-token / workspace / locale" in both environments. In the browser those live in
-module variables hydrated from `localStorage`, except the token, which the
-browser never sees (an HttpOnly cookie, #650: `getToken()` is null there). On the server they come from an
+token / workspace / locale" in both environments. In the browser the router supplies the workspace
+and project IDs in memory. The session stays in an HttpOnly cookie (#650).
+On the server they come from an
 `AsyncLocalStorage` scope installed by `entry-server.ts`:
 
 ```ts
@@ -224,8 +224,22 @@ const ssrCtx = new AsyncLocalStorage<SsrRequestContext>()
 It is published on `globalThis` rather than imported, so `lib/api` — which ends
 up in the client bundle — never imports `node:async_hooks`. Every accessor
 branches on `import.meta.env.SSR` and reads `ssrContext()?.x`, which means
-concurrent renders can never observe each other's tokens, and every setter is a
-no-op during SSR.
+concurrent renders cannot observe each other's credentials or selected IDs.
+
+The route guard in `app/router/scope.ts` resolves
+`/:workspaceSlug/:projectSlug/documents/:documentSlug` against the caller's
+rosters and the visibility-filtered `GET /v1/documents/resolve`. The workspace
+home, settings, search and assistant leave the project unset. The project root
+opens its overview. Static segments at each level are reserved in
+`shared/route-scope.ts` and in the database. A routing test checks the
+reservations against the registered routes. Unknown explicit slugs never
+fall back to another tenant or project. The guard installs the IDs in the request
+context before reading permissions, features or the tree. Each Vue app provides
+`ROUTE_SCOPE` once. Components call `useRouteScope()` for reactive IDs, slugs and
+link helpers. Route records keep module paths as entry points, so an old UUID
+bookmark or an ID-only search hit resolves through the authorized location
+endpoint. RouterLink uses the loaded tree and page list to render scoped links
+without one network request per row.
 
 The context carries `token`, `workspaceId`, `projectId`, `pane`, `rail`,
 `railOpen`, `filterRail`, `glossary`, `treeOpen`, `locale` and `traceId`.
@@ -241,8 +255,6 @@ just storage keys.
 | Cookie           | Meaning                          | Polarity when unset |
 | ---------------- | -------------------------------- | ------------------- |
 | `kn_token`       | the `ks_` session, **HttpOnly**, set and cleared by the API only (#650, [06](06-auth-acl.md#the-browser-session-is-an-httponly-cookie-650)) | anonymous |
-| `kn_ws`          | active workspace                 | the demo workspace (`DEMO_WORKSPACE_ID`) |
-| `kn_proj`        | active project ([../features/11-projects.md](../features/11-projects.md)) | `null` = the whole workspace |
 | `kn_lang`        | UI language (mirrors `users.locale`) | `Accept-Language`, then `en` |
 | `kn_pane`        | sidebar navigation level         | `projects` |
 | `kn_rail`        | rail width in px (clamped on read — a cookie is user-editable) | store default |
@@ -322,24 +334,18 @@ the data present, and the two disagree. The rail's tree therefore waits for
 The fix for the common case is to have the data before anything draws.
 `entry-server.ts` runs `prefetchShell` between `router.isReady()` and the
 render, on every route that draws the shell (authenticated, not `meta.public`,
-not pending email verification). It loads the project roster and the tree's
-first level, so the rail and the breadcrumbs are in the HTML (#279). The
-remembered project's tree is fetched alongside the roster. When the roster
-resolves another project (the cookie's is gone, or there is none), the render
-switches its own `projectId` to that one and fetches its tree instead.
-`entry-client.ts` then adopts the resolved id with `setActiveProject`, so the
-client's API calls ask for the scope the page was drawn in. When the tree
+not pending email verification). The guard has already resolved both rosters.
+The shell reads the first level of the selected tree. During hydration
+`entry-client.ts` adopts the same IDs before binding the query observers.
+When the tree
 loaded, `documents.treePrefetched` is set, and the rail draws rows on the
 server and on the client's first render alike. Without it (the prefetch failed,
 or a page loaded the tree later) the rail keeps the skeleton until mount, as
 above. A failed prefetch never fails the render. The store stays unloaded and
 the client fetches as before.
 
-`prefetchShell` also loads the workspace roster and the unread count, so the
-switcher and the bell's badge are in the HTML and the rail does not move when
-they arrive (#643). Because the roster is now always loaded, a workspace
-fallback is recorded explicitly in `workspaces.fallbackId`, which is what
-`entry-client.ts` adopts. On `/documents/:id` it also reads the page's detail
+`prefetchShell` also loads the unread count (#643). On a document route
+it reads the page's detail
 and content (`prefetchForRender`, the same keys the page's `useQuery`s use).
 They are serialized like a store's reads, so the title, the meta line and the
 body render on the server and the client hydrates from the same answers

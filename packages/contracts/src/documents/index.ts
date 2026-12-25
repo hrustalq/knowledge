@@ -83,6 +83,14 @@ export interface FinalizeRevisionResponse {
   deduplicated: boolean;
 }
 
+// GET /v1/documents/resolve and /v1/documents/:id/location
+export interface DocumentLocationResponse {
+  workspaceId: string;
+  projectId: string;
+  documentId: string;
+  slug: string;
+}
+
 // GET /v1/documents/:id
 export interface DocumentDetailResponse {
   document: DocumentSummary;
@@ -639,6 +647,8 @@ export interface DocumentTreeResponse {
  * is an order of magnitude heavier for a surface that only needs titles.
  */
 export interface DocumentNavItem {
+  /** Stable member URL segment. */
+  slug: string;
   documentId: string;
   title: string;
   projectId: string | null;

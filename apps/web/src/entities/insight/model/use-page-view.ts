@@ -1,3 +1,4 @@
+import { useRouteScope } from '@/shared/route-scope'
 import { onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CSRF_HEADER } from '@knowledge/contracts'
@@ -18,6 +19,7 @@ export function usePageView(
   page: () => Omit<PageViewTarget, 'searchId' | 'searchRank'> | null,
   onOpened?: (documentId: string) => void,
 ) {
+  const routeScope = useRouteScope()
   const route = useRoute()
   const router = useRouter()
   let cleanup: (() => void) | null = null
@@ -53,7 +55,7 @@ export function usePageView(
     const { sid, rank, ...rest } = route.query
     if (sid !== undefined || rank !== undefined) {
       const c = searchClickOf(sid, rank)
-      if (c) click = { documentId: route.params.id as string, ...c }
+      if (c) click = { documentId: routeScope.documentId as string, ...c }
       void router.replace({ query: rest, hash: route.hash })
     }
 

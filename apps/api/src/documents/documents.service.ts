@@ -15,6 +15,7 @@ import type {
   DocumentCategory,
   DocumentContentResponse,
   DocumentDetailResponse,
+  DocumentLocationResponse,
   DocumentGraphEdge,
   DocumentGraphNode,
   DocumentGraphResponse,
@@ -822,6 +823,7 @@ export class DocumentsService {
       const head = headId ? headById.get(headId) : undefined;
       return {
         documentId: d.id,
+        slug: d.urlSlug,
         workspaceId: d.workspaceId,
         projectId: d.projectId,
         title: d.title,
@@ -961,6 +963,16 @@ export class DocumentsService {
     }
   }
 
+  /** Also works for a newly created page with no revision yet. */
+  async location(scope: AccessScope, by: { id: string } | { projectId: string; urlSlug: string }): Promise<DocumentLocationResponse> {
+    const row = await this.prisma.document.findFirst({
+      where: { workspaceId: scope.workspaceId, ...by, AND: [visibilityWhere(scope)] },
+      select: { id: true, projectId: true, urlSlug: true },
+    });
+    if (!row) throw new NotFoundException(t('error.document.notFound', { id: 'id' in by ? by.id : by.urlSlug }));
+    return { workspaceId: scope.workspaceId, projectId: row.projectId, documentId: row.id, slug: row.urlSlug };
+  }
+
   async getDocument(documentId: string, revisionId?: string): Promise<DocumentDetailResponse> {
     return this.withChunks(await this.getDocumentHead(documentId, revisionId));
   }
@@ -1007,6 +1019,7 @@ export class DocumentsService {
     return {
       document: {
         documentId: document.id,
+        slug: document.urlSlug,
         workspaceId: document.workspaceId,
         projectId: document.projectId,
         title: document.title,
@@ -2013,13 +2026,14 @@ export class DocumentsService {
     const { workspaceId } = access;
     const rows = await this.prisma.document.findMany({
       where: this.listedScope(access),
-      select: { id: true, title: true, projectId: true, parentId: true },
+      select: { id: true, title: true, urlSlug: true, projectId: true, parentId: true },
       // Ties on title (two pages called "Overview") resolve the same way every
       // request, so a later refetch does not reorder the list under a pointer.
       orderBy: [{ title: 'asc' }, { id: 'asc' }],
     });
     const pages: DocumentNavItem[] = rows.map((row) => ({
       documentId: row.id,
+      slug: row.urlSlug,
       title: row.title,
       projectId: row.projectId,
       parentId: row.parentId,
@@ -2109,6 +2123,7 @@ export class DocumentsService {
     const headId = d.branches.find((b) => b.name === d.defaultBranch)?.headRevisionId ?? null;
     return {
       documentId: d.id,
+      slug: d.urlSlug,
       workspaceId: d.workspaceId,
       projectId: d.projectId,
       title: d.title,
@@ -2177,6 +2192,7 @@ export class DocumentsService {
       const hidden = !canSee(scope, parent);
       chain.push({
         documentId: parent.id,
+        slug: hidden ? '' : parent.urlSlug,
         workspaceId: parent.workspaceId,
         projectId: parent.projectId,
         title: hidden ? '' : parent.title,
@@ -2518,6 +2534,7 @@ export class DocumentsService {
     ]);
     return {
       documentId: d.id,
+      slug: d.urlSlug,
       workspaceId: d.workspaceId,
       projectId: d.projectId,
       title: d.title,

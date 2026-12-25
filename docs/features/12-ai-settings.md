@@ -97,6 +97,16 @@ USD when at least one side is present. A model the provider already has is skipp
 by the unique index, so a repeat fetch never resets a price an admin edited, and a
 code typed by hand has no price.
 
+**Provider limits at registration.** For the first model created with an enabled
+provider and for models added later, the API matches the trimmed code against
+the connection’s cached catalogue. A typed code gets the same best-effort lookup.
+The server stores the context window in `ai_models.context_limit` and the published
+input, output, tool-call and tool-result limits in `ai_models.provider_limits`.
+An explicit zero tool count disables tools. Missing metadata leaves registration
+available. Existing rows continue to use live discovery. [Chat and background
+runs](09-ai-assistant.md) refresh the limits and fall back to saved values if
+discovery fails.
+
 **A model's context window (#1790).** `ai_models.context_limit` holds the window in
 tokens: discovery stores whatever the provider's `GET {baseUrl}/models` reports —
 opencode / models.dev `limit.context`, gen-api's `max_input_tokens` (it publishes
@@ -274,13 +284,13 @@ by the assistant client, OCR and extraction). A private or http address needs
 `AI_PROVIDERS_ALLOW_PRIVATE_URLS=true`. The operator's own endpoint is always
 allowed (`ResolvedAiConfig.privateOk`).
 
-**Project skills.** When creating a skill, an admin can limit it to the active
-project with `projectId`. Omitting it keeps the skill available workspace-wide.
-The composer and skill picker share enabled choices for the grounding page’s
-project. A standalone chat remembers the sidebar project from when that
-person first opened the chat in this browser. Switching sidebar projects
-leaves the conversation's skills unchanged. This project is sent as
-`skillProjectId` and affects skills only. The API checks project
+**Project skills.** An admin can choose a project when creating a skill.
+Omitting it keeps the skill available workspace-wide. A chat about a page
+uses that page’s project. Standalone chats open without a project. Choosing
+**Project skills** in the composer adds the selected project’s skills to the
+available choices for that conversation until reload. The client sends the
+choice as `skillProjectId`. Search, memory and tool permissions are unchanged.
+The API checks project
 visibility and scope for listings, explicit selections and trigger matches.
 A turn without a project skips project skills. An owner’s private assistant
 turn can also use their personal skills. Shared chats, workflows and

@@ -3642,6 +3642,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/documents/{id}/location",
+      "tag": "documents",
+      "summary": "Resolve a legacy page link to its current location",
+      "role": "viewer",
+      "source": "document",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/documents/{id}/markdown",
       "tag": "documents",
       "summary": "A page as plain markdown for agents and AI tools (issue #68). Head of the default branch by default; frontmatter=1 prepends the page YAML plus provenance under `knowledge:`. ETag / If-None-Match → 304",
@@ -3905,6 +3915,16 @@
       "path": "/v1/documents/nav",
       "tag": "documents",
       "summary": "Title index of every page the caller may open, for the ⌘P quick navigator",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/documents/resolve",
+      "tag": "documents",
+      "summary": "Resolve a page slug within its workspace and project",
       "role": "viewer",
       "source": "query",
       "public": false,

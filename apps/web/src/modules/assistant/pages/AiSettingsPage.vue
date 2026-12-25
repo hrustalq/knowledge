@@ -17,6 +17,7 @@
  * rail is one scrolled row, as the settings nav above it is below `lg` — a
  * stacked list of ten rows would put the section a screen down.
  */
+import { memberPath } from '@/shared/route-scope'
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
@@ -28,7 +29,7 @@ const route = useRoute()
 const canManage = usePermission('workspace:admin')
 
 function isCurrent(key: AiSectionKey): boolean {
-  return route.path === `/settings/ai/${key}`
+  return memberPath(route.path) === `/settings/ai/${key}`
 }
 
 // In the phone strip, Logs is two swipes off-screen: centre whichever row is
@@ -43,7 +44,7 @@ async function revealCurrent() {
   el.scrollLeft = link.offsetLeft - (el.clientWidth - link.offsetWidth) / 2
 }
 onMounted(revealCurrent)
-watch(() => route.path, revealCurrent)
+watch(() => memberPath(route.path), revealCurrent)
 </script>
 
 <template>

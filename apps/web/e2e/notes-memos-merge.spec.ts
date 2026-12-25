@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import type { MemoListResponse, MemoSegment, NoteSegment, PlaudLinkResponse } from '@knowledge/contracts'
 import { API, RUN, createNote, expectOk, overflow, seedProject, seedWorkspace, silentWav, switchNotes } from './fixtures/notes'
@@ -160,8 +161,8 @@ function tallyListReads(page: Page): { notes: () => number; memos: () => number 
  * so this is `href`, the row's own identity, and the label is asserted beside
  * it. `/memos` must never be one of them: it is a redirect, not a destination.
  */
-const railNotes = (page: Page) => page.locator('aside a[href="/notes"]')
-const railMemos = (page: Page) => page.locator('aside a[href="/memos"]')
+const railNotes = (page: Page) => page.locator('aside a[href$="/notes"]')
+const railMemos = (page: Page) => page.locator('aside a[href$="/memos"]')
 
 /** Pick one option in a `@knowledge/ui/select` by the trigger's accessible name. */
 async function pick(page: Page, trigger: string, option: string | RegExp): Promise<void> {
@@ -179,24 +180,10 @@ async function expectNoSidewaysScroll(page: Page, width: number): Promise<void> 
 
 /* ---------------------------------------------------------------- the setup */
 
-/** The active workspace and project, as the server render (cookie) and the client (`localStorage`) both resolve them. */
+let prefix: string
 test.beforeEach(async ({ context, baseURL }) => {
-  await context.addCookies([
-    { name: 'kn_lang', value: 'en', url: baseURL! },
-    { name: 'kn_ws', value: ownedWorkspace?.workspaceId ?? '', url: baseURL! },
-    { name: 'kn_proj', value: projectId, url: baseURL! },
-  ])
-  await context.addInitScript(
-    ([workspaceId, project]) => {
-      try {
-        localStorage.setItem('kn_ws', workspaceId)
-        localStorage.setItem('kn_proj', project)
-      } catch {
-        /* storage unavailable */
-      }
-    },
-    [ownedWorkspace?.workspaceId ?? '', projectId] as const,
-  )
+  prefix = await memberPrefix(context.request, ownedWorkspace!.workspaceId, projectId)
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
 })
 
 test.beforeAll(async ({ request }) => {
@@ -261,7 +248,7 @@ for (const [width, height] of WIDTHS) {
       await availability(request, { notes: true, memos: true })
       await page.setViewportSize({ width, height })
       // An in-app page first, so Back has somewhere to go that is not `/notes`.
-      await page.goto('/settings/features')
+      await page.goto(prefix + '/settings/features')
 
       // One rail row, drawn under Home; `/memos` is not a row of its own. The
       // rail is a drawer at 390, so the row is a DOM fact there rather than a
@@ -275,7 +262,7 @@ for (const [width, height] of WIDTHS) {
         await railNotes(page).click()
         await expect(page).toHaveURL(/\/notes$/)
       } else {
-        await page.goto('/notes')
+        await page.goto(prefix + '/notes')
       }
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notes & recordings')
@@ -290,14 +277,14 @@ for (const [width, height] of WIDTHS) {
 
       // The notes tab is the current library: its own search box and this run's note.
       await expect(page.getByRole('searchbox', { name: 'Search your notes' })).toBeVisible()
-      await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
+      await expect(page.locator(`a[href$="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
 
       await memosTab.click()
       await expect(page).toHaveURL(/\?tab=memos$/)
       await expect(memosTab).toHaveAttribute('aria-selected', 'true')
       // The recordings tab is the current list: this run's memo, and the notes
       // library is unmounted rather than hidden.
-      await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
+      await expect(page.locator(`a[href$="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
       await expect(page.getByRole('searchbox', { name: 'Search your notes' })).toHaveCount(0)
 
       // The default tab clears the parameter, and each switch replaces: Back
@@ -315,9 +302,9 @@ for (const [width, height] of WIDTHS) {
     test('both available: the notes body keeps its search, its filters and its create entry', async ({ page, request }) => {
       await availability(request, { notes: true, memos: true })
       await page.setViewportSize({ width, height })
-      await page.goto('/notes')
+      await page.goto(prefix + '/notes')
 
-      const row = page.locator(`a[href="/notes/${noteId}"]`)
+      const row = page.locator(`a[href$="/notes/${noteId}"]`)
       await expect(row).toContainText(NOTE_TITLE)
       const search = page.getByRole('searchbox', { name: 'Search your notes' })
       await expect(search).toBeVisible()
@@ -408,9 +395,9 @@ for (const [width, height] of WIDTHS) {
       )
 
       await page.setViewportSize({ width, height })
-      await page.goto('/notes?tab=memos')
+      await page.goto(prefix + '/notes?tab=memos')
 
-      const row = page.locator(`a[href="/memos/${memoId}"]`)
+      const row = page.locator(`a[href$="/memos/${memoId}"]`)
       await expect(row).toContainText(MEMO_TITLE)
 
       // The uploader and the second source, each drawn only for a server that
@@ -458,8 +445,8 @@ for (const [width, height] of WIDTHS) {
       const reads = tallyListReads(page)
       await page.setViewportSize({ width, height })
 
-      await page.goto('/notes')
-      await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
+      await page.goto(prefix + '/notes')
+      await expect(page.locator(`a[href$="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
       // Two facts, one count: the visible tab read its own list exactly once
       // (so the zero below is not vacuous), and the hidden one read nothing. An
       // exact one is what the measurement shows, and a second read of the
@@ -469,7 +456,7 @@ for (const [width, height] of WIDTHS) {
       expect(reads.memos(), 'the hidden recordings list was fetched on the notes tab').toBe(0)
 
       await page.getByRole('tab', { name: 'Memos' }).click()
-      await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
+      await expect(page.locator(`a[href$="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
       // The other way round: the recordings read once, and the now-hidden notes
       // list was not read again (`v-if` unmounts the body; nothing polls it).
       expect(reads.notes(), 'switching tabs re-read the hidden notes list').toBe(notesOnScreen)
@@ -481,13 +468,13 @@ for (const [width, height] of WIDTHS) {
     test('only notes: the library, without a one-tab strip', async ({ page, request }) => {
       await availability(request, { notes: true, memos: false })
       await page.setViewportSize({ width, height })
-      await page.goto('/notes')
+      await page.goto(prefix + '/notes')
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notes')
       // One tab is chrome that offers nothing: the strip is not drawn at all.
       await expect(page.getByRole('tab')).toHaveCount(0)
       await expect(page.getByRole('searchbox', { name: 'Search your notes' })).toBeVisible()
-      await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
+      await expect(page.locator(`a[href$="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
       await expect(page.getByText('Notes are off for you')).toHaveCount(0)
 
       // The merged page is still one destination.
@@ -499,12 +486,12 @@ for (const [width, height] of WIDTHS) {
     test('only memos: the recordings, without a one-tab strip', async ({ page, request }) => {
       await availability(request, { notes: false, memos: true })
       await page.setViewportSize({ width, height })
-      await page.goto('/notes')
+      await page.goto(prefix + '/notes')
 
       // The single section names itself, and the recordings are the body.
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Memos')
       await expect(page.getByRole('tab')).toHaveCount(0)
-      await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
+      await expect(page.locator(`a[href$="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
       await expect(page.getByRole('searchbox', { name: 'Search your notes' })).toHaveCount(0)
 
       // One row, and it is the merged page's — the workspace runs recordings.
@@ -516,15 +503,15 @@ for (const [width, height] of WIDTHS) {
     test('neither: the notes switch-off explanation', async ({ page, request }) => {
       await availability(request, { notes: false, memos: false })
       await page.setViewportSize({ width, height })
-      await page.goto('/notes')
+      await page.goto(prefix + '/notes')
 
       // The existing notes-off state, unchanged: a title, the reason and a way
       // to the settings page that owns the switch.
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notes')
       await expect(page.getByText('Notes are off for you')).toBeVisible()
-      await expect(page.locator('a[href="/settings/features"]').first()).toBeVisible()
+      await expect(page.locator('a[href$="/settings/features"]').first()).toBeVisible()
       await expect(page.getByRole('tab')).toHaveCount(0)
-      await expect(page.locator(`a[href="/notes/${noteId}"]`)).toHaveCount(0)
+      await expect(page.locator(`a[href$="/notes/${noteId}"]`)).toHaveCount(0)
 
       // No switch offers the page, so the rail has no row for it — and the
       // recordings never grow one of their own.
@@ -538,7 +525,7 @@ for (const [width, height] of WIDTHS) {
     test('both available: the two-tab page keeps one rail row and fits the phone', async ({ page, request }) => {
       await availability(request, { notes: true, memos: true })
       await page.setViewportSize({ width, height })
-      await page.goto('/notes')
+      await page.goto(prefix + '/notes')
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notes & recordings')
       await expect(page.getByRole('tab')).toHaveCount(2)
@@ -553,14 +540,14 @@ for (const [width, height] of WIDTHS) {
 
 test('/memos lands on the recordings tab, with the rest of its query', async ({ page, request }) => {
   await availability(request, { notes: true, memos: true })
-  await page.goto('/memos')
+  await page.goto(prefix + '/memos')
   await expect(page).toHaveURL(/\/notes\?tab=memos$/)
   await expect(page.getByRole('tab', { name: 'Memos' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
+  await expect(page.locator(`a[href$="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
 
   // A query the redirect carries: `/memos` was a linkable destination, and a
   // parameter must not be dropped on the way to the tab.
-  await page.goto('/memos?from=mail')
+  await page.goto(prefix + '/memos?from=mail')
   await expect(page).toHaveURL(/\/notes\?/)
   const query = new URL(page.url()).searchParams
   expect(query.get('from')).toBe('mail')
@@ -569,9 +556,9 @@ test('/memos lands on the recordings tab, with the rest of its query', async ({ 
 
 test('both detail pages still open under the merged page', async ({ page, request }) => {
   await availability(request, { notes: true, memos: true })
-  await page.goto(`/notes/${noteId}`)
+  await page.goto(prefix + `/notes/${noteId}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(NOTE_TITLE)
 
-  await page.goto(`/memos/${memoId}`)
+  await page.goto(prefix + `/memos/${memoId}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(MEMO_TITLE)
 })

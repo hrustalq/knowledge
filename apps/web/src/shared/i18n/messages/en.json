@@ -243,6 +243,8 @@
     "retryFailed": "Could not queue another review. Check the current status and retry limit."
   },
   "skillChoice": {
+    "project": "Project skills",
+    "workspace": "No project",
     "selected": "Selected skills · {count}",
     "recipient": "Recipient",
     "chooseRecipient": "Choose a recipient",
@@ -3795,7 +3797,6 @@
       "reviewUpstreamDesc": "{path} changed in the repository. The skill keeps its current instructions until you accept — a commit never changes what an enabled skill says.",
       "acceptUpstream": "Accept upstream",
       "acceptedUpstream": "Upstream text accepted",
-      "projectOnly": "Only use this skill in {name}",
       "repoEditNote": "Imported from {path}. While the skill is disabled it follows the repository; once enabled, upstream changes wait for your review.",
       "deleteTitle": "Delete {name}?",
       "deleteBody": "The skill and its instructions are deleted. This cannot be undone.",

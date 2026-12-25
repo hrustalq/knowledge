@@ -5,9 +5,10 @@
 // hundreds of projects still renders a screenful of rows.
 // Editing needs the `editor` role — the API enforces it, this only hides what
 // would 403.
+import { useRouteScope } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, ref, watch } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/vue-query'
 import { useInfiniteScroll, useVirtualList } from '@vueuse/core'
 import { Plus } from 'lucide-vue-next'
@@ -26,7 +27,7 @@ const { t } = useI18n()
 
 const canContribute = usePermission('workspace:contribute')
 const store = useProjectsStore()
-const route = useRoute()
+const routeScope = useRouteScope()
 const router = useRouter()
 const queryClient = useQueryClient()
 
@@ -95,7 +96,7 @@ watch(picked, (ids) => {
 /** #1071: below xl (#1046) the rail stacks above the detail, so a pick would otherwise change nothing on screen. */
 const detailEl = ref<HTMLElement | null>(null)
 watch(
-  () => route.params.id,
+  () => routeScope.projectId,
   (id) => {
     if (id) void nextTick(() => revealStackedPane(detailEl.value))
   },
@@ -143,7 +144,7 @@ watch(
               :to="`/settings/projects/${p.projectId}`"
               class="flex items-center gap-2 px-3 text-sm transition-colors"
               :style="{ height: `${ROW_HEIGHT}px` }"
-              :class="route.params.id === p.projectId
+              :class="routeScope.projectId === p.projectId
                 ? 'bg-primary/10 font-medium text-primary'
                 : 'text-foreground/80 hover:bg-accent hover:text-foreground'"
             >

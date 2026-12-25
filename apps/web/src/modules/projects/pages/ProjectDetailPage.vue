@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // One project's settings, rendered beside the project rail. Deleting needs
 // `admin`, editing `editor` — hidden here, enforced by the API.
+import { useRouteScope } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { BookmarkPlus, Lock, LockOpen } from 'lucide-vue-next'
 import { SUPPORTED_LOCALES, type DeleteProjectResponse, type Locale } from '@knowledge/contracts'
@@ -32,12 +33,12 @@ const emit = defineEmits<{ changed: [] }>()
 
 const isWorkspaceAdmin = usePermission('workspace:admin')
 const store = useProjectsStore()
-const route = useRoute()
+const routeScope = useRouteScope()
 const router = useRouter()
 
-const project = computed(() => store.items.find((p) => p.projectId === route.params.id) ?? null)
+const project = computed(() => store.items.find((p) => p.projectId === routeScope.projectId) ?? null)
 // What the caller may do with this project (#1298), from its detail read: its own level, not the workspace role.
-const projectId = () => (typeof route.params.id === 'string' ? route.params.id : '')
+const projectId = () => routeScope.projectId ?? ''
 const mayEdit = usePermission('project:edit', projectId)
 const mayDelete = usePermission('project:delete', projectId)
 const name = ref('')
@@ -51,15 +52,14 @@ const saving = ref(false)
  */
 const restrictedRefusal = ref(false)
 watch(
-  () => [route.params.id, store.loaded, project.value] as const,
+  () => [routeScope.projectId, store.loaded, project.value] as const,
   async ([id, loaded, found]) => {
     restrictedRefusal.value = false
-    // The bare roster (`:id?`) hands us '' — nothing is selected.
-    if (typeof id !== 'string' || !id || !loaded || found) return
+    if (!id || !loaded || found) return
     try {
       await api.get('/v1/projects/{id}', { path: { id } })
     } catch (e) {
-      if (route.params.id === id) restrictedRefusal.value = isRestrictedRefusal(e)
+      if (routeScope.projectId === id) restrictedRefusal.value = isRestrictedRefusal(e)
     }
   },
   { immediate: true },
@@ -132,12 +132,6 @@ const siblings = computed(() =>
   store.items.filter((p) => p.projectId !== project.value?.projectId),
 )
 
-/**
- * Deleting moved the contents somewhere; the app has to end up somewhere valid
- * too. If the project just removed was the active one, the `kn_proj` cookie now
- * points at an id that no longer resolves, so the scope follows the contents to
- * where they went (or to whatever the roster falls back to).
- */
 async function onDeleted(result: DeleteProjectResponse) {
   const p = project.value
   const name = p?.name ?? ''
@@ -151,18 +145,14 @@ async function onDeleted(result: DeleteProjectResponse) {
         ? t('project.deletedCascade', { name, n: result.destroyed?.documents ?? 0 })
         : t('project.deleted', { name }),
   )
-  const wasActive = p?.projectId === store.activeId
   emit('changed')
-  // Re-resolves a stale active id against the new roster on its own, which is
-  // what covers a cascade — there is nowhere for the scope to follow.
   await store.fetchList({ fresh: true })
-  if (wasActive && result.movedTo) await store.switchProject(result.movedTo)
-  void router.push('/settings/projects')
+  await router.replace('/settings/projects')
 }
 </script>
 
 <template>
-  <div v-if="!route.params.id" class="space-y-2">
+  <div v-if="!routeScope.projectId" class="space-y-2">
     <h1 class="font-display text-2xl font-bold tracking-tight">{{ t('nav.projects') }}</h1>
     <p class="text-sm text-muted-foreground">
       {{ t('project.rosterHint') }}
@@ -172,7 +162,7 @@ async function onDeleted(result: DeleteProjectResponse) {
   <RequestAccessCard
     v-else-if="!project && restrictedRefusal"
     resource-type="project"
-    :resource-id="route.params.id as string"
+    :resource-id="routeScope.projectId as string"
   />
 
   <p v-else-if="!project" class="text-sm text-muted-foreground">
@@ -280,13 +270,6 @@ async function onDeleted(result: DeleteProjectResponse) {
       <div class="flex flex-wrap gap-2 pt-1">
         <Button v-if="mayEdit" :disabled="!dirty || saving || !name.trim()" @click="save">
           {{ saving ? t('project.saving') : t('common.save') }}
-        </Button>
-        <Button
-          v-if="project.projectId !== store.activeId"
-          variant="outline"
-          @click="store.switchProject(project.projectId)"
-        >
-          {{ t('project.setAsActive') }}
         </Button>
         <Button variant="outline" @click="accessOpen = true">
           <Lock v-if="project.restricted" class="size-3.5" aria-hidden="true" />

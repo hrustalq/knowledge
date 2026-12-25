@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Settings shell: nested pages (projects / access / activity / …) rendered in
 // the content column, with their own nav rail flush against the left edge.
+import { memberPath } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
@@ -23,7 +24,7 @@ const links = computed(() => settingsLinks(t, { workspaceAdmin: isWorkspaceAdmin
 // A segment match, not a prefix: /settings/connect was a prefix of
 // /settings/connectors, and both rows lit up at once.
 function isActive(to: string): boolean {
-  return route.path === to || route.path.startsWith(`${to}/`)
+  return memberPath(route.path) === to || memberPath(route.path).startsWith(`${to}/`)
 }
 
 // In the phone strip the current section can sit well off-screen (#1045): centre
@@ -39,7 +40,7 @@ async function revealCurrent() {
   el.scrollLeft = link.offsetLeft - (el.clientWidth - link.offsetWidth) / 2
 }
 onMounted(revealCurrent)
-watch(() => route.path, revealCurrent)
+watch(() => memberPath(route.path), revealCurrent)
 </script>
 
 <template>

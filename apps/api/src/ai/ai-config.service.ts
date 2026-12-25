@@ -12,7 +12,7 @@ import type {
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiProvidersService } from './ai-providers.service.js';
-import { AiModelsService, modelAvailable, modelPrices, type AiModelRow } from './ai-models.service.js';
+import { AiModelsService, modelAvailable, modelPrices, type AiModelRow, type ProviderLimits } from './ai-models.service.js';
 import { SourcePolicyService } from './source-policy.service.js';
 import { decryptSecret, parseKey, secretStatus } from './secret-box.js';
 import { slots } from './secret-slots.js';
@@ -45,8 +45,10 @@ export interface ResolvedAiConfig {
    */
   privateOk: boolean;
   temperature: number;
-  /** Includes UI-only calls, even when they are free under a task-specific budget. */
+  /** Includes draft edits. A closing question has a separate allowance. */
   serverToolLimit: number;
+  turnTimeMs: number;
+  turnTokenLimit: number;
   maxToolCalls: number;
   timeoutMs: number;
   /**
@@ -68,6 +70,7 @@ export interface ResolvedAiConfig {
    * shown and no window check runs.
    */
   contextLimit: number | null;
+  providerLimits?: ProviderLimits | null;
   /**
    * How much of the open web this workspace may reach (docs/features/25).
    * Clamped by the env ceiling, never inherited from it.
@@ -189,6 +192,8 @@ export class AiConfigService {
       privateOk: onEnvEndpoint || this.allowPrivate,
       temperature: row?.temperature ?? 0.2,
       serverToolLimit: serverLimit,
+      turnTimeMs: this.config.get('ASSISTANT_TURN_TIME_MS', { infer: true }),
+      turnTokenLimit: this.config.get('ASSISTANT_TURN_TOKENS', { infer: true }),
       // A positive number saved by the old panel must not become an invisible cap.
       // Keep an explicit opt-out effective until the workspace clears it.
       maxToolCalls: row?.maxToolCalls === 0 ? 0 : serverLimit,
@@ -323,6 +328,7 @@ export class AiConfigService {
       model: row.code,
       modelId: row.id,
       capabilities: row.capabilities,
+      providerLimits: row.providerLimits as ProviderLimits | null,
       contextLimit: contextWindowOf(row.code, row.contextLimit),
       ...modelPrices(row),
     };
@@ -371,7 +377,12 @@ export class AiConfigService {
     const own = (await this.models.roster(workspaceId)).filter((m) => m.providerId === providerId);
     const model = own.find((m) => m.inChat) ?? own[0];
     return model
-      ? { ...connection, model: model.code, modelId: model.id, contextLimit: contextWindowOf(model.code, model.contextLimit), ...modelPrices(model) }
+      ? {
+          ...connection, model: model.code, modelId: model.id,
+          contextLimit: contextWindowOf(model.code, model.contextLimit),
+          providerLimits: model.providerLimits as ProviderLimits | null,
+          ...modelPrices(model),
+        }
       : connection;
   }
 

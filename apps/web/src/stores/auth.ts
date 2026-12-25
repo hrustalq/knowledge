@@ -148,15 +148,11 @@ export const useAuthStore = defineStore('auth', {
       forgetSignedInStorage()
       await clearPwaCaches().catch(() => undefined)
     },
-    setWorkspace(workspaceId: string) {
-      setActiveWorkspace(workspaceId)
-    },
     /** The response set the session cookie; only the identity is left to take. */
     adoptSession(res: AuthSessionResponse) {
       this.adopt(res.me)
       this.loaded = true
     },
-    /** Keep the active workspace valid for the freshly resolved principal. */
     /**
      * Persist the language choice to users.locale (docs/features/18), so it
      * follows the user to another browser. Best-effort: the cookie already
@@ -175,6 +171,7 @@ export const useAuthStore = defineStore('auth', {
       }
     },
 
+    /** A provisional workspace for independent routes before the router selects one. */
     adopt(me: MeResponse) {
       this.me = me
       const seesAll = me.mode === 'dev' || me.isAdmin

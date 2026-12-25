@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouteScope } from '@/shared/route-scope'
 /**
  * A document, as a reader meets it — on its own page, or at a merge request's
  * source head in review (features 13 and 15).
@@ -61,6 +62,7 @@ const CommentComposer = defineAsyncComponent(() => import('@/entities/merge-requ
 const { t } = useI18n()
 const queryClient = useQueryClient()
 
+const routeScope = useRouteScope()
 const props = withDefaults(
   defineProps<{
     markdown: string
@@ -607,7 +609,7 @@ onBeforeUnmount(() => {
  */
 function passageUrl(span: LineSpan): string {
   const path = `/documents/${encodeURIComponent(props.documentId)}?revision=${encodeURIComponent(props.revisionId)}`
-  return `${window.location.origin}${path}#${formatPageRef(span)}`
+  return `${window.location.origin}${routeScope.href(path)}#${formatPageRef(span)}`
 }
 
 async function copyPassage(span: LineSpan | null) {

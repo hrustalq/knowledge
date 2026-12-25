@@ -41,7 +41,7 @@ const queryClient = useQueryClient()
 watchEffect(() => {
   // A gated account (unconfirmed address under AUTH_REQUIRE_VERIFIED_EMAIL)
   // would only collect 403s and a refused socket.
-  if (!import.meta.env.SSR && auth.authenticated && !auth.verificationPending && !auth.needsWorkspace) {
+  if (!import.meta.env.SSR && auth.authenticated && route.meta.scope && !auth.verificationPending && !auth.needsWorkspace) {
     events.connect(t)
     startLive({ queryClient })
   }

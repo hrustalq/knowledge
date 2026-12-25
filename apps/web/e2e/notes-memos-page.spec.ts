@@ -1,3 +1,4 @@
+import { memberPrefix } from './fixtures/member-path'
 import { expect, test } from '@playwright/test'
 import type { MemoSegment } from '@knowledge/contracts'
 import { API, RUN, createNote, expectOk, overflow, seedProject, seedWorkspace, switchNotes } from './fixtures/notes'
@@ -40,24 +41,10 @@ let memoId = ''
 const createdNotes: string[] = []
 let switchWasEnabled: boolean | null = null
 
-/** The active workspace and project, as the server render (cookie) and the client (`localStorage`) both resolve them. */
+let prefix: string
 test.beforeEach(async ({ context, baseURL }) => {
-  await context.addCookies([
-    { name: 'kn_lang', value: 'en', url: baseURL! },
-    { name: 'kn_ws', value: ownedWorkspace?.workspaceId ?? '', url: baseURL! },
-    { name: 'kn_proj', value: projectId, url: baseURL! },
-  ])
-  await context.addInitScript(
-    ([workspaceId, project]) => {
-      try {
-        localStorage.setItem('kn_ws', workspaceId)
-        localStorage.setItem('kn_proj', project)
-      } catch {
-        /* storage unavailable */
-      }
-    },
-    [ownedWorkspace?.workspaceId ?? '', projectId] as const,
-  )
+  prefix = await memberPrefix(context.request, ownedWorkspace!.workspaceId, projectId)
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
 })
 
 test.beforeAll(async ({ request }) => {
@@ -108,7 +95,7 @@ test.afterAll(async ({ request }) => {
 test('1440 · two tabs, the notes library first, recordings on ?tab=memos, and Back does not walk the tabs', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   // An in-app page first, so Back has somewhere to go that is not `/notes`.
-  await page.goto('/settings/features')
+  await page.goto(prefix + '/settings/features')
 
   // One rail row, drawn under Home; `/memos` is not a row of its own.
   const rail = page.locator('aside nav')
@@ -128,14 +115,14 @@ test('1440 · two tabs, the notes library first, recordings on ?tab=memos, and B
 
   // The notes tab is the current library: its own search box and this run's note.
   await expect(page.getByPlaceholder('Search your own words…')).toBeVisible()
-  await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
+  await expect(page.locator(`a[href$="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
 
   await memosTab.click()
   await expect(page).toHaveURL(/\?tab=memos$/)
   await expect(memosTab).toHaveAttribute('aria-selected', 'true')
   // The memos tab is the current recordings list: this run's memo, and the
   // notes library is unmounted rather than hidden.
-  await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
+  await expect(page.locator(`a[href$="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
   await expect(page.getByPlaceholder('Search your own words…')).toHaveCount(0)
 
   // The default tab clears the parameter, and each switch replaces: Back leaves
@@ -150,10 +137,10 @@ test('1440 · two tabs, the notes library first, recordings on ?tab=memos, and B
 
 test('390 · both tabs switch, and neither body scrolls the page sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/notes')
+  await page.goto(prefix + '/notes')
 
   await expect(page.getByRole('tab')).toHaveCount(2)
-  await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
+  await expect(page.locator(`a[href$="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
   const notes = await overflow(page)
   expect(notes.document, `the notes tab overflows at 390px (${notes.document} > ${notes.viewport})`).toBeLessThanOrEqual(
     notes.viewport,
@@ -161,7 +148,7 @@ test('390 · both tabs switch, and neither body scrolls the page sideways', asyn
 
   await page.getByRole('tab', { name: 'Memos' }).click()
   await expect(page).toHaveURL(/\?tab=memos$/)
-  await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
+  await expect(page.locator(`a[href$="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
   const memos = await overflow(page)
   expect(memos.document, `the memos tab overflows at 390px (${memos.document} > ${memos.viewport})`).toBeLessThanOrEqual(
     memos.viewport,
@@ -171,19 +158,19 @@ test('390 · both tabs switch, and neither body scrolls the page sideways', asyn
   // tab still clears the parameter.
   await page.getByRole('tab', { name: 'Notes' }).click()
   await expect(page.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
+  await expect(page.locator(`a[href$="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
   expect(new URL(page.url()).searchParams.has('tab'), 'the default tab did not clear ?tab=').toBe(false)
 })
 
 test('/memos lands on the recordings tab, with the rest of its query', async ({ page }) => {
-  await page.goto('/memos')
+  await page.goto(prefix + '/memos')
   await expect(page).toHaveURL(/\/notes\?tab=memos$/)
   await expect(page.getByRole('tab', { name: 'Memos' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
+  await expect(page.locator(`a[href$="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
 
   // A query the redirect carries: `/memos` was a linkable destination, and a
   // future parameter must not be dropped on the way to the tab.
-  await page.goto('/memos?from=mail')
+  await page.goto(prefix + '/memos?from=mail')
   await expect(page).toHaveURL(/\/notes\?/)
   const query = new URL(page.url()).searchParams
   expect(query.get('from')).toBe('mail')
@@ -191,9 +178,9 @@ test('/memos lands on the recordings tab, with the rest of its query', async ({ 
 })
 
 test('both detail pages still open', async ({ page }) => {
-  await page.goto(`/notes/${noteId}`)
+  await page.goto(prefix + `/notes/${noteId}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(NOTE_TITLE)
 
-  await page.goto(`/memos/${memoId}`)
+  await page.goto(prefix + `/memos/${memoId}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(MEMO_TITLE)
 })

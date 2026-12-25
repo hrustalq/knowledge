@@ -34,7 +34,7 @@ import { stripA2uiBlocks, type A2uiActionMessage } from '@knowledge/a2ui'
 import { assistantSourceKey, openedMergeRequests } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
-import { getProjectId, getWorkspaceId } from '@/shared/api/api'
+import { getWorkspaceId } from '@/shared/api/api'
 import { onForgetSignedIn } from '@/shared/utils/signed-in-storage'
 import { assistantMode } from './use-mode'
 import type { ChatReference } from './chat-references'
@@ -234,7 +234,7 @@ function composerState() {
     agentKey: '',
     effort: null as ReasoningEffort | null,
     mode: assistantMode.value,
-    skillProjectId: getProjectId(),
+    skillProjectId: null as string | null,
     draft: '',
     mentions: [] as ChatReference[],
     attachments: [] as AssistantChatAttachment[],
@@ -274,7 +274,7 @@ function composerTurn(view: ReturnType<typeof conversation>, content: string, do
   const { agentKey, mode, skillProjectId } = view.composer
   const body = turnBody(content, documentId, { ...opts, agentKey: opts.agentKey ?? agentKey, mode: opts.mode ?? mode }, bridge)
   if (opts.proactiveRecall) body.proactiveRecall = true
-  if (!documentId && !view.thread?.documentId) body.skillProjectId = skillProjectId ?? undefined
+  if (!documentId && !view.thread?.documentId && skillProjectId) body.skillProjectId = skillProjectId
   return body
 }
 

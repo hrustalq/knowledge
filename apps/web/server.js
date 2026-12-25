@@ -146,7 +146,7 @@ app.use(siteWidgetRoute())
 // `.md`/`.txt` path first, and in both branches (dev and production) alike.
 const aiReadable = aiReadableMiddleware({ apiBase: API_INTERNAL, readCookie, logger })
 // Not on a site's host: there, `/llms.txt` belongs to the site, not to the
-// workspace a member's cookie would name.
+// workspace in the member URL.
 app.use((req, res, next) => (res.locals.siteHost ? next() : aiReadable(req, res, next)))
 
 // A site's sitemap.xml, robots.txt, llms(-full).txt and `<page>.md`, on its
@@ -193,7 +193,7 @@ function resolveLocale(cookie, acceptLanguage) {
   return 'en'
 }
 
-/** Minimal cookie read — auth token, active scope and sidebar pane for the SSR pass. */
+/** Minimal cookie read — auth token and display preferences for the SSR pass. */
 function readCookie(header, name) {
   if (!header) return null
   for (const part of header.split(';')) {
@@ -335,7 +335,6 @@ app.use('*all', async (req, res) => {
 
     const rendered = await render(url, {
       token: readCookie(req.headers.cookie, 'kn_token'),
-      projectId: readCookie(req.headers.cookie, 'kn_proj'),
       pane: readCookie(req.headers.cookie, 'kn_pane'),
       rail: readCookie(req.headers.cookie, 'kn_rail'),
       railOpen: readCookie(req.headers.cookie, 'kn_railopen'),
@@ -347,7 +346,6 @@ app.use('*all', async (req, res) => {
       docSort: readCookie(req.headers.cookie, 'kn_docsort'),
       docsView: readCookie(req.headers.cookie, 'kn_docs_view'),
       treeOpen: readCookie(req.headers.cookie, 'kn_tree'),
-      workspaceId: readCookie(req.headers.cookie, 'kn_ws'),
       locale,
       // The Connect wizard's OS default before hydration (#1782).
       platform: typeof req.headers['sec-ch-ua-platform'] === 'string' ? req.headers['sec-ch-ua-platform'] : null,

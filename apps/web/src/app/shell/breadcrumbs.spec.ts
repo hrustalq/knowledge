@@ -4,6 +4,8 @@ import { createApp, defineComponent, h, markRaw, type ComputedRef } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
+import { createRouteScope } from '@/app/router/scope'
+import { ROUTE_SCOPE } from '@/shared/route-scope'
 import { createI18nFor } from '@/shared/i18n'
 import { useCrumbs, type Crumb } from './breadcrumbs'
 
@@ -29,6 +31,7 @@ describe('useCrumbs', () => {
       }),
     )
     app.use(pinia)
+    app.provide(ROUTE_SCOPE, createRouteScope(router, pinia).context)
     app.use(router)
     app.use(createI18nFor('en'))
     app.use(VueQueryPlugin, { queryClient })

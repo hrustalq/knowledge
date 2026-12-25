@@ -1245,6 +1245,8 @@ export type McpToolsetOffReason = 'section-off' | 'key-toolsets' | 'person-off' 
 // ---------------------------------------------------------------------------
 
 export interface WorkspaceSummary {
+  /** Stable member URL segment. */
+  slug: string;
   workspaceId: string;
   name: string;
   createdAt: string;
@@ -1259,6 +1261,8 @@ export interface ListWorkspacesResponse {
 }
 
 export interface CreateWorkspaceResponse {
+  /** Stable member URL segment. */
+  slug: string;
   workspaceId: string;
   name: string;
 }
@@ -1305,6 +1309,8 @@ export interface DeleteWorkspaceResponse {
 // ---------------------------------------------------------------------------
 
 export interface ProjectSummary {
+  /** Stable member URL segment. */
+  slug: string;
   projectId: string;
   workspaceId: string;
   name: string;

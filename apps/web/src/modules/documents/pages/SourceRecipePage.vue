@@ -17,6 +17,7 @@
  * The preview runs on one crawled page, the root unless another is picked,
  * and selectors are always editable there — writing one is the point.
  */
+import { memberPath, useRouteScope } from '@/shared/route-scope'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -68,14 +69,15 @@ import { usePermission } from '@/stores/permissions'
 import { appliedChecks, blankRule, cleanRecipe, cloneRecipe, recipeAttention } from '../model/source-recipe'
 
 const { t } = useI18n()
+const routeScope = useRouteScope()
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 
 /** A crawled tree's recipe (the connector's), rather than one page's. */
-const tree = computed(() => route.path.startsWith('/settings/connectors/'))
+const tree = computed(() => memberPath(route.path).startsWith('/settings/connectors/'))
 /** The page id, or for a tree the connector id. */
-const id = computed(() => String(route.params.id))
+const id = computed(() => String(routeScope.documentId ?? route.params.id))
 const path = () => ({ path: { id: id.value } })
 const sourceOptions = computed(() => apiQueryOptions('/v1/documents/{id}/source', path()))
 const sourceQuery = useQuery(computed(() => ({ ...sourceOptions.value, enabled: !tree.value })))

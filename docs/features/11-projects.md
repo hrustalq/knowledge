@@ -45,13 +45,19 @@ tree and one sidebar. Projects split off the organizational half. They are
 - **MCP**: new `knowledge_list_projects({ workspaceId })`; `knowledge_search`
   gains an optional `projectIds`. Document- and MR-scoped tools are unchanged —
   they derive their scope from the document.
-- **Web**: `getProjectId()` / `setActiveProject()` in `shared/api/api.ts` mirror the
-  active-workspace mechanism (localStorage + a `kn_proj` cookie so SSR renders
-  the right tree); `stores/projects.ts` resolves a stored id against the
-  roster and falls back to the first project. A project `<select>` sits under
-  the workspace switcher in `AppSidebar`, breadcrumbs lead with the project
-  name, `/projects` manages the roster, and the editor + upload pages carry a
-  project picker (which doubles as the move control when editing).
+- **Web** — `/acme` opens the workspace, `/acme/platform` opens a project
+  overview and `/acme/platform/documents/quick-start` opens a page.
+  `/acme/settings` and `/acme/platform/settings` select workspace and project
+  settings respectively. The server resolves slugs before loading permissions
+  and the first tree level. Each tab follows its own URL.
+- **Slugs** — PostgreSQL assigns `workspaces.slug` globally, `projects.slug`
+  per workspace and `documents.url_slug` per project. Names normalize to
+  lowercase letters and digits with single hyphens. Duplicate names get
+  `--2`, `--3` and so on. Names that collide with a static route at their level
+  get a `-2` suffix, so a project named Settings has slug `settings-2`.
+  Document titles have no such restriction. Slugs survive renames. A cross-project move keeps
+  the page segment when free. Git continues to use its sibling-scoped
+  `documents.slug`. API operations still use UUIDs.
 
 ## Notes
 
@@ -68,8 +74,8 @@ tree and one sidebar. Projects split off the organizational half. They are
 - **Cross-workspace moves are out of scope.** The target project must be a
   sibling in the same workspace; moving between workspaces would have to
   rewrite S3 keys, graph vertices and the fulltext index.
-- Switching project does a full page reload, for the same reason switching
-  workspace does: the tree, query cache and live subscription are all scoped.
+- Switching projects refreshes the tree and project-specific stores in place.
+  Switching workspaces reloads the app to replace the live connection and cache.
 
 ## Future work
 

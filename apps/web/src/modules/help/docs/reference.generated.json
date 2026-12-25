@@ -1644,7 +1644,7 @@
       "method": "PATCH",
       "path": "/v1/assistant/threads/{id}",
       "tag": "assistant",
-      "summary": "Rename, pin a model, archive or restore a chat thread",
+      "summary": "Rename a chat, pin a model, change archive or agent search settings",
       "role": "viewer",
       "source": "assistant-thread",
       "public": false,

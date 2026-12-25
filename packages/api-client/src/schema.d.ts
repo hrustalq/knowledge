@@ -3365,7 +3365,7 @@ export interface paths {
         delete: operations["AssistantController_deleteThread"];
         options?: never;
         head?: never;
-        /** Rename, pin a model, archive or restore a chat thread */
+        /** Rename a chat, pin a model, change archive or agent search settings */
         patch: operations["AssistantController_updateThread"];
         trace?: never;
     };
@@ -11588,6 +11588,8 @@ export interface components {
         };
         UpdateAssistantThreadDto: {
             archived?: boolean;
+            /** @description Exclude this chat from future agent history searches and reads. */
+            excludedFromAgentSearch?: boolean;
             /** @description null clears the manual title so the auto-derived one shows again */
             title?: string | null;
             /**
@@ -16520,6 +16522,7 @@ export interface components {
                 mode: components["schemas"]["AssistantShareMode"];
             }[];
             archivedAt?: string | null;
+            excludedFromAgentSearch?: boolean;
             id: string;
             workspaceId: string;
             documentId: string | null;

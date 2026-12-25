@@ -129,6 +129,11 @@ export class UpdateAssistantThreadDto {
   @IsBoolean()
   archived?: boolean;
 
+  @ApiPropertyOptional({ description: 'Exclude this chat from future agent history searches and reads.' })
+  @ValidateIf((o: UpdateAssistantThreadDto) => o.excludedFromAgentSearch !== undefined)
+  @IsBoolean()
+  excludedFromAgentSearch?: boolean;
+
   @ApiPropertyOptional({
     type: String,
     nullable: true,

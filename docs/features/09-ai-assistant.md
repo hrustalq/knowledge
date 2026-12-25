@@ -78,6 +78,14 @@ switch, `none` by default, zero new hard dependencies:
   `{ archived: true }` or `{ archived: false }`. The default roster and
   search include active chats. Use `archived=true` to browse the archive.
   Archived chats can still be opened, continued and forked.
+- **Agent search.** Existing and new chats are included by default, even in
+  the archive. Only the owner can see and change `excludedFromAgentSearch`
+  on the thread. Set it to `true` with the same PATCH to block future agent
+  searches and direct history reads, or `false` to include the chat again.
+  Each lookup checks current workspace access and ownership. Receiving a
+  share grants no agent history access. Human search, sharing and earlier
+  answers stay unchanged. A fork starts with the source's setting and can
+  then be changed independently.
 - **Fork.** `POST /v1/assistant/threads/:id/fork` copies all saved messages
   or the prefix through an optional `messageId`. The independent, active
   chat retains its owner, grounding document, model, methodology level and

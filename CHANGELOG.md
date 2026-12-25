@@ -17,6 +17,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Chat owners can exclude individual chats from future agent searches
+  and include them again. Archiving keeps the setting, and forks inherit it.
+  You can still find excluded chats in your own search. (#2152)
 - Flag an assistant reply to describe what went wrong. Workspace admins can
   filter **Feedback** by **Reply report** to see the explanation, question,
   reply excerpt and both the message and thread IDs. **Copy Markdown** now
@@ -29,6 +32,12 @@ in the pull request that introduces them — see
 
 - Assistant replies keep the explanation when a model echoes a skipped-tool
   label. Earlier merge requests no longer appear as bracketed history notes.
+
+### Operations
+
+- Apply `20271225110000_assistant_agent_search_exclusion` before rolling out
+  the API. The new boolean defaults to false, so existing chats remain
+  included. The previous API ignores the column on rollback. (#2152)
 
 ## [0.82.0] — 2026-12-24
 

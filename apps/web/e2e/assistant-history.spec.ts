@@ -2,6 +2,45 @@ import { expect, test } from '@playwright/test'
 import { API, createChat, hydrated } from './fixtures/editor-ai-panel'
 
 for (const width of [1280, 390]) {
+  test(`exclude an active chat and include it again from the archive at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])
+    const title = 'Privacy ' + crypto.randomUUID()
+    const id = await createChat(request, title)
+    const url = '/v1/assistant/threads/' + id
+    const menu = page.getByRole('button', { name: 'Chat actions', exact: true })
+    async function choose(name: string) {
+      const saved = page.waitForResponse(r => r.url().endsWith(url) && r.request().method() === 'PATCH')
+      const item = page.getByRole('menuitem', { name: new RegExp('^' + name) })
+      await expect(item).toBeInViewport({ ratio: 1 })
+      await item.click()
+      expect((await saved).ok()).toBe(true)
+    }
+    try {
+      await page.goto('/assistant?thread=' + id)
+      await hydrated(page)
+      await menu.click()
+      await choose('Exclude from agent search')
+      await page.reload()
+      await hydrated(page)
+      await menu.click()
+      await expect(page.getByRole('menuitem', { name: /^Include in agent search/ })).toBeVisible()
+      await choose('Archive')
+      if (width < 1024) await page.getByRole('button', { name: 'Browse chats' }).click()
+      await page.getByRole('button', { name: 'Archived chats', exact: true }).click()
+      const actions = page.getByRole('button', { name: 'Actions for ' + title, exact: true })
+      await actions.focus()
+      await actions.press('Enter')
+      await choose('Include in agent search')
+      await actions.press('Enter')
+      await choose('Restore')
+      const { thread } = await (await request.get(API + url)).json()
+      expect(thread).toMatchObject({ archivedAt: null, excludedFromAgentSearch: false })
+    } finally {
+      await request.delete(API + url)
+    }
+  })
+
   test(`switch first, then page backwards without losing the reading position at ${width}px`, async ({ page, request }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.context().addCookies([{ name: 'kn_lang', value: 'en', url: test.info().project.use.baseURL! }])

@@ -190,7 +190,7 @@ export class AssistantThreadsService {
 
   async updateThread(
     threadId: string,
-    patch: { title?: string | null; modelId?: string | null; archived?: boolean },
+    patch: { title?: string | null; modelId?: string | null; archived?: boolean; excludedFromAgentSearch?: boolean },
   ): Promise<UpdateAssistantThreadResponse> {
     const current = await this.getThreadOrThrow(threadId);
     // A pin from another tenant would route this workspace's turns — and its
@@ -214,6 +214,7 @@ export class AssistantThreadsService {
       data.titleVersion = { increment: 1 };
     }
     if (patch.modelId !== undefined) data.modelId = patch.modelId;
+    if (patch.excludedFromAgentSearch !== undefined) data.excludedFromAgentSearch = patch.excludedFromAgentSearch;
     if (patch.archived !== undefined) data.archivedAt = patch.archived ? new Date() : null;
     const thread = await this.prisma.assistantThread.update({ where: { id: threadId }, data, include: withShares });
     if (patch.title !== undefined) await this.notifyTitle(thread);
@@ -241,6 +242,7 @@ export class AssistantThreadsService {
       const thread = await tx.assistantThread.create({
         data: {
           workspaceId, createdBy, documentId, modelId, level, privatePackage, privateContextAt,
+          excludedFromAgentSearch: source.excludedFromAgentSearch,
           titleOrigin: 'fork',
           title: source.title ? t('assistant.forkTitle', { title: source.title }).slice(0, 300) : null,
         },
@@ -572,7 +574,7 @@ export class AssistantThreadsService {
     const grant = shares.find(s => s.userId === viewerId);
     if (viewerId !== thread.createdBy && !grant) throw new NotFoundException(t('error.assistant.threadNotFound', { id: thread.id }));
     return {
-      ...(grant ? { sharedMode: grant.mode } : { shares }),
+      ...(grant ? { sharedMode: grant.mode } : { shares, excludedFromAgentSearch: thread.excludedFromAgentSearch }),
       id: thread.id,
       archivedAt: thread.archivedAt?.toISOString() ?? null,
       workspaceId: thread.workspaceId,

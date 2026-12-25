@@ -18886,7 +18886,7 @@
             }
           }
         },
-        "summary": "Rename, pin a model, archive or restore a chat thread",
+        "summary": "Rename a chat, pin a model, change archive or agent search settings",
         "tags": [
           "assistant"
         ]
@@ -59622,6 +59622,10 @@
           "archived": {
             "type": "boolean"
           },
+          "excludedFromAgentSearch": {
+            "type": "boolean",
+            "description": "Exclude this chat from future agent history searches and reads."
+          },
           "title": {
             "type": "string",
             "nullable": true,
@@ -75368,6 +75372,9 @@
           "archivedAt": {
             "type": "string",
             "nullable": true
+          },
+          "excludedFromAgentSearch": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"

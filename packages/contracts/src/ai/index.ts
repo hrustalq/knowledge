@@ -52,6 +52,8 @@ export interface AssistantThreadSummary {
   sharedMode?: AssistantShareMode;
   shares?: { userId: string; mode: AssistantShareMode }[];
   archivedAt?: string | null;
+  /** Visible only to the owner. Independent of archive state. */
+  excludedFromAgentSearch?: boolean;
   id: string;
   workspaceId: string;
   documentId: string | null;

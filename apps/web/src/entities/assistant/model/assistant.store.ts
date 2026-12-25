@@ -542,12 +542,10 @@ export const useAssistantStore = defineStore('assistant', {
       }
     },
 
-    async archiveThread(thread: AssistantThreadSummary) {
-      const res = await api.patch('/v1/assistant/threads/{id}', {
-        path: { id: thread.id }, body: { archived: !thread.archivedAt },
-      })
+    async updateThreadSettings(id: string, body: { archived?: boolean; excludedFromAgentSearch?: boolean }) {
+      const res = await api.patch('/v1/assistant/threads/{id}', { path: { id }, body })
       this.syncSummary(res.thread)
-      await this.fetchThreads()
+      if (body.archived !== undefined) await this.fetchThreads()
     },
 
     async forkThread(id: string, messageId?: string) {

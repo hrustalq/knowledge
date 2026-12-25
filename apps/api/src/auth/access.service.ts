@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { userAvatarUrl } from '../common/avatar-url.js';
 import { DEV_PRINCIPAL, ROLE_ORDER, type Principal } from './principal.js';
 import { AuthPolicyService } from './auth-policy.service.js';
-import { memoMember } from './access-context.js';
+import { memoMember, newAccessContext, runInAccessContext } from './access-context.js';
 import { AccessCacheService, memberCacheKey } from '../permissions/access-cache.service.js';
 import { t } from '../i18n/t.js';
 import { WORKSPACE_SOURCES, workspaceOwnerOf, type RowSource } from './workspace-sources.js';
@@ -249,6 +249,12 @@ export class AccessService {
         ? t('error.assistant.threadNotFound', { id: ref.threadId })
         : t('error.assistant.messageNotFoundById', { id: ref.messageId }),
     );
+  }
+
+  /** Apply to every agent history query, including direct IDs. A human share never widens this scope. */
+  async agentThreadWhere(principal: Principal, workspaceId: string) {
+    await runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.requireRole(principal, workspaceId, 'viewer'));
+    return { workspaceId, createdBy: principal.userId, excludedFromAgentSearch: false };
   }
 
   async memberships(principal: Principal) {

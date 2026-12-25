@@ -11,6 +11,16 @@ If a reply pauses, **Working…** appears below the text. When the assistant
 uses a tool, the status names the action. Open **Show steps** to review
 what it has done so far.
 
+## Keep a chat out of agent search
+
+Open **Chat actions** in an active or archived chat you own and choose
+**Exclude from agent search**. You can still find the chat yourself.
+Exclusion blocks future lookups and leaves earlier answers intact.
+Choose **Include in agent search** to allow lookups again.
+
+Existing and new chats start included. Archiving and restoring keep your
+choice. Forks inherit it. Chats shared with you stay out of your agent search.
+
 ## Copy or report a reply
 
 Use the copy icon below a reply to copy its Markdown. To report a problem,

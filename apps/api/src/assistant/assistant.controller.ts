@@ -192,7 +192,7 @@ export class AssistantController {
   @Feature('assistant')
   @Returns('UpdateAssistantThreadResponse')
   @Access('viewer', 'assistant-thread')
-  @ApiOperation({ summary: 'Rename, pin a model, archive or restore a chat thread' })
+  @ApiOperation({ summary: 'Rename a chat, pin a model, change archive or agent search settings' })
   updateThread(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAssistantThreadDto): Promise<UpdateAssistantThreadResponse> {
     return this.threads.updateThread(id, dto);
   }

@@ -472,8 +472,7 @@ export class CreateAiProviderDto {
   @NULLABLE<CreateAiProviderDto>('maxToolCalls')
   @IsInt()
   @Min(0, { message: vmsg('min') })
-  // 64, matching ASSISTANT_MAX_TOOL_CALLS' ceiling in env.ts. At 16 a workspace
-  // could not raise its own override to the value the env default now uses.
+  // Optional lower cap. Leave unset to use automatic limits.
   @Max(64, { message: vmsg('max') })
   maxToolCalls?: number | null;
 
@@ -571,8 +570,7 @@ export class UpdateAiProviderDto {
   @NULLABLE<UpdateAiProviderDto>('maxToolCalls')
   @IsInt()
   @Min(0, { message: vmsg('min') })
-  // 64, matching ASSISTANT_MAX_TOOL_CALLS' ceiling in env.ts. At 16 a workspace
-  // could not raise its own override to the value the env default now uses.
+  // Optional lower cap. Leave unset to use automatic limits.
   @Max(64, { message: vmsg('max') })
   maxToolCalls?: number | null;
 
@@ -1127,8 +1125,7 @@ export class UpdateAiAgentDto {
   @NULLABLE<UpdateAiAgentDto>('maxToolCalls')
   @IsInt()
   @Min(0, { message: vmsg('min') })
-  // Was 50 while every sibling DTO said 16 — an inconsistency that predates
-  // this change. All four now agree with env.ts.
+  // Optional lower cap. Leave unset to use automatic limits.
   @Max(64, { message: vmsg('max') })
   maxToolCalls?: number | null;
 

@@ -33,7 +33,7 @@ export class SsoProvidersController {
   @Public()
   @Get('sso/providers')
   @Returns('SsoProvidersResponse')
-  @ApiQuery({ name: 'workspaceId', required: false, description: "The workspace whose buttons to show (the kn_ws cookie's)" })
+  @ApiQuery({ name: 'workspaceId', required: false, description: 'Workspace ID for the sign-in provider buttons' })
   @ApiOperation({ summary: 'Login buttons: enabled providers of the workspace plus every platform-wide one. `enabled: false` when SSO is off' })
   async providers(@Query('workspaceId') workspaceId?: string): Promise<SsoProvidersResponse> {
     if (!ssoEnabled(this.config)) {

@@ -89,6 +89,8 @@ export const DOCUMENT_AUTHOR_FILTERS = ['me', 'others'] as const;
 export type DocumentAuthorFilter = (typeof DOCUMENT_AUTHOR_FILTERS)[number];
 
 export interface DocumentSummary {
+  /** Stable member URL segment. */
+  slug: string;
   documentId: string;
   workspaceId: string;
   /** Owning project (Workspace > Project > Document). Always set. */

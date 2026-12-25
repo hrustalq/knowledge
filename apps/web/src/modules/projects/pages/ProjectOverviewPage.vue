@@ -13,6 +13,7 @@
  * to the one number that decides whether to open it. Two pages that answer "what
  * is this" should not need to be learned twice.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
@@ -47,13 +48,12 @@ import { QualityDistribution } from '@/entities/insight'
 import { ProjectAnalyticsSection } from '@/entities/insight'
 import { ConnectorList } from '@/entities/connector'
 import { scoreTone } from '@/entities/insight'
-import { useProjectsStore } from '@/stores/projects'
 import { usePermission } from '@/stores/permissions'
 import { useFeaturesStore } from '@/stores/features'
 
 const { t } = useI18n()
+const routeScope = useRouteScope()
 const route = useRoute()
-const projects = useProjectsStore()
 const canContribute = usePermission('workspace:contribute')
 const isWorkspaceAdmin = usePermission('workspace:admin')
 const features = useFeaturesStore()
@@ -76,7 +76,7 @@ const RAIL_WIDGETS = [
 ] as const
 type RailWidget = (typeof RAIL_WIDGETS)[number]['id']
 
-const projectId = computed(() => route.params.id as string)
+const projectId = computed(() => routeScope.projectId as string)
 
 const overviewQuery = useQuery(
   computed(() =>
@@ -102,8 +102,6 @@ const qualityQuery = useQuery(
   ),
 )
 const quality = computed(() => qualityQuery.data.value as QualitySummaryResponse | undefined)
-/** The dashboard scopes by the active project, so it is offered only when this is the one. */
-const qualityLinkable = computed(() => projects.activeId === projectId.value)
 
 /** The published site (docs/features/44), if there is one — a status, not the settings. */
 const siteQuery = useQuery(
@@ -178,7 +176,6 @@ const previewFor = computed<Record<RailWidget, string | null>>(() => {
   }
 })
 
-const isActive = computed(() => projectId.value === projects.activeId)
 </script>
 
 <template>
@@ -203,16 +200,13 @@ const isActive = computed(() => projectId.value === projects.activeId)
         <div class="flex flex-wrap items-center gap-2">
           <!-- Wraps on a phone so two projects named alike stay tellable apart (#1072). -->
           <h1 class="font-display min-w-0 break-words text-2xl font-bold tracking-tight sm:truncate">{{ project.name }}</h1>
-          <Badge v-if="isActive" variant="secondary">{{ t('project.active') }}</Badge>
+          <Badge variant="secondary">{{ t('project.active') }}</Badge>
         </div>
         <p class="mt-1 text-xs text-muted-foreground">
           {{ t('project.createdAt', { when: relativeTime(project.createdAt) }) }}
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <Button v-if="!isActive" variant="outline" size="sm" @click="projects.switchProject(project.projectId)">
-          {{ t('project.setAsActive') }}
-        </Button>
         <CloneButton :project-id="project.projectId" :project-name="project.name" />
         <Button variant="outline" size="sm" @click="exportOpen = true">
           <Download class="size-3.5" /> {{ t('export.actionProject') }}
@@ -345,7 +339,7 @@ const isActive = computed(() => projectId.value === projects.activeId)
                 >{{ row.title }}</RouterLink>
               </li>
             </ol>
-            <RouterLink v-if="qualityLinkable" :to="{ path: '/knowledge-health', query: { tab: 'quality' } }" class="inline-block text-primary hover:underline">
+            <RouterLink :to="{ path: '/knowledge-health', query: { tab: 'quality' } }" class="inline-block text-primary hover:underline">
               {{ t('quality.project.open') }}
             </RouterLink>
           </div>

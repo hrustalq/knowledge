@@ -48,7 +48,7 @@ function onSheetAutoFocus(event: Event) {
 
 // Open a linked chat (#71). Keep the URL on the subsequent selection so
 // reloading or returning with Back cannot resurrect the original link.
-const linked = computed(() => typeof route.query.thread === 'string' ? route.query.thread : '')
+const linked = computed(() => typeof route.params.threadId === 'string' ? route.params.threadId : '')
 const citing = computed(() => 'message' in route.query)
 const message = computed(() => typeof route.query.message === 'string' ? route.query.message : '')
 
@@ -58,8 +58,11 @@ watch(() => assistant.view.id, () => {
 
 function syncSelection() {
   const thread = assistant.view.id
-  if (route.path !== '/assistant' || (!citing.value && route.query.thread === thread)) return
-  void router.replace({ query: { ...route.query, thread, message: undefined }, hash: route.hash })
+  if (!('threadId' in route.params) || (!citing.value && linked.value === (thread ?? ''))) return
+  void router.replace({
+    path: thread ? '/assistant/' + encodeURIComponent(thread) : '/assistant',
+    query: { ...route.query, message: undefined }, hash: route.hash,
+  })
 }
 
 /** The opening move: the cited excerpt, linked chat, else the latest one. */
@@ -84,7 +87,9 @@ const openedOnServer = hydration.active && assistant.threadsLoaded && !assistant
 // chat loading instead of an empty "New chat" that is about to be replaced (#931).
 if (!citing.value && !hydration.active && !assistant.activeThread) assistant.resuming = true
 watch([linked, citing], () => {
-  if (route.path === '/assistant' && !citing.value && linked.value) void openLinked()
+  if (!('threadId' in route.params) || citing.value) return
+  if (linked.value) void openLinked()
+  else if (assistant.view.id) assistant.startBlank()
 })
 onMounted(() => openLinked(openedOnServer))
 
@@ -94,6 +99,7 @@ async function openLinked(hydrated = false) {
   // The authorized thread determines which workspace supplies live events,
   // models and page pickers when a shared link opens in another workspace.
   const thread = assistant.activeThread
+  if (thread && !linked.value) syncSelection()
   if (thread?.workspaceId && thread.id === linked.value) workspaces.switchWorkspace(thread.workspaceId, route.fullPath)
 }
 </script>

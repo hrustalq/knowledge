@@ -67,9 +67,7 @@ provideTreeDnd((message: string) => toast.error(message))
 const projects = useProjectsStore()
 /**
  * Whose graph to read is known (#651): the active project, or a roster that
- * loaded with none. On the first visit after sign-in there is no `kn_proj`
- * yet, and reading before the roster picks one read the whole workspace's
- * graph, tags and timeline, then the project's.
+ * loaded with none. Wait for the path to resolve before requesting graph data.
  */
 const scopeReady = computed(() => projects.activeId !== null || projects.loaded)
 const route = useRoute()

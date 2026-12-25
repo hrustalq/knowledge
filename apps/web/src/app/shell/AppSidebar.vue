@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Left navigation rail: brand, workspace switcher, primary nav, and the
 // Projects → Pages navigation stack (Confluence-style space sidebar).
+import { memberPath } from '@/shared/route-scope'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -65,7 +66,7 @@ const knowledgeLinks = computed(() => shown(KNOWLEDGE_NAV))
 // Closed until you open it or land on one of its pages, then kept for the
 // session (the layout store is serialized with SSR, so both sides agree).
 const layout = useLayoutStore()
-const inKnowledge = computed(() => knowledgeLinks.value.some((l) => route.path.startsWith(l.to)))
+const inKnowledge = computed(() => knowledgeLinks.value.some((l) => memberPath(route.path).startsWith(l.to)))
 const knowledgeOpen = computed(() => layout.isSubRailOpen('nav.knowledge', false))
 watch(inKnowledge, (inside) => {
   if (inside) layout.setSubRailOpen('nav.knowledge', true)

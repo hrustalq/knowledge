@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { hydrated, WORKSPACE as workspaceId } from './fixtures/editor-ai-panel'
-import { skillGrants, switchToOrbit } from './fixtures/skill-library'
+import { skillGrants } from './fixtures/skill-library'
 
 const threadId = crypto.randomUUID()
 const legacy = crypto.randomUUID()
@@ -118,7 +118,6 @@ const markdown = (n: number) => `## Filter ${n}\n\n- Keep **status** in the URL.
 async function openChat(page: Page, installations?: typeof shared[]) {
   const thread = { workspaceId, id: threadId, title: 'Picking', documentId: null, level: null, updatedAt: new Date().toISOString() }
   const state = { turns: [] as object[], shared: false, disabled: false, delay: Promise.resolve(), replyDelay: Promise.resolve() }
-  await page.addInitScript(() => localStorage.setItem('kn_proj', 'p0'))
   await page.route('**/v1/assistant/threads**', async route => {
     if (route.request().method() === 'POST') {
       if (new URL(route.request().url()).pathname.endsWith('/threads')) return route.fulfill({ json: { thread } })
@@ -196,9 +195,9 @@ test('changing project and sharing as owner discard private picks and a delayed 
   }
   await pick()
   const changed = page.waitForRequest(req => req.url().includes('skill-choices') && req.url().includes('skillProjectId=p1'))
-  await switchToOrbit(page)
-  await changed
   await openSkills(page)
+  await page.getByRole('combobox', { name: 'Project skills' }).selectOption('p1')
+  await changed
   await expect(page.getByRole('combobox', { name: 'Purpose' })).toHaveValue('')
   await closeSkills(page)
   await pick()
@@ -318,7 +317,7 @@ for (const [locale, width] of [['en', 1280], ['ru', 375]] as const) {
         await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(markdown(1))
         release()
       }
-      expected.push({ content: objective, mode: 'ask', skillProjectId: 'p0',
+      expected.push({ content: objective, mode: 'ask',
         ...(role && { taskRole: role }), ...(multi.taskRoles.includes(role) && { skillIds: [multi.installationId] }) })
       await expect(copyFor(expected.length)).toBeVisible()
       expect(state.turns).toEqual(expected)
@@ -402,7 +401,7 @@ test('empty roster allows a brief but pending, stopped and failed turns cannot b
     if (!stop) await expect(page.getByText('Brief failed')).toBeVisible()
     await expect(copy).toHaveCount(0)
   }
-  const brief = { content: objective, mode: 'ask', skillProjectId: 'p0', taskRole: 'handoff-ui' }
+  const brief = { content: objective, mode: 'ask', taskRole: 'handoff-ui' }
   expect(state.turns).toEqual([brief, brief])
   expect(scripts).toEqual([])
 })
@@ -424,7 +423,7 @@ test('changing purpose preserves compatible packages and drops the rest', async 
   await closeSkills(page)
   await input.fill(objective)
   await input.press('Enter')
-  await expect.poll(() => state.turns).toEqual([{ content: objective, mode: 'ask', skillProjectId: 'p0',
+  await expect.poll(() => state.turns).toEqual([{ content: objective, mode: 'ask',
     taskRole: 'handoff-ui', skillIds: [shared.installationId] }])
   expect(scripts).toEqual([])
 })

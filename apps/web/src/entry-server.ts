@@ -13,10 +13,8 @@ import { homeQuery } from './modules/home'
 import { ensureLocaleMessages } from './shared/i18n'
 import { useAuthStore } from './stores/auth'
 import { useDocumentsStore } from './stores/documents'
-import { usePermissionsStore } from './stores/permissions'
-import { useProjectsStore } from './stores/projects'
 import { documentPermissionsQuery } from './stores/permissions'
-import { useWorkspacesStore } from './stores/workspaces'
+import { memberPath } from './shared/route-scope'
 
 interface SsrRequestContext {
   token: string | null
@@ -59,72 +57,35 @@ const ssrCtx = new AsyncLocalStorage<SsrRequestContext>()
  * A failure leaves the store unloaded and the client fetches as it always did;
  * it never fails the render.
  */
-async function prefetchShell(router: Router, pinia: Pinia, queryClient: QueryClient, request: SsrRequestContext) {
+async function prefetchShell(router: Router, pinia: Pinia, queryClient: QueryClient) {
   const auth = useAuthStore(pinia)
   // The same test app/App.vue makes between the signed-out card and the shell.
   const { meta } = router.currentRoute.value
   if (meta.public || meta.authCard || !auth.authenticated || auth.verificationPending) return
 
-  const projects = useProjectsStore(pinia)
+  // The guard has resolved both rosters and the path before any scoped read.
   const documents = useDocumentsStore(pinia)
-  const workspaces = useWorkspacesStore(pinia)
-  const scoped = request.projectId
-  // The remembered project almost always still exists, so its tree is asked
-  // for alongside the roster rather than after it. The workspace switcher and
-  // the unread badge sit above the tree in the rail: drawn after hydration,
-  // they pushed the whole nav down (#643).
-  const early = Promise.all([
-    scoped ? documents.fetchTree().catch(() => undefined) : null,
-    workspaces.fetchList().catch(() => undefined),
+  await Promise.all([
+    documents.fetchTree().catch(() => undefined),
     useNotificationsStore(pinia).refreshCount(),
     prefetchPage(router, queryClient),
   ])
-  await projects.fetchList().catch(() => undefined)
-  await early
-  if (!projects.loaded || projects.items.length === 0) {
-    // The cookie's workspace may be gone — deleted (#479), or never ours (a 404,
-    // or under AUTH_MODE=none an empty roster). Render the first one the caller
-    // can see instead; entry-client adopts it the same way.
-    const fallback = workspaces.items[0]?.workspaceId
-    if (fallback && !workspaces.items.some((w) => w.workspaceId === request.workspaceId)) {
-      // The project check below then drops the old workspace's tree.
-      request.workspaceId = workspaces.fallbackId = fallback
-      // The fallback's roster is this render's first load, not a refresh of
-      // the gone workspace's empty one: the rail lands by it (#671).
-      projects.loaded = false
-      await Promise.all([
-        projects.fetchList().catch(() => undefined),
-        // The guard read the gone workspace's grants; the render draws this one's controls.
-        usePermissionsStore(pinia).ensureLoaded(auth.me?.userId),
-      ])
-    }
-  }
-  if (projects.loaded && projects.activeId !== scoped) {
-    // The roster resolved another project (the cookie's is gone, or there was
-    // none): render that one's tree, as the client would after its own fetch.
-    // entry-client adopts the resolved id, so its API calls agree.
-    request.projectId = projects.activeId
-    documents.tree = []
-    documents.treeLoaded = false
-  }
-  if (!documents.treeLoaded) await documents.fetchTree().catch(() => undefined)
   documents.treePrefetched = documents.treeLoaded
 }
 
 /**
  * A page view's detail, content and permissions (#643, #1298): the page draws its title, meta line
  * and body from these two on the server instead of skeletons, and the client
- * hydrates from the same answers without asking again. Workspace-independent
- * keys, so the fallback above cannot strand them.
+ * hydrates from the same answers without asking again.
  */
 async function prefetchPage(router: Router, queryClient: QueryClient) {
   const route = router.currentRoute.value
   // The home (#1243): one read, so it renders with JS off.
-  if (route.path === '/') return prefetchForRender(queryClient, homeQuery())
+  if (!route.params.projectSlug && memberPath(route.path) === '/') return prefetchForRender(queryClient, homeQuery())
   // The assistant draws its opening conversation's markdown on the server (#1331).
-  if (route.path === '/assistant') return installSsrDocument()
-  if (route.matched.at(-1)?.path !== '/documents/:id') return
-  const id = route.params.id as string
+  if (memberPath(route.path).startsWith('/assistant')) return installSsrDocument()
+  const id = route.meta.scope?.documentId
+  if (!id || !/^\/documents\/[^/]+\/?$/.test(memberPath(route.path))) return
   // The page's own `contentAt`: an explicit revision wins over `?asOf=`.
   const q = route.query
   const at: ContentAt =
@@ -155,8 +116,8 @@ function installSsrDocument() {
 export async function render(url: string, ctx: Partial<SsrRequestContext> = {}) {
   const request: SsrRequestContext = {
     token: ctx.token ?? null,
-    workspaceId: ctx.workspaceId ?? null,
-    projectId: ctx.projectId ?? null,
+    workspaceId: null,
+    projectId: null,
     pane: ctx.pane ?? null,
     rail: ctx.rail ?? null,
     railOpen: ctx.railOpen ?? null,
@@ -181,7 +142,7 @@ export async function render(url: string, ctx: Partial<SsrRequestContext> = {}) 
     await router.push(url)
     await router.isReady()
     await messagesReady
-    await prefetchShell(router, pinia, queryClient, request)
+    await prefetchShell(router, pinia, queryClient)
 
     const ssrContext: {
       teleports?: Record<string, string>

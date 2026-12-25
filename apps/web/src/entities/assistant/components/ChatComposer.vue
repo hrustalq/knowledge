@@ -122,14 +122,13 @@ onMounted(() => {
     const saved = view.id && JSON.parse(localStorage.getItem(prefix + view.id) ?? 'null')
     if (typeof saved?.agentKey === 'string') agentKey.value = saved.agentKey
     if (saved?.mode === 'ask' || saved?.mode === 'agent') mode.value = saved.mode
-    if (saved?.skillProjectId === null || typeof saved?.skillProjectId === 'string') skillProjectId.value = saved.skillProjectId
   } catch {
     // In-memory choices still work when storage is unavailable.
   }
-  watch([() => view.id, agentKey, mode, skillProjectId], ([id, agentKey, mode, skillProjectId]) => {
+  watch([() => view.id, agentKey, mode], ([id, agentKey, mode]) => {
     if (!id) return
     try {
-      localStorage.setItem(prefix + id, JSON.stringify({ agentKey, mode, skillProjectId }))
+      localStorage.setItem(prefix + id, JSON.stringify({ agentKey, mode }))
     } catch {
       // Private browsing or a full quota.
     }
@@ -139,6 +138,7 @@ onMounted(() => {
 const page = useQuery(computed(() => ({ ...documentDetailQuery(props.documentId ?? ''), enabled: !!props.documentId })))
 const pageProject = computed(() => props.documentId ? page.data.value?.document.projectId : undefined)
 const projects = useProjectsStore()
+const skillProjects = computed(() => props.documentId || view.thread?.documentId ? [] : projects.items)
 const skillIds = ref<string[]>([])
 // 'handoff' is an unfinished choice, never a wire role.
 const choice = ref<SkillTaskRole | 'handoff' | ''>('')
@@ -148,7 +148,7 @@ const { rows: skills, pending, failed, refresh, reset } = useSkillChoices(() => 
   if (assistant.readOnly || assistant.view !== view) return
   return {
     threadId: view.id, shared: assistant.shared, documentId: props.documentId,
-    skillProjectId: props.documentId ? undefined : skillProjectId.value ?? undefined,
+    skillProjectId: skillProjects.value.length ? skillProjectId.value ?? undefined : undefined,
   }
 }, () => { skillIds.value = [] })
 // A new conversation gets its id after the first send. Refresh its roster
@@ -156,9 +156,9 @@ const { rows: skills, pending, failed, refresh, reset } = useSkillChoices(() => 
 watch([skillProjectId, getWorkspaceId, () => auth.me?.userId], () => {
   choice.value = ''
 }, { flush: 'sync' })
-watch(() => projects.activeId, id => {
-  if (!props.documentId) skillProjectId.value = id
-})
+watch(skillProjects, rows => {
+  if (skillProjectId.value && !rows.some(p => p.projectId === skillProjectId.value)) skillProjectId.value = null
+}, { immediate: true })
 watch([pageProject, () => assistant.activeThread?.sharedMode,
   () => JSON.stringify(assistant.activeThread?.shares ?? [])], () => {
   choice.value = ''
@@ -720,6 +720,8 @@ async function send() {
                 <DocumentPickerWidget v-model="appliedDocs" />
                 <SkillPicker
                   v-model:open="skillsOpen"
+                  v-model:project-id="skillProjectId"
+                  :projects="skillProjects"
                   :model-value="skillIds"
                   :skills="eligibleSkills"
                   :choice="choice"

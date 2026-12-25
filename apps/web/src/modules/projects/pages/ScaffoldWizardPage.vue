@@ -424,7 +424,6 @@ async function create() {
     clearSnapshot()
     // Best-effort, as the create dialog did: the project exists whatever the roster says.
     await projects.fetchList({ fresh: true }).catch(() => undefined)
-    await projects.switchProject(project.projectId).catch(() => undefined)
     toast.success(t('scaffold.create.created', { name: project.name }))
     void router.replace(`/projects/${project.projectId}`)
   } catch (e) {

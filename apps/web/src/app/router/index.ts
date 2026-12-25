@@ -1,3 +1,5 @@
+import { createRouteScope, scopedRoutes } from './scope'
+import { memberPath, scopedPath } from '@/shared/route-scope'
 import { nextTick } from 'vue'
 import {
   createMemoryHistory,
@@ -33,10 +35,13 @@ import * as publishing from '@/modules/publishing/routes'
 import * as templates from '@/modules/templates/routes'
 import * as workflows from '@/modules/workflows/routes'
 
+const settingsPage = () => import('@/app/shell/SettingsPage.vue')
+const projectSections = [...publishing.projectSiteRoutes, projects.projectPoliciesRoute, projects.projectDetailRoute]
+
 export function createRouter() {
   return createVueRouter({
     history: import.meta.env.SSR ? createMemoryHistory() : createWebHistory(),
-    routes: [
+    routes: scopedRoutes([
       ...home.routes,
       ...auth.routes,
       ...connectors.routes,
@@ -61,9 +66,9 @@ export function createRouter() {
       // Settings: shell with its own right-hand nav; the sections are nested pages.
       {
         path: '/settings',
-        component: () => import('@/app/shell/SettingsPage.vue'),
+        component: settingsPage,
         children: [
-          { path: '', redirect: '/settings/projects' },
+          { ...projects.settingsRoute, path: '', children: [{ ...projects.projectDetailRoute, path: '' }] },
           ...access.settingsRoutes,
           ...notifications.settingsRoutes,
           {
@@ -71,7 +76,7 @@ export function createRouter() {
             // Third rail: the roster lives in the shell, the selection here. A
             // project's site settings are publishing's page; nesting it is the
             // router's job, since modules never import each other.
-            children: [...publishing.projectSiteRoutes, projects.projectPoliciesRoute, projects.projectDetailRoute],
+            children: projectSections,
           },
           ...documents.settingsRoutes,
           ...templates.settingsRoutes,
@@ -90,7 +95,14 @@ export function createRouter() {
       },
       ...projects.routes,
       ...help.routes,
-    ],
+    ]).concat({
+      path: '/:workspaceSlug/:projectSlug/settings',
+      component: settingsPage,
+      children: [{
+        ...projects.settingsRoute, path: '',
+        children: projectSections.map(section => ({ ...section, path: section.path.split('/').slice(1).join('/') })),
+      }],
+    }),
   })
 }
 
@@ -109,6 +121,7 @@ export function createRouter() {
  * - the admin of a workspace whose purpose was never asked (#934) → /setup/purpose, once
  */
 export function installAuthGuard(router: Router, pinia: Pinia) {
+  const scope = createRouteScope(router, pinia)
   router.beforeEach(async (to) => {
     const auth = useAuthStore(pinia)
     await auth.ensureLoaded()
@@ -122,11 +135,19 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
     // Setup has no workspace to read features or permissions from.
     const early = beforeWorkspace(to, auth)
     if (early !== null) return early
+    const resolved = await scope.guard(to)
+    if (resolved !== true) return resolved
     const features = useFeaturesStore(pinia)
     const permissions = usePermissionsStore(pinia)
     await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
-    return refusal(to, auth, features, permissions) ?? true
+    const redirect = refusal(to, auth, features, permissions)
+    if (redirect && to.meta.scope && redirect.path !== '/403') {
+      const { workspaceSlug } = to.meta.scope
+      redirect.path = scopedPath(workspaceSlug, null, redirect.path)
+    }
+    return redirect ?? true
   })
+  return scope.context
 }
 
 /** The signup, sign-in and verification landings. Personal notes, OAuth and
@@ -165,7 +186,7 @@ export function refusal(
   // A workspace nobody has said the purpose of (#934): its admin is asked once,
   // and `next` carries them on to where they were heading. Confirm and Skip both
   // set the flag in the store before navigating, so this cannot loop.
-  if (!features.purposeAsked && permissions.allows('workspace:admin') && to.path !== access.PURPOSE_SETUP_PATH) {
+  if (!features.purposeAsked && permissions.allows('workspace:admin') && memberPath(to.path) !== access.PURPOSE_SETUP_PATH) {
     return { path: access.PURPOSE_SETUP_PATH, query: to.fullPath === '/' ? {} : { next: to.fullPath } }
   }
   return null

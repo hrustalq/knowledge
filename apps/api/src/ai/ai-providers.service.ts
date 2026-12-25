@@ -4,7 +4,7 @@ import type { AiProvider } from '@prisma/client';
 import type { AiProviderSummary, AiProviderKind, ConfiguredPrice } from '@knowledge/contracts';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AiModelsService } from './ai-models.service.js';
+import { AiModelsService, type ModelLimits } from './ai-models.service.js';
 import { assertSafeBaseUrl, movesEndpoint } from './provider-endpoint.js';
 import { randomUUID } from 'node:crypto';
 import { decryptSecret, encryptSecret, maskSecret, MissingEncryptionKeyError, parseKey, secretStatus } from './secret-box.js';
@@ -73,7 +73,7 @@ export class AiProvidersService {
 
   async create(
     workspaceId: string,
-    input: UpsertProviderInput & { model?: string; makeDefault?: boolean; price?: ConfiguredPrice },
+    input: UpsertProviderInput & { model?: string; makeDefault?: boolean; price?: ConfiguredPrice; limits?: ModelLimits },
     actorId?: string,
   ): Promise<AiProviderSummary> {
     const model = input.model?.trim();
@@ -108,6 +108,7 @@ export class AiProvidersService {
             providerId: id,
             code: model,
             source: 'manual',
+            ...input.limits,
             createdBy: actorId ?? null,
             // The price an admin accepted in the same dialog (#1760): one save, no second edit.
             pricePromptPerMTok: input.price?.pricePromptPerMTok ?? null,

@@ -48,6 +48,7 @@ export interface QuickNavRow {
   key: string
   kind: 'page' | 'destination' | 'action'
   agent?: AgentCommand
+  projectId?: string
   title: string
   /** Absent on an action: the component's runner map owns what the row does. */
   to?: string
@@ -160,7 +161,8 @@ function pageRow(page: NavPage, byId: ReadonlyMap<string, NavPage>, projects: Re
     key: `page:${page.documentId}`,
     kind: 'page',
     title: page.title,
-    to: `/documents/${page.documentId}`,
+    projectId: page.projectId ?? undefined,
+    to: `/documents/${page.projectId ? encodeURIComponent(page.slug) : page.documentId}`,
     meta: meta || undefined,
     ranges,
   }

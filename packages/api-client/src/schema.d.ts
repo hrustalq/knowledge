@@ -1616,6 +1616,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a page slug within its workspace and project */
+        get: operations["DocumentsController_resolve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/{id}/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a legacy page link to its current location */
+        get: operations["DocumentsController_location"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}": {
         parameters: {
             query?: never;
@@ -17868,6 +17902,7 @@ export interface components {
             };
         };
         CreateWorkspaceResponse: {
+            slug: string;
             workspaceId: string;
             name: string;
         };
@@ -18070,7 +18105,14 @@ export interface components {
             edges: components["schemas"]["DocumentGraphEdge"][];
             resolvedAsOf?: components["schemas"]["ResolvedAsOf"];
         };
+        DocumentLocationResponse: {
+            workspaceId: string;
+            projectId: string;
+            documentId: string;
+            slug: string;
+        };
         DocumentNavItem: {
+            slug: string;
             documentId: string;
             title: string;
             projectId: string | null;
@@ -18143,6 +18185,7 @@ export interface components {
             header: string;
         };
         DocumentSummary: {
+            slug: string;
             documentId: string;
             workspaceId: string;
             projectId: string;
@@ -18200,6 +18243,7 @@ export interface components {
             thread: components["schemas"]["DocumentThread"];
         };
         DocumentTreeNode: {
+            slug: string;
             documentId: string;
             workspaceId: string;
             projectId: string;
@@ -20802,6 +20846,7 @@ export interface components {
             cascade: components["schemas"]["ProjectCascadeCounts"];
         };
         ProjectDetailResponse: {
+            slug: string;
             projectId: string;
             workspaceId: string;
             name: string;
@@ -20932,6 +20977,7 @@ export interface components {
             };
         };
         ProjectSummary: {
+            slug: string;
             projectId: string;
             workspaceId: string;
             name: string;
@@ -23106,6 +23152,7 @@ export interface components {
             shares: components["schemas"]["ShareLinkSummary"][];
         };
         WorkspaceSummary: {
+            slug: string;
             workspaceId: string;
             name: string;
             createdAt: string;
@@ -24234,7 +24281,7 @@ export interface operations {
     SsoProvidersController_providers: {
         parameters: {
             query?: {
-                /** @description The workspace whose buttons to show (the kn_ws cookie's) */
+                /** @description Workspace ID for the sign-in provider buttons */
                 workspaceId?: string;
             };
             header?: {
@@ -28675,6 +28722,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentNavResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    DocumentsController_resolve: {
+        parameters: {
+            query: {
+                workspaceId: string;
+                projectId: string;
+                slug: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLocationResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    DocumentsController_location: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentLocationResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

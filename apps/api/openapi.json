@@ -2437,7 +2437,7 @@
             "name": "workspaceId",
             "required": false,
             "in": "query",
-            "description": "The workspace whose buttons to show (the kn_ws cookie's)",
+            "description": "Workspace ID for the sign-in provider buttons",
             "schema": {
               "type": "string"
             }
@@ -9595,6 +9595,150 @@
           }
         },
         "summary": "Title index of every page the caller may open, for the ⌘P quick navigator",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/v1/documents/resolve": {
+      "get": {
+        "operationId": "DocumentsController_resolve",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentLocationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Resolve a page slug within its workspace and project",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/v1/documents/{id}/location": {
+      "get": {
+        "operationId": "DocumentsController_location",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentLocationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Resolve a legacy page link to its current location",
         "tags": [
           "documents"
         ]
@@ -56728,7 +56872,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.82.0",
+    "version": "0.83.0",
     "contact": {}
   },
   "tags": [],
@@ -81244,6 +81388,9 @@
       "CreateWorkspaceResponse": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "workspaceId": {
             "type": "string"
           },
@@ -81252,6 +81399,7 @@
           }
         },
         "required": [
+          "slug",
           "workspaceId",
           "name"
         ]
@@ -82103,9 +82251,35 @@
           "edges"
         ]
       },
+      "DocumentLocationResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "projectId",
+          "documentId",
+          "slug"
+        ]
+      },
       "DocumentNavItem": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "documentId": {
             "type": "string"
           },
@@ -82122,6 +82296,7 @@
           }
         },
         "required": [
+          "slug",
           "documentId",
           "title",
           "projectId",
@@ -82436,6 +82611,9 @@
       "DocumentSummary": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "documentId": {
             "type": "string"
           },
@@ -82599,6 +82777,7 @@
           }
         },
         "required": [
+          "slug",
           "documentId",
           "workspaceId",
           "projectId",
@@ -82682,6 +82861,9 @@
       "DocumentTreeNode": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "documentId": {
             "type": "string"
           },
@@ -82864,6 +83046,7 @@
           "headRevisionStatus",
           "parentId",
           "projectId",
+          "slug",
           "title",
           "workspaceId"
         ]
@@ -94081,6 +94264,9 @@
       "ProjectDetailResponse": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "projectId": {
             "type": "string"
           },
@@ -94128,6 +94314,7 @@
           "name",
           "permissions",
           "projectId",
+          "slug",
           "workspaceId"
         ]
       },
@@ -94653,6 +94840,9 @@
       "ProjectSummary": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "projectId": {
             "type": "string"
           },
@@ -94688,6 +94878,7 @@
           }
         },
         "required": [
+          "slug",
           "projectId",
           "workspaceId",
           "name",
@@ -104071,6 +104262,9 @@
       "WorkspaceSummary": {
         "type": "object",
         "properties": {
+          "slug": {
+            "type": "string"
+          },
           "workspaceId": {
             "type": "string"
           },
@@ -104093,6 +104287,7 @@
           }
         },
         "required": [
+          "slug",
           "workspaceId",
           "name",
           "createdAt",

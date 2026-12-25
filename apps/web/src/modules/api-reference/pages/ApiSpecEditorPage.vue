@@ -9,6 +9,7 @@
  * `details.issues` are listed under the editor, and the draft revision it left
  * is reused on the next attempt instead of piling up drafts.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -22,7 +23,8 @@ import {
   type DocumentContentResponse,
   type DocumentDetailResponse,
 } from '@knowledge/contracts'
-import { getProjectId, getWorkspaceId } from '@/shared/api/api'
+import { ProjectDestination } from '@/entities/project'
+import { getWorkspaceId } from '@/shared/api/api'
 import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { saveStructuredRevision } from '@/modules/api-reference/model/save-structured'
@@ -38,11 +40,13 @@ import { PageLayout, PageState } from '@knowledge/ui/layout'
 const { t } = useI18n()
 const isWorkspaceAdmin = usePermission('workspace:admin')
 const features = useFeaturesStore()
+const routeScope = useRouteScope()
+const destination = ref(routeScope.projectId ?? '')
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 
-const editId = computed(() => (typeof route.params.id === 'string' ? route.params.id : null))
+const editId = computed(() => routeScope.documentId)
 const title = ref('')
 const kind = ref<ApiSpecKind>('openapi')
 const syntax = ref<ApiSpecSyntax>('yaml')
@@ -148,13 +152,11 @@ async function save() {
 }
 
 async function create(): Promise<string> {
-  const projectId = getProjectId()
   // No category: the server picks it by kind (a spec's is `reference`).
   const res = await api.post('/v1/documents', {
     body: {
       workspaceId: getWorkspaceId(),
-      // Required by the API; a workspace with no project yet is refused with its validation message, as before.
-      projectId: projectId ?? '',
+      projectId: destination.value,
       ...(typeof route.query.parent === 'string' ? { parentId: route.query.parent } : {}),
       title: title.value.trim(),
       kind: kind.value,
@@ -191,6 +193,7 @@ async function saveRevision(documentId: string): Promise<string> {
     <PageState v-if="loadError" state="error" :description="loadError" />
     <PageState v-else-if="loading" state="loading" :rows="1" row-class="h-96" />
     <form v-else class="space-y-5" @submit.prevent="save">
+      <ProjectDestination v-if="!editId && !routeScope.projectId" v-model="destination" />
       <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem_7rem]">
         <div class="space-y-1.5">
           <Label for="spec-title">{{ t('apiSpecEditor.title') }}</Label>
@@ -255,7 +258,7 @@ async function saveRevision(documentId: string): Promise<string> {
         <Button variant="ghost" as-child>
           <RouterLink :to="editId ? `/documents/${editId}` : '/documents'">{{ t('common.cancel') }}</RouterLink>
         </Button>
-        <Button type="submit" :disabled="saving">
+        <Button type="submit" :disabled="saving || (!editId && !destination)">
           {{ saving ? t('apiSpecEditor.saving') : editId ? t('apiSpecEditor.publish') : t('apiSpecEditor.create') }}
         </Button>
       </div>

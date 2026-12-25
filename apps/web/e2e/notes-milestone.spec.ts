@@ -236,7 +236,7 @@ test('A · with no workspace selected the library lists the notes, never asks fo
 
   await page.goto('/notes')
 
-  const row = page.locator(`a[href="/notes/${seed.note.noteId}"]`)
+  const row = page.locator(`a[href$="/notes/${seed.note.noteId}"]`)
   await expect(row).toContainText(NOTE_TITLE)
 
   // No picker, no interview: the notes path never sends anybody to onboarding.
@@ -259,7 +259,7 @@ test('A · with no workspace selected the library lists the notes, never asks fo
 
 /* ------------------------------------------------------------------ case B */
 
-test('B · the note page shows its four panels, and every reference a route can write', async ({ page, request, context, baseURL }) => {
+test('B · the note page shows its four panels, and every reference a route can write', async ({ page, request }) => {
   // What the create wrote, before any lever: the page mention is a `file`.
   const before = await expectOk(await request.get(`${API}/v1/notes/${seed.note.noteId}`), 'GET /v1/notes/:id')
   const stored = ((await before.json()) as { note: NoteDetail }).note.references ?? []
@@ -339,19 +339,9 @@ test('B · the note page shows its four panels, and every reference a route can 
   await expect(fileRow).toContainText('File')
   await expect(fileRow.locator('a[href]'), 'a file the note names has no page and must not link').toHaveCount(0)
 
-  // The page link opens: inside this run's workspace, so `/documents/<id>` can
-  // read the page it names. (`/notes` never reads the selection; this is the
-  // one case that sets it, for the page it opens.)
-  await context.addCookies([{ name: 'kn_ws', value: seed.workspaceId, url: baseURL! }])
-  await context.addInitScript((workspaceId) => {
-    try {
-      window.localStorage.setItem('kn_ws', String(workspaceId))
-    } catch {
-      /* storage unavailable — the cookie alone then decides the render */
-    }
-  }, seed.workspaceId)
+  // The legacy reference locates its own workspace in a fresh tab.
   const [opened] = await Promise.all([page.waitForEvent('popup'), pageLink.click()])
-  await expect(opened).toHaveURL(new RegExp(`/documents/${seed.pageId}$`))
+  await expect(opened).toHaveURL(/\/[^/]+\/[^/]+\/documents\/[^/]+$/)
   await expect(opened.getByRole('heading', { level: 1, name: PAGE_TITLE })).toBeVisible()
 
   // The page is gone: `DELETE /v1/projects/:id?mode=cascade` is the product's
@@ -383,7 +373,7 @@ test('C · the library and the note page fit at 1440 and 390, and the rail chang
     await page.setViewportSize({ width, height })
 
     await page.goto('/notes')
-    await expect(page.locator(`a[href="/notes/${seed.note.noteId}"]`)).toBeVisible()
+    await expect(page.locator(`a[href$="/notes/${seed.note.noteId}"]`)).toBeVisible()
     const list = await overflow(page)
     expect(list.document, `the library overflows at ${width}px (${list.document} > ${list.viewport})`).toBeLessThanOrEqual(list.viewport)
 

@@ -41,6 +41,8 @@ export const SECRET_ENV_KEYS: ReadonlySet<string> = new Set([
 export const NOT_SECRET_ENV_KEYS: ReadonlySet<string> = new Set([
   // A boolean: whether reset/verify tokens are echoed to the caller (refused in production).
   'AUTH_ECHO_TOKENS',
+  // Cumulative model usage per turn.
+  'ASSISTANT_TURN_TOKENS',
   // A boolean: whether password sign-in is offered.
   'AUTH_PASSWORD_LOGIN_ENABLED',
   // A rate: captures per API key per hour.

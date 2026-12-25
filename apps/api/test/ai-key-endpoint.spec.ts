@@ -149,10 +149,13 @@ describe('saving a provider', () => {
       provider: 'openai-compatible',
       baseUrl: 'https://203.0.113.67/v1',
       model: 'claude-fable-5',
+      limits: { contextLimit: 12000, providerLimits: { maxToolCalls: 0 } },
       price: { pricePromptPerMTok: 10, priceCompletionPerMTok: 50, priceCachedPerMTok: 1, priceCurrency: 'USD' },
     });
     expect(createModel.mock.calls[0]![0].data).toMatchObject({
       code: 'claude-fable-5',
+      contextLimit: 12000,
+      providerLimits: { maxToolCalls: 0 },
       pricePromptPerMTok: 10,
       priceCompletionPerMTok: 50,
       priceCachedPerMTok: 1,

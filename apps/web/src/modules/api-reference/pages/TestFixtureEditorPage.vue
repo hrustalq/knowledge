@@ -13,6 +13,7 @@
  * is a 400 whose `details.issues` name a step, and they are shown on that
  * step. The draft revision it left is reused by the next save.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -28,7 +29,8 @@ import {
   type FixtureIssueInfo,
   type TestFixtureResponse,
 } from '@knowledge/contracts'
-import { getProjectId, getWorkspaceId } from '@/shared/api/api'
+import { ProjectDestination } from '@/entities/project'
+import { getWorkspaceId } from '@/shared/api/api'
 import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { saveStructuredRevision } from '@/modules/api-reference/model/save-structured'
@@ -58,11 +60,13 @@ import {
 const { t } = useI18n()
 const isWorkspaceAdmin = usePermission('workspace:admin')
 const features = useFeaturesStore()
+const routeScope = useRouteScope()
+const destination = ref(routeScope.projectId ?? '')
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 
-const editId = computed(() => (typeof route.params.id === 'string' ? route.params.id : null))
+const editId = computed(() => routeScope.documentId)
 const workspaceId = getWorkspaceId()
 const title = ref('')
 const syntax = ref<ApiSpecSyntax>('yaml')
@@ -205,13 +209,11 @@ async function save() {
 }
 
 async function create(): Promise<string> {
-  const projectId = getProjectId()
   // No category: the server picks it by kind (a spec's is `reference`).
   const res = await api.post('/v1/documents', {
     body: {
       workspaceId,
-      // Required by the API; a workspace with no project yet is refused with its validation message, as before.
-      projectId: projectId ?? '',
+      projectId: destination.value,
       ...(typeof route.query.parent === 'string' ? { parentId: route.query.parent } : {}),
       title: title.value.trim(),
       kind: 'test-fixture',
@@ -256,6 +258,7 @@ const operationOf = (s: StepDraft) => (s.kind === 'call' ? (operations.value.get
     <PageState v-if="loadError" state="error" :description="loadError" />
     <PageState v-else-if="loading" state="loading" :rows="1" row-class="h-96" />
     <form v-else class="space-y-6" @submit.prevent="save">
+      <ProjectDestination v-if="!editId && !routeScope.projectId" v-model="destination" />
       <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
         <div class="space-y-1.5">
           <Label for="fixture-title">{{ t('apiSpecEditor.title') }}</Label>
@@ -388,7 +391,7 @@ const operationOf = (s: StepDraft) => (s.kind === 'call' ? (operations.value.get
         <Button variant="ghost" as-child>
           <RouterLink :to="editId ? `/documents/${editId}` : '/documents'">{{ t('common.cancel') }}</RouterLink>
         </Button>
-        <Button type="submit" :disabled="saving">
+        <Button type="submit" :disabled="saving || (!editId && !destination)">
           {{ saving ? t('apiSpecEditor.saving') : editId ? t('apiSpecEditor.publish') : t('testFixture.create') }}
         </Button>
       </div>

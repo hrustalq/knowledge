@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRouteScope } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import { Check, ExternalLink, RotateCcw, SkipForward, X } from 'lucide-vue-next'
@@ -30,6 +31,7 @@ const { t } = useI18n()
  * will consult before accepting the event. That is the point of the shared
  * package: the reviewer is never offered an action that will 409.
  */
+const routeScope = useRouteScope()
 const props = defineProps<{
   node: WorkflowRunNodeInfo
   graph: WorkflowGraph
@@ -164,7 +166,7 @@ function approve() {
       </div>
       <a
         v-if="node.documentId"
-        :href="`/documents/${node.documentId}`"
+        :href="routeScope.href(`/documents/${node.documentId}`)"
         class="text-primary inline-flex shrink-0 items-center gap-1 text-xs hover:underline"
       >
         {{ t('workflow.node.openPage') }} <ExternalLink class="size-3" />

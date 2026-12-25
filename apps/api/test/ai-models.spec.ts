@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AiConfigService } from '../src/ai/ai-config.service.js';
+import { AiSettingsService } from '../src/ai/ai-settings.service.js';
+import { AssistantClient } from '../src/assistant/assistant.client.js';
 import { AiModelsService, toModelSummary } from '../src/ai/ai-models.service.js';
 import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
 
@@ -251,6 +253,31 @@ describe('AiModelsService', () => {
       ],
       skipDuplicates: true,
     });
+  });
+
+  it('reuses discovery at registration and resolves only the selected model’s persisted limits', async () => {
+    const { svc, createMany } = service();
+    const client = new AssistantClient({} as never);
+    const list = vi.fn(async () => ({ data: [
+      { id: 'plain' },
+      { id: 'limited', name: 'Limited', limit: { context: 24000, input: 19000, output: 1000, tool_result: 500 },
+        capabilities: { tools: { supported: false } } },
+    ] }));
+    const sdk = { models: { list } };
+    Object.assign(client, { clientFor: () => sdk });
+    const settings = Object.create(AiSettingsService.prototype) as AiSettingsService;
+    Object.assign(settings, { client, aiConfig: { connection: async () => base } });
+    await settings.discoverModels(WS, { providerId: 'p1' });
+    const limits = await settings.modelLimits(WS, { providerId: 'p1' });
+    expect(list).toHaveBeenCalledOnce();
+    expect(limits.get('plain')).toEqual({});
+    await svc.add(WS, 'p1', [{ code: 'limited', ...limits.get('limited') }], 'fetched');
+    const data = createMany.mock.calls[0]![0].data[0];
+    const expected = { inputLimit: 19000, outputLimit: 1000, toolResultLimit: 500, maxToolCalls: 0 };
+    expect(data.providerLimits).toEqual(expected);
+    const routed = config({ rows: [model(data)] });
+    expect(await routed.resolveFor(WS, 'chat', 'm1')).toMatchObject({ contextLimit: 24000, providerLimits: expected });
+    expect((await routed.resolveFor(WS, 'chat')).providerLimits).toBeUndefined();
   });
 
   it('stores the list price discovery reported, in USD, and leaves an unpriced code without one (#1789)', async () => {

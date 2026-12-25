@@ -10,7 +10,7 @@
  *
  * `?reauth=sso|session&workspaceId=` is how a workspace that enforces SSO
  * sends a password session here (#75 phase 4): the notice says why, and the
- * buttons are that workspace's providers rather than the remembered one's.
+ * buttons show the providers for that workspace.
  *
  * An LDAP provider (#75 phase 7) has no identity provider to redirect to: its
  * button opens a username + password step in this card instead.

@@ -16,6 +16,7 @@ import { api } from '@/shared/api/queries'
 export interface ScopeCreated {
   kind: 'workspace' | 'project'
   id: string
+  slug: string
   name: string
 }
 

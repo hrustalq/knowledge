@@ -57,6 +57,16 @@ describe('parseModelList', () => {
     ]);
   });
 
+  it('separates the input ceiling from the window and ignores invalid token counts', () => {
+    expect(parseModelList([
+      { id: 'a', context_length: 128000, max_input_tokens: 64000, max_tool_calls: 0 },
+      { id: 'b', limit: { context: 1e15, input: 1.5, output: 0, tool_result: -1 } },
+    ])).toEqual([
+      { code: 'a', contextLimit: 128000, inputLimit: 64000, maxToolCalls: 0 },
+      { code: 'b' },
+    ]);
+  });
+
   it('prefers the opencode limit.context over another shape on the same entry', () => {
     expect(parseModelList([{ id: 'both', limit: { context: 1_000_000, output: 384_000 }, context_length: 8_000 }])).toEqual([
       { code: 'both', contextLimit: 1_000_000, outputLimit: 384_000 },

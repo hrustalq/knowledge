@@ -32,6 +32,7 @@
 // on the skeleton the gallery rendered, and the template is sent as provenance
 // when the page is created. `/template` inserts one at the cursor of any page,
 // and "Save as template" goes the other way.
+import { useRouteScope } from '@/shared/route-scope'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
@@ -154,6 +155,7 @@ import { useSidebarStore } from '@/stores/sidebar'
 
 const { t } = useI18n()
 
+const routeScope = useRouteScope()
 const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
@@ -163,7 +165,7 @@ const templates = useTemplatesStore()
 const auth = useAuthStore()
 const isWorkspaceAdmin = usePermission('workspace:admin')
 
-const editId = ref<string | null>((route.params.id as string | undefined) ?? null)
+const editId = ref<string | null>((routeScope.documentId as string | undefined) ?? null)
 // Embed groups show the snapshots of what this page has published (#470).
 provide(EMBED_DOCUMENT, editId)
 const isEdit = computed(() => editId.value !== null)

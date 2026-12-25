@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import type { ListProjectsResponse, ProjectSummary } from '@knowledge/contracts'
 import { apiQueryOptions, bindStoreQuery } from '@/shared/api/queries'
-import { getProjectId, getWorkspaceId, setActiveProject } from '@/shared/api/api'
+import { getWorkspaceId, setActiveProject } from '@/shared/api/api'
 import { useDocumentsStore } from '@/stores/documents'
 import { useSidebarNavStore } from '@/stores/sidebar-nav'
 
@@ -18,17 +18,12 @@ export function registerProjectScoped(useStore: () => { rescope(): Promise<void>
   projectScoped.add(useStore)
 }
 
-/**
- * Workspace > Project > Document. The active project is remembered the same
- * way the active workspace is (localStorage + a `kn_proj` cookie so SSR can
- * render the right tree), but it is resolved against the roster on load: a
- * stored id that no longer exists falls back to the first project.
- */
+/** The route selects the project. Workspace routes leave it unset. */
 export const useProjectsStore = defineStore('projects', {
   state: () => ({
     items: [] as ProjectSummary[],
     loaded: false,
-    activeId: getProjectId() as string | null,
+    activeId: null as string | null,
   }),
   getters: {
     active(state): ProjectSummary | null {
@@ -43,6 +38,7 @@ export const useProjectsStore = defineStore('projects', {
     fetchList(opts: { fresh?: boolean } = {}): Promise<void> {
       // The rail, the breadcrumbs and the page ask on mount in the same tick;
       // the query cache joins them onto one request (#279).
+      const sidebar = useSidebarNavStore()
       return bindStoreQuery<ListProjectsResponse>(
         this,
         'list',
@@ -52,16 +48,9 @@ export const useProjectsStore = defineStore('projects', {
           // A one-project roster is a choice with one option, so the first
           // load opens the rail on its pages (#671). Only the first: a roster
           // that shrinks to one mid-session leaves the rail where it is.
-          if (!this.loaded && res.projects.length === 1) useSidebarNavStore().land('pages')
+          if (!this.loaded && res.projects.length === 1) sidebar.land('pages')
           this.items = res.projects
           this.loaded = true
-
-          const stillExists = this.activeId && res.projects.some((p) => p.projectId === this.activeId)
-          if (!stillExists) {
-            const fallback = res.projects[0]?.projectId ?? null
-            this.activeId = fallback
-            setActiveProject(fallback)
-          }
         },
         opts,
       )
@@ -76,11 +65,13 @@ export const useProjectsStore = defineStore('projects', {
      * are: a document route now points outside the new scope, a settings route
      * does not care. The rail always ends up inside the project you just chose.
      */
-    async switchProject(projectId: string) {
+    async switchProject(projectId: string | null) {
       if (projectId === this.activeId) return
       this.activeId = projectId
       setActiveProject(projectId)
-      useSidebarNavStore().openPages()
+      const sidebar = useSidebarNavStore()
+      if (projectId) sidebar.openPages()
+      else sidebar.back()
       // The workflow roster (17) and the templates (#69) are project-scoped
       // too, so they rescope alongside the page tree rather than offering
       // chains and templates that would write into the project you just left.

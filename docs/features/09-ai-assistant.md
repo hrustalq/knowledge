@@ -28,7 +28,7 @@ switch, `none` by default, zero new hard dependencies:
   Both modes include the full saved history, sources and future replies. Review
   existing answers for private material before sharing. Only the owner can
   change access, rename, archive, fork, rewind, delete or pin a model.
-  **Copy link** uses `/assistant?thread=<id>` and grants no access itself.
+  **Copy link** uses `/<workspace>/assistant/<threadId>` and grants no access itself.
 - **Chat names** (#1871). The opening line supplies a short fallback. The
   server masks recognizable credentials and contact details before clipping
   it. If nothing usable remains, the chat shows **New chat** in the request
@@ -62,7 +62,7 @@ switch, `none` by default, zero new hard dependencies:
   memory in a shared chat. Page grounding and read tools use the workspace
   audience filter. Sharing a chat grants no additional page permissions.
   Other participants' messages enter the prompt as untrusted context.
-- **Message links.** `/assistant?thread=<threadId>&message=<messageId>`
+- **Message links.** `/<workspace>/assistant/<threadId>?message=<messageId>`
   opens a read-only excerpt of the owner's eligible chat, with up to three
   messages on each side and 2,000 characters per message. The browser session
   must still have access. Missing, excluded and mismatched targets show the
@@ -387,12 +387,26 @@ action as the reply’s bookmark button.
 
 ## Ask harness & access control
 
-Chat and background tool loops read the selected model’s limits from
-`GET /models`. Each connection shares a ten-minute cache. Discovery has a
-two-second timeout and falls back to the known window if unavailable.
-`ASSISTANT_MAX_TOOL_CALLS` caps executions per turn (default and maximum
-64). An explicit provider call count or a smaller workflow budget narrows
-that ceiling. Models reporting no tool support receive no tool definitions.
+Chat and background tool loops use the selected model’s [saved limits](12-ai-settings.md)
+and refresh them from `GET /models`. Each connection shares a ten-minute cache.
+A lookup times out after two seconds. Each limit missing from a live response
+falls back to its saved value. A provider that disables tools receives no tool
+definitions. A provider’s explicit call cap counts every execution, including forms.
+
+`ASSISTANT_MAX_TOOL_CALLS` limits work to 256 calls by default (0–1024).
+Zero disables all tools. Agent and workflow budgets can reduce the work allowance.
+Three consecutive identical batches of read calls with unchanged results also
+end research. A closing question can still use `ask_user` or `request_agent_mode`
+if the pane offered it and the provider allows it. A successful question ends tool
+use. When no tools remain, the assistant is instructed to ask in plain text and
+only refer to a form after a successful call.
+
+The loop checks elapsed time (`ASSISTANT_TURN_TIME_MS`, default 600000) and
+cumulative input plus output tokens (`ASSISTANT_TURN_TOKENS`, default 10000000)
+between rounds. These soft limits allow an in-flight batch to finish and one
+final answer. Repeated prompt tokens count each time, including cached tokens.
+A separate round ceiling leaves eight extra rounds for closing or refused calls,
+with a minimum of 12 and a maximum of 264.
 
 Before running a batch, the harness compares the provider’s token count
 with its local prompt estimate. It reserves 10% of the window for the

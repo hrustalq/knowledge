@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One rail destination. While a navigation to it waits on its chunk (#627) the
 // icon turns into a spinner and the link reports itself busy.
+import { memberPath } from '@/shared/route-scope'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
@@ -13,7 +14,7 @@ const { t } = useI18n()
 const route = useRoute()
 
 const current = computed(() =>
-  props.item.to === '/' ? route.path === '/' : route.path.startsWith(props.item.to),
+  props.item.to === '/' ? !route.params.projectSlug && memberPath(route.path) === '/' : memberPath(route.path).startsWith(props.item.to),
 )
 const pending = computed(() => isSlowTarget(props.item.to))
 </script>

@@ -16,9 +16,9 @@ function setup(row: object, maxToolCalls = 64) {
     locale: 'source', userId: 'me', operation: 'chat',
   } as AiCallContext;
   const execute = vi.fn(async () => ({ content: 'a'.repeat(50_000), ok: true }));
-  function round(names: string[], used = 50, stream = false) {
+  function round(names: string[], used = 50, stream = false, args = '{}') {
     const message = { role: 'assistant', content: names.length ? '' : 'Done',
-      tool_calls: names.map((name, index) => ({ index, type: 'function', id: String(index), function: { name, arguments: '{}' } })) };
+      tool_calls: names.map((name, index) => ({ index, type: 'function', id: String(index), function: { name, arguments: args } })) };
     const usage = { prompt_tokens: used - 10, completion_tokens: 10, total_tokens: used };
     if (stream) create.mockResolvedValueOnce([{ choices: [{ delta: message }], usage }]);
     else create.mockResolvedValueOnce({ choices: [{ message }], usage });
@@ -88,14 +88,110 @@ describe('model tool limits', () => {
     expect(limited.results()[0].content).toHaveLength(400);
   });
 
-  it('allows the full server ceiling even when a model calls one tool per round', async () => {
-    const { round, run, execute, create } = setup({ limit: { context: 1_000_000, output: 384_000 } });
+  it('lets a long investigation finish with a form beyond 64 calls', async () => {
+    const { ctx, round, stream, execute, create } = setup({}, 80);
+    ctx.config.serverToolLimit = 80;
     execute.mockResolvedValue({ content: 'small result', ok: true });
-    for (let i = 0; i < 64; i++) round(['read_document']);
+    for (let i = 0; i < 80; i++) round(['read_document'], 50, true, JSON.stringify({ id: i }));
+    round(['ask_user'], 50, true);
+    round([], 50, true);
+    const reply = await stream();
+    expect(execute).toHaveBeenCalledTimes(81);
+    expect(create.mock.calls[80][0].tools).toEqual([tools[1]]);
+    expect(reply.trace.at(-1)).toMatchObject({ tool: 'ask_user', ok: true });
+    expect(create.mock.calls[81][0].tools).toBeUndefined();
+  });
+
+  it('keeps the form available after overflowing a 64-call work budget in one batch', async () => {
+    const { ctx, round, stream, create, execute } = setup({});
+    ctx.config.serverToolLimit = 64;
+    execute.mockResolvedValue({ content: 'ok', ok: true });
+    round(Array(62).fill('read_document'), 50, true);
+    round(Array(4).fill('read_document'), 50, true);
+    round(['ask_user'], 50, true);
+    round([], 50, true);
+    const reply = await stream();
+    expect(create.mock.calls[2][0].tools).toEqual([tools[1]]);
+    expect(reply.trace).toHaveLength(65);
+    expect(reply.trace.at(-1)).toMatchObject({ tool: 'ask_user', ok: true });
+  });
+
+  it('falls back to text after a rejected closing question', async () => {
+    const { ctx, round, run, create, execute } = setup({}, 1);
+    ctx.config.serverToolLimit = 1;
+    execute.mockResolvedValueOnce({ content: 'ok', ok: true }).mockResolvedValueOnce({ content: 'invalid', ok: false });
+    round(['read_document']);
+    round(['ask_user']);
     round([]);
     await run();
+    expect(create.mock.calls[2][0].tools).toBeUndefined();
+    expect(create.mock.calls[2][0].messages.at(-1).content).toContain('plain text');
+  });
+
+  it('asks in text when the provider cap prevents a form in the last batch', async () => {
+    const { round, stream, create, execute } = setup({ max_tool_calls: 64 });
+    execute.mockResolvedValue({ content: 'ok', ok: true });
+    round(Array(62).fill('read_document'), 50, true);
+    round(['read_document', 'read_document', 'ask_user', 'read_document'], 50, true);
+    round([], 50, true);
+    await stream();
     expect(execute).toHaveBeenCalledTimes(64);
-    expect(create.mock.calls[64][0].tools).toBeUndefined();
+    const last = create.mock.calls.at(-1)![0];
+    expect(last.tools).toBeUndefined();
+    expect(last.messages.at(-1).content).toContain('plain text');
+    expect(last.messages.at(-1).content).not.toContain('ask_user');
+  });
+
+  it('stops repeated identical reads but allows changed results', async () => {
+    const { round, run, create, execute } = setup({});
+    execute.mockResolvedValueOnce({ content: 'first', ok: true });
+    for (let i = 0; i < 4; i++) round(['read_document']);
+    round([]);
+    expect((await run()).budgetExhausted).toBe(true);
+    expect(create.mock.calls[3][0].tools).toEqual(tools);
+    expect(create.mock.calls[4][0].tools).toEqual([tools[1]]);
+  });
+
+  it.each(['turnTokenLimit', 'turnTimeMs'] as const)('checks %s between rounds', async field => {
+    const { ctx, round, client, create } = setup({});
+    ctx.config[field] = 90;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      round(['read_document']);
+      round(['read_document']);
+      round([]);
+      const execute = vi.fn(async () => {
+        clock.mockReturnValue(50 * execute.mock.calls.length);
+        return { content: 'ok', ok: true };
+      });
+      const reply = await client.runWithTools(ctx, [], tools, execute);
+      expect(reply.budgetExhausted).toBe(true);
+      expect(create.mock.calls[2][0].tools).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('honours saved limits during a discovery outage and refreshes individual fields', async () => {
+    const { ctx, list, run, round, execute, results, client, create } = setup({ max_tool_calls: 0 });
+    ctx.config.providerLimits = { maxToolCalls: 1, toolResultLimit: 100 };
+    list.mockRejectedValueOnce(new Error('offline'));
+    round(['read_document', 'read_document']);
+    round([]);
+    await run();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(results()[0].content).toHaveLength(400);
+    await client.listModels(ctx.config);
+    round([]);
+    await run();
+    expect(create.mock.calls.at(-1)![0].tools).toBeUndefined();
+  });
+
+  it('never sends input above a separate provider input ceiling, even without tools', async () => {
+    const { ctx, client, create, execute } = setup({ limit: { context: 10000, input: 200 } });
+    const messages = [{ role: 'user' as const, content: 'a'.repeat(1000) }];
+    await expect(client.runWithTools(ctx, messages, tools, execute)).rejects.toMatchObject({ status: 400 });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('shares an in-flight catalogue across concurrent turns and refreshes it on explicit discovery', async () => {

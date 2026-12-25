@@ -18,7 +18,7 @@ import { AssistantClient } from '../assistant/assistant.client.js';
 import { DecisionClient, isJevModel } from '../assistant/decision.client.js';
 import { DECISION_THRESHOLD_COLUMN } from './decision-settings.js';
 import { AiConfigService, type ResolvedAiConfig } from './ai-config.service.js';
-import { AiModelsService } from './ai-models.service.js';
+import { AiModelsService, type ModelLimits, type ProviderLimits } from './ai-models.service.js';
 import { SourcePolicyService } from './source-policy.service.js';
 import { assertSafeBaseUrl, movesEndpoint } from './provider-endpoint.js';
 import { encryptSecret, maskSecret, MissingEncryptionKeyError } from './secret-box.js';
@@ -305,6 +305,25 @@ export class AiSettingsService {
     } catch (err) {
       return { ok: false, models: [], error: errorText(err) };
     }
+  }
+
+  /** Reuse the picker lookup, including for the first model of a new connection.
+   * For typed codes, try the same short, best-effort lookup used by chat. */
+  async modelLimits(workspaceId: string, where: DiscoverTarget): Promise<Map<string, ModelLimits>> {
+    const config = await this.discoverTarget(workspaceId, where);
+    const limits = new Map<string, ModelLimits>();
+    if (!config?.enabled) return limits;
+    for (const model of await this.client.cachedModels(config)) {
+      const providerLimits: ProviderLimits = {};
+      for (const key of ['inputLimit', 'outputLimit', 'toolResultLimit', 'maxToolCalls'] as const) {
+        if (model[key] !== undefined) providerLimits[key] = model[key];
+      }
+      const row: ModelLimits = {};
+      if (model.contextLimit) row.contextLimit = model.contextLimit;
+      if (Object.keys(providerLimits).length) row.providerLimits = providerLimits;
+      limits.set(model.code, row);
+    }
+    return limits;
   }
 
   private discoverTarget(workspaceId: string, where: DiscoverTarget): Promise<ResolvedAiConfig | null> {

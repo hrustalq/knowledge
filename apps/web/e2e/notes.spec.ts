@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { NoteDetail } from '@knowledge/contracts'
+import type { CreateWorkspaceResponse, NoteDetail } from '@knowledge/contracts'
 import {
   API,
   CAUSE,
@@ -76,7 +76,7 @@ interface Seed {
 
 let seed: Seed
 /** The workspace this run created — always its own, so its project tears down with it. */
-let ownedWorkspace: { workspaceId: string; name: string } | null = null
+let ownedWorkspace: CreateWorkspaceResponse | null = null
 /** Every note this run created, recorded at creation: a failed seed still leaves nothing behind. */
 const createdNotes: string[] = []
 /** The switch as this run found it — null while unknown; the teardown restores only an observed state. */
@@ -156,12 +156,12 @@ test.afterAll(async ({ request }) => {
 test('the library lists this run’s notes, and a filed note names its project', async ({ page }) => {
   await page.goto('/notes')
 
-  const plain = page.locator(`a[href="/notes/${seed.plain.noteId}"]`)
+  const plain = page.locator(`a[href$="/notes/${seed.plain.noteId}"]`)
   await expect(plain).toContainText(seed.plain.title)
   await expect(plain).toContainText('Pasted')
   await expect(plain).toContainText('Ready')
 
-  const filed = page.locator(`a[href="/notes/${seed.filed.noteId}"]`)
+  const filed = page.locator(`a[href$="/notes/${seed.filed.noteId}"]`)
   await expect(filed).toContainText(seed.filed.title)
   await expect(filed).toContainText(seed.projectName)
 })
@@ -175,7 +175,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height })
 
     await page.goto('/notes')
-    await expect(page.locator(`a[href="/notes/${seed.plain.noteId}"]`)).toBeVisible()
+    await expect(page.locator(`a[href$="/notes/${seed.plain.noteId}"]`)).toBeVisible()
     const list = await overflow(page)
     expect(list.document, `the library overflows at ${width}px (${list.document} > ${list.viewport})`).toBeLessThanOrEqual(
       list.viewport,
@@ -203,8 +203,9 @@ for (const [width, height] of [
 }
 
 test('the keyboard reaches a row and Enter opens the note', async ({ page }) => {
-  await page.goto('/notes')
-  const href = `/notes/${seed.plain.noteId}`
+  const library = `/${encodeURIComponent(ownedWorkspace!.slug)}/notes`
+  await page.goto(library)
+  const href = `${library}/${seed.plain.noteId}`
   await expect(page.locator(`a[href="${href}"]`)).toBeVisible()
 
   const presses = await tabUntil(page, { kind: 'link', href })
@@ -408,7 +409,7 @@ test('delete confirms by title, returns to the library, and the row is gone', as
 
   // Listed first, so the absence after the delete is a change, not a page that never rendered.
   await page.goto('/notes')
-  await expect(page.locator(`a[href="/notes/${doomed.noteId}"]`)).toBeVisible()
+  await expect(page.locator(`a[href$="/notes/${doomed.noteId}"]`)).toBeVisible()
 
   await page.goto(`/notes/${doomed.noteId}`)
   await page.getByRole('button', { name: `Actions for ${title}` }).click()
@@ -420,7 +421,7 @@ test('delete confirms by title, returns to the library, and the row is gone', as
   await confirm.getByRole('button', { name: 'Delete' }).click()
 
   await expect(page).toHaveURL(/\/notes\/?$/)
-  await expect(page.locator(`a[href="/notes/${doomed.noteId}"]`)).toHaveCount(0)
+  await expect(page.locator(`a[href$="/notes/${doomed.noteId}"]`)).toHaveCount(0)
 })
 
 test('both languages render, their headings differ, and neither leaks a raw key', async ({ page, context, baseURL }) => {

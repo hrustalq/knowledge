@@ -5,6 +5,13 @@ function num(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+// These counts are copied into model rows. Ignore malformed values and keep
+// zero meaningful only for an explicit tool opt-out.
+function limitCount(value: unknown): number | undefined {
+  const count = num(value);
+  return count && Number.isInteger(count) && count <= 2_147_483_647 ? count : undefined;
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
@@ -39,21 +46,21 @@ export function parseModelList(data: unknown): AiDiscoveredModel[] {
 
     const limit = record(row?.limit);
     const context =
-      num(limit?.context) ??
-      num(row?.max_input_tokens) ??
-      num(row?.context_length) ??
-      num(record(row?.top_provider)?.context_length) ??
-      num(row?.max_model_len);
+      limitCount(limit?.context) ??
+      limitCount(row?.context_length) ??
+      limitCount(record(row?.top_provider)?.context_length) ??
+      limitCount(row?.max_model_len) ??
+      limitCount(row?.max_input_tokens);
     if (context !== undefined) model.contextLimit = context;
-    const input = num(limit?.input);
-    if (input) model.inputLimit = input;
-    const output = num(limit?.output) ?? num(row?.max_output_tokens) ?? num(record(row?.top_provider)?.max_completion_tokens);
+    const input = limitCount(limit?.input) ?? limitCount(row?.max_input_tokens);
+    if (input && input !== context) model.inputLimit = input;
+    const output = limitCount(limit?.output) ?? limitCount(row?.max_output_tokens) ?? limitCount(record(row?.top_provider)?.max_completion_tokens);
     if (output !== undefined) model.outputLimit = output;
     const tools = record(record(row?.capabilities)?.tools);
     const calls = num(limit?.tool_calls) ?? num(row?.max_tool_calls) ?? num(tools?.max_calls);
     if (tools?.supported === false) model.maxToolCalls = 0;
     else if (calls !== undefined) model.maxToolCalls = Math.floor(calls);
-    const result = num(limit?.tool_result) ?? num(row?.max_tool_result_tokens);
+    const result = limitCount(limit?.tool_result) ?? limitCount(row?.max_tool_result_tokens);
     if (result) model.toolResultLimit = result;
 
     const cost = record(record(row?.cost)?.text);

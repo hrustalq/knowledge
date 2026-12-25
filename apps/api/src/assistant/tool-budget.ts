@@ -5,6 +5,9 @@ import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
 export interface ToolLimits {
   /** All tools, including UI-only calls, count against an explicit provider cap. */
   calls?: number;
+  serverCalls?: number;
+  timeMs?: number;
+  tokens?: number;
   /** Input room after reserving space for the answer. */
   input?: number;
   result?: number;
@@ -18,8 +21,11 @@ export function toolLimits(config: ResolvedAiConfig, model?: AiDiscoveredModel):
   const reserve = Math.min(Math.ceil(window / 10), output);
   let input = model?.inputLimit;
   if (Number.isFinite(window)) input = Math.min(input ?? Infinity, window - reserve);
-  const calls = Math.min(config.serverToolLimit ?? 64, model?.maxToolCalls ?? Infinity);
-  return { input, result: model?.toolResultLimit || model?.outputLimit, calls };
+  return {
+    input, result: model?.toolResultLimit || model?.outputLimit,
+    calls: model?.maxToolCalls, serverCalls: config.serverToolLimit,
+    timeMs: config.turnTimeMs, tokens: config.turnTokenLimit,
+  };
 }
 
 // Use the context meter's chars/4 estimate for new content. For previous

@@ -9,6 +9,8 @@ datasource db {
 
 model Document {
   id                    String    @id @default(uuid()) @db.Uuid
+  /// Stable member URL, assigned on insert by assign_member_slug.
+  urlSlug               String    @default(dbgenerated()) @map("url_slug")
   workspaceId           String    @map("workspace_id") @db.Uuid
   // Workspace > Project > Document. Denormalized against projects.workspace_id
   // on purpose: the S3 key layout, the graph predicate, ingestion_jobs and
@@ -160,6 +162,7 @@ model Document {
   @@index([workspaceId, kind])
   @@index([workspaceId, createdBy])
   @@index([workspaceId, title])
+  @@unique([projectId, urlSlug])
   @@map("documents")
 }
 
@@ -728,6 +731,8 @@ model DocumentComment {
 
 model Workspace {
   id        String    @id @default(uuid()) @db.Uuid
+  /// Stable member URL, assigned on insert by assign_member_slug.
+  slug      String    @unique @default(dbgenerated())
   name      String
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
   /// #479: a tombstone. Set, the workspace is gone to every caller at once;
@@ -746,6 +751,8 @@ model Workspace {
 // in AUTH_MODE=none the demo workspace row need not exist.
 model Project {
   id              String    @id @default(uuid()) @db.Uuid
+  /// Stable member URL, assigned on insert by assign_member_slug.
+  slug            String    @default(dbgenerated())
   workspaceId     String    @map("workspace_id") @db.Uuid
   name            String
   description     String?
@@ -796,6 +803,7 @@ model Project {
   branches      ProjectBranch[]
 
   @@index([workspaceId, createdAt])
+  @@unique([workspaceId, slug])
   @@map("projects")
 }
 
@@ -1622,6 +1630,9 @@ model AiModel {
   /// provider's discovered `limit.context` or an admin's own number. Null =
   /// unknown, and then no context use is shown or checked for it.
   contextLimit Int? @map("context_limit")
+  /// Provider input, output, tool-call and tool-result limits at registration.
+  /// Legacy and unlisted models still use live discovery.
+  providerLimits Json? @map("provider_limits")
 
   createdBy String?  @map("created_by") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz

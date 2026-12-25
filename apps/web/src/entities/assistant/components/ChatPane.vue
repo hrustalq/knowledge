@@ -14,7 +14,6 @@ import type {
 import type { A2uiActionMessage } from '@knowledge/a2ui'
 import { useAssistantStore } from '@/entities/assistant/model/assistant.store'
 import { getWorkspaceId } from '@/shared/api/api'
-import { useProjectsStore } from '@/stores/projects'
 import { useAuthStore } from '@/stores/auth'
 import { usePermission, usePermissionsStore } from '@/stores/permissions'
 import { Button } from '@knowledge/ui/button'
@@ -58,8 +57,7 @@ const assistant = useAssistantStore()
 const referencesFor = useChatReferences(() => assistant.messages)
 const permissions = usePermissionsStore()
 const auth = useAuthStore()
-const projects = useProjectsStore()
-watch([getWorkspaceId, () => projects.activeId, () => auth.me?.userId, () => permissions.loadedFor, () => permissions.grants,
+watch([getWorkspaceId, () => assistant.view.composer.skillProjectId, () => auth.me?.userId, () => permissions.loadedFor, () => permissions.grants,
   () => assistant.shared, () => assistant.view], (_, __, cleanup) => {
   const view = assistant.view
   cleanup(() => {

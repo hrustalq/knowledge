@@ -19,6 +19,7 @@
  * the session and invalidated by the document cache rules — typing filters in
  * memory and never asks the server.
  */
+import { useRouteScope } from '@/shared/route-scope'
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -53,6 +54,7 @@ import {
 } from './quick-nav'
 
 const { t, locale } = useI18n()
+const routeScope = useRouteScope()
 const route = useRoute()
 const router = useRouter()
 const nav = useQuickNavStore()
@@ -428,7 +430,7 @@ function activate(row: QuickNavRow) {
   }
   if (!row.to) return
   nav.close()
-  void router.push(row.to)
+  void router.push(row.projectId ? routeScope.projectPath(row.projectId, row.to) : row.to)
 }
 
 function focusInput() {
@@ -578,7 +580,7 @@ watch(
     v-if="selectedAgent"
     :agent="selectedAgent"
     :projects="projectNames"
-    :current-page="route.path.startsWith('/documents/') ? String(route.params.id) : undefined"
+    :current-page="routeScope.documentId ?? undefined"
     @closed="selectedAgent = null; focusReturn.onCloseAutoFocus($event)"
   />
 </template>

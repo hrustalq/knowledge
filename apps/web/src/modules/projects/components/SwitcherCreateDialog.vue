@@ -98,7 +98,7 @@ async function submit() {
   error.value = null
   try {
     const res = await createWorkspace(trimmed)
-    result.value = { kind: 'workspace', id: res.workspaceId, name: res.name }
+    result.value = { kind: 'workspace', id: res.workspaceId, name: res.name, slug: res.slug }
     // The creator is this workspace's admin, so the project step can post
     // into it even though the app has not switched scope yet.
     stage.value = 'project'
@@ -115,14 +115,14 @@ async function submit() {
  * to be the last thing that happens. `to` is where the reload lands — the
  * wizard, when they chose to start the first project from a blueprint.
  */
-function finish(to?: string) {
+function finish(to?: string, projectSlug?: string) {
   if (finishing) return
   finishing = true
   const created = result.value
   emit('update:kind', null)
   if (!created) return
   emit('created', created)
-  workspaces.switchWorkspace(created.id, to)
+  workspaces.switchWorkspace(created.id, to, created.slug, projectSlug)
 }
 </script>
 
@@ -193,7 +193,7 @@ function finish(to?: string) {
             v-else
             :workspace-id="result?.id ?? ''"
             :workspace-name="result?.name"
-            @created="finish()"
+            @created="finish('/documents', $event.slug)"
             @skip="finish()"
             @wizard="finish('/projects/new')"
           />

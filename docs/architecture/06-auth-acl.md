@@ -443,9 +443,10 @@ node managers.
 
 An authenticated session supplies the owner or actor. A person can read
 their own history and withdraw their pending application. A reviewer can
-read and decide another person's request. The service locks the reviewer's
-active user row and, for a local decision, the admin membership and workspace
-through commit. Local review also checks the current workspace sign-in
+read and decide another person's request. The service locks each actor's
+active account and rechecks that their session is still live after waiting
+for the request and authority locks. It holds those rows and, for local
+review, the admin membership and workspace through commit. Local review also checks the current workspace sign-in
 policy. An implicit platform admin role alone cannot decide local requests.
 
 Submission records a pending event with the applicant's optional

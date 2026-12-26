@@ -54,12 +54,14 @@ export class OnboardingRequestsService {
     const ownerId = owner.userId;
     try {
       return await this.prisma.withTransaction(async () => {
+        await this.lockUser(owner);
         if ('workspaceId' in parsed.data) {
           const [workspace] = await this.prisma.$queryRaw<{ id: string }[]>`
             SELECT id FROM workspaces WHERE id = ${parsed.data.workspaceId}::uuid AND deleted_at IS NULL FOR SHARE
           `;
           if (!workspace) throw new NotFoundException();
         }
+        await this.lockSession(owner);
         return this.prisma.onboardingRequest.create({
           data: {
             ...parsed.data, expiresAt, ownerId,
@@ -78,7 +80,9 @@ export class OnboardingRequestsService {
     return this.prisma.withTransaction(async () => {
       // Hold the status stable across the authority and history reads.
       const request = await this.lockRequest(id, 'read');
-      if (actor.userId !== request.ownerId) await this.requireReviewer(actor, request);
+      if (actor.userId.toLowerCase() === request.ownerId) await this.lockUser(actor);
+      else await this.requireReviewer(actor, request);
+      await this.lockSession(actor);
       const events = await this.prisma.onboardingRequestEvent.findMany({
         where: { requestId: id }, orderBy: { occurredAt: 'asc' },
       });
@@ -119,12 +123,15 @@ export class OnboardingRequestsService {
       // writer, even one that eventually rolls back its attempted grant.
       const request = await this.lockRequest(id, 'write');
       if (action.status === 'withdrawn') {
-        if (action.actor.userId !== request.ownerId) throw new ForbiddenException();
+        if (action.actor.userId.toLowerCase() !== request.ownerId) throw new ForbiddenException();
+        await this.lockUser(action.actor);
       } else if (action.status !== 'expired') {
         await this.requireReviewer(action.actor, request);
         // Never dispatch a grant for a different kind supplied by a caller.
         if (action.status === 'approved' && request.kind !== action.kind) throw new ConflictException();
       }
+
+      if (action.status !== 'expired') await this.lockSession(action.actor);
 
       // The guarded UPDATE arbitrates every race, including withdrawal and
       // expiry. An overdue decision becomes a system expiry, never a grant.
@@ -146,15 +153,33 @@ export class OnboardingRequestsService {
     });
   }
 
-  private async requireReviewer(actor: Principal, request: OnboardingRequest): Promise<void> {
-    if (actor.userId === request.ownerId) throw new ForbiddenException();
-    // Hold current authority through commit. Neither a cached membership nor
-    // implicit platform access to a workspace authorizes a local decision.
+  private async lockUser(actor: Principal) {
     const [user] = await this.prisma.$queryRaw<{ isAdmin: boolean }[]>`
       SELECT is_admin AS "isAdmin" FROM users
        WHERE id = ${actor.userId}::uuid AND disabled_at IS NULL FOR SHARE
     `;
     if (!user) throw new ForbiddenException();
+    return user;
+  }
+
+  // A session resolved by the guard can be revoked while a decision waits.
+  // Lock it after the request and authority rows, then check the database clock.
+  private async lockSession(actor: Principal) {
+    const [session] = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH locked AS MATERIALIZED (
+        SELECT id, revoked_at, expires_at FROM sessions
+         WHERE id = ${actor.sessionId}::uuid AND user_id = ${actor.userId}::uuid FOR SHARE
+      )
+      SELECT id FROM locked WHERE revoked_at IS NULL AND expires_at > clock_timestamp()
+    `;
+    if (!session) throw new ForbiddenException();
+  }
+
+  private async requireReviewer(actor: Principal, request: OnboardingRequest): Promise<void> {
+    if (actor.userId.toLowerCase() === request.ownerId) throw new ForbiddenException();
+    // Hold current authority through commit. Neither a cached membership nor
+    // implicit platform access to a workspace authorizes a local decision.
+    const user = await this.lockUser(actor);
     const { workspaceId } = request;
     if (!workspaceId) {
       if (!user.isAdmin) throw new ForbiddenException();

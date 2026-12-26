@@ -29,7 +29,8 @@ const platform = person(true);
 const reviewer = person();
 const second = person();
 const outsider = person();
-const people = [owner, platform, reviewer, second, outsider];
+const promoted = person();
+const people = [owner, platform, reviewer, second, outsider, promoted];
 const workspaceId = randomUUID();
 const otherId = randomUUID();
 const membership = { kind: 'membership', workspaceId, requestedRole: 'editor' } as const;
@@ -38,6 +39,11 @@ const deadline = () => new Date(Date.now() + 60_000);
 beforeAll(async () => {
   await db.user.createMany({
     data: people.map(({ userId, email, isAdmin }) => ({ id: userId, email, displayName: email, isAdmin })),
+  });
+  await db.session.createMany({
+    data: people.map(({ userId, sessionId }) => ({
+      id: sessionId, userId, tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 3_600_000),
+    })),
   });
   await db.workspace.createMany({ data: [workspaceId, otherId].map(id => ({ id, name: id })) });
   await db.workspaceMember.createMany({
@@ -56,6 +62,7 @@ afterAll(async () => {
   await db.workspaceMember.deleteMany({ where: { workspaceId: workspaces } });
   await db.workspaceSettings.deleteMany({ where: { workspaceId: workspaces } });
   await db.workspace.deleteMany({ where: { id: workspaces } });
+  await db.session.deleteMany({ where: { userId: owned } });
   await db.user.deleteMany({ where: { id: owned } });
   await Promise.all([db.$disconnect(), otherDb.$disconnect()]);
 });
@@ -82,6 +89,43 @@ describe('onboarding request history (#2020, PostgreSQL)', () => {
     await requests.reject(platform, next.id);
   });
 
+  it('refuses a session revoked during a queued decision even if the actor becomes an admin', async () => {
+    const { id } = await requests.submit(owner, { kind: 'registration' }, deadline());
+    const grant = vi.fn();
+    let approval: Promise<unknown>;
+    await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM onboarding_requests WHERE id = ${id}::uuid FOR UPDATE`;
+      approval = otherRequests.approve(promoted, id, 'registration', grant).catch(error => error);
+      await vi.waitFor(async () => {
+        const waiting = await tx.$queryRaw`
+          SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        `;
+        expect(waiting).toHaveLength(1);
+      }, { timeout: 3000 });
+      await tx.user.update({ where: { id: promoted.userId }, data: { isAdmin: true } });
+      await tx.session.update({ where: { id: promoted.sessionId }, data: { revokedAt: new Date() } });
+    });
+    expect(await approval!).toBeInstanceOf(ForbiddenException);
+    expect(grant).not.toHaveBeenCalled();
+    expect(await requests.history(owner, id)).toMatchObject({ status: 'pending', events: [{ status: 'pending' }] });
+    await requests.withdraw(owner, id);
+  });
+
+  it('binds applicant actions to a live session of the owner', async () => {
+    const expired = await db.session.create({
+      data: { userId: owner.userId, tokenHash: randomUUID(), expiresAt: new Date(0) },
+    });
+    const target = { kind: 'registration' } as const;
+    const stale = { ...owner, sessionId: expired.id };
+    await expect(requests.submit(stale, target, deadline())).rejects.toThrow(ForbiddenException);
+    const { id } = await requests.submit(owner, target, deadline());
+    for (const actor of [stale, { ...owner, sessionId: platform.sessionId }]) {
+      await expect(requests.history(actor, id)).rejects.toThrow(ForbiddenException);
+      await expect(requests.withdraw(actor, id)).rejects.toThrow(ForbiddenException);
+    }
+    await requests.withdraw(owner, id);
+  });
+
   it('records platform rejection, denies self-review and never dispatches the wrong grant', async () => {
     const target = { kind: 'workspace-creation', workspaceName: '  Example  ' } as const;
     const { id } = await requests.submit(owner, target, deadline());
@@ -97,6 +141,8 @@ describe('onboarding request history (#2020, PostgreSQL)', () => {
     });
     const own = await requests.submit(platform, target, deadline());
     await expect(requests.reject(platform, own.id)).rejects.toThrow(ForbiddenException);
+    await expect(requests.reject({ ...platform, userId: platform.userId.toUpperCase() }, own.id))
+      .rejects.toThrow(ForbiddenException);
     await requests.withdraw(platform, own.id);
   });
 

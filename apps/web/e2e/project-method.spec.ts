@@ -3,11 +3,15 @@ import { hydrated } from './fixtures/editor-ai-panel'
 
 const workspaceId = '962e7f2c-0dfc-49cc-998e-e4d7ed696132'
 const custom = 'b1d94408-8d1f-42c6-9283-8da73d826b4f'
-const project = { workspaceId, projectId: 'manuals', name: 'Manuals', slug: 'manuals' }
+const project = { workspaceId, projectId: '668396b5-2fa4-4ab9-a4e3-4ef97bd92af5', name: 'Manuals', slug: 'manuals' }
+const previous = { workspaceId, projectId: 'old', name: 'Archive', slug: 'archive' }
 const setup = '/acme/projects/new/methodology'
 
 async function mockWorkspace(page: Page) {
-  const state = { permitted: true, version: 1, removed: false, writes: [] as { path: string; body: unknown }[] }
+  const state = {
+    roster: 'ready', loseResponse: false, permitted: true, version: 1, removed: false,
+    writes: [] as { path: string; body: unknown }[],
+  }
   await page.addInitScript(() => {
     document.addEventListener('readystatechange', () => {
       document.querySelector('#app')?.replaceChildren()
@@ -21,8 +25,10 @@ async function mockWorkspace(page: Page) {
     if (path === 'auth/url-ticket') return route.fulfill({ json: { ticket: 'kt_fixture' } })
     if (req.method() !== 'GET') {
       state.writes.push({ path, body: req.postDataJSON() })
+      if (state.loseResponse) return route.abort('connectionreset')
       return route.fulfill({ json: { project } })
     }
+    if (path === 'projects' && state.writes.length && state.roster === 'failed') return route.fulfill({ status: 503 })
     const blueprints = [
       ['discovery', 'Discovery', 'Decision summary', 'Сводные решения'],
       ['construction', 'Construction', 'Architecture', 'Архитектура'],
@@ -43,7 +49,8 @@ async function mockWorkspace(page: Page) {
       workspaces: { workspaces: [{ workspaceId, name: 'Acme', slug: 'acme' }] },
       [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: true },
       [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
-      projects: { projects: state.writes.length ? [project] : [] },
+      projects: { projects: state.writes.length && state.roster === 'ready' ? [previous, project] : [previous] },
+      'imports/old-job': { import: { importId: 'old-job', projectId: previous.projectId, status: 'running', category: 'other', sourceFilename: 'archive.pdf' } },
       blueprints: { blueprints: blueprints.filter(b => !state.removed || b.key !== custom) },
       'me/personalization': { profile: {} },
       [`me/personalization/workspaces/${workspaceId}/capabilities`]: {
@@ -160,15 +167,120 @@ test('leaving during the final availability check cancels creation', async ({ pa
   expect(state.writes).toEqual([])
 })
 
-for (const [key, path] of [['blank', ''], ['import', '/import'], ['freeform', '/create']] as const) {
-  test(`${key} waits for confirmation and opens the right destination`, async ({ page }) => {
+async function confirmProject(page: Page, key: string, state: Awaited<ReturnType<typeof mockWorkspace>>) {
+  const main = page.getByRole('main')
+  await main.getByRole('combobox').selectOption(key)
+  await main.getByLabel(/Project name|Название проекта/).fill('Manuals')
+  expect(state.writes).toEqual([])
+  await main.getByRole('button', { name: /Create project|Создать проект/ }).press('Enter')
+}
+
+const plainCreation = [{ path: 'projects', body: { workspaceId, name: 'Manuals', description: null } }]
+
+test('Blank creates only the empty project and opens its overview', async ({ page }) => {
+  const state = await mockWorkspace(page)
+  await page.goto(setup)
+  await confirmProject(page, 'blank', state)
+  await expect(page).toHaveURL('/acme/manuals')
+  expect(state.writes).toEqual(plainCreation)
+})
+
+test('Freeform opens a clean editor and autosaves without replacing another project’s draft', async ({ page }) => {
+  const state = await mockWorkspace(page)
+  await page.goto(setup)
+  const key = `kn:unstaged:v1:${workspaceId}:new`
+  const draft = JSON.stringify({
+    v: 1, projectId: previous.projectId, title: 'Archive draft', body: 'Private notes',
+    parentId: '', category: 'other', tags: '', relations: [], documentId: null, baseRevisionId: null, savedAt: Date.now(),
+  })
+  await page.evaluate(({ key, draft }) => localStorage.setItem(key, draft), { key, draft })
+  await confirmProject(page, 'freeform', state)
+  await expect(page).toHaveURL('/acme/manuals/create')
+  const title = page.getByRole('textbox', { name: 'Page title' })
+  await expect(title).toHaveValue('')
+  await expect(page.locator('.ProseMirror').first()).toBeEmpty()
+  await expect(page.getByText(/You were writing another new page/)).toHaveCount(0)
+  await title.fill('Manuals draft')
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), `${key}@${project.projectId}`))
+    .toMatchObject({ title: 'Manuals draft', projectId: project.projectId, body: '' })
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(draft)
+  await page.goto('/acme/manuals/documents')
+  await hydrated(page)
+  await page.locator('a[href="/acme/manuals/create"]:visible').first().click()
+  await expect(title).toHaveValue('Manuals draft')
+  await page.goto('/acme/archive/documents')
+  await hydrated(page)
+  await page.locator('a[href="/acme/archive/create"]:visible').first().click()
+  await expect(title).toHaveValue('Archive draft')
+  await expect(page.locator('.ProseMirror').first()).toContainText('Private notes')
+  expect(state.writes).toEqual(plainCreation)
+})
+
+test('Import opens file selection for the new project and leaves normal resume intact', async ({ page }) => {
+  const state = await mockWorkspace(page)
+  await page.goto(setup)
+  await page.evaluate(() => sessionStorage.setItem('kn_import_active', 'old-job'))
+  let resumes = 0
+  page.on('request', req => { if (req.url().endsWith('/imports/old-job')) resumes++ })
+  await confirmProject(page, 'import', state)
+  await expect(page).toHaveURL(`/acme/manuals/import?project=${project.projectId}`)
+  const chooser = page.getByRole('region', { name: 'Choose a file and destination' })
+  await expect(chooser.getByRole('combobox', { name: 'Project' })).toHaveValue('Manuals')
+  await page.reload()
+  await expect(chooser.getByRole('combobox', { name: 'Project' })).toHaveValue('Manuals')
+  expect(resumes).toBe(0)
+  await page.goto('/acme/archive/import')
+  await expect(page.getByRole('region', { name: 'Parsing' })).toContainText('archive.pdf')
+  expect(state.writes).toEqual(plainCreation)
+})
+
+for (const locale of ['en', 'ru']) {
+  test(`retry after creation only reopens the project in ${locale}`, async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 760 })
     const state = await mockWorkspace(page)
     await page.goto(setup)
-    await page.getByRole('combobox').selectOption(key)
-    await page.getByLabel('Project name').fill('Manuals')
-    expect(state.writes).toEqual([])
-    await page.getByRole('main').getByRole('button', { name: 'Create project' }).click()
-    await expect(page).toHaveURL('/acme/manuals' + path)
-    expect(state.writes).toEqual([{ path: 'projects', body: { workspaceId, name: 'Manuals', description: null } }])
+    state.roster = 'failed'
+    await confirmProject(page, 'discovery', state)
+    const main = page.getByRole('main')
+    const alert = main.getByRole('alert')
+    await expect(alert).toContainText(locale === 'en' ? 'was created' : 'создан')
+    await expect(alert).toBeFocused()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(main.getByRole('combobox')).toHaveCount(0)
+    await expect(main.getByRole('button', { name: /Create project|Создать проект/ })).toHaveCount(0)
+    expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    state.roster = 'stale'
+    await page.keyboard.press('Tab')
+    await expect(main.getByRole('button', { name: /Retry|Повторить/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(alert).toBeFocused()
+    await expect(page).toHaveURL(setup)
+    state.roster = 'ready'
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/acme/manuals')
+    expect(state.writes.map(write => write.path)).toEqual(['projects/scaffold'])
+  })
+
+  test(`a lost create response offers to check projects without resubmitting in ${locale}`, async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 760 })
+    const state = await mockWorkspace(page)
+    await page.goto(setup)
+    state.loseResponse = true
+    await confirmProject(page, 'freeform', state)
+    const main = page.getByRole('main')
+    await expect(main.getByRole('alert')).toContainText(locale === 'en' ? 'couldn’t confirm' : 'Не удалось подтвердить')
+    await expect(main.getByRole('alert')).toBeFocused()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(main.getByRole('button', { name: /Retry|Повторить|Create project|Создать проект/ })).toHaveCount(0)
+    expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(main.getByRole('link', { name: /Check projects|Проверить список проектов/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/acme/settings/projects')
+    await expect(main.getByRole('link', { name: 'Manuals' }).first()).toBeVisible()
+    expect(state.writes).toEqual(plainCreation)
   })
 }

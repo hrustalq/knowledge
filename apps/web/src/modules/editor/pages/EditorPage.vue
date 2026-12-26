@@ -82,7 +82,7 @@ import { labelFor } from '@/shared/i18n/labels'
 import { formatDateTime } from '@/shared/utils/format'
 import { lineDiff } from '@/core/line-diff'
 import { buildSource, mergeTemplateDefaults, readFrontmatter, samePage, type PageFields, type RelationRow, type TemplateProvenance } from '@/entities/document'
-import { readWorkingCopy, removeWorkingCopy, workingCopyKey, type WorkingCopy } from '@/entities/rich-editor'
+import { newPageWorkingCopyKey, readWorkingCopy, removeWorkingCopy, workingCopyKey, type WorkingCopy } from '@/entities/rich-editor'
 import { useDocumentsStore } from '@/stores/documents'
 import { useProjectsStore } from '@/stores/projects'
 import { useTemplatesStore } from '@/entities/template'
@@ -499,7 +499,13 @@ function applyFields(fields: PageFields) {
  */
 const baseFields = ref<PageFields | null>(null)
 
-const storageKey = computed(() => workingCopyKey(getWorkspaceId(), editId.value, branchSlot.value))
+// Fix the new-page slot for this visit. Query cleanup, changing placement
+// and promotion to a document must all leave other projects' drafts alone.
+const newPageKey = isEdit.value ? null : newPageWorkingCopyKey(getWorkspaceId(), routeScope.projectId)
+const storageKey = computed(() => {
+  if (!editId.value && newPageKey) return newPageKey
+  return workingCopyKey(getWorkspaceId(), editId.value, branchSlot.value)
+})
 
 /* ------------------------------------------------------ shared draft */
 
@@ -1131,7 +1137,7 @@ async function ensureDocumentId(): Promise<string | null> {
     // The edits now belong to a page: store them under its id, then free the
     // new-page slot, in that order so a crash between the two loses nothing.
     workingCopy.flush()
-    removeWorkingCopy(workingCopyKey(getWorkspaceId(), null))
+    if (newPageKey) removeWorkingCopy(newPageKey)
     void store.fetchList()
     // Keep the URL honest without unmounting the editor mid-upload. Not a
     // leave, so the leave question must not interrupt it.
@@ -1193,7 +1199,7 @@ async function adoptUnfinishedDraft(documentId: string, revisionId: string) {
   // The edits now belong to a page: store them under its id, then free the
   // new-page slot, in that order so a crash between the two loses nothing.
   workingCopy.flush()
-  removeWorkingCopy(workingCopyKey(getWorkspaceId(), null))
+  if (newPageKey) removeWorkingCopy(newPageKey)
   // Keep the URL honest without unmounting the editor mid-save. Not a leave, so
   // the leave question must not interrupt it.
   leaving = true

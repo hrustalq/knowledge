@@ -29,7 +29,8 @@
 // truth, so closing the tab mid-parse loses nothing and coming back rejoins it.
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useRouteScope } from '@/shared/route-scope'
 import { toast } from 'vue-sonner'
 import { ArrowLeft, RotateCcw } from 'lucide-vue-next'
 import { DOCUMENT_CATEGORIES, type DocumentCategory, type TemplateDetail } from '@knowledge/contracts'
@@ -59,7 +60,9 @@ const canContribute = usePermission('workspace:contribute')
 const templates = useTemplatesStore()
 
 const file = ref<File | null>(null)
-const projectId = ref(projects.activeId ?? '')
+const { projectId: openingProject } = useRouteScope()
+const explicitProject = useRoute().query.project === openingProject && !!openingProject
+const projectId = ref(openingProject ?? projects.activeId ?? '')
 const category = ref<DocumentCategory>('other')
 const parentId = ref('')
 
@@ -104,7 +107,7 @@ const {
   discard,
   reset,
   stop,
-} = useImport()
+} = useImport(openingProject, explicitProject)
 
 /** What the body renders. `destination` is step 1 revisited from the review. */
 const view = computed<'choose' | 'destination' | 'working' | 'review' | 'failed'>(() => {

@@ -30,7 +30,8 @@ const POLL_MS = 900
 /** A parse that has said nothing for this long is treated as lost rather than pending. */
 const POLL_TIMEOUT_MS = 10 * 60 * 1000
 
-export function useImport() {
+export function useImport(projectId: string | null, explicitProject: boolean) {
+  let resumeKey = RESUME_KEY
   const { t } = useI18n()
 
   const job = shallowRef<ImportJobInfo | null>(null)
@@ -122,7 +123,13 @@ export function useImport() {
 
   /** Re-attach to a job left running by an earlier visit. */
   async function resume(): Promise<boolean> {
-    const id = sessionStorage.getItem(RESUME_KEY)
+    // A project handoff gets its own slot, including on reload. Ordinary
+    // visits can rejoin that job or fall back to the usual shared session.
+    if (projectId) {
+      const scoped = `${RESUME_KEY}:${projectId}`
+      if (explicitProject || sessionStorage.getItem(scoped)) resumeKey = scoped
+    }
+    const id = sessionStorage.getItem(resumeKey)
     if (!id) return false
     try {
       const res = (await request('get', '/v1/imports/{id}', { path: { id } })) as ImportJobResponse
@@ -238,8 +245,8 @@ export function useImport() {
     error.value = messageOf(e, t)
   }
 
-  const remember = (id: string) => sessionStorage.setItem(RESUME_KEY, id)
-  const forget = () => sessionStorage.removeItem(RESUME_KEY)
+  const remember = (id: string) => sessionStorage.setItem(resumeKey, id)
+  const forget = () => sessionStorage.removeItem(resumeKey)
 
   return {
     job,

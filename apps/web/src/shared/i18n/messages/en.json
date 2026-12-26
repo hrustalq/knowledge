@@ -10503,6 +10503,9 @@
     "audience": "Workspace members can see the project and any starter pages as soon as you create it.",
     "skip": "Skip project setup",
     "skipHint": "Skip returns to Pages without creating anything.",
+    "cannotOpen": "Project “{name}” was created, but we couldn’t open it. Retry to open the existing project.",
+    "unconfirmed": "We couldn’t confirm whether “{name}” was created. Check your projects before creating it again.",
+    "checkProjects": "Check projects",
     "changed": "Your selection has changed or is no longer available. Review the current options before creating a project."
   },
   "scaffold": {

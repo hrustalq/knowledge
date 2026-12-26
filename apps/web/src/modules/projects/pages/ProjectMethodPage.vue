@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useEventListener } from '@vueuse/core'
@@ -33,6 +33,9 @@ const selectedKey = ref<string>()
 const busy = ref(false)
 const creating = ref(false)
 const error = ref('')
+const outcome = shallowRef<{ projectId: string; kind: ProjectStart['kind'] } | 'unknown'>()
+const recovery = ref<HTMLElement>()
+watch(recovery, message => message?.focus(), { flush: 'post' })
 let left = false
 onBeforeRouteLeave(() => { left = true })
 onBeforeUnmount(() => { left = true })
@@ -109,27 +112,63 @@ async function refreshedChoice() {
   return current
 }
 
+async function submit(choice: ProjectStart) {
+  creating.value = true
+  try {
+    const project = await create(choice)
+    if (project?.projectId) {
+      outcome.value = { projectId: project.projectId, kind: choice.kind }
+      return
+    }
+  } catch (e) {
+    // Only a definite refusal makes it safe to offer creation again.
+    if (isApiRequestError(e) && e.status >= 400 && e.status < 500 && e.status !== 408) throw e
+  } finally {
+    creating.value = false
+  }
+  outcome.value = 'unknown'
+}
+
+async function openProject() {
+  const result = outcome.value
+  if (busy.value || left || !result || result === 'unknown') return
+  busy.value = true
+  try {
+    // The route guard resolves slugs from this roster. A stale successful
+    // response can still be missing the new project, or show an old slug.
+    await projects.fetchList({ fresh: true })
+    if (left) return
+    const project = projects.items.find(p => p.projectId === result.projectId)
+    if (!project) return
+    const destination = { freeform: '/create', import: '/import', blank: '/', blueprint: '/' }[result.kind]
+    const path = scopedPath(workspaceSlug, project.slug, destination)
+    const query = destination === '/' ? {} : { project: project.projectId }
+    const failure = await router.replace({ path, query })
+    if (failure) left = false
+  } catch {
+    // Preserve the successful POST. Recovery only retries this read and route.
+    left = false
+  } finally {
+    busy.value = false
+  }
+}
+
 async function check(confirm = false) {
-  if (busy.value || left) return
+  if (busy.value || left || outcome.value) return
   if (confirm && (!selected.value || !name.value.trim())) return
   busy.value = true
   error.value = ''
   try {
     const current = await refreshedChoice()
     if (!confirm || !current || left) return
-    creating.value = true
-    const project = await create(current)
-    await projects.fetchList({ fresh: true }).catch(() => undefined)
-    if (left) return
-    const destination = { freeform: '/create', import: '/import', blank: '/', blueprint: '/' }[current.kind]
-    await router.replace(scopedPath(workspaceSlug, project.slug, destination))
+    await submit(current)
   } catch (e) {
     data.value = null
     error.value = isApiRequestError(e) && e.status === 403 ? t('nav.noProjectPermission') : errorMessage(e, t)
   } finally {
     busy.value = false
-    creating.value = false
   }
+  if (outcome.value) await openProject()
 }
 
 onMounted(() => check())
@@ -139,70 +178,84 @@ useEventListener('focus', () => check())
 <template>
   <div class="mx-auto w-full max-w-5xl space-y-6 text-sm [overflow-wrap:anywhere]">
     <header class="space-y-2">
-      <RouterLink v-if="!creating" class="inline-flex items-center gap-1.5 rounded-sm text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring" to="/projects/new">
+      <RouterLink v-if="!creating && !outcome" class="inline-flex items-center gap-1.5 rounded-sm text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring" to="/projects/new">
         <ArrowLeft class="size-4" aria-hidden="true" /> {{ t('scaffold.title') }}
       </RouterLink>
       <h1 class="text-xl font-semibold">{{ t('projectMethod.title') }}</h1>
       <p class="text-muted-foreground">{{ t('projectMethod.intro', { workspace: workspace?.name ?? workspaceSlug }) }}</p>
     </header>
-    <p v-if="data === undefined || (!data && busy)" role="status">{{ t('common.loading') }}</p>
-    <div v-if="choices.length" class="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
-      <section class="min-w-0 space-y-5">
-        <fieldset :disabled="busy" class="min-w-0">
-          <legend class="mb-2 font-medium">{{ t('projectMethod.style') }}</legend>
-          <label v-for="item in styles" :key="item" class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-accent has-checked:bg-primary/5">
-            <input type="radio" :checked="style === item" name="style" class="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              :value="item" @change="changeStyle(item)" />
-            {{ t(`projectMethod.styles.${item}`) }}
-          </label>
-        </fieldset>
-        <div class="space-y-1 border-l-2 border-primary pl-3" role="status">
-          <template v-if="suggested?.choice">
-            <p class="font-semibold">{{ t('projectMethod.suggested', { title: label(suggested.choice) }) }}</p>
-            <p class="text-muted-foreground">{{ t(`projectMethod.reason.${suggested.reason}`) }}</p>
-          </template>
-        </div>
-        <label class="block space-y-1.5 font-medium">
-          <span>{{ t('projectMethod.choose') }}</span>
-          <select class="block min-h-11 w-full min-w-0 rounded-md border bg-background px-2 font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            :disabled="busy" :value="selected?.key ?? ''" @change="choose(($event.target as HTMLSelectElement).value)">
-            <option v-if="!selected" value="" disabled>{{ t('projectMethod.choose') }}</option>
-            <option v-for="choice in choices" :key="choice.key" :value="choice.key">{{ label(choice) }}</option>
-          </select>
-        </label>
-      </section>
-      <section v-if="selected" aria-labelledby="method-preview" class="min-w-0 space-y-3 border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
-        <h2 id="method-preview" class="text-base font-semibold" aria-live="polite">
-          {{ t('projectMethod.preview', { title: label(selected) }) }}
-        </h2>
-        <template v-if="blueprint">
-          <p v-if="blueprint.description">{{ blueprintText(blueprint.description, language) }}</p>
-          <p class="text-muted-foreground">{{ t(isMethodology(blueprint) ? 'projectMethod.linked' : 'projectMethod.copied') }}</p>
-          <h3 class="font-medium">{{ t('scaffold.create.summaryPages', { count: pages }, pages) }}</h3>
-          <BlueprintTreePreview :tree="blueprint.tree" :locale="language" wrap />
-        </template>
-        <p v-else>{{ t(`projectMethod.effects.${selected.kind}`) }}</p>
-        <p class="text-muted-foreground">{{ t('projectMethod.audience') }}</p>
-      </section>
-    </div>
-    <div v-if="error || (data !== undefined && !choices.length && !busy)" role="alert" class="flex flex-wrap items-center gap-3">
-      <p class="text-destructive">{{ error || t('nav.noProjectPermission') }}</p>
-      <Button v-if="!choices.length" variant="outline" :disabled="busy" @click="check()">{{ t('common.retry') }}</Button>
-    </div>
-    <div class="space-y-4 border-t pt-5">
-      <div v-if="selected" class="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <label class="flex min-w-0 flex-1 flex-col gap-1.5 font-medium">
-          {{ t('nav.projectName') }}
-          <Input v-model="name" maxlength="120" autocomplete="off" :disabled="busy" />
-        </label>
-        <Button :disabled="busy || !name.trim()" @click="check(true)">
-          {{ busy ? t('common.loading') : t('scaffold.create.submitPages', { count: pages }, pages) }}
+    <div v-if="outcome" class="space-y-4">
+      <p v-if="busy" role="status">{{ t('common.loading') }}</p>
+      <template v-else>
+        <p ref="recovery" role="alert" tabindex="-1" class="rounded-sm text-destructive focus-visible:outline-2 focus-visible:outline-ring">
+          {{ t(outcome === 'unknown' ? 'projectMethod.unconfirmed' : 'projectMethod.cannotOpen', { name: name.trim() }) }}
+        </p>
+        <Button v-if="outcome === 'unknown'" as-child variant="outline">
+          <a :href="scopedPath(workspaceSlug, null, '/settings/projects')">{{ t('projectMethod.checkProjects') }}</a>
         </Button>
-      </div>
-      <div v-if="!creating" class="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Button as-child variant="outline"><RouterLink to="/documents">{{ t('projectMethod.skip') }}</RouterLink></Button>
-        <p class="text-muted-foreground">{{ t('projectMethod.skipHint') }}</p>
-      </div>
+        <Button v-else variant="outline" @click="openProject">{{ t('common.retry') }}</Button>
+      </template>
     </div>
+    <template v-else>
+      <p v-if="data === undefined || (!data && busy)" role="status">{{ t('common.loading') }}</p>
+      <div v-if="choices.length" class="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]">
+        <section class="min-w-0 space-y-5">
+          <fieldset :disabled="busy" class="min-w-0">
+            <legend class="mb-2 font-medium">{{ t('projectMethod.style') }}</legend>
+            <label v-for="item in styles" :key="item" class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-accent has-checked:bg-primary/5">
+              <input type="radio" :checked="style === item" name="style" class="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                :value="item" @change="changeStyle(item)" />
+              {{ t(`projectMethod.styles.${item}`) }}
+            </label>
+          </fieldset>
+          <div class="space-y-1 border-l-2 border-primary pl-3" role="status">
+            <template v-if="suggested?.choice">
+              <p class="font-semibold">{{ t('projectMethod.suggested', { title: label(suggested.choice) }) }}</p>
+              <p class="text-muted-foreground">{{ t(`projectMethod.reason.${suggested.reason}`) }}</p>
+            </template>
+          </div>
+          <label class="block space-y-1.5 font-medium">
+            <span>{{ t('projectMethod.choose') }}</span>
+            <select class="block min-h-11 w-full min-w-0 rounded-md border bg-background px-2 font-normal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              :disabled="busy" :value="selected?.key ?? ''" @change="choose(($event.target as HTMLSelectElement).value)">
+              <option v-if="!selected" value="" disabled>{{ t('projectMethod.choose') }}</option>
+              <option v-for="choice in choices" :key="choice.key" :value="choice.key">{{ label(choice) }}</option>
+            </select>
+          </label>
+        </section>
+        <section v-if="selected" aria-labelledby="method-preview" class="min-w-0 space-y-3 border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+          <h2 id="method-preview" class="text-base font-semibold" aria-live="polite">
+            {{ t('projectMethod.preview', { title: label(selected) }) }}
+          </h2>
+          <template v-if="blueprint">
+            <p v-if="blueprint.description">{{ blueprintText(blueprint.description, language) }}</p>
+            <p class="text-muted-foreground">{{ t(isMethodology(blueprint) ? 'projectMethod.linked' : 'projectMethod.copied') }}</p>
+            <h3 class="font-medium">{{ t('scaffold.create.summaryPages', { count: pages }, pages) }}</h3>
+            <BlueprintTreePreview :tree="blueprint.tree" :locale="language" wrap />
+          </template>
+          <p v-else>{{ t(`projectMethod.effects.${selected.kind}`) }}</p>
+          <p class="text-muted-foreground">{{ t('projectMethod.audience') }}</p>
+        </section>
+      </div>
+      <div v-if="error || (data !== undefined && !choices.length && !busy)" role="alert" class="flex flex-wrap items-center gap-3">
+        <p class="text-destructive">{{ error || t('nav.noProjectPermission') }}</p>
+        <Button v-if="!choices.length" variant="outline" :disabled="busy" @click="check()">{{ t('common.retry') }}</Button>
+      </div>
+      <div class="space-y-4 border-t pt-5">
+        <div v-if="selected" class="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <label class="flex min-w-0 flex-1 flex-col gap-1.5 font-medium">
+            {{ t('nav.projectName') }}
+            <Input v-model="name" maxlength="120" autocomplete="off" :disabled="busy" />
+          </label>
+          <Button :disabled="busy || !name.trim()" @click="check(true)">
+            {{ busy ? t('common.loading') : t('scaffold.create.submitPages', { count: pages }, pages) }}
+          </Button>
+        </div>
+        <div v-if="!creating" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Button as-child variant="outline"><RouterLink to="/documents">{{ t('projectMethod.skip') }}</RouterLink></Button>
+          <p class="text-muted-foreground">{{ t('projectMethod.skipHint') }}</p>
+        </div>
+      </div>
+    </template>
   </div>
 </template>

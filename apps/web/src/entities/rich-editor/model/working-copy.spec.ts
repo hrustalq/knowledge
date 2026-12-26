@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMPTY_PAGE } from '@/entities/document'
 import {
   hasWorkingCopy,
+  newPageWorkingCopyKey,
   readWorkingCopy,
   removeWorkingCopy,
   workingCopyKey,
@@ -44,9 +45,22 @@ const copy = (overrides: Partial<WorkingCopy> = {}): WorkingCopy => ({
 })
 
 describe('working copy storage', () => {
-  it('keys per workspace and page, with one slot for the page not created yet', () => {
+  it('keys per workspace and page and keeps the original workspace new-page slot', () => {
     expect(workingCopyKey('ws', 'doc')).toBe('kn:unstaged:v1:ws:doc')
     expect(workingCopyKey('ws', null)).toBe('kn:unstaged:v1:ws:new')
+  })
+
+  it('isolates new pages without stranding older workspace drafts', () => {
+    const shared = workingCopyKey('ws', null)
+    writeWorkingCopy(shared, copy({ documentId: null, projectId: 'old' }))
+    expect(newPageWorkingCopyKey('ws', null)).toBe(shared)
+    expect(newPageWorkingCopyKey('ws', 'old')).toBe(shared)
+    const fresh = newPageWorkingCopyKey('ws', 'fresh')
+    writeWorkingCopy(fresh, copy({ documentId: null, projectId: 'fresh' }))
+    expect(readWorkingCopy(shared)?.projectId).toBe('old')
+    removeWorkingCopy(shared)
+    expect(newPageWorkingCopyKey('ws', 'fresh')).toBe(fresh)
+    expect(readWorkingCopy(fresh)?.projectId).toBe('fresh')
   })
 
   it('gives a non-default branch its own slot and leaves the default one where it was', () => {

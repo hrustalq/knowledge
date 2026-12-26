@@ -81,7 +81,10 @@ or a crash lost them. Now:
 - The page (title, body, placement, relations, tags, message) is written to
   `localStorage` under `kn:unstaged:v1:<workspace>:<document|new>` once
   editing pauses (600 ms), and immediately on `pagehide` or when the tab is
-  hidden. A browser that refuses the write (quota, blocked storage) is reported
+  hidden. Project-scoped new pages use `new@<projectId>` so opening a new
+  project cannot replace another project's draft. An existing `new` draft
+  for the same project remains readable in its original slot.
+  A browser that refuses the write (quota, blocked storage) is reported
   in the header rather than claimed safe. Signing out removes every
   `kn:unstaged:v1:` key from the browser (`shared/utils/signed-in-storage.ts`,
   #1101). The same cleanup removes connector, project and workflow wizard

@@ -53,9 +53,15 @@ preview. It never updates your profile or the workspace purpose.
   conventions will stay linked. Workspace members can see the new project
   and starter pages immediately after creation.
 - Freeform and Import create an empty project on confirmation and open the
-  editor or file importer in it. Saving a page or submitting a file is a
-  separate decision. Blank creates only the empty project and opens its
+  editor or file importer with that project selected. A draft or import from
+  another project stays available there. Saving a page or submitting a file
+  is a separate decision. Blank creates only the empty project and opens its
   overview. Skip returns to Pages and creates nothing.
+- If creation succeeds but the project list fails to refresh or still omits
+  the new project, **Retry** looks up the returned project ID again and opens
+  it. If the creation response is lost, **Check projects** opens the current
+  roster so you can check whether creation succeeded before trying again.
+  Neither action repeats the creation request.
 
 `ProjectMethodPage.vue` reads private preferences, workspace recommendations,
 capability actions, permissions and enabled blueprints. `project-method.ts`

@@ -27,5 +27,9 @@ export async function eraseDraftAnswers(
                            WHEN 'applying' THEN 'needs-attention' ELSE state END,
         updated_at = now()
     WHERE user_id = ${userId}::uuid AND workspace_id IS NOT DISTINCT FROM ${workspaceId}::uuid
+      AND (${keys === null} OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(publication->'form'->'questions') q
+        WHERE q->>'key' = ANY(${keys ?? []}::text[])
+      ))
   `;
 }

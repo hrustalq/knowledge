@@ -78,7 +78,8 @@ export class QuestionnaireAttemptService {
       await runInAccessContext({ ...newAccessContext(), fresh: true }, async () => {
         await this.access.requireRole(principal, workspaceId, 'viewer');
         if (!projectId) return;
-        if (await this.access.workspaceOfProject(projectId) !== workspaceId) missing();
+        const project = await this.prisma.project.findFirst({ where: { id: projectId, workspaceId }, select: { id: true } });
+        if (!project) missing();
         await this.permissions.requireResource(principal, workspaceId, { type: 'project', id: projectId }, 'viewer', false);
       });
     }
@@ -200,7 +201,12 @@ export class QuestionnaireAttemptService {
       if (depth === 'explore' || result.missing.length) invalid();
     }
     const requested = 'cursor' in input ? input.cursor : undefined;
-    if (requested != null && !result.active.includes(requested)) invalid();
+    if (requested != null && !result.active.includes(requested)) {
+      // A policy change can hide the focused question (or its parent) while
+      // an autosave is in flight. Keep the valid edit and clear that cursor.
+      const pinned = evaluateQuestionnaire(form, draft, { ...current, depth, unavailable: [] });
+      if (!pinned.ok || !pinned.active.includes(requested)) invalid();
+    }
     let cursor = requested === undefined ? current.cursor : requested;
     if (cursor && !result.active.includes(cursor)) cursor = null;
 

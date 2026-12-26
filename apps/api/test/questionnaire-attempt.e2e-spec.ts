@@ -223,7 +223,9 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     expect(scoped.id).not.toBe(body.id);
     await http().get(detail).set(as(alice)).expect(404);
     await http().get(path + query).set(as(alice)).expect(404);
-    await http().get(local(two) + query).set(as(alice)).expect(404);
+    const foreign = await http().get(local(two) + query).set(as(alice)).expect(404);
+    const unknown = await http().get(local(two) + '?projectId=' + randomUUID()).set(as(alice)).expect(404);
+    expect(foreign.body.message).toBe(unknown.body.message);
     for (const url of [personal, local(two)]) await http().get(url + '/' + body.id).set(as(alice)).expect(404);
     for (const user of [bob, admin]) {
       await http().get(local(one)).set(as(user)).expect(200, { attempts: [] });
@@ -242,8 +244,12 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     vi.spyOn(publications, 'current').mockReturnValue(readPublication({ ...release, form, quick: ['renamed'] }, form.scope));
     expect(saved.body.active).toEqual(['git-interest']);
     await db.workspaceSettings.create({ data: { workspaceId: one, disabledFeatures: ['git'] } });
+    const autosave = await patch(path, saved.body.revision, {
+      cursor: 'git-interest', changes: { 'git-interest': 'later' },
+    }).expect(200);
+    expect(autosave.body.cursor).toBeNull();
     const hidden = (await http().get(path).set(as('second')).expect(200)).body;
-    expect(hidden).toMatchObject({ draft: edit.changes, active: [], unavailable: ['git-interest'] });
+    expect(hidden).toMatchObject({ draft: { 'git-interest': 'later' }, active: [], unavailable: ['git-interest'] });
     expect(evaluateQuestionnaire(hidden.form, hidden.draft, hidden)).toMatchObject({ answers: [] });
     await db.project.update({ where: { id: project }, data: { restricted: true } });
     await http().get(projectPath).set(as(alice)).expect(403);
@@ -260,6 +266,17 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     await http().get(path).set(as(alice)).expect(200, hidden);
     expect((await start(local(one), 'second')).body.form.version).toBe(1);
     expect((await start(local(one), bob)).body.form.version).toBe(2);
+  });
+
+  it('keeps a review intact when an erased answer is absent from its pinned form', async () => {
+    const { body } = await start(personal, bob);
+    const path = personal + '/' + body.id;
+    const review = await patch(path, body.revision, { action: 'review', changes }, bob).expect(200);
+    await http().put(profile).set(as(bob)).send({ preferredMethodology: 'Discovery', responsibilities: 'Writer' }).expect(200);
+    const privacy = profile + '/answers';
+    const { body: answers } = await http().get(privacy).set(as(bob)).expect(200);
+    await http().delete(privacy).set(as(bob)).send({ key: 'preferredMethodology', revision: answers.revision }).expect(200);
+    await http().get(path).set(as(bob)).expect(200, review.body);
   });
 
   it('erases hidden edits across versions and devices without restoring stale values, leaking drafts or changing shared data', async () => {

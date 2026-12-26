@@ -8,6 +8,7 @@ import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
  * existed keep testing exactly what they tested.
  */
 export const noAuthPolicy = {
+  protectAdminLogin: (fn: () => Promise<unknown>) => fn(),
   enforce: async () => undefined,
   enforcedDomainFor: async () => null,
   isBreakGlass: () => false,

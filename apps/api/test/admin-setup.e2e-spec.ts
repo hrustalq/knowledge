@@ -1,0 +1,102 @@
+import { ConfigService } from '@nestjs/config';
+import { afterAll, expect, it, vi } from 'vitest';
+import { createPrismaService } from '../src/prisma/prisma.service.js';
+import { issueAdminLink } from '../src/auth/admin-setup.js';
+import { AdminSetupService } from '../src/auth/admin-setup.service.js';
+import { hashToken } from '../src/auth/auth-tokens.js';
+import { SessionsService } from '../src/auth/sessions.service.js';
+import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { verifyPassword } from '../src/auth/password.js';
+import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
+import { FRESH_PLATFORM_ACCESS_POLICY } from '../src/auth/platform-access-policy.js';
+import { UsersService } from '../src/users/users.service.js';
+import { DEV_PRINCIPAL } from '../src/auth/principal.js';
+
+// Real commits and independent connections are essential to exercise both races.
+// Opt in only on a disposable, freshly migrated, empty PostgreSQL installation.
+const db = createPrismaService();
+afterAll(() => db.$disconnect());
+
+it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installation, recovers once and protects the final login (#2016)', async () => {
+  expect(await db.user.count()).toBe(0);
+  expect(await db.platformAccessPolicy.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({ freshInstall: true, revision: 0 });
+  const config = new ConfigService({
+    NODE_ENV: 'production', AUTH_MODE: 'api-key', WEB_BASE_URL: 'https://kb.example',
+    AUTH_SIGNUP_ENABLED: false, AUTH_REQUIRE_VERIFIED_EMAIL: true, AUTH_SESSION_TTL_HOURS: 1,
+  });
+  const policies = new PlatformAccessPolicyService(db, config as never, {} as never);
+  await policies.initialize();
+  const sessions = new SessionsService(db, config as never);
+  const tokens = new TokenAuthService(config, db, sessions, {} as never);
+  const setup = new AdminSetupService(db, config, sessions);
+  const email = 'operator@example.org';
+  const password = 'correct horse battery';
+  const meta = { ip: '127.0.0.1', userAgent: null };
+  const issue = async (address = email) => {
+    const url = new URL(await db.$transaction(tx => issueAdminLink(tx, config, address)));
+    expect(url.pathname + url.search).toBe('/admin/setup');
+    return new URLSearchParams(url.hash.slice(1)).get('token')!;
+  };
+
+  const replaced = await issue();
+  const first = await issue(email.toUpperCase());
+  expect(await setup.inspect(replaced)).toEqual({ state: 'invalid' });
+  const preview = await setup.inspect(first);
+  expect(preview).toMatchObject({ state: 'ready', mode: 'setup', email });
+  expect(await setup.inspect(first)).toEqual(preview);
+  expect(await db.user.count()).toBe(0);
+  await expect(setup.redeem(first, 'other@example.org', password, meta)).rejects.toMatchObject({ status: 410 });
+  expect(await setup.inspect(first)).toEqual(preview);
+  vi.spyOn(sessions, 'create').mockRejectedValueOnce(new Error('session failure'));
+  await expect(setup.redeem(first, email, password, meta)).rejects.toThrow('session failure');
+  expect(await db.user.count()).toBe(0);
+  expect(await setup.inspect(first)).toEqual(preview);
+  expect(await db.auditLog.count({ where: { action: 'auth.admin_link_redeemed' } })).toBe(0);
+  const initial = await setup.redeem(first, email, password, meta);
+  const admin = await tokens.resolveSessionCookie(initial.token);
+  expect(admin).toMatchObject({ mode: 'session', isAdmin: true, emailVerified: true, email });
+  expect((await policies.read()).policy).toEqual(FRESH_PLATFORM_ACCESS_POLICY);
+  expect(await db.workspaceMember.count()).toBe(0);
+  expect(await db.apiKey.count()).toBe(0);
+  expect(await db.accessGrant.count()).toBe(0);
+  expect(await db.workspace.count()).toBe(0);
+  await expect(issue('second@example.org')).rejects.toThrow();
+  const expired = await issue();
+  await db.adminSetupLink.update({ where: { tokenHash: hashToken(expired) }, data: { expiresAt: new Date(0) } });
+  expect(await setup.inspect(expired)).toEqual({ state: 'expired' });
+  await expect(setup.redeem(expired, email, password, meta)).rejects.toMatchObject({ response: { reason: 'expired' } });
+
+  const recovery = await issue();
+  expect(await setup.inspect(recovery)).toMatchObject({ mode: 'recovery' });
+  await db.passwordResetToken.create({ data: { userId: admin.userId, tokenHash: hashToken('old'), expiresAt: new Date(Date.now() + 60000) } });
+  const newPassword = 'another long passphrase';
+  const redeem = () => setup.redeem(recovery, email, newPassword, meta);
+  const attempts = await Promise.allSettled([redeem(), redeem()]);
+  expect(attempts.filter(a => a.status === 'fulfilled')).toHaveLength(1);
+  expect(attempts.find(a => a.status === 'rejected')).toMatchObject({ reason: { response: { reason: 'used' } } });
+  expect(await setup.inspect(recovery)).toEqual({ state: 'used' });
+  await expect(redeem()).rejects.toMatchObject({ response: { reason: 'used' } });
+  expect(await sessions.resolve(initial.token)).toBeNull();
+  expect(await db.passwordResetToken.count({ where: { usedAt: null } })).toBe(0);
+  const recovered = await db.user.findUniqueOrThrow({ where: { email } });
+  expect(await verifyPassword(newPassword, recovered.passwordHash!)).toBe(true);
+  const audits = await db.auditLog.findMany({ where: { action: 'auth.admin_link_redeemed' } });
+  expect(audits.map(a => a.target)).toEqual([admin.userId, admin.userId]);
+  expect(JSON.stringify(await db.auditLog.findMany())).not.toContain(recovery);
+  expect(JSON.stringify(await db.adminSetupLink.findMany())).not.toContain(recovery);
+
+  const users = new UsersService(db, sessions, {} as never, config as never, { record: vi.fn() } as never, {} as never);
+  const disable = (id: string) => users.update(DEV_PRINCIPAL, id, { disabled: true });
+  const second = await db.user.create({ data: {
+    email: 'second@example.org', displayName: 'Second', isAdmin: true, passwordHash: recovered.passwordHash,
+  } });
+  expect((await users.list()).lastAdminId).toBe(admin.userId);
+  await expect(disable(admin.userId)).rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+  await expect(users.update(DEV_PRINCIPAL, admin.userId, { isAdmin: false })).rejects.toMatchObject({ status: 409 });
+  await db.user.update({ where: { id: second.id }, data: { emailVerifiedAt: new Date() } });
+  expect((await users.list()).lastAdminId).toBeNull();
+  const changes = await Promise.allSettled([disable(admin.userId), disable(second.id)]);
+  expect(changes.filter(a => a.status === 'fulfilled')).toHaveLength(1);
+  expect(changes.find(a => a.status === 'rejected')).toMatchObject({ reason: { response: { reason: 'lastAdminLogin' } } });
+  expect(await db.user.count({ where: { disabledAt: null } })).toBe(1);
+});

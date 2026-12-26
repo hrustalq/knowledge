@@ -13,6 +13,7 @@ import {
   type UpdateWorkspaceResponse,
   type WorkspaceRole,
 } from '@knowledge/contracts';
+import { preserveAdminLogin } from '../auth/admin-login.js';
 import { AuditService } from '../auth/audit.service.js';
 import { AclEventsService } from '../permissions/acl-events.service.js';
 import type { Principal } from '../auth/principal.js';
@@ -138,7 +139,7 @@ export class WorkspacesService {
     if (confirm !== ws.name) throw new BadRequestException(t('error.workspace.deleteConfirmMismatch'));
     const counts = await this.teardown.preview(workspaceId);
     const now = new Date();
-    const claimed = await this.prisma.$transaction(async (tx) => {
+    const claimed = await this.prisma.$transaction((tx) => preserveAdminLogin(tx, this.config, async () => {
       const where = { workspaceId };
       const tombstoned = await tx.workspace.updateMany({ where: { id: workspaceId, deletedAt: null }, data: { deletedAt: now } });
       if (tombstoned.count === 0) return false;
@@ -151,7 +152,7 @@ export class WorkspacesService {
       await tx.agentTrigger.updateMany({ where, data: { enabled: false } });
       await tx.aiAgent.updateMany({ where, data: { scheduleEnabled: false } });
       return true;
-    });
+    }));
     // A concurrent delete won the claim; to this caller it is already gone.
     if (!claimed) throw new NotFoundException(t('error.workspace.notFound', { id: workspaceId }));
     // audit_logs is the one table the teardown keeps, so this outlives every row it counts.

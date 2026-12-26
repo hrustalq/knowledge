@@ -5,6 +5,8 @@ import { AuthCoreModule } from './auth-core.module.js';
 import { MailQueueModule } from '../mail/mail-queue.module.js';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { AclGuard } from './acl.guard.js';
+import { AdminSetupController } from './admin-setup.controller.js';
+import { AdminSetupService } from './admin-setup.service.js';
 import { ApiKeysService } from './api-keys.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthFlowController } from './auth-flow.controller.js';
@@ -31,8 +33,9 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
   // NotesCoreModule: the person's notes switch on `/v1/me` (#1408) — a feature,
   // not a leaf, and it imports only PrismaModule, so this closes no cycle.
   imports: [PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule, NotesCoreModule],
-  controllers: [AuthController, AuthFlowController, MeController],
+  controllers: [AdminSetupController, AuthController, AuthFlowController, MeController],
   providers: [
+    AdminSetupService,
     ApiKeysService,
     AuthFlowService,
     PlatformAccessPolicyService,

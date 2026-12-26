@@ -10,6 +10,7 @@ import {
   type WorkspaceRole,
 } from '@knowledge/contracts';
 import type { Prisma, User, WorkspaceMember } from '@prisma/client';
+import { preserveAdminLogin, workingAdminIds, lockAdminLogins } from '../auth/admin-login.js';
 import type { AuditEntryInput } from '../auth/audit.service.js';
 import { hashPassword } from '../auth/password.js';
 import type { Principal } from '../auth/principal.js';
@@ -51,7 +52,11 @@ export class UsersService {
       this.prisma.session.groupBy({ by: ['userId'], _max: { createdAt: true } }),
     ]);
     const last = new Map(signIns.map((r) => [r.userId, r._max.createdAt]));
-    return { users: users.map((u) => this.toSummary(u, last.get(u.id) ?? null)) };
+    const working = await workingAdminIds(this.prisma, this.config, 2);
+    return {
+      users: users.map((u) => this.toSummary(u, last.get(u.id) ?? null)),
+      lastAdminId: working.length === 1 ? working[0] : null,
+    };
   }
 
   async create(actor: Principal, dto: CreateUserDto, ip: string | null = null): Promise<UserSummary> {
@@ -62,6 +67,7 @@ export class UsersService {
     // The account and its invite link commit together (#816), as signup's do (#658):
     // an account with no password and no link is unreachable, and a retry 409s.
     const user = await this.prisma.withTransaction(async () => {
+      if (dto.isAdmin) await lockAdminLogins(this.prisma);
       const created = await this.prisma.user.create({
         data: {
           email,
@@ -118,12 +124,17 @@ export class UsersService {
     if (dto.password !== undefined) data.passwordHash = await hashPassword(dto.password);
 
     // Disabling or overriding the password invalidates existing logins, in the same commit (#656).
-    const updated = await this.prisma.withTransaction(async () => {
+    const update = async () => {
       if (dto.disabled === true || dto.password !== undefined) {
         await this.sessions.revokeAllForUser(userId);
       }
       if (dto.password !== undefined) this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId }));
       return this.prisma.user.update({ where: { id: userId }, data, include: SUMMARY_INCLUDE });
+    };
+    const updated = await this.prisma.withTransaction(async () => {
+      if (dto.disabled === true || dto.isAdmin === false) return preserveAdminLogin(this.prisma, this.config, update);
+      if (dto.isAdmin || dto.disabled === false) await lockAdminLogins(this.prisma);
+      return update();
     });
     // The platform-admin flag reaches every workspace (#1297): one frame per
     // membership. A workspace they only visit as admin hears it on reconnect.

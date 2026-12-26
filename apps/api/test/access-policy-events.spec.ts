@@ -65,6 +65,9 @@ type Db = ReturnType<typeof database>;
  */
 function prismaFor(db: Db, count: () => void) {
   return {
+    withTransaction: (fn: () => Promise<unknown>) => fn(),
+    $executeRaw: vi.fn(),
+    user: { findMany: async () => [] },
     workspaceSettings: {
       findUnique: vi.fn(async ({ where, select }: { where: { workspaceId: string }; select?: Row }) => {
         count();

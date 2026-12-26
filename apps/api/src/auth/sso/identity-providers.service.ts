@@ -125,10 +125,10 @@ export class IdentityProvidersService {
   ): Promise<IdentityProviderView> {
     const existing = await this.owned(workspaceId, providerId);
     const fields = await this.fields(existing, existing.kind as IdpKind, dto, principal, existing);
-    const row = await this.prisma.identityProvider.update({
+    const row = await this.policy.protectAdminLogin(() => this.prisma.identityProvider.update({
       where: { id: existing.id },
       data: { ...(dto.name !== undefined ? { name: dto.name.trim() } : {}), ...fields },
-    });
+    }));
     this.oidc.forget(row.id);
     void this.audit.record({ ...this.entry(principal, row, changedFields(dto)), action: 'sso.provider_updated' });
     this.policy.invalidate();
@@ -139,7 +139,7 @@ export class IdentityProvidersService {
   async remove(workspaceId: string, providerId: string, principal: Principal): Promise<void> {
     const existing = await this.owned(workspaceId, providerId);
     // One commit (#656): a retry 404s in owned(), so a delete that outlived a failed revoke would leave the sessions live for good.
-    await this.prisma.withTransaction(async () => {
+    await this.policy.protectAdminLogin(async () => {
       const { count } = await this.prisma.session.updateMany({
         where: { providerId: existing.id, revokedAt: null },
         data: { revokedAt: new Date() },

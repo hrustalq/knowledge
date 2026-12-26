@@ -1,0 +1,142 @@
+import 'reflect-metadata';
+import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { SESSION_COOKIE } from '@knowledge/contracts';
+import request from 'supertest';
+import { describe, expect, it, vi } from 'vitest';
+import { AdminSetupController } from '../src/auth/admin-setup.controller.js';
+import { AdminSetupService } from '../src/auth/admin-setup.service.js';
+import { inspectAdminLink, issueAdminLink, unavailable } from '../src/auth/admin-setup.js';
+import { preserveAdminLogin, workingAdminIds } from '../src/auth/admin-login.js';
+import { AuthGuard } from '../src/auth/auth.guard.js';
+import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { hashToken } from '../src/auth/auth-tokens.js';
+import { FRESH_PLATFORM_ACCESS_POLICY } from '../src/auth/platform-access-policy.js';
+import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
+import { findSecret } from '../src/common/secret-scan.js';
+import { PublicRateLimiter } from '../src/public/public-rate-limit.js';
+
+const email = 'operator@example.org';
+const config = (over = {}) => new ConfigService({
+  AUTH_MODE: 'api-key', AUTH_SSO_ENABLED: true, WEB_BASE_URL: 'https://kb.example', ...over,
+});
+
+function fixture() {
+  const user = { id: 'one', email, isAdmin: true, disabledAt: null, emailVerifiedAt: new Date(), passwordHash: 'hash', identities: [] as object[] };
+  const domain = { domain: 'example.org', enforced: false, verifiedAt: new Date(), workspaceId: 'ws' };
+  const settings = { allowPasswordForAdmins: false };
+  const policy = { ...FRESH_PLATFORM_ACCESS_POLICY, requireVerifiedEmail: true };
+  const db = {
+    $executeRaw: vi.fn(),
+    platformAccessPolicy: { findUniqueOrThrow: async () => ({ revision: 1, policy }) },
+    user: { findUnique: vi.fn(async () => user), findMany: vi.fn(async () => [user]) },
+    ssoDomain: { findUnique: async () => domain },
+    workspaceSettings: { findUnique: async () => settings },
+    adminSetupLink: { updateMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
+    auditLog: { create: vi.fn() },
+  };
+  return { db, tx: db as never, user, domain, settings, policy };
+}
+
+describe('operator links (#2016)', () => {
+  it('stores just a 15-minute hash, audits issuance and rechecks the original administrator', async () => {
+    const { tx, db, user } = fixture();
+    const start = Date.now();
+    const url = new URL(await issueAdminLink(tx, config(), email));
+    const token = new URLSearchParams(url.hash.slice(1)).get('token')!;
+    const { data } = db.adminSetupLink.create.mock.calls[0][0];
+    expect(data).toEqual({ tokenHash: hashToken(token), userId: user.id, email, expiresAt: expect.any(Date) });
+    expect(data.expiresAt.getTime()).toBeGreaterThanOrEqual(start + 900000);
+    expect(data.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 900000);
+    expect(findSecret([url.href])).toBe('knowledge-admin-link');
+    expect(db.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: 'auth.admin_link_issued', target: user.id }) });
+    expect(JSON.stringify(db.auditLog.create.mock.calls)).not.toContain(token);
+    db.adminSetupLink.findUnique.mockResolvedValue(data);
+    user.id = 'replacement';
+    expect(await inspectAdminLink(tx, config(), token)).toEqual({ state: 'invalid' });
+    user.isAdmin = false;
+    await expect(issueAdminLink(tx, config(), email)).rejects.toThrow();
+    expect(db.adminSetupLink.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a disabled account, an insecure origin or a password blocked by policy', async () => {
+    const { tx, db, domain, user } = fixture();
+    await expect(issueAdminLink(tx, config({ WEB_BASE_URL: 'http://remote.example' }), email)).rejects.toThrow();
+    await expect(issueAdminLink(tx, config({ AUTH_PASSWORD_LOGIN_ENABLED: false }), email)).rejects.toThrow();
+    domain.enforced = true;
+    await expect(issueAdminLink(tx, config(), email)).rejects.toThrow();
+    domain.enforced = false;
+    db.user.findUnique.mockResolvedValueOnce({ ...user, disabledAt: new Date() } as never);
+    await expect(issueAdminLink(tx, config(), email)).rejects.toThrow();
+    expect(db.adminSetupLink.create).not.toHaveBeenCalled();
+  });
+
+  it('needs no session to inspect, requires explicit confirmation and sets only an HttpOnly cookie', async () => {
+    const token = 'ka_' + '1'.repeat(64);
+    const preview = { state: 'ready', email, mode: 'setup', expiresAt: new Date(Date.now() + 60000).toISOString() };
+    const redeem = vi.fn().mockResolvedValueOnce({ ok: true, token: 'ks_private', expiresAt: preview.expiresAt }).mockRejectedValueOnce(unavailable('used'));
+    const mod = await Test.createTestingModule({
+      controllers: [AdminSetupController],
+      providers: [
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: TokenAuthService, useValue: {} },
+        { provide: ConfigService, useValue: config() },
+        { provide: PublicRateLimiter, useValue: { hit: async () => true } },
+        { provide: AdminSetupService, useValue: { inspect: () => preview, redeem } },
+      ],
+    }).compile();
+    const app = mod.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }));
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+    try {
+      const http = request(app.getHttpServer());
+      const base = '/v1/auth/admin-setup';
+      await http.post(base + '/inspect').send({ token }).expect(200, preview);
+      const body = { token, password: 'a new password', confirmedEmail: email };
+      await http.post(base + '/redeem').send(body).expect(403);
+      const submit = () => http.post(base + '/redeem').set('X-Requested-With', 'XMLHttpRequest');
+      await submit().send({ token, password: body.password }).expect(400);
+      await submit().send({ ...body, password: 'short' }).expect(400);
+      expect(redeem).not.toHaveBeenCalled();
+      const result = await submit().send(body).expect(200, { ok: true });
+      expect(result.headers['set-cookie'][0]).toContain(SESSION_COOKIE + '=ks_private');
+      expect(result.headers['set-cookie'][0]).toMatch(/HttpOnly; Secure; SameSite=Lax/);
+      const replay = await submit().send(body).expect(410);
+      expect(replay.body.details.reason).toBe('used');
+      expect(replay.headers['set-cookie']).toBeUndefined();
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('last console sign-in (#2016)', () => {
+  it('counts only a linked live provider past an enforced domain or a password exception', async () => {
+    const { tx, db, user, domain, settings } = fixture();
+    const guard = (change: () => void) => preserveAdminLogin(tx, config(), async () => change());
+    await expect(guard(() => { domain.enforced = true; })).rejects.toMatchObject({ status: 409 });
+    expect(await workingAdminIds(tx, config({ AUTH_BREAK_GLASS_EMAILS: email }), 2)).toEqual(['one']);
+    settings.allowPasswordForAdmins = true;
+    await expect(guard(() => { settings.allowPasswordForAdmins = false; })).rejects.toMatchObject({ status: 409 });
+    user.identities = [{ id: 'linked' }];
+    expect(await workingAdminIds(tx, config(), 2)).toEqual(['one']);
+    expect(db.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { isAdmin: true, disabledAt: null },
+      select: expect.objectContaining({ identities: expect.objectContaining({
+        where: { provider: { enabled: true, kind: { in: ['oidc', 'saml'] } } },
+      }) }),
+    }));
+    await expect(guard(() => { user.identities = []; })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('blocks required verification if it would strand the only administrator', async () => {
+    const { tx, user, policy } = fixture();
+    Object.assign(user, { emailVerifiedAt: null });
+    policy.requireVerifiedEmail = false;
+    await expect(preserveAdminLogin(tx, config(), async () => { policy.requireVerifiedEmail = true; }))
+      .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+  });
+});

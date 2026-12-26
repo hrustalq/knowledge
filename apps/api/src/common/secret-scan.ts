@@ -8,6 +8,7 @@
  * key costs a rotation. Each pattern is a prefix a vendor documents.
  */
 export const SECRET_PATTERNS: ReadonlyArray<readonly [name: string, re: RegExp]> = [
+  ['knowledge-admin-link', /\bka_[0-9a-f]{64}\b/],
   ['knowledge-api-key', /\bk[ns]_[A-Za-z0-9_-]{20,}/],
   ['github-token', /\bgh[pousr]_[A-Za-z0-9]{30,}/],
   ['github-pat', /\bgithub_pat_[A-Za-z0-9_]{22,}/],

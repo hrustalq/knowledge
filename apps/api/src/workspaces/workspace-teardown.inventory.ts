@@ -247,6 +247,7 @@ export const WORKSPACE_TEARDOWN = {
   // authorize attempt by a person; tokens leave with their grant (an api_keys row).
   OAuthClient: 'platform',
   OAuthRequest: 'platform',
+  AdminSetupLink: 'platform',
   PasswordResetToken: 'platform',
   EmailVerificationToken: 'platform',
   // A person's sign-in (#857): the workspace's connections go, the credential stays with its owner.

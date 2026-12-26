@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { preserveAdminLogin } from './admin-login.js';
 import type { Env } from '../config/env.js';
 import { allApisEnforceAccessPolicy } from '../observability/ops-beacon.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -70,10 +71,11 @@ export class PlatformAccessPolicyService {
     // Reject a snapshot this version cannot interpret, even with a matching revision.
     if ((await this.read()).revision !== revision) throw new ConflictException();
     if (!(await allApisEnforceAccessPolicy(this.redis))) throw new ServiceUnavailableException();
-    const { count } = await this.prisma.platformAccessPolicy.updateMany({
+    const write = () => this.prisma.platformAccessPolicy.updateMany({
       where: { ...singleton, revision },
       data: { policy, revision: { increment: 1 } },
     });
+    const { count } = await this.prisma.withTransaction(() => preserveAdminLogin(this.prisma, this.config, write));
     if (!count) throw new ConflictException();
     return { revision: revision + 1, policy };
   }

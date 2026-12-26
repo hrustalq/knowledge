@@ -33,6 +33,7 @@ export const USER_TEARDOWN = {
   // User-scoped, no cascade: an account route must delete each one explicitly.
   Session: 'delete',
   PasswordResetToken: 'delete',
+  AdminSetupLink: 'delete',
   WorkspaceMember: 'delete',
   UserGroupMember: 'delete',
   AiUserBudget: 'delete',

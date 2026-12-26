@@ -71,6 +71,8 @@
   "user": {
     "notFound": "User {id} not found",
     "cannotDisableSelf": "You cannot disable your own account",
+    "lastAdminLogin": "This change would remove the last administrator sign-in method. Set up another administrator login first.",
+    "adminLinkUnavailable": "This administrator link is no longer available. Ask the operator for a new link.",
     "cannotRemoveOwnAdmin": "You cannot remove your own platform-admin flag"
   },
   "project": {

@@ -63,6 +63,7 @@ function fakePrisma(handlers: Record<string, Handler>) {
         get: (_t, op: string) => async (args: unknown) => {
           const key = `${model}.${op}`;
           const h = handlers[key];
+          if (key === 'user.findMany' && !h) return [];
           const result = typeof h === 'function' ? await (h as (a: unknown) => unknown)(args) : h;
           if (WRITE.test(op)) (buffer ?? committed).push(key);
           return result;
@@ -480,7 +481,7 @@ describe('#656 revoke and offboard commit with the change', () => {
     });
     const a = audit(prisma);
     const oidc = { forget: vi.fn() };
-    const policy = { invalidate: vi.fn() };
+    const policy = { invalidate: vi.fn(), protectAdminLogin: (fn: () => Promise<unknown>) => prisma.withTransaction(fn) };
     const svc = new IdentityProvidersService(prisma, config({}), oidc as never, a as never, policy as never, _, _);
     await expect(svc.remove(WS, P, { userId: 'u1' } as never)).rejects.toThrow('boom');
     expect(committed).toEqual([]);

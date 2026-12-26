@@ -121,11 +121,11 @@ export class SsoDomainsService {
         throw new BadRequestException(t('error.sso.domainNoProvider', { domain: row.domain }));
       }
     }
-    const updated = await this.prisma.ssoDomain.update({
+    const updated = await this.policy.protectAdminLogin(() => this.prisma.ssoDomain.update({
       where: { domain: row.domain },
       data: { enforced, providerId },
       include: { provider: true },
-    });
+    }));
     const entry = {
       workspaceId,
       actor: principal.userId,

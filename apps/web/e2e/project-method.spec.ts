@@ -268,7 +268,16 @@ test('Import opens file selection for the new project and leaves normal resume i
   await expect(chooser.getByRole('combobox', { name: 'Project' })).toHaveValue('Manuals')
   expect(resumes).toBe(0)
   await page.goto('/acme/archive/import')
-  await expect(page.getByRole('region', { name: 'Parsing' })).toContainText('archive.pdf')
+  const parsing = page.getByRole('region', { name: 'Parsing' })
+  await expect(parsing).toContainText('archive.pdf')
+  const back = page.getByRole('button', { name: /Back to projects/ })
+  if (await back.isVisible()) await back.click()
+  await page.getByRole('button', { name: /Manuals/ }).click()
+  await expect(page).toHaveURL('/acme/manuals/import')
+  await expect(chooser.getByRole('combobox', { name: 'Project' })).toHaveValue('Manuals')
+  await expect(parsing).toHaveCount(0)
+  await page.goBack()
+  await expect(parsing).toContainText('archive.pdf')
   expect(state.writes).toEqual(plainCreation)
 })
 
@@ -322,3 +331,18 @@ for (const locale of ['en', 'ru']) {
     expect(state.writes).toEqual(plainCreation)
   })
 }
+
+test('Retry recovers after the router and preview could not load permissions', async ({ page }) => {
+  const state = await mockWorkspace(page)
+  let offline = true
+  await page.route('**/v1/me/permissions**', route => offline ? route.fulfill({ status: 503, json: {} }) : route.fallback())
+  await page.goto(setup)
+  const main = page.getByRole('main')
+  await expect(main.getByRole('alert')).toBeVisible({ timeout: 15000 })
+  await expect(main.getByRole('combobox')).toHaveCount(0)
+  offline = false
+  await main.getByRole('button', { name: 'Retry' }).press('Enter')
+  await main.getByRole('combobox').selectOption(custom)
+  await expect(main.getByText('Pilot', { exact: true })).toBeVisible()
+  expect(state.writes).toEqual([])
+})

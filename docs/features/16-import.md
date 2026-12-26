@@ -26,9 +26,10 @@ Parsing is a **worker job, not a request**: a 300-page PDF outlasts any sensible
 HTTP timeout, and the person who started it may close the tab. The row is the
 truth, the queue is the scheduler, the wizard is a view of the row — so leaving
 and coming back rejoins the same parse (`kn_import_active` in sessionStorage).
-When project setup explicitly opens Import for a new project, the wizard uses
-`kn_import_active:<projectId>` instead. Reopening that project resumes its
-own import. The shared job remains available through the usual import route.
+Project routes use `kn_import_active:<projectId>`. Switching projects reopens
+the importer for the selected project. A shared job moves into that project's
+slot only if the server confirms its destination. Opening Import directly from
+new project setup always leaves the shared job alone.
 
 ## Why a new table
 

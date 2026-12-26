@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { useEventListener } from '@vueuse/core'
 import { ArrowLeft } from 'lucide-vue-next'
 import { blueprintText, isMethodology, type Locale } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
-import { api, isApiRequestError } from '@/shared/api/queries'
+import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { scopedPath, useRouteScope } from '@/shared/route-scope'
 import { usePermission } from '@/stores/permissions'
@@ -25,8 +26,11 @@ const router = useRouter()
 const projects = useProjectsStore()
 const { workspaceId, workspaceSlug } = useRouteScope()
 const workspace = useWorkspacesStore().items.find(w => w.workspaceId === workspaceId)
-const canContribute = usePermission('workspace:contribute')
-const admin = usePermission('workspace:admin')
+// Read and refresh the same permission query, even if the router's
+// first request failed and the workspace store has no grants yet.
+const queryClient = useQueryClient()
+const canContribute = usePermission('workspace:contribute', workspaceId)
+const admin = usePermission('workspace:admin', workspaceId)
 const name = ref(typeof route.query.name === 'string' ? route.query.name : '')
 const style = ref<WorkingStyle>()
 const selectedKey = ref<string>()
@@ -48,7 +52,7 @@ async function readOptions() {
     api.get('/v1/me/personalization/workspaces/{id}/recommendations', { path }),
     api.get('/v1/me/personalization'),
     api.get('/v1/blueprints', { query }),
-    api.get('/v1/me/permissions', { query }),
+    fetchApi(queryClient, '/v1/me/permissions', { query }, { fresh: true }),
   ])
   if (!grants['workspace:contribute'] || availability.workspaceId !== workspaceId || advice.workspaceId !== workspaceId) return null
   return { capabilities: availability.capabilities, advice, preferred: profile.preferredMethodology, blueprints, admin: grants['workspace:admin'] }

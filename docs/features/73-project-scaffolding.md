@@ -75,7 +75,9 @@ permissions again before writing. It always uses the server copy. If the
 blueprint changed or became unavailable, the server returns HTTP 409 with
 `details.reason` set to `blueprint-changed`. **Retry** refreshes the options
 and keeps the project name. Creation requires a new confirmation.
-Empty starts use plain project creation.
+If another transaction holds the blueprint lock, the server returns HTTP 409
+with `blueprint-busy`. Retry once the other operation finishes. Empty starts use
+plain project creation.
 
 ## Decisions
 

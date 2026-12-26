@@ -31,7 +31,7 @@ const POLL_MS = 900
 const POLL_TIMEOUT_MS = 10 * 60 * 1000
 
 export function useImport(projectId: string | null, explicitProject: boolean) {
-  let resumeKey = RESUME_KEY
+  const resumeKey = projectId ? `${RESUME_KEY}:${projectId}` : RESUME_KEY
   const { t } = useI18n()
 
   const job = shallowRef<ImportJobInfo | null>(null)
@@ -123,16 +123,22 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
 
   /** Re-attach to a job left running by an earlier visit. */
   async function resume(): Promise<boolean> {
-    // A project handoff gets its own slot, including on reload. Ordinary
-    // visits can rejoin that job or fall back to the usual shared session.
-    if (projectId) {
-      const scoped = `${RESUME_KEY}:${projectId}`
-      if (explicitProject || sessionStorage.getItem(scoped)) resumeKey = scoped
-    }
-    const id = sessionStorage.getItem(resumeKey)
+    const saved = sessionStorage.getItem(resumeKey)
+    // Older clients and unscoped imports used one slot. Adopt that job
+    // only when the server confirms that its destination matches.
+    const legacy = projectId && !explicitProject && !saved
+    const id = legacy ? sessionStorage.getItem(RESUME_KEY) : saved
     if (!id) return false
+    const controller = new AbortController()
+    abort = controller
     try {
-      const res = (await request('get', '/v1/imports/{id}', { path: { id } })) as ImportJobResponse
+      const res = (await request('get', '/v1/imports/{id}', { path: { id }, signal: controller.signal })) as ImportJobResponse
+      if (controller.signal.aborted) return false
+      if (legacy) {
+        if (res.import.projectId !== projectId) return false
+        remember(id)
+        if (sessionStorage.getItem(RESUME_KEY) === id) sessionStorage.removeItem(RESUME_KEY)
+      }
       if (res.import.status === 'submitted') {
         forget()
         return false
@@ -143,6 +149,7 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
       else poll()
       return true
     } catch {
+      if (controller.signal.aborted) return false
       // A stale id (discarded, or from another workspace) is not worth a
       // message — the wizard simply opens at step one.
       forget()
@@ -207,11 +214,14 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
   function poll(): void {
     const id = job.value?.importId
     if (!id) return
+    const controller = new AbortController()
+    abort = controller
     const deadline = Date.now() + POLL_TIMEOUT_MS
 
     const tick = async () => {
       try {
-        const res = (await request('get', '/v1/imports/{id}', { path: { id } })) as ImportJobResponse
+        const res = (await request('get', '/v1/imports/{id}', { path: { id }, signal: controller.signal })) as ImportJobResponse
+        if (controller.signal.aborted) return
         job.value = res.import
         if (res.import.status === 'parsed') {
           await loadContent()

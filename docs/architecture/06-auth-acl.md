@@ -369,9 +369,9 @@ run with the new workspace's permissions.
 ### Independent platform access policy (#2014)
 
 `auth/platform-access-policy.ts` defines the decisions for a complete platform
-policy. It has no storage or route bindings yet. The live API still reads the
-environment settings above, including `AUTH_SIGNUP_ENABLED` for both signup
-and workspace creation. Persistence and enforcement follow in #2015 and #2017.
+policy. `PlatformAccessPolicyService` stores and validates that snapshot.
+Until #2017 wires enforcement, the live API still reads the environment,
+including `AUTH_SIGNUP_ENABLED` for both signup and workspace creation.
 
 | Setting | Fresh production value | Other choices |
 | --- | --- | --- |
@@ -394,6 +394,57 @@ and skip public registration approval and default enrollment. Only an
 eligible direct signup can receive a default membership after the required
 checks. Even an Admin default grants no platform authority. The decision
 does not write a membership or check that the target workspace still exists.
+
+### Access policy migration and rollback (#2015)
+
+Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL
+connection**. Migration `20271226100000_platform_access_policy` adds a
+singleton table. It records whether the initial Prisma migration ran in
+this deployment session by comparing its recorded start with the current
+backend's start. A completed init from an earlier session means upgrade,
+even with zero users and workspaces. Use one uninterrupted deploy for a
+new installation. A pooled connection or a split initial replay invalidates
+that distinction. Check the marker before starting the API in those cases.
+
+```sql
+SELECT fresh_install, revision, policy FROM platform_access_policy WHERE id = 1;
+```
+
+Revision zero awaits the first HTTP API startup. Give all replicas the
+same validated environment. A guarded update advances zero to one once.
+Every subsequent startup validates the saved snapshot, including after
+rollback and redeploy. Missing migration evidence leaves no marker. A
+missing row or unreadable policy stops startup. Restore the known-good
+row from backup and verify the migration ledger before retrying. Never
+delete the row or reset the revision to repeat the import.
+
+Fresh production uses the table of defaults above. Upgrades and development
+installations import these effective values once.
+
+| Legacy setting | Imported policy |
+| --- | --- |
+| `AUTH_SIGNUP_ENABLED=false` | Invitation only and admin-only creation |
+| `AUTH_SIGNUP_ENABLED=true` or unset | Open signup and self-service creation |
+| `AUTH_REQUIRE_VERIFIED_EMAIL` | Explicit true or false, otherwise true in production and false elsewhere |
+| `AUTH_DEFAULT_WORKSPACE_ID`, `AUTH_DEFAULT_ROLE` | The selected active workspace and role, defaulting to demo and Viewer. Empty ID, absent workspace or pending deletion gives no grant. |
+
+Only an API heartbeat with `accessPolicy: enforced-v1` permits changes.
+This storage release advertises `storage-v1`. A save checks its own heartbeat
+and every API peer in the shared Redis `ops:processes` hash, even if the
+product versions match. Missing capability, malformed data, Redis failure
+or silence beyond 60 seconds blocks changes. Entries expire from consideration
+after five minutes. A revision check prevents stale overwrites. Heartbeats
+cannot reveal a replica on another Redis or one that has never reported.
+Drain old replicas before admitting writes and keep Redis shared across them.
+
+**Rollback** leaves the table and revision intact. Older binaries still use
+their environment. Before routing traffic to one, compare it to the stored
+policy. For a conservative rollback set `AUTH_SIGNUP_ENABLED=false`,
+`AUTH_REQUIRE_VERIFIED_EMAIL=true` and an explicitly empty
+`AUTH_DEFAULT_WORKSPACE_ID`. The old switch cannot express independent
+creation and signup choices. Keep the old API out of rotation if it would
+widen access. Verify signup, workspace creation and verification on the
+rollback target before reopening traffic.
 
 ## Single sign-on (#75)
 

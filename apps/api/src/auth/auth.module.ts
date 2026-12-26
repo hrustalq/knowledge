@@ -8,6 +8,7 @@ import { AclGuard } from './acl.guard.js';
 import { ApiKeysService } from './api-keys.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthFlowController } from './auth-flow.controller.js';
+import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { AuthFlowService } from './auth-flow.service.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
@@ -34,6 +35,7 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
   providers: [
     ApiKeysService,
     AuthFlowService,
+    PlatformAccessPolicyService,
     // Failed logins slow down per address (#1092 leftover); counted in the same Redis.
     LoginBackoff,
     // The anonymous auth routes' budgets (#75): the same Redis fixed window the
@@ -50,6 +52,6 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
   // PermissionsCoreModule: role sync (SsoModule) tells a person their standing
   // moved (`AclEventsService.permissionsChanged`, #1297).
   // ApiKeysService: the OAuth consent screen (#1352) writes its grants through it.
-  exports: [AuthCoreModule, AuthTokensModule, PermissionsCoreModule, AuthFlowService, PublicRateLimiter, AuthRateLimitGuard, ApiKeysService],
+  exports: [AuthCoreModule, AuthTokensModule, PermissionsCoreModule, AuthFlowService, PlatformAccessPolicyService, PublicRateLimiter, AuthRateLimitGuard, ApiKeysService],
 })
 export class AuthModule {}

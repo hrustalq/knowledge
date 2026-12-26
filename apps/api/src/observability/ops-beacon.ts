@@ -33,6 +33,7 @@ interface StoredProcess {
   host: string;
   pid: number;
   version: string;
+  accessPolicy?: 'storage-v1' | 'enforced-v1';
   startedAt: string;
   at: number;
 }
@@ -79,6 +80,8 @@ class OpsBeacon implements OnModuleInit, OnModuleDestroy {
         host: this.host,
         pid: process.pid,
         version: PRODUCT_VERSION,
+        // Advance to enforced-v1 only with the request guards (#2017).
+        accessPolicy: this.kind === 'api' ? 'storage-v1' : undefined,
         startedAt: this.startedAt,
         at: Date.now(),
       };
@@ -110,6 +113,31 @@ const parse = <T>(raw: string): T | null => {
     return null;
   }
 };
+
+/**
+ * Check the raw hash on each write. The console discards unreadable entries
+ * and product versions can be identical across incompatible builds. Only
+ * HTTP replicas serve signup, session verification and workspace creation.
+ */
+export async function allApisEnforceAccessPolicy(redis: SharedRedis): Promise<boolean> {
+  const records = await redis.client.hgetall(OPS_PROCESSES_KEY).catch(() => null);
+  if (!records) return false;
+  const now = Date.now();
+  const self = `api:${hostname()}:${process.pid}`;
+  let seenSelf = false;
+  for (const [field, raw] of Object.entries(records)) {
+    const p = parse<StoredProcess>(raw);
+    if (!p || !OPS_PROCESS_KINDS.includes(p.kind) || field !== `${p.kind}:${p.host}:${p.pid}`) return false;
+    if (p.kind !== 'api') continue;
+    const started = Date.parse(p.startedAt);
+    if (!p.host || !Number.isSafeInteger(p.pid) || p.pid <= 0 || !p.version) return false;
+    if (!Number.isFinite(started) || !Number.isSafeInteger(p.at) || p.at < started || p.at > now) return false;
+    if (now - p.at > DROP_PROCESS_MS) continue;
+    if (now - p.at > LIVE_MS || p.accessPolicy !== 'enforced-v1') return false;
+    if (field === self) seenSelf = true;
+  }
+  return seenSelf;
+}
 
 /**
  * The heartbeats and ticks, as the console shows them. Prunes silent fields on

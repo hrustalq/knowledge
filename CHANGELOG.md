@@ -21,6 +21,14 @@ in the pull request that introduces them — see
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
 
+### Operations
+
+- Migration `20271226100000_platform_access_policy` records access settings
+  once on API startup. Use a direct PostgreSQL connection for migration and
+  keep legacy auth settings in place while routes still read them. Older
+  images ignore the new table. Check the [rollback settings](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
+  before returning traffic to an older image. (#2015)
+
 ## [0.85.0] — 2026-12-26
 
 ### Added

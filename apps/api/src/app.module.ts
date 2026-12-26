@@ -1,7 +1,8 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { BootstrapModule } from './config/bootstrap.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { OpsBeaconModule } from './observability/ops-beacon.js';
+import { PlatformAccessPolicyService } from './auth/platform-access-policy.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { SsoModule } from './auth/sso/sso.module.js';
 import { ScimModule } from './scim/scim.module.js';
@@ -175,4 +176,11 @@ import { SkillImportsModule } from './skill-packages/skill-imports.module.js';
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule implements OnModuleInit {
+  constructor(private readonly accessPolicy: PlatformAccessPolicyService) {}
+
+  // AuthModule also boots in stdio MCP. Only the HTTP API owns the first import.
+  onModuleInit(): Promise<void> {
+    return this.accessPolicy.initialize();
+  }
+}

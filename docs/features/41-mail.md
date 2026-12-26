@@ -106,10 +106,11 @@ direct signup can receive a deferred default membership when the address
 is first proven. An invitation keeps its own grant.
 
 [Registration applicants](../architecture/06-auth-acl.md#registration-and-workspace-creation-requests-2021)
-have a narrower session even with strict mode off. Until approval they can
-verify, check status, withdraw and sign out. Neither a verification link nor
-a password reset can grant registration. Password recovery becomes available
-after approval.
+have a narrower session even with strict mode off. While pending they can
+verify, check status, withdraw and sign out. After withdrawal, rejection or
+expiry, the mailbox owner can use a fresh reset link to
+[reapply or recover access for an invitation](../architecture/06-auth-acl.md#recovering-a-closed-registration).
+Email verification and password reset alone grant no access.
 
 The web holds a gated account on `/verify-email` (router guard on
 `auth.verificationPending`) and opens no SSE or socket. Without strict mode, an

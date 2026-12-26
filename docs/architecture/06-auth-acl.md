@@ -477,7 +477,7 @@ for #2026. All authenticated actions below require a real login session.
 
 | Method and path | Caller and effect |
 | --- | --- |
-| `POST /v1/auth/registration-requests` | Public. Send the signup fields and optional `justification`. Uses the signup rate limits and password restrictions. Returns a cookie and `AuthSessionResponse` with `registrationRequestId`. |
+| `POST /v1/auth/registration-requests` | Public. Send the signup fields and optional `justification`. To reapply, include a fresh `resetToken` as described below. Uses the signup rate limits and password restrictions. Returns a cookie and `AuthSessionResponse` with `registrationRequestId`. |
 | `POST /v1/platform-requests/workspace-creation` | Registered person. Send `name` and optional `justification`. No existing membership needed. |
 | `GET /v1/platform-requests/:id` | Applicant. Read status, justification, decision reason and any created workspace ID. |
 | `POST /v1/platform-requests/:id/withdraw` | Applicant. End a pending request. |
@@ -493,7 +493,7 @@ The database clock decides the outcome of late actions. A duplicate pending
 application or repeat decision returns 409. Read status after a lost response.
 
 The applicant account, verification link, first session, request and opening
-event commit together. An unapproved registration row restricts the person
+event commit together. The latest registration restricts the person until admission,
 even after rejection, withdrawal, expiry or a change to open signup.
 Verification proves the address only. The applicant can sign in again to
 check status, withdraw, request another verification email or sign out.
@@ -513,6 +513,41 @@ Creation uses the server-generated request UUID as the new workspace ID.
 The founding admin and trusted operator grant goes to the applicant. The
 workspace, grant, audit record and decision all commit together. The request
 stays platform-scoped even after creation.
+
+#### Recovering a closed registration
+
+A pending application blocks password recovery, SSO linking and invitation
+actions. After withdrawal, rejection or expiry, the mailbox owner can use
+`POST /v1/auth/forgot-password` without knowing the old password. Password
+recovery, password login and SSO sign-in settle overdue applications
+through the same expiry operation as status reads. The reset link is single-use and bound to the current
+closed request and address. The usual password and domain restrictions apply.
+
+- To reapply while registration requires approval, send the mailed `kr_`
+  token as `resetToken` to `POST /v1/auth/registration-requests` with the
+  matching email, display name, new password and optional justification.
+  The API verifies the address, replaces the credentials, revokes previous
+  sessions and links, and opens a new restricted session and pending
+  application in one transaction. The previous request and events stay intact.
+- To sign in for an invitation, the owner can instead redeem that link at
+  `POST /v1/auth/reset-password`. The account stays restricted. For SSO,
+  a provider authorized for the verified address can sign the recipient
+  in when a live invitation exists. This sign-in skips group and JIT grants.
+- Only a verified recipient can review and accept the offer. For a closed
+  registration, send the `reviewId` from review alongside the invitation
+  token on acceptance. A change of session, invitation or application
+  requires another review. The API rechecks the invitation, sender,
+  recipient and sign-in requirements under the account and workspace locks.
+  Acceptance clears the old password and other credentials, keeps the
+  confirming session, and grants only the invited role. Use SSO or reset the
+  password for the next sign-in.
+
+Acceptance records the invitation's existing authorization as a completed
+registration with the invitation UUID and a single approval event naming
+the inviter. It creates no pending request and requires no platform decision.
+This record survives workspace deletion. Reapplication and acceptance
+serialize on the account so only one path can win. Neither email proof nor
+a policy change admits a closed applicant.
 
 #### Onboarding request migration and rollback
 
@@ -632,6 +667,8 @@ SSO retains identity linking and domain proof. For a live invitation from
 a current admin to that same person and workspace, sign-in skips a new
 JIT fallback so the recipient can confirm the offered role. Explicit group
 mappings, SCIM and existing memberships keep their usual authority.
+[Closed registration recovery](#recovering-a-closed-registration) defers
+all sign-in grants until the recipient accepts the offer.
 
 `POST /v1/invitations/review` and `/accept` require a live session for the
 verified recipient. Both check policy and workspace eligibility against

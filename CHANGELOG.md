@@ -20,8 +20,11 @@ in the pull request that introduces them — see
 - The API accepts registration and workspace creation applications under
   approval-required policy. Applicants can check status and withdraw.
   Platform admins must give a reason for each decision. Registration
-  approval unlocks the existing session. Workspace approval creates one
-  workspace and makes the applicant its founding admin. (#2021)
+  approval unlocks the existing session. After withdrawal, rejection or
+  expiry, the mailbox owner can reapply with a fresh reset link or accept
+  a verified invitation without another approval. Earlier decisions stay
+  in the history. Workspace approval creates one workspace and makes the
+  applicant its founding admin. (#2021)
 - Workspace admins can invite someone by email as Viewer, Editor or Admin
   and choose a project or page to open after acceptance. The recipient can
   switch accounts, complete SSO and review the fixed grant before joining.

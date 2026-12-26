@@ -44,7 +44,7 @@ const db = createPrismaService();
 const platform = platformPolicy();
 const policy = await platform.readForWrite();
 const config = new ConfigService({
-  AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 1, AUTH_VERIFY_TTL_HOURS: 1,
+  AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 1, AUTH_VERIFY_TTL_HOURS: 1, AUTH_RESET_TTL_MIN: 30,
   AUTH_PASSWORD_LOGIN_ENABLED: true, WEB_BASE_URL: 'http://localhost',
 });
 const users: string[] = [];
@@ -125,6 +125,7 @@ afterAll(async () => {
   await db.workspace.deleteMany({ where: { id: { in: created.map(row => row.id) } } });
   await db.onboardingRequest.deleteMany({ where: { ownerId: owned } });
   await db.apiKey.deleteMany({ where: { userId: owned } });
+  await db.passwordResetToken.deleteMany({ where: { userId: owned } });
   await db.session.deleteMany({ where: { userId: owned } });
   await db.user.deleteMany({ where: { id: owned } });
   await app?.close();
@@ -222,6 +223,71 @@ describe('platform applications (#2021)', () => {
     const cookie = login.headers['set-cookie'][0].split(';')[0];
     await http.get('/v1/workspaces').set('Cookie', cookie).expect(403);
     expect(await db.workspaceMember.count({ where: { userId } })).toBe(0);
+  });
+
+  it.each(['withdrawn', 'rejected', 'expired'])('reclaims a %s address once with live mailbox proof, retaining both histories', async status => {
+    const { id, credentials, userId, headers, link } = await apply();
+    const path = base + '/' + id;
+    if (status === 'withdrawn') await http.post(path + '/withdraw').set(headers).expect(200);
+    if (status === 'rejected') await result(id, admin, 'rejected').expect(200);
+    // No sign-in or status read by the original claimant to free the address.
+    if (status === 'expired') await backdate(id);
+    const fresh = { ...credentials, displayName: 'Owner', password: 'new password', justification: 'Again' };
+    const submit = (resetToken?: string, email = fresh.email) =>
+      http.post('/v1/auth/registration-requests').send({ ...fresh, email, resetToken });
+    await submit().expect(409);
+    await submit(link).expect(400);
+    const key = mintToken('kn_');
+    await db.apiKey.create({ data: { userId, keyHash: key.tokenHash, prefix: 'kn_', name: 'Old key' } });
+    const forgot = () => http.post('/v1/auth/forgot-password').send({ email: fresh.email }).expect(200, { ok: true });
+    await forgot();
+    const older = links.get(userId)!;
+    await forgot();
+    const proof = links.get(userId)!;
+    expect(proof).toMatch(/^kr_/);
+    await submit(proof, signup().email).expect(400);
+    policy.registration = 'open';
+    await submit(proof).expect(403);
+    policy.registration = 'approval-required';
+    const responses = await Promise.all([submit(proof), submit(proof)]);
+    expect(responses.map(r => r.status).sort()).toEqual([201, 400]);
+    const accepted = responses.find(r => r.status === 201)!;
+    const next = accepted.body.registrationRequestId;
+    expect(next).not.toBe(id);
+    expect(accepted.body.me).toMatchObject({ userId, emailVerified: true, displayName: 'Owner', memberships: [] });
+    const owner = { Cookie: accepted.headers['set-cookie'][0].split(';')[0] };
+    await http.get(path).set(headers).expect(401);
+    await http.post('/v1/auth/login').send(credentials).expect(401);
+    await http.post('/v1/auth/reset-password').send({ token: older, password: 'old link' }).expect(400);
+    await http.get('/v1/me').set(owner).expect(403);
+    expect((await http.get(path).set(owner).expect(200)).body.status).toBe(status);
+    expect((await http.get(base + '/' + next).set(owner).expect(200)).body).toMatchObject({ status: 'pending', justification: 'Again' });
+    expect((await http.post('/v1/auth/login').send(fresh).expect(200)).body.registrationRequestId).toBe(next);
+    await result(id).expect(409);
+    await result(next).expect(200);
+    await http.get('/v1/me').set(owner).expect(200);
+    await http.get('/v1/me').set(headers).expect(401);
+    await http.get('/v1/me').set(bearer(key.token)).expect(401);
+    expect(await db.onboardingRequest.count({ where: { ownerId: userId } })).toBe(2);
+    expect(await db.onboardingRequestEvent.count({ where: { requestId: id } })).toBe(2);
+    expect(await db.workspaceMember.count({ where: { userId } })).toBe(0);
+  });
+
+  it('a password reset alone never reopens or admits a closed account', async () => {
+    const { id, credentials, userId, headers } = await apply();
+    await result(id, admin, 'rejected').expect(200);
+    await http.post('/v1/auth/forgot-password').send(credentials).expect(200);
+    const token = links.get(userId)!;
+    policy.registration = 'open';
+    const password = 'owner password';
+    await http.post('/v1/auth/reset-password').send({ token, password }).expect(200);
+    await http.post('/v1/auth/reset-password').send({ token, password }).expect(400);
+    await http.get(base + '/' + id).set(headers).expect(401);
+    const login = await http.post('/v1/auth/login').send({ email: credentials.email, password }).expect(200);
+    expect(login.body.registrationRequestId).toBe(id);
+    expect(login.body.me).toMatchObject({ emailVerified: true, memberships: [] });
+    await http.get('/v1/me').set('Cookie', login.headers['set-cookie'][0].split(';')[0]).expect(403);
+    expect(await db.onboardingRequest.count({ where: { ownerId: userId } })).toBe(1);
   });
 
   it('lets a registered nonmember keep personal tools and serializes independent approvals into one creation', async () => {

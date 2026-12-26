@@ -10966,6 +10966,8 @@ export interface components {
             /** @example Ada Lovelace */
             displayName: string;
             password: string;
+            /** @description Fresh kr_ password-reset link for a closed registration. Sets a new password and reapplies atomically. */
+            resetToken?: string;
             justification?: string;
         };
         LoginDto: {
@@ -11314,6 +11316,11 @@ export interface components {
             displayName: string;
             password: string;
             token: string;
+        };
+        AcceptInvitationDto: {
+            token: string;
+            /** @description Confirmation returned by review for a closed registration */
+            reviewId?: string;
         };
         CreateProjectDto: {
             /** Format: uuid */
@@ -19450,6 +19457,7 @@ export interface components {
             workspaceId: string;
         };
         InvitationReviewResponse: {
+            reviewId?: string;
             workspace: {
                 id: string;
                 name: string;
@@ -28291,7 +28299,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InvitationTokenDto"];
+                "application/json": components["schemas"]["AcceptInvitationDto"];
             };
         };
         responses: {

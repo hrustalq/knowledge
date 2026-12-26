@@ -21,6 +21,12 @@ export class SignupDto {
 }
 
 export class RegistrationRequestDto extends SignupDto {
+  @ApiPropertyOptional({ description: 'Fresh kr_ password-reset link for a closed registration. Sets a new password and reapplies atomically.' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  resetToken?: string;
+
   @ApiPropertyOptional({ maxLength: 2000 })
   @IsOptional()
   @IsString()

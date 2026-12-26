@@ -8063,7 +8063,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/InvitationTokenDto"
+                "$ref": "#/components/schemas/AcceptInvitationDto"
               }
             }
           }
@@ -59192,6 +59192,10 @@
             "type": "string",
             "minLength": 8
           },
+          "resetToken": {
+            "type": "string",
+            "description": "Fresh kr_ password-reset link for a closed registration. Sets a new password and reapplies atomically."
+          },
           "justification": {
             "type": "string",
             "maxLength": 2000
@@ -60153,6 +60157,21 @@
           "email",
           "displayName",
           "password",
+          "token"
+        ]
+      },
+      "AcceptInvitationDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "reviewId": {
+            "type": "string",
+            "description": "Confirmation returned by review for a closed registration"
+          }
+        },
+        "required": [
           "token"
         ]
       },
@@ -88756,6 +88775,9 @@
       "InvitationReviewResponse": {
         "type": "object",
         "properties": {
+          "reviewId": {
+            "type": "string"
+          },
           "workspace": {
             "type": "object",
             "properties": {

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { OnboardingRequest, Prisma } from '@prisma/client';
 import type { PlatformRequestResponse } from '@knowledge/contracts/identity';
@@ -54,14 +54,7 @@ export class PlatformRequestsService {
 
   async status(actor: Principal, id: string, review = false) {
     const request = await this.find(id, review ? undefined : actor.userId);
-    if (request.status === 'pending' && request.expiresAt <= new Date()) {
-      try {
-        await this.requests.expire(id);
-      } catch (error) {
-        // A concurrent decision won, or the database clock is still before expiry.
-        if (!(error instanceof ConflictException)) throw error;
-      }
-    }
+    await this.requests.expireIfDue(request);
     return this.view(actor, id);
   }
 

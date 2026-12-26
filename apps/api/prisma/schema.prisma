@@ -1018,8 +1018,9 @@ model PasswordResetToken {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @map("user_id") @db.Uuid
   tokenHash String    @unique @map("token_hash")
-  // 'reset' | 'invite' (docs/features/41). An invite is a reset the person did
-  // not ask for: same redemption, longer TTL, different mail and heading.
+  // 'reset' | 'invite' | 'registration:<request id>:<email hash>'. A closed
+  // applicant's reset is bound to that attempt and address (#2021). An invite
+  // has a longer TTL, different mail and heading (docs/features/41).
   purpose   String    @default("reset")
   expiresAt DateTime  @map("expires_at") @db.Timestamptz
   usedAt    DateTime? @map("used_at") @db.Timestamptz

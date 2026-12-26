@@ -80,7 +80,9 @@ export class AuthFlowController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthSessionResponse> {
-    const issued = await this.flow.signup(dto.email, dto.displayName, dto.password, requestMeta(req), { justification: dto.justification });
+    const issued = await this.flow.signup(dto.email, dto.displayName, dto.password, requestMeta(req), {
+      justification: dto.justification, resetToken: dto.resetToken,
+    });
     return setSessionCookie(res, issued, this.webBaseUrl());
   }
 

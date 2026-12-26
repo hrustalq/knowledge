@@ -324,6 +324,34 @@ test('an unverified account can resend and recheck before review', async ({ page
   expect(state.accepts).toBe(0)
 })
 
+test('a closed applicant can verify and explicitly confirm the reviewed invitation while /me stays restricted', async ({ page }) => {
+  const state = await setup(page)
+  const reviewId = 'a'.repeat(64)
+  let accepted = false
+  let applicant = false
+  await page.route('**/v1/me', route => {
+    if (applicant) return route.fulfill({ status: 403, json: { details: { reason: 'registrationRequired' } } })
+    applicant = true
+    return route.fulfill({ json: { ...account, emailVerified: false } })
+  })
+  await page.route('**/v1/invitations/prepare-verification', route => route.fulfill({ status: 204 }))
+  await page.route('**/v1/invitations/review', route => route.fulfill({ json: { ...review, reviewId } }))
+  await page.route('**/v1/invitations/accept', route => {
+    expect(route.request().postDataJSON()).toEqual({ token, reviewId })
+    accepted = true
+    return route.fulfill({ json: { ...review, accepted: true } })
+  })
+  await page.goto(url)
+  await expect(page.getByRole('alert')).toContainText('Verify your email')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText(/clears the previous password/)).toBeVisible()
+  expect(accepted).toBe(false)
+  await page.getByRole('button', { name: 'Accept and continue' }).click()
+  await expect(page).toHaveURL(/\/acme\/manuals\/documents\/handbook\?invited=1$/)
+  expect(accepted).toBe(true)
+  expect(state.scopedReads).toBe(0)
+})
+
 test('an altered invitation URL cannot reuse even a valid fragment', async ({ page }) => {
   const state = await setup(page)
   await page.goto('/auth/invitation?role=admin#' + token)

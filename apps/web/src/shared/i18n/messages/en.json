@@ -616,6 +616,7 @@
     "admin": "Admin"
   },
   "invitation": {
+    "recovery": "Accepting signs out other sessions and clears the previous password. To sign in again, use your organization’s sign-in or reset your password.",
     "title": "Workspace invitation",
     "accepted": "Invitation accepted",
     "checking": "Checking access…",

@@ -53,7 +53,7 @@ export class AuthGuard implements CanActivate {
     const mcp = this.reflector.getAllAndOverride<boolean>(MCP_KEY_OK_META, [ctx.getHandler(), ctx.getClass()]) === true;
     // And only the installers admit a setup key (#1371).
     const install = this.reflector.getAllAndOverride<boolean>(INSTALL_KEY_OK_META, [ctx.getHandler()]) === true;
-    const applicant = this.reflector.getAllAndOverride<boolean>(APPLICANT_OK_META, [ctx.getHandler()]) === true;
+    const applicant = this.reflector.getAllAndOverride<true | 'closed'>(APPLICANT_OK_META, [ctx.getHandler()]);
     try {
       req.principal = bearer
         ? await this.tokenAuth.resolve(bearer, { mcp, install, applicant })

@@ -1,4 +1,6 @@
-import { unapprovedRegistration } from '../registration.js';
+import { OnboardingRequestsService } from '../onboarding-requests.service.js';
+import { hasPendingInvitation } from '../pending-invitation.js';
+import { closedRegistration, unapprovedRegistration } from '../registration.js';
 import { claimUnverifiedAccount } from '../account-claim.js';
 import { Injectable } from '@nestjs/common';
 import type { IdentityProvider, User } from '@prisma/client';
@@ -14,7 +16,7 @@ import { presetOf } from './oidc-presets.js';
 import { RoleSyncService } from './role-sync.service.js';
 
 export type SsoLoginOutcome =
-  | { ok: true; user: User; created: boolean }
+  | { ok: true; user: User; created: boolean; restricted?: boolean }
   | { ok: false; error: SsoLoginError; reason: string; userId?: string };
 
 const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1);
@@ -45,16 +47,19 @@ export class SsoLoginService {
     private readonly audit: AuditService,
     private readonly roleSync: RoleSyncService,
     private readonly platform: PlatformAccessPolicyService,
+    private readonly requests: OnboardingRequestsService,
   ) {}
 
   /** Called under SsoFlowService's provider lock, through the final role and login writes. */
   async resolve(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
     const found = await this.findOrCreate(provider, identity);
     if (!found.ok) return found;
-    const { user, created } = found;
+    const { user } = found;
     if (user.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: user.id };
 
-    await this.roleSync.apply({
+    // An invited applicant signs in only to review the offer. Even a
+    // platform-wide provider must not run JIT or group sync before consent.
+    if (!found.restricted) await this.roleSync.apply({
       provider,
       userId: user.id,
       email: user.email,
@@ -65,7 +70,26 @@ export class SsoLoginService {
       where: { providerId: provider.id, subject: identity.subject },
       data: { lastLoginAt: new Date() },
     });
-    return { ok: true, user, created };
+    return found;
+  }
+
+  private async applicantAccess(user: User, provider: IdentityProvider, identity: ExternalIdentity) {
+    let request = await unapprovedRegistration(this.prisma, user.id);
+    if (!request) return 'registered';
+    if (request.status === 'pending') {
+      if (request.expiresAt > new Date()) return 'blocked';
+      await this.requests.expireIfDue(request);
+    }
+    // Serialize with reapplication and acceptance. Never use a previous
+    // subject link as address proof on this restricted sign-in path.
+    const [owner] = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM users WHERE id = ${user.id}::uuid AND email = ${user.email}
+         AND disabled_at IS NULL AND NOT is_admin FOR NO KEY UPDATE`;
+    request = await unapprovedRegistration(this.prisma, user.id);
+    if (!owner || !closedRegistration(request) || identity.email !== user.email ||
+        await this.refuseAddress(provider, identity, user.email) ||
+        !await hasPendingInvitation(this.prisma, user.id, user.email)) return 'blocked';
+    return 'invited';
   }
 
   private async findOrCreate(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
@@ -74,8 +98,9 @@ export class SsoLoginService {
       include: { user: true },
     });
     if (linked) {
-      if (await unapprovedRegistration(this.prisma, linked.userId)) return { ok: false, error: 'account-disabled', reason: 'registration required' };
-      return { ok: true, user: linked.user, created: false };
+      const access = await this.applicantAccess(linked.user, provider, identity);
+      if (access === 'blocked') return { ok: false, error: 'account-disabled', reason: 'registration required' };
+      return { ok: true, user: linked.user, created: false, restricted: access === 'invited' };
     }
 
     if (!identity.email) return { ok: false, error: 'email-missing', reason: 'no email claim' };
@@ -85,7 +110,8 @@ export class SsoLoginService {
 
     if (existing) {
       if (refusal) return { ...refusal, userId: existing.id };
-      if (existing.disabledAt || await unapprovedRegistration(this.prisma, existing.id)) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
+      const access = await this.applicantAccess(existing, provider, identity);
+      if (existing.disabledAt || access === 'blocked') return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
       // A platform admin passes enforced SSO as break-glass, so a provider
       // that could claim their address would hold every workspace. Never
       // linked by address; they sign in with their password
@@ -121,7 +147,7 @@ export class SsoLoginService {
       });
       // Return the verified address and cleared password after a successful claim.
       const user = claimed ? await this.prisma.user.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
-      return { ok: true, user, created: false };
+      return { ok: true, user, created: false, restricted: access === 'invited' };
     }
 
     if (!provider.jitEnabled) return { ok: false, error: 'jit-disabled', reason: 'jit off' };

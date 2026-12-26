@@ -2412,6 +2412,8 @@ export interface InvitationEntryResponse {
 }
 
 export interface InvitationReviewResponse {
+  /** Echo on acceptance when supplied. Bound to this session, invitation and closed registration. */
+  reviewId?: string;
   workspace: { id: string; name: string; slug: string };
   role: InvitationRole;
   destination: { projectSlug: string; documentSlug: string | null; title: string } | null;

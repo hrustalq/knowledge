@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthSessionResponse, InvitationEntryResponse, InvitationReviewResponse, WorkspaceInvitationsResponse } from '@knowledge/contracts';
-import { Access, CurrentPrincipal, Public, SessionOnly, UnverifiedOk } from '../auth/access.decorator.js';
+import { Access, ClosedApplicantOk, CurrentPrincipal, Public, SessionOnly, UnverifiedOk } from '../auth/access.decorator.js';
 import { AuthRateLimit, AuthRateLimitGuard } from '../auth/auth-rate-limit.guard.js';
 import type { Principal } from '../auth/principal.js';
 import { setSessionCookie } from '../auth/session-cookie.js';
@@ -13,7 +13,7 @@ import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
-import { CreateInvitationDto, InvitationSignupDto, InvitationTokenDto } from './invitations.dto.js';
+import { AcceptInvitationDto, CreateInvitationDto, InvitationSignupDto, InvitationTokenDto } from './invitations.dto.js';
 import { InvitationsService } from './invitations.service.js';
 
 // The global DTO whitelist silently strips extras. Reject attempts to choose
@@ -84,6 +84,7 @@ export class InvitationsController {
   }
 
   @Post('invitations/prepare-verification')
+  @ClosedApplicantOk()
   @HttpCode(204)
   @SessionOnly()
   @UnverifiedOk()
@@ -95,6 +96,7 @@ export class InvitationsController {
   }
 
   @Post('invitations/review')
+  @ClosedApplicantOk()
   @HttpCode(200)
   @SessionOnly()
   @Returns('InvitationReviewResponse')
@@ -104,11 +106,12 @@ export class InvitationsController {
   }
 
   @Post('invitations/accept')
+  @ClosedApplicantOk()
   @HttpCode(200)
   @SessionOnly()
   @Returns('InvitationReviewResponse')
   @ApiOperation({ summary: 'Accept the stored role once and resolve the currently permitted destination' })
-  accept(@CurrentPrincipal() principal: Principal, @Body() dto: InvitationTokenDto, @Req() req: Request): Promise<InvitationReviewResponse> {
-    return this.invitations.resolve(principal, tokenOnly(req, dto), true);
+  accept(@CurrentPrincipal() principal: Principal, @Body() dto: AcceptInvitationDto, @Req() req: Request): Promise<InvitationReviewResponse> {
+    return this.invitations.resolve(principal, tokenOnly(req, dto, ['reviewId']), true, dto.reviewId);
   }
 }

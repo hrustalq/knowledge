@@ -18220,6 +18220,9 @@
   "InvitationReviewResponse": {
     "type": "object",
     "properties": {
+      "reviewId": {
+        "type": "string"
+      },
       "workspace": {
         "type": "object",
         "properties": {

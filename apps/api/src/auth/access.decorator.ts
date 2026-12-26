@@ -160,6 +160,9 @@ export const UnverifiedOk = () => SetMetadata(UNVERIFIED_OK_META, true);
 /** Only verification, own application status, withdrawal and sign-out. */
 export const ApplicantOk = () => SetMetadata(APPLICANT_OK_META, true);
 
+/** Invitation handlers only. Pending applicants cannot use this exception. */
+export const ClosedApplicantOk = () => SetMetadata(APPLICANT_OK_META, 'closed');
+
 /** Injects the Principal that AuthGuard attached to the request. */
 export const CurrentPrincipal = createParamDecorator(
   (_: unknown, ctx: ExecutionContext) => ctx.switchToHttp().getRequest().principal,

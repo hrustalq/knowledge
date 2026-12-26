@@ -45,7 +45,7 @@ const links = new Map<string, string>();
 const changed = vi.fn();
 const record = vi.fn();
 const config = new ConfigService({
-  AUTH_MODE: 'api-key', AUTH_INVITE_TTL_HOURS: 1, AUTH_SESSION_TTL_HOURS: 12,
+  AUTH_MODE: 'api-key', AUTH_INVITE_TTL_HOURS: 1, AUTH_SESSION_TTL_HOURS: 12, AUTH_RESET_TTL_MIN: 30, AUTH_VERIFY_TTL_HOURS: 1,
   AUTH_SSO_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: true, WEB_BASE_URL: 'http://localhost',
 });
 
@@ -57,7 +57,7 @@ async function start() {
       AccessService, PermissionService, AccessCacheService, RoleSyncService, SsoLoginService,
       { provide: ConfigService, useValue: config },
       { provide: PrismaService, useValue: db },
-      { provide: MailProducer, useValue: { enqueue: async ({ token }: { token: string }) => links.set(hashToken(token), token) } },
+      { provide: MailProducer, useValue: { enqueue: async ({ token }: { token?: string }) => token && links.set(hashToken(token), token) } },
       { provide: AuditService, useValue: { record } },
       { provide: AclEventsService, useValue: { permissionsChanged: changed } },
       { provide: PlatformAccessPolicyService, useValue: platformPolicy({
@@ -114,6 +114,9 @@ afterAll(async () => {
   await db.workspaceSettings.deleteMany({ where });
   await db.identityProvider.deleteMany({ where });
   await db.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
+  const owners = await db.user.findMany({ where: accounts(), select: { id: true } });
+  await db.onboardingRequest.deleteMany({ where: { ownerId: { in: owners.map(u => u.id) } } });
+  await db.passwordResetToken.deleteMany({ where: { user: accounts() } });
   await db.apiKey.deleteMany({ where: { user: accounts() } });
   await db.emailVerificationToken.deleteMany({ where: { user: accounts() } });
   await db.session.deleteMany({ where: { user: accounts() } });
@@ -121,6 +124,23 @@ afterAll(async () => {
   await server?.app.close();
   await db.$disconnect();
 });
+
+async function applicant(withdraw = true) {
+  const email = randomUUID() + suffix;
+  const flow = server.app.get(AuthFlowService);
+  const policy = await server.app.get(PlatformAccessPolicyService).readForWrite();
+  policy.registration = 'approval-required';
+  const initial = await flow.signup(email, 'Original', 'original password', undefined, {});
+  const id = initial.registrationRequestId!;
+  const userId = initial.me.userId;
+  const auth = server.app.get(TokenAuthService);
+  const actor = await auth.resolve(initial.token, { applicant: true });
+  if (withdraw) await server.app.get(OnboardingRequestsService).withdraw(actor, id);
+  return { email, flow, id, userId, initial, auth, policy };
+}
+
+const acceptReviewed = (auth: string, token: string, reviewId: string) =>
+  server.http.post('/v1/invitations/accept').set('Authorization', auth).send({ token, reviewId });
 
 describe('workspace invitations (#2023)', () => {
   it('refuses unauthorized issue, wrong account, token, URL and body tampering before a single Viewer grant', async () => {
@@ -313,6 +333,114 @@ describe('workspace invitations (#2023)', () => {
     await post(auth, token).expect(200);
     await login();
     expect(await grants(userId)).toMatchObject([{ workspaceId, role: 'admin', source: 'manual' }]);
+  });
+
+  it('admits a closed applicant only on live reviewed consent and revokes other claimants', async () => {
+    const { userId, id, email, flow, initial, auth, policy } = await applicant();
+    policy.registration = 'open';
+    const { token, id: invitationId } = await invite(email, 'editor');
+    const original = 'Bearer ' + initial.token;
+    await post(original, token, 'review').expect(403);
+    const proof = await db.emailVerificationToken.findFirstOrThrow({ where: { userId } });
+    await flow.verifyEmail(links.get(proof.tokenHash)!);
+    const current = await flow.login(email, 'original password');
+    const recipient = 'Bearer ' + current.token;
+    await post(recipient, token).expect(409);
+    const { body } = await post(recipient, token, 'review').expect(200);
+    expect(body).toMatchObject({ accepted: false, role: 'editor', reviewId: expect.any(String) });
+    await acceptReviewed(original, token, body.reviewId).expect(409);
+    await expect(auth.resolve(current.token)).rejects.toMatchObject({ status: 403 });
+    await db.user.update({ where: { id: ownerId }, data: { disabledAt: new Date() } });
+    try {
+      await acceptReviewed(recipient, token, body.reviewId).expect(410);
+    } finally {
+      await db.user.update({ where: { id: ownerId }, data: { disabledAt: null } });
+    }
+    expect(await grants(userId)).toEqual([]);
+    // Simulate an authentication read that began before acceptance committed.
+    const stale = await server.sessions.resolve(initial.token);
+    const accept = () => acceptReviewed(recipient, token, body.reviewId).expect(200);
+    await Promise.all([accept(), accept()]);
+    expect(await grants(userId)).toMatchObject([{ workspaceId, role: 'editor' }]);
+    vi.spyOn(server.sessions, 'resolve').mockResolvedValueOnce(stale);
+    await expect(auth.resolve(initial.token)).rejects.toMatchObject({ status: 401 });
+    await expect(auth.resolve(initial.token)).rejects.toMatchObject({ status: 401 });
+    await expect(flow.login(email, 'original password')).rejects.toMatchObject({ status: 401 });
+    expect(await db.onboardingRequest.findUnique({ where: { id } })).toMatchObject({ status: 'withdrawn' });
+    expect(await db.onboardingRequestEvent.count({ where: { requestId: id } })).toBe(2);
+    expect(await db.onboardingRequest.count({ where: { ownerId: userId, status: 'pending' } })).toBe(0);
+    await db.workspaceInvitation.delete({ where: { id: invitationId } });
+    await expect(auth.resolve(current.token)).resolves.toMatchObject({ userId });
+  });
+
+  it('serializes reapplication against acceptance without spending the losing grant', async () => {
+    const { userId, email, flow, auth } = await applicant();
+    const { token, id } = await invite(email);
+    const link = async () => {
+      await flow.forgotPassword(email);
+      const row = await db.passwordResetToken.findFirstOrThrow({ where: { userId, usedAt: null } });
+      return links.get(row.tokenHash)!;
+    };
+    await flow.resetPassword(await link(), 'recovered password');
+    const session = await flow.login(email, 'recovered password');
+    const recipient = 'Bearer ' + session.token;
+    const { body } = await post(recipient, token, 'review').expect(200);
+    const resetToken = await link();
+    const [apply, accept] = await Promise.all([
+      flow.signup(email, 'Owner', 'new password', undefined, { resetToken }).then(() => true, e => {
+        expect(e.status).toBe(400);
+        return false;
+      }),
+      acceptReviewed(recipient, token, body.reviewId),
+    ]);
+    expect(apply ? [401, 403] : [200]).toContain(accept.status);
+    expect(await db.onboardingRequest.count({ where: { ownerId: userId, status: 'pending' } })).toBe(apply ? 1 : 0);
+    expect(await grants(userId)).toHaveLength(apply ? 0 : 1);
+    const invitation = await db.workspaceInvitation.findUniqueOrThrow({ where: { id } });
+    expect(!!invitation.acceptedAt).toBe(!apply);
+    if (apply) await expect(auth.resolve(session.token)).rejects.toMatchObject({ status: 401 });
+    else await expect(auth.resolve(session.token)).resolves.toMatchObject({ userId });
+  });
+
+  it.each(['withdrawn', 'expired'])('lets a domain-proven SSO invitee reclaim a %s application without pre-granting JIT', async status => {
+    const { userId, email, flow, auth, initial, policy, id } = await applicant(status === 'withdrawn');
+    policy.registration = 'invitation-only';
+    const provider = await db.identityProvider.create({ data: {
+      workspaceId, name: 'Managed', kind: 'oidc', enabled: true, platformWide: true,
+      jitEnabled: true, defaultRole: 'admin', allowedDomains: [suffix.slice(1)],
+    } });
+    const login = (emailVerified = true) => db.withTransaction(() => server.app.get(SsoLoginService).resolve(provider, {
+      email, emailVerified, subject: email, displayName: null, groups: [], notes: [], idpSessionId: null, hostedDomain: null,
+    }));
+    expect((await login()).ok).toBe(false);
+    const { token } = await invite(email);
+    await db.workspaceSettings.create({ data: { workspaceId, ssoEnforced: true } });
+    try {
+      if (status === 'expired') {
+        // A live invitation still cannot open a pending account. Once
+        // overdue, the original claimant need not be around to withdraw.
+        expect((await login()).ok).toBe(false);
+        await db.onboardingRequest.update({ where: { id }, data: { createdAt: new Date(0), expiresAt: new Date(1000) } });
+      }
+      expect((await login(false)).ok).toBe(false);
+      const result = await login();
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.user.id).toBe(userId);
+      expect((await db.onboardingRequest.findUniqueOrThrow({ where: { id } })).status).toBe(status);
+      await expect(auth.resolve(initial.token)).rejects.toMatchObject({ status: 401 });
+      const session = await flow.issueSession(result.user, undefined, { authMethod: 'oidc', via: 'sso', providerId: provider.id, workspaceId });
+      expect(session.registrationRequestId).toBe(initial.registrationRequestId);
+      const recipient = 'Bearer ' + session.token;
+      await expect(auth.resolve(session.token)).rejects.toMatchObject({ status: 403 });
+      const { body } = await post(recipient, token, 'review').expect(200);
+      expect((await login(false)).ok).toBe(false);
+      expect(await grants(userId)).toEqual([]);
+      await acceptReviewed(recipient, token, body.reviewId).expect(200);
+      await expect(auth.resolve(session.token)).resolves.toMatchObject({ userId });
+      expect(await grants(userId)).toMatchObject([{ workspaceId, role: 'viewer', source: 'manual' }]);
+    } finally {
+      await db.workspaceSettings.delete({ where: { workspaceId } });
+    }
   });
 
   it('rejects stale password and foreign-provider sessions after enforcement changes', async () => {

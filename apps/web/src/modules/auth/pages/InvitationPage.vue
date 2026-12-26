@@ -51,14 +51,16 @@ function continueTo(result: InvitationReviewResponse) {
   window.location.replace(path + '?invited=1')
 }
 
-async function checkRecipient(accept: boolean) {
-  if (!auth.me?.emailVerified) await auth.reload()
-  if (!auth.me?.emailVerified) {
+async function checkRecipient(accept: boolean, rechecking: boolean, reviewId?: string) {
+  if (!accept && !auth.me?.emailVerified) await auth.reload()
+  if (!accept && !auth.me?.emailVerified && !rechecking) {
     await api.post('/v1/invitations/prepare-verification', { body: { token } })
     error.value = 'emailUnverified'
     return
   }
-  const result = await api.post(accept ? '/v1/invitations/accept' : '/v1/invitations/review', { body: { token } })
+  const result = accept
+    ? await api.post('/v1/invitations/accept', { body: { token, reviewId } })
+    : await api.post('/v1/invitations/review', { body: { token } })
   if (accept && result.accepted) continueTo(result)
   else review.value = result
 }
@@ -68,8 +70,11 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
   const accept = action === 'accept'
   if (accept && (!review.value || !auth.authenticated)) return
   busy.value = true
-  // The previous confirmation belongs to the session that requested it.
-  // Discard it before awaiting logout or checking the invitation again.
+  // A restricted applicant cannot refresh /me. After preparation the
+  // review endpoint can check the current verification state directly.
+  const rechecking = error.value === 'emailUnverified'
+  // Save this confirmation only for the current acceptance.
+  const reviewId = accept ? review.value?.reviewId : undefined
   review.value = undefined
   entry.value = undefined
   error.value = ''
@@ -88,7 +93,7 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
       entry.value = await api.post('/v1/invitations/entry', { body: { token } })
       return
     }
-    await checkRecipient(accept)
+    await checkRecipient(accept, rechecking, reviewId)
   } catch (e) {
     error.value = failure(e)
     if (reauth.value) {
@@ -157,6 +162,7 @@ onMounted(() => check())
               <dd class="font-medium">{{ review.destination.title }}</dd>
             </div>
           </dl>
+          <p v-if="review.reviewId" role="status">{{ t('invitation.recovery') }}</p>
           <p v-if="review.destinationUnavailable" role="status">{{ t('invitation.fallback') }}</p>
           <Button class="min-h-11 w-full" :disabled="busy" @click="check('accept')">
             {{ t(review.accepted ? 'common.continue' : 'invitation.accept') }}

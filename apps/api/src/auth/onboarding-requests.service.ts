@@ -102,6 +102,17 @@ export class OnboardingRequestsService {
     return this.finish(id, { status: 'withdrawn', actor, reason });
   }
 
+  /** Recovery cannot depend on the original claimant coming back to check status. */
+  async expireIfDue(request: { id: string; status: string; expiresAt: Date } | null) {
+    if (request?.status !== 'pending' || request.expiresAt > new Date()) return;
+    try {
+      await this.expire(request.id);
+    } catch (error) {
+      // A concurrent decision won, or the database clock is still before expiry.
+      if (!(error instanceof ConflictException)) throw error;
+    }
+  }
+
   /** Trusted system action. The database decides when a request is due. */
   expire(id: string) {
     return this.finish(id, { status: 'expired' });

@@ -129,7 +129,7 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
       freshToken = (await setup.redeem(operatorLink, email, operatorPassword, meta)).token;
       return transact(fn);
     });
-    const override = () => consoleUsers.update(actor, actor.userId, { password: 'stale console override' });
+    const override = () => consoleUsers.update(actor, actor.userId.toUpperCase(), { password: 'stale console override' });
     await expect(override()).rejects.toMatchObject({ status: 401 });
     await expect(override()).rejects.toMatchObject({ status: 401 });
     expect(mail.enqueue).not.toHaveBeenCalled();

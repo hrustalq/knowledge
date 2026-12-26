@@ -201,8 +201,6 @@ export class OidcService {
     const auth = secret ? client.ClientSecretPost(secret) : client.None();
     const fetchVia: client.CustomFetch = (url, options) =>
       safeFetch(url, options as unknown as RequestInit, this.allowPrivate);
-    // Plain http only where private addresses are allowed: a Keycloak on the LAN.
-    const insecure = this.allowPrivate && issuer.startsWith('http:');
 
     let config: client.Configuration;
     if (preset.oauth2) {
@@ -219,7 +217,9 @@ export class OidcService {
       config[client.customFetch] = fetchVia;
       config.timeout = HTTP_TIMEOUT_SEC;
     } else {
-      config = await client.discovery(new URL(issuer), clientId, undefined, auth, {
+      const url = new URL(issuer);
+      const insecure = this.allowPrivate && url.protocol === 'http:';
+      config = await client.discovery(url, clientId, undefined, auth, {
         [client.customFetch]: fetchVia,
         timeout: HTTP_TIMEOUT_SEC,
         ...(insecure ? { execute: [client.allowInsecureRequests] } : {}),

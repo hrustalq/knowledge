@@ -109,11 +109,13 @@ export class UsersService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException(t('error.user.notFound', { id: userId }));
 
-    // Lock-out protection: admins cannot disable or de-admin themselves.
-    if (actor.userId === userId && dto.disabled === true) {
+    // PostgreSQL accepts mixed-case UUIDs. Compare canonical account IDs,
+    // not the caller's spelling of the route parameter.
+    const self = actor.userId === user.id;
+    if (self && dto.disabled === true) {
       throw new BadRequestException(t('error.user.cannotDisableSelf'));
     }
-    if (actor.userId === userId && dto.isAdmin === false) {
+    if (self && dto.isAdmin === false) {
       throw new BadRequestException(t('error.user.cannotRemoveOwnAdmin'));
     }
 
@@ -129,7 +131,7 @@ export class UsersService {
         // Recovery locks the account before revoking sessions. Hashing can
         // outlast that recovery, so recheck a self-override under the lock.
         await this.prisma.$executeRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
-        if (actor.userId === userId && actor.mode !== 'dev') {
+        if (self && actor.mode !== 'dev') {
           const now = new Date();
           const credential = actor.mode === 'session' && actor.sessionId
             ? { sessions: { some: { id: actor.sessionId, revokedAt: null, expiresAt: { gt: now } } } }

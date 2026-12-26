@@ -1,8 +1,21 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const token = 'ka_' + 'f'.repeat(64)
 const email = 'an-administrator-with-a-long-address@a-long-domain.example.org'
 const link = '/admin/setup#token=' + token
+const freshToken = 'ka_' + 'a'.repeat(64)
+const freshEmail = 'another-admin@example.org'
+
+function ready(email: string, mode = 'setup', lifetime = 900000) {
+  return { state: 'ready', mode, email, expiresAt: new Date(Date.now() + lifetime).toISOString() }
+}
+
+async function openReplacement(page: Page) {
+  await page.evaluate(value => { window.location.hash = 'token=' + value }, freshToken)
+  await expect(page).toHaveURL('/admin/setup')
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(freshToken)
+  await expect(page.getByText(freshEmail)).toBeVisible()
+}
 
 for (const locale of ['en', 'ru']) {
   for (const width of [320, 1280]) {
@@ -19,7 +32,7 @@ for (const locale of ['en', 'ru']) {
           if (req.url().endsWith('/inspect')) {
             expect(req.postDataJSON()).toEqual({ token })
             if (!checks++) return route.fulfill({ status: 503, json: {} })
-            return route.fulfill({ json: { state: 'ready', mode, email, expiresAt: new Date(Date.now() + 900000).toISOString() } })
+            return route.fulfill({ json: ready(email, mode) })
           }
           expect(req.url()).toContain('/redeem')
           expect(req.postDataJSON()).toEqual({ token, confirmedEmail: email, password: 'a new password' })
@@ -72,3 +85,88 @@ for (const locale of ['en', 'ru']) {
     })
   }
 }
+
+for (const state of ['expired', 'invalid']) {
+  test(`accepts a replacement in the same tab after an ${state} link`, async ({ page }) => {
+    await page.route('**/v1/auth/admin-setup/inspect', route => {
+      const json = route.request().postDataJSON().token === freshToken ? ready(freshEmail) : { state }
+      return route.fulfill({ json })
+    })
+    await page.goto(link)
+    await expect(page.getByRole('alert')).toContainText(state)
+    await openReplacement(page)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+}
+
+test('a replacement link needs its own confirmation and password and outlives the old timer', async ({ page }) => {
+  await page.clock.install()
+  await page.route('**/v1/auth/admin-setup/inspect', route => {
+    const json = route.request().postDataJSON().token === freshToken ? ready(freshEmail) : ready(email, 'recovery', 30000)
+    return route.fulfill({ json })
+  })
+  await page.route('**/v1/auth/admin-setup/redeem', route => route.fulfill({ status: 503, json: {} }))
+  await page.goto(link)
+  await expect(page.getByText(email)).toBeVisible()
+  const checkbox = page.getByRole('checkbox')
+  const password = page.locator('#password')
+  const submit = page.locator('button[type=submit]')
+  await checkbox.check()
+  await password.fill('old password')
+  await expect(submit).toBeEnabled()
+
+  await openReplacement(page)
+  await page.clock.fastForward(60000)
+  await expect(checkbox).not.toBeChecked()
+  await expect(password).toHaveValue('')
+  await checkbox.check()
+  await expect(submit).toBeDisabled()
+  await password.fill('fresh password')
+  const redemption = page.waitForRequest('**/v1/auth/admin-setup/redeem')
+  await submit.click()
+  expect((await redemption).postDataJSON()).toEqual({ token: freshToken, confirmedEmail: freshEmail, password: 'fresh password' })
+})
+
+for (const pending of ['inspect', 'redeem']) {
+  test(`replacing a link cancels its pending ${pending} request`, async ({ page }) => {
+    const endpoint = '/v1/auth/admin-setup/' + pending
+    const started = page.waitForRequest('**' + endpoint)
+    await page.route('**/v1/auth/admin-setup/**', route => {
+      const request = route.request()
+      if (request.postDataJSON().token === freshToken) return route.fulfill({ json: ready(freshEmail) })
+      if (request.url().endsWith(endpoint)) return // Leave the old request pending until the link changes.
+      return route.fulfill({ json: ready(email) })
+    })
+    await page.goto(link)
+    if (pending === 'redeem') {
+      await page.getByRole('checkbox').check()
+      await page.locator('#password').fill('old password')
+      await page.locator('button[type=submit]').click()
+    }
+    const oldRequest = await started
+    const canceled = page.waitForEvent('requestfailed', request => request === oldRequest)
+    await openReplacement(page)
+    await canceled
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('checkbox')).toBeEnabled()
+  })
+}
+
+test('counts Unicode characters across both password limits', async ({ page }) => {
+  await page.route('**/v1/auth/admin-setup/inspect', route => route.fulfill({ json: ready(email) }))
+  await page.goto(link)
+  await page.getByRole('checkbox').check()
+  const password = page.locator('#password')
+  const submit = page.locator('button[type=submit]')
+  await password.fill('😀'.repeat(4))
+  await expect(submit).toBeDisabled()
+  await password.fill('❤️'.repeat(7))
+  await expect(submit).toBeDisabled()
+  await password.fill('😀'.repeat(8))
+  await expect(submit).toBeEnabled()
+  await password.fill('😀'.repeat(200))
+  await expect(password).toHaveValue('😀'.repeat(200))
+  await expect(submit).toBeEnabled()
+  await password.fill('😀'.repeat(201))
+  await expect(submit).toBeDisabled()
+})

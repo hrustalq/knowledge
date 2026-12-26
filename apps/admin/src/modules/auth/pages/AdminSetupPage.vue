@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ShieldCheck } from 'lucide-vue-next'
 import type { AdminSetupPreview, Locale } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
@@ -19,17 +19,42 @@ function setLanguage(lang: Locale) {
 }
 setLanguage(navigator.language.startsWith('ru') ? 'ru' : 'en')
 
-// Keep the capability out of requests, history, storage and the query cache.
-const token = new URLSearchParams(window.location.hash.slice(1)).get('token') ?? ''
-void useRouter().replace({ name: 'admin-setup' })
+const route = useRoute()
+const router = useRouter()
 const preview = ref<AdminSetupPreview>()
 const failed = ref(false)
 const saving = ref(false)
 const password = ref('')
 const confirmed = ref(false)
-const available = computed(() => confirmed.value && password.value.length >= 8 && !saving.value)
+const available = computed(() => {
+  // Match class-validator's code point count, including text/emoji presentation selectors.
+  const length = Array.from(password.value.replace(/([^\uFE0E\uFE0F])[\uFE0E\uFE0F]/gu, '$1')).length
+  return confirmed.value && length >= 8 && length <= 200 && !saving.value
+})
+
+let token = ''
+let requests: AbortController
 let timeout: number | undefined
-onUnmounted(() => window.clearTimeout(timeout))
+
+function discardLink() {
+  requests?.abort()
+  window.clearTimeout(timeout)
+}
+onUnmounted(discardLink)
+
+watch(() => route.hash, (hash, previous) => {
+  // Vue Router reuses this page for another link. Ignore our own fragment removal.
+  if (route.name !== 'admin-setup' || (!hash && previous !== undefined)) return
+  token = new URLSearchParams(hash.slice(1)).get('token') ?? ''
+  void router.replace({ name: 'admin-setup' })
+  discardLink()
+  requests = new AbortController()
+  preview.value = undefined
+  password.value = ''
+  confirmed.value = false
+  saving.value = false
+  void inspect()
+}, { immediate: true })
 
 async function inspect() {
   failed.value = false
@@ -37,8 +62,10 @@ async function inspect() {
     preview.value = { state: 'invalid' }
     return
   }
+  const { signal } = requests
   try {
-    const link = await api.post('/v1/auth/admin-setup/inspect', { body: { token } })
+    const link = await api.post('/v1/auth/admin-setup/inspect', { body: { token }, signal })
+    if (signal.aborted) return
     preview.value = link
     if (link.state === 'ready') {
       timeout = window.setTimeout(() => {
@@ -47,21 +74,23 @@ async function inspect() {
       }, Date.parse(link.expiresAt) - Date.now())
     }
   } catch {
-    failed.value = true
+    if (!signal.aborted) failed.value = true
   }
 }
-void inspect()
 
 async function submit() {
   if (!available.value || preview.value?.state !== 'ready') return
+  const { signal } = requests
   saving.value = true
   failed.value = false
   try {
     await api.post('/v1/auth/admin-setup/redeem', {
       body: { token, confirmedEmail: preview.value.email, password: password.value },
+      signal,
     })
-    window.location.replace('/admin/')
+    if (!signal.aborted) window.location.replace('/admin/')
   } catch (error) {
+    if (signal.aborted) return
     const state = errorReason(error)
     if (state === 'expired' || state === 'used' || state === 'invalid') {
       window.clearTimeout(timeout)
@@ -109,7 +138,7 @@ async function submit() {
           <Label for="password">{{ t('admin.setup.password') }}</Label>
           <Input
             id="password" v-model="password" type="password" autocomplete="new-password" required
-            minlength="8" maxlength="200" :disabled="saving" aria-describedby="password-hint"
+            :disabled="saving" aria-describedby="password-hint"
           />
           <p id="password-hint" class="text-muted-foreground text-sm">{{ t('admin.setup.hint') }}</p>
         </div>

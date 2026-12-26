@@ -649,7 +649,7 @@ describe('#656 revoke and offboard commit with the change', () => {
     it('SCIM mapping delete: the mapping stays while its re-sync fails', async () => {
       const { prisma, committed } = fakePrisma({
         'idpGroupMapping.findFirst': { id: 'm1', workspaceId: WS, providerId: null, externalGroup: G, role: 'editor', trustedOperator: false },
-        'idpGroupMapping.delete': {},
+        'idpGroupMapping.deleteMany': { count: 1 },
         'scimGroupMember.findMany': [{ userId: U }],
       });
       const a = audit(prisma);

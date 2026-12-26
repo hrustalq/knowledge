@@ -182,7 +182,7 @@ export class ScimService {
         target: user.id,
       });
       if (!f.active) await this.offboard(ws, user.id, authority);
-      await this.roleSync.applyScim(ws, [user.id]);
+      else await this.roleSync.applyScim(ws, [user.id]);
       return user.id;
     }, SCIM_TX);
     return this.render(ws, await this.loadUser(ws, userId));
@@ -208,7 +208,6 @@ export class ScimService {
     await this.prisma.withTransaction(async () => {
       await this.prisma.scimGroupMember.deleteMany({ where: { userId: rec.userId, group: { workspaceId: ws } } });
       await this.prisma.scimUser.deleteMany({ where: { workspaceId: ws, userId: rec.userId } });
-      await this.roleSync.applyScim(ws, [rec.userId]);
       const disabled = await this.offboard(ws, rec.userId, authority);
       void this.audit.record({
         workspaceId: ws,
@@ -264,7 +263,6 @@ export class ScimService {
         ...(f.active !== rec.active ? ['active'] : []),
         ...Object.keys(account),
       ];
-      if (f.active !== rec.active) await this.roleSync.applyScim(ws, [rec.userId]);
       if (!f.active && rec.active) {
         const disabled = await this.offboard(ws, rec.userId, authority);
         void this.audit.record({
@@ -276,7 +274,10 @@ export class ScimService {
           target: rec.userId,
         });
       } else if (changed.length) {
-        if (f.active && !rec.active) await this.reinstate(rec.userId, authority);
+        if (f.active && !rec.active) {
+          await this.reinstate(rec.userId, authority);
+          await this.roleSync.applyScim(ws, [rec.userId]);
+        }
         void this.audit.record({
           workspaceId: ws,
           actor: 'scim',
@@ -298,14 +299,15 @@ export class ScimService {
    * opened (#1096). Returns whether the account was disabled.
    */
   private async offboard(workspaceId: string, userId: string, authority: boolean): Promise<boolean> {
-    if (!authority) {
-      await this.sessions.revokeIssuedBy(userId, workspaceId);
-      return false;
-    }
-    // As in password reset and discovery, lock the account before sessions.
-    const { count } = await this.prisma.user.updateMany({ where: { id: userId, disabledAt: null }, data: { disabledAt: new Date() } });
-    await this.sessions.revokeAllForUser(userId);
-    return count > 0;
+    // Match discovery and review transactions: account, membership, session.
+    // With no domain authority, never touch the global account.
+    const disabled = authority && (await this.prisma.user.updateMany({
+      where: { id: userId, disabledAt: null }, data: { disabledAt: new Date() },
+    })).count > 0;
+    await this.roleSync.applyScim(workspaceId, [userId]);
+    if (authority) await this.sessions.revokeAllForUser(userId);
+    else await this.sessions.revokeIssuedBy(userId, workspaceId);
+    return disabled;
   }
 
   /** The reverse of {@link offboard}, under the same domain rule. */

@@ -18,7 +18,11 @@ function lostAccess(e: unknown) {
   return isApiRequestError(e) && [403, 404].includes(e.status)
 }
 
-async function load(verifySave = false) {
+// The selected radio can change before a manual reload. Compare with the
+// actual write, never with the new selection.
+let unconfirmed: WorkspaceDiscoveryMode | undefined
+
+async function load() {
   // A lost PUT response can leave discovery enabled. Until a read succeeds,
   // the previous setting is no longer a safe reason to disable Save.
   current.value = undefined
@@ -29,12 +33,14 @@ async function load(verifySave = false) {
     const settings = await api.get('/v1/workspaces/{id}/discovery', { path: { id: props.workspaceId } })
     // A read may overtake a disconnected write. On mismatch keep the
     // server state unknown so an explicit corrective save stays possible.
-    if (verifySave && mode.value !== settings.mode) {
+    if (unconfirmed && unconfirmed !== settings.mode) {
       error.value = t('discovery.unconfirmed')
       return
     }
-    current.value = mode.value = settings.mode
-    saved.value = verifySave
+    current.value = settings.mode
+    if (!mode.value) mode.value = settings.mode
+    saved.value = !!unconfirmed
+    unconfirmed = undefined
   } catch (e) {
     // An implicit platform admin may manage other settings without local authority.
     if (!mode.value && isApiRequestError(e) && e.status === 404) hidden.value = true
@@ -54,6 +60,7 @@ async function save() {
     const settings = await api.put('/v1/workspaces/{id}/discovery', {
       path: { id: props.workspaceId }, body: { mode: mode.value },
     })
+    unconfirmed = undefined
     current.value = settings.mode
     mode.value = settings.mode
     saved.value = true
@@ -63,7 +70,8 @@ async function save() {
       mode.value = undefined
       error.value = t('discovery.saveFailed')
     } else {
-      await load(true)
+      unconfirmed = mode.value
+      await load()
     }
   } finally {
     busy.value = false

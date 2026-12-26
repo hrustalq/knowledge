@@ -500,9 +500,15 @@ for (const locale of ['en', 'ru'] as const) {
     await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
     await expect(verified).toBeChecked()
     await expect(save).toBeEnabled()
-    // The verification GET saw Private, but the lost write committed later.
-    mode = 'verified'
+    // Even an explicit reload may race the lost write. Choosing Private
+    // before reloading must not be mistaken for confirmation of that write.
     await verified.press('ArrowLeft')
+    const reload = form.getByRole('button', { name: ru ? 'Загрузить настройки заново' : 'Reload settings' })
+    await reload.press('Enter')
+    await expect.poll(() => reads).toBe(3)
+    await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
+    await expect(privateMode).toBeChecked()
+    mode = 'verified'
     await expect(save).toBeEnabled()
     await save.press('Enter')
     await expect(save).toBeDisabled()
@@ -519,7 +525,7 @@ for (const locale of ['en', 'ru'] as const) {
         await expect(form.getByRole('status')).toContainText(ru ? 'Настройки видимости сохранены' : 'Discovery settings saved')
         await expect(save).toBeDisabled()
       }
-      expect(reads).toBe(offline ? 4 : 3)
+      expect(reads).toBe(offline ? 5 : 4)
       expect(mode).toBe('verified')
       await verified.press('ArrowLeft')
       await expect(privateMode).toBeChecked()

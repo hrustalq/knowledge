@@ -148,3 +148,20 @@ describe('onboarding question contracts (#2031)', () => {
     }
   });
 });
+
+describe('attempt paths (#2032)', () => {
+  it('uses the pinned Quick selection and current exclusions before evaluating branches and requirements', () => {
+    const parsed = parseQuestionnaire({ ...form, questions: [goals, { ...interest, required: true }, scale, text] })!;
+    const quick = { depth: 'quick' as const, quick: [goals.id, scale.id], unavailable: [] };
+    const onlyGoals = { ok: true, active: [goals.id], missing: [], answers: [{ key: 'goals', value: draft.intentions }] };
+    expect(evaluateQuestionnaire(parsed, draft, quick)).toEqual(onlyGoals);
+    expect(evaluateQuestionnaire(parsed, { intentions: draft.intentions }, quick)).toEqual(onlyGoals);
+    expect(evaluateQuestionnaire(parsed, draft, {
+      depth: 'guided', quick: [], unavailable: [interest.id, text.id],
+    })).toEqual(onlyGoals);
+    expect(evaluateQuestionnaire(parsed, draft, { ...quick, depth: 'explore' }))
+      .toEqual({ ok: true, active: [], missing: [], answers: [] });
+    expect(evaluateQuestionnaire(parsed, draft, { ...quick, depth: 'guided' }))
+      .toMatchObject({ active: parsed.questions.map(q => q.id), missing: [] });
+  });
+});

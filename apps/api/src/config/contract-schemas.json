@@ -25653,6 +25653,526 @@
       "scopes"
     ]
   },
+  "OnboardingCondition": {
+    "type": "object",
+    "properties": {
+      "questionId": {
+        "type": "string"
+      },
+      "op": {
+        "type": "string",
+        "enum": [
+          "equals",
+          "includes"
+        ]
+      },
+      "value": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "questionId",
+      "op",
+      "value"
+    ]
+  },
+  "OnboardingQuestion": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "multiselect"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "goals"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "ru": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "ru"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnswerAudience"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/OnboardingCondition"
+          }
+        },
+        "required": [
+          "audience",
+          "id",
+          "key",
+          "options",
+          "prompt",
+          "type"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "choice"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "interests.page-writing",
+              "interests.page-templates",
+              "interests.project-blueprints",
+              "interests.file-import",
+              "interests.web-sources",
+              "interests.search",
+              "interests.knowledge-graph",
+              "interests.assisted-research",
+              "interests.decision-capture",
+              "interests.git-remote",
+              "interests.repository-import",
+              "interests.architecture-diagrams",
+              "interests.api-reference",
+              "interests.api-testing",
+              "interests.test-fixtures",
+              "interests.page-comments",
+              "interests.merge-review",
+              "interests.knowledge-health",
+              "interests.conflict-resolution",
+              "interests.ai-chat",
+              "interests.connected-clients",
+              "interests.agent-runs",
+              "interests.agent-memory",
+              "interests.workflows",
+              "interests.personal-notes",
+              "interests.workspace-recordings",
+              "interests.share-links",
+              "interests.published-sites",
+              "interests.export",
+              "interests.usage-analytics",
+              "interests.search-gaps"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "ru": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "ru"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnswerAudience"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/OnboardingCondition"
+          }
+        },
+        "required": [
+          "audience",
+          "id",
+          "key",
+          "options",
+          "prompt",
+          "type"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "scale"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "experience.writing",
+              "experience.development",
+              "experience.git",
+              "experience.ai",
+              "experience.apis",
+              "experience.publishing",
+              "experience.collaboration"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "ru": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "ru"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnswerAudience"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/OnboardingCondition"
+          }
+        },
+        "required": [
+          "audience",
+          "id",
+          "key",
+          "options",
+          "prompt",
+          "type"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "text"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "responsibilities",
+              "preferredMethodology"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "ru": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "ru"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnswerAudience"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/OnboardingCondition"
+          }
+        },
+        "required": [
+          "audience",
+          "id",
+          "key",
+          "prompt",
+          "type"
+        ]
+      }
+    ]
+  },
+  "OnboardingQuestionnaire": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "number"
+      },
+      "scope": {
+        "type": "string",
+        "enum": [
+          "person",
+          "person-in-workspace"
+        ]
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OnboardingQuestion"
+        }
+      }
+    },
+    "required": [
+      "version",
+      "scope",
+      "questions"
+    ]
+  },
+  "OnboardingRecommendationsResponse": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "number"
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "suggestions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "capabilityId": {
+              "$ref": "#/components/schemas/CapabilityId"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "setup"
+              ]
+            },
+            "reason": {
+              "$ref": "#/components/schemas/RecommendationReason"
+            }
+          },
+          "required": [
+            "capabilityId",
+            "action",
+            "reason"
+          ]
+        }
+      },
+      "blocked": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityAvailability"
+        }
+      },
+      "deferred": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityId"
+        }
+      },
+      "rejected": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityId"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "optional"
+                  ]
+                },
+                "methodology": {
+                  "type": "string",
+                  "enum": [
+                    "construction",
+                    "discovery"
+                  ]
+                },
+                "omitted": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "alternative": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CapabilityId"
+                    }
+                  ],
+                  "nullable": true
+                }
+              },
+              "required": [
+                "kind",
+                "methodology",
+                "omitted",
+                "alternative"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "dependency"
+                  ]
+                },
+                "capabilityId": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "requires": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                }
+              },
+              "required": [
+                "kind",
+                "capabilityId",
+                "requires"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "version",
+      "workspaceId",
+      "projectId",
+      "suggestions",
+      "blocked",
+      "deferred",
+      "rejected",
+      "conflicts"
+    ]
+  },
   "OpsProcessKind": {
     "type": "string",
     "enum": [
@@ -28874,6 +29394,155 @@
       "lowThreshold"
     ]
   },
+  "QuestionnaireAttemptResponse": {
+    "type": "object",
+    "properties": {
+      "depth": {
+        "$ref": "#/components/schemas/QuestionnaireDepth"
+      },
+      "quick": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "unavailable": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/QuestionnaireState"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "form": {
+        "$ref": "#/components/schemas/OnboardingQuestionnaire"
+      },
+      "cursor": {
+        "type": "string",
+        "nullable": true
+      },
+      "draft": {
+        "type": "object",
+        "additionalProperties": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "active": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "missing": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "active",
+      "cursor",
+      "depth",
+      "draft",
+      "form",
+      "id",
+      "missing",
+      "projectId",
+      "quick",
+      "revision",
+      "state",
+      "unavailable",
+      "updatedAt",
+      "workspaceId"
+    ]
+  },
+  "QuestionnaireAttemptSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "state": {
+        "$ref": "#/components/schemas/QuestionnaireState"
+      },
+      "updatedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "revision",
+      "state",
+      "updatedAt"
+    ]
+  },
+  "QuestionnaireAttemptsResponse": {
+    "type": "object",
+    "properties": {
+      "attempts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/QuestionnaireAttemptSummary"
+        }
+      }
+    },
+    "required": [
+      "attempts"
+    ]
+  },
+  "QuestionnaireDepth": {
+    "type": "string",
+    "enum": [
+      "quick",
+      "guided",
+      "explore"
+    ]
+  },
+  "QuestionnaireState": {
+    "type": "string",
+    "enum": [
+      "not-started",
+      "in-progress",
+      "awaiting-approval",
+      "ready-for-review",
+      "applying",
+      "completed",
+      "skipped",
+      "needs-attention"
+    ]
+  },
   "RankApiTestFixturesResponse": {
     "type": "object",
     "properties": {
@@ -28898,6 +29567,125 @@
       "high",
       "xhigh",
       "max"
+    ]
+  },
+  "RecommendationReason": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "preference"
+            ]
+          },
+          "interest": {
+            "type": "string",
+            "enum": [
+              "essential",
+              "interested"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "interest"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "primary-goal",
+              "secondary-goal"
+            ]
+          },
+          "goal": {
+            "$ref": "#/components/schemas/CapabilityGoal"
+          }
+        },
+        "required": [
+          "source",
+          "goal"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "methodology"
+            ]
+          },
+          "methodology": {
+            "type": "string",
+            "enum": [
+              "construction",
+              "discovery"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "methodology"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "experience"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "writing",
+              "development",
+              "git",
+              "ai",
+              "apis",
+              "publishing",
+              "collaboration"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "new",
+              "familiar",
+              "comfortable",
+              "advanced",
+              "expert"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "domain",
+          "level"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "usage"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ]
+      }
     ]
   },
   "RegenerateWikiResponse": {

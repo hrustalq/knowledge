@@ -1,6 +1,8 @@
 // Data only (#2031). The browser and server parse the same versioned JSON.
 // Unlike code-defined question flows, this format never accepts a predicate.
-import { CAPABILITY_GOALS, CAPABILITY_IDS, type CapabilityId } from '@knowledge/contracts/capabilities';
+import {
+  CAPABILITY_GOALS, CAPABILITY_IDS, type CapabilityAvailability, type CapabilityGoal, type CapabilityId,
+} from '@knowledge/contracts/capabilities';
 import { SUPPORTED_LOCALES, type Locale } from '@knowledge/contracts/core';
 import {
   ANSWER_AUDIENCES, CAPABILITY_INTERESTS, EXPERIENCE_DOMAINS, EXPERIENCE_LEVELS,
@@ -144,7 +146,7 @@ export function parseQuestionnaire(input: unknown): OnboardingQuestionnaire | nu
   return Object.freeze({ version, scope, questions: Object.freeze([...earlier.values()]) });
 }
 
-function answer(question: OnboardingQuestion, value: unknown): PersonalizationAnswer['value'] | null {
+export function parseQuestionnaireAnswer(question: OnboardingQuestion, value: unknown): PersonalizationAnswer['value'] | null {
   if (question.type === 'text') {
     if (typeof value !== 'string') return null;
     const text = value.trim();
@@ -172,7 +174,9 @@ export type QuestionnaireEvaluation =
 /** Evaluate a parsed definition against the owner's draft, keyed by question ID.
  * Omission means unanswered. Only active answers can affect a later branch.
  * The result stays private, including answers with a requested shared audience. */
-export function evaluateQuestionnaire(form: OnboardingQuestionnaire, draft: unknown): QuestionnaireEvaluation {
+export function evaluateQuestionnaire(
+  form: OnboardingQuestionnaire, draft: unknown, path?: QuestionnairePath,
+): QuestionnaireEvaluation {
   if (!record(draft)) return { ok: false, reason: 'invalid-input' };
   if (!only(draft, form.questions.map(q => q.id))) return { ok: false, reason: 'unknown-question' };
   const active: string[] = [];
@@ -180,6 +184,8 @@ export function evaluateQuestionnaire(form: OnboardingQuestionnaire, draft: unkn
   const answers: PersonalizationAnswer[] = [];
   const values = new Map<string, PersonalizationAnswer['value']>();
   for (const q of form.questions) {
+    if (path?.depth === 'explore' || path?.unavailable.includes(q.id)) continue;
+    if (path?.depth === 'quick' && !path.quick.includes(q.id)) continue;
     if (q.when && !matches(q.when, values.get(q.when.questionId))) continue;
     active.push(q.id);
     const raw = draft[q.id];
@@ -187,7 +193,7 @@ export function evaluateQuestionnaire(form: OnboardingQuestionnaire, draft: unkn
       if (q.required) missing.push(q.id);
       continue;
     }
-    const value = answer(q, raw);
+    const value = parseQuestionnaireAnswer(q, raw);
     if (value === null) return { ok: false, reason: 'invalid-answer' };
     values.set(q.id, value);
     answers.push({ key: q.key, value });
@@ -252,3 +258,65 @@ const builtIn = parseQuestionnaire({
 });
 if (!builtIn) throw new Error('Invalid built-in onboarding questionnaire');
 export const BUILTIN_QUESTIONNAIRE_V1 = builtIn;
+
+// An attempt is private working data. A question's audience is never a grant.
+export const QUESTIONNAIRE_DEPTHS = ['quick', 'guided', 'explore'] as const;
+export type QuestionnaireDepth = typeof QUESTIONNAIRE_DEPTHS[number];
+export const QUESTIONNAIRE_STATES = [
+  'not-started', 'in-progress', 'awaiting-approval', 'ready-for-review',
+  'applying', 'completed', 'skipped', 'needs-attention',
+] as const;
+export type QuestionnaireState = typeof QUESTIONNAIRE_STATES[number];
+
+export interface QuestionnairePath {
+  depth: QuestionnaireDepth;
+  /** IDs in the published short path. Conditions still apply. */
+  quick: string[];
+  /** Exclusions resolved now, never pinned from a previous session. */
+  unavailable: string[];
+}
+
+export interface QuestionnaireAttemptSummary {
+  id: string;
+  revision: string;
+  state: QuestionnaireState;
+  updatedAt: string;
+}
+
+export interface QuestionnaireAttemptsResponse {
+  attempts: QuestionnaireAttemptSummary[];
+}
+
+export interface QuestionnaireAttemptResponse extends QuestionnaireAttemptSummary, QuestionnairePath {
+  workspaceId: string | null;
+  projectId: string | null;
+  form: OnboardingQuestionnaire;
+  cursor: string | null;
+  /** All edits, including inactive ones, for resume and conflict comparison only. */
+  draft: Record<string, string | string[]>;
+  active: string[];
+  missing: string[];
+}
+
+export type RecommendationReason =
+  | { source: 'preference'; interest: 'essential' | 'interested' }
+  | { source: 'primary-goal' | 'secondary-goal'; goal: CapabilityGoal }
+  | { source: 'methodology'; methodology: 'construction' | 'discovery' }
+  | { source: 'experience'; domain: typeof EXPERIENCE_DOMAINS[number]; level: typeof EXPERIENCE_LEVELS[number] }
+  | { source: 'usage' };
+
+export interface OnboardingRecommendationsResponse {
+  version: number;
+  workspaceId: string | null;
+  projectId: string | null;
+  /** Highest priority first. Each setup uses the ordered steps in the capability catalogue. */
+  suggestions: { capabilityId: CapabilityId; action: 'setup'; reason: RecommendationReason }[];
+  /** Explicit requests that cannot start, with only the available next steps. */
+  blocked: CapabilityAvailability[];
+  deferred: CapabilityId[];
+  rejected: CapabilityId[];
+  conflicts: (
+    | { kind: 'optional'; methodology: 'construction' | 'discovery'; omitted: CapabilityId; alternative: CapabilityId | null }
+    | { kind: 'dependency'; capabilityId: CapabilityId; requires: CapabilityId }
+  )[];
+}

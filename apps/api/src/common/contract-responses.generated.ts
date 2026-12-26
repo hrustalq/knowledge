@@ -343,6 +343,7 @@ import type {
   NotificationUnreadCountResponse,
   OAuthDecisionResponse,
   OAuthRequestView,
+  OnboardingRecommendationsResponse,
   PageInsightsResponse,
   PersonalProfileResponse,
   PersonalizationAnswersResponse,
@@ -384,6 +385,8 @@ import type {
   QaOverviewResponse,
   QualityListResponse,
   QualitySummaryResponse,
+  QuestionnaireAttemptResponse,
+  QuestionnaireAttemptsResponse,
   RankApiTestFixturesResponse,
   RegenerateWikiResponse,
   ReindexResponse,
@@ -826,6 +829,7 @@ export interface ContractResponses {
   NotificationUnreadCountResponse: NotificationUnreadCountResponse;
   OAuthDecisionResponse: OAuthDecisionResponse;
   OAuthRequestView: OAuthRequestView;
+  OnboardingRecommendationsResponse: OnboardingRecommendationsResponse;
   PageInsightsResponse: PageInsightsResponse;
   PersonalProfileResponse: PersonalProfileResponse;
   PersonalizationAnswersResponse: PersonalizationAnswersResponse;
@@ -867,6 +871,8 @@ export interface ContractResponses {
   QaOverviewResponse: QaOverviewResponse;
   QualityListResponse: QualityListResponse;
   QualitySummaryResponse: QualitySummaryResponse;
+  QuestionnaireAttemptResponse: QuestionnaireAttemptResponse;
+  QuestionnaireAttemptsResponse: QuestionnaireAttemptsResponse;
   RankApiTestFixturesResponse: RankApiTestFixturesResponse;
   RegenerateWikiResponse: RegenerateWikiResponse;
   ReindexResponse: ReindexResponse;

@@ -51,6 +51,7 @@ export const WORKSPACE_TEARDOWN = {
   DocumentQualityScore: 'workspace',
   // Remove local choices and decisions targeting this workspace. Keep the account answers.
   PersonalProfile: 'platform',
+  QuestionnaireAttempt: 'workspace',
   AnswerConsent: 'workspace',
   WorkspacePersonalization: 'workspace',
   // Messages first (explicitly, by thread), then the threads.

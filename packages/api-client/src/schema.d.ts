@@ -607,6 +607,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/personalization/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rank my available setup actions before selecting a workspace */
+        get: operations["CapabilitiesController_recommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rank my available setup actions in a workspace and optional project */
+        get: operations["CapabilitiesController_workspaceRecommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List my attempts, newest first */
+        get: operations["QuestionnaireAttemptController_list"];
+        put?: never;
+        /** Start or resume my open attempt */
+        post: operations["QuestionnaireAttemptController_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read my pinned questionnaire and private edits */
+        get: operations["QuestionnaireAttemptController_resume"];
+        put?: never;
+        post?: never;
+        /** Erase my attempt at the supplied revision */
+        delete: operations["QuestionnaireAttemptController_erase"];
+        options?: never;
+        head?: never;
+        /** Save, review or skip my attempt at the supplied revision */
+        patch: operations["QuestionnaireAttemptController_edit"];
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List my attempts, newest first in this workspace or project */
+        get: operations["QuestionnaireAttemptController_workspaceList"];
+        put?: never;
+        /** Start or resume my open attempt in this workspace or project */
+        post: operations["QuestionnaireAttemptController_workspaceStart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read my pinned questionnaire and private edits in this workspace or project */
+        get: operations["QuestionnaireAttemptController_workspaceResume"];
+        put?: never;
+        post?: never;
+        /** Erase my attempt at the supplied revision in this workspace or project */
+        delete: operations["QuestionnaireAttemptController_workspaceErase"];
+        options?: never;
+        head?: never;
+        /** Save, review or skip my attempt at the supplied revision in this workspace or project */
+        patch: operations["QuestionnaireAttemptController_workspaceEdit"];
+        trace?: never;
+    };
     "/v1/auth/sso/providers": {
         parameters: {
             query?: never;
@@ -21069,6 +21177,119 @@ export interface components {
             clientId: string;
             scopes: string[];
         };
+        OnboardingCondition: {
+            questionId: string;
+            /** @enum {string} */
+            op: "equals" | "includes";
+            value: string;
+        };
+        OnboardingQuestion: {
+            /** @enum {string} */
+            type: "multiselect";
+            /** @enum {string} */
+            key: "goals";
+            options: {
+                value: string;
+                label: {
+                    en: string;
+                    ru: string;
+                };
+            }[];
+            id: string;
+            prompt: {
+                en: string;
+                ru: string;
+            };
+            audience: components["schemas"]["AnswerAudience"];
+            required?: boolean;
+            when?: components["schemas"]["OnboardingCondition"];
+        } | {
+            /** @enum {string} */
+            type: "choice";
+            /** @enum {string} */
+            key: "interests.page-writing" | "interests.page-templates" | "interests.project-blueprints" | "interests.file-import" | "interests.web-sources" | "interests.search" | "interests.knowledge-graph" | "interests.assisted-research" | "interests.decision-capture" | "interests.git-remote" | "interests.repository-import" | "interests.architecture-diagrams" | "interests.api-reference" | "interests.api-testing" | "interests.test-fixtures" | "interests.page-comments" | "interests.merge-review" | "interests.knowledge-health" | "interests.conflict-resolution" | "interests.ai-chat" | "interests.connected-clients" | "interests.agent-runs" | "interests.agent-memory" | "interests.workflows" | "interests.personal-notes" | "interests.workspace-recordings" | "interests.share-links" | "interests.published-sites" | "interests.export" | "interests.usage-analytics" | "interests.search-gaps";
+            options: {
+                value: string;
+                label: {
+                    en: string;
+                    ru: string;
+                };
+            }[];
+            id: string;
+            prompt: {
+                en: string;
+                ru: string;
+            };
+            audience: components["schemas"]["AnswerAudience"];
+            required?: boolean;
+            when?: components["schemas"]["OnboardingCondition"];
+        } | {
+            /** @enum {string} */
+            type: "scale";
+            /** @enum {string} */
+            key: "experience.writing" | "experience.development" | "experience.git" | "experience.ai" | "experience.apis" | "experience.publishing" | "experience.collaboration";
+            options: {
+                value: string;
+                label: {
+                    en: string;
+                    ru: string;
+                };
+            }[];
+            id: string;
+            prompt: {
+                en: string;
+                ru: string;
+            };
+            audience: components["schemas"]["AnswerAudience"];
+            required?: boolean;
+            when?: components["schemas"]["OnboardingCondition"];
+        } | {
+            /** @enum {string} */
+            type: "text";
+            /** @enum {string} */
+            key: "responsibilities" | "preferredMethodology";
+            id: string;
+            prompt: {
+                en: string;
+                ru: string;
+            };
+            audience: components["schemas"]["AnswerAudience"];
+            required?: boolean;
+            when?: components["schemas"]["OnboardingCondition"];
+        };
+        OnboardingQuestionnaire: {
+            version: number;
+            /** @enum {string} */
+            scope: "person" | "person-in-workspace";
+            questions: components["schemas"]["OnboardingQuestion"][];
+        };
+        OnboardingRecommendationsResponse: {
+            version: number;
+            workspaceId: string | null;
+            projectId: string | null;
+            suggestions: {
+                capabilityId: components["schemas"]["CapabilityId"];
+                /** @enum {string} */
+                action: "setup";
+                reason: components["schemas"]["RecommendationReason"];
+            }[];
+            blocked: components["schemas"]["CapabilityAvailability"][];
+            deferred: components["schemas"]["CapabilityId"][];
+            rejected: components["schemas"]["CapabilityId"][];
+            conflicts: ({
+                /** @enum {string} */
+                kind: "optional";
+                /** @enum {string} */
+                methodology: "construction" | "discovery";
+                omitted: components["schemas"]["CapabilityId"];
+                alternative: components["schemas"]["CapabilityId"] | null;
+            } | {
+                /** @enum {string} */
+                kind: "dependency";
+                capabilityId: components["schemas"]["CapabilityId"];
+                requires: components["schemas"]["CapabilityId"];
+            })[];
+        };
         /** @enum {string} */
         OpsProcessKind: "api" | "worker" | "learner" | "git";
         "OverrideSetting<number>": {
@@ -21815,12 +22036,68 @@ export interface components {
             lastAuditAt: string | null;
             lowThreshold: number;
         };
+        QuestionnaireAttemptResponse: {
+            depth: components["schemas"]["QuestionnaireDepth"];
+            quick: string[];
+            unavailable: string[];
+            id: string;
+            revision: string;
+            state: components["schemas"]["QuestionnaireState"];
+            updatedAt: string;
+            workspaceId: string | null;
+            projectId: string | null;
+            form: components["schemas"]["OnboardingQuestionnaire"];
+            cursor: string | null;
+            draft: {
+                [key: string]: string | string[];
+            };
+            active: string[];
+            missing: string[];
+        };
+        QuestionnaireAttemptSummary: {
+            id: string;
+            revision: string;
+            state: components["schemas"]["QuestionnaireState"];
+            updatedAt: string;
+        };
+        QuestionnaireAttemptsResponse: {
+            attempts: components["schemas"]["QuestionnaireAttemptSummary"][];
+        };
+        /** @enum {string} */
+        QuestionnaireDepth: "quick" | "guided" | "explore";
+        /** @enum {string} */
+        QuestionnaireState: "not-started" | "in-progress" | "awaiting-approval" | "ready-for-review" | "applying" | "completed" | "skipped" | "needs-attention";
         RankApiTestFixturesResponse: {
             runId: string | null;
             existing: boolean;
         };
         /** @enum {string} */
         ReasoningEffort: "low" | "medium" | "high" | "xhigh" | "max";
+        RecommendationReason: {
+            /** @enum {string} */
+            source: "preference";
+            /** @enum {string} */
+            interest: "essential" | "interested";
+        } | {
+            /** @enum {string} */
+            source: "primary-goal" | "secondary-goal";
+            goal: components["schemas"]["CapabilityGoal"];
+        } | {
+            /** @enum {string} */
+            source: "methodology";
+            /** @enum {string} */
+            methodology: "construction" | "discovery";
+        } | {
+            /** @enum {string} */
+            source: "experience";
+            /** @enum {string} */
+            domain: "writing" | "development" | "git" | "ai" | "apis" | "publishing" | "collaboration";
+            /** @enum {string} */
+            level: "new" | "familiar" | "comfortable" | "advanced" | "expert";
+        } | {
+            /** @enum {string} */
+            source: "usage";
+        };
         RegenerateWikiResponse: {
             runId: string;
         };
@@ -25511,6 +25788,567 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapabilityAvailabilityResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    CapabilitiesController_recommendations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingRecommendationsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    CapabilitiesController_workspaceRecommendations: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingRecommendationsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_start: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_resume: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_erase: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                };
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_edit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    /** @enum {string} */
+                    action: "save" | "review" | "skip";
+                    /** @enum {string} */
+                    depth?: "quick" | "guided" | "explore";
+                    cursor?: string | null;
+                    changes?: {
+                        [key: string]: (string | string[]) | null;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_workspaceList: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_workspaceStart: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_workspaceResume: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_workspaceErase: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                };
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_workspaceEdit: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    /** @enum {string} */
+                    action: "save" | "review" | "skip";
+                    /** @enum {string} */
+                    depth?: "quick" | "guided" | "explore";
+                    cursor?: string | null;
+                    changes?: {
+                        [key: string]: (string | string[]) | null;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

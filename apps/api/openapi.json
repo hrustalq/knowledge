@@ -3872,6 +3872,986 @@
         ]
       }
     },
+    "/v1/me/personalization/recommendations": {
+      "get": {
+        "operationId": "CapabilitiesController_recommendations",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingRecommendationsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rank my available setup actions before selecting a workspace",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/workspaces/{id}/recommendations": {
+      "get": {
+        "operationId": "CapabilitiesController_workspaceRecommendations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingRecommendationsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rank my available setup actions in a workspace and optional project",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/attempts": {
+      "get": {
+        "operationId": "QuestionnaireAttemptController_list",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List my attempts, newest first",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "QuestionnaireAttemptController_start",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start or resume my open attempt",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/attempts/{attemptId}": {
+      "get": {
+        "operationId": "QuestionnaireAttemptController_resume",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read my pinned questionnaire and private edits",
+        "tags": [
+          "auth"
+        ]
+      },
+      "patch": {
+        "operationId": "QuestionnaireAttemptController_edit",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "save",
+                      "review",
+                      "skip"
+                    ]
+                  },
+                  "depth": {
+                    "type": "string",
+                    "enum": [
+                      "quick",
+                      "guided",
+                      "explore"
+                    ]
+                  },
+                  "cursor": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "changes": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true,
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "revision",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save, review or skip my attempt at the supplied revision",
+        "tags": [
+          "auth"
+        ]
+      },
+      "delete": {
+        "operationId": "QuestionnaireAttemptController_erase",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Erase my attempt at the supplied revision",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/workspaces/{id}/attempts": {
+      "get": {
+        "operationId": "QuestionnaireAttemptController_workspaceList",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List my attempts, newest first in this workspace or project",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "QuestionnaireAttemptController_workspaceStart",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start or resume my open attempt in this workspace or project",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/workspaces/{id}/attempts/{attemptId}": {
+      "get": {
+        "operationId": "QuestionnaireAttemptController_workspaceResume",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read my pinned questionnaire and private edits in this workspace or project",
+        "tags": [
+          "auth"
+        ]
+      },
+      "patch": {
+        "operationId": "QuestionnaireAttemptController_workspaceEdit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "save",
+                      "review",
+                      "skip"
+                    ]
+                  },
+                  "depth": {
+                    "type": "string",
+                    "enum": [
+                      "quick",
+                      "guided",
+                      "explore"
+                    ]
+                  },
+                  "cursor": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "changes": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true,
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "revision",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save, review or skip my attempt at the supplied revision in this workspace or project",
+        "tags": [
+          "auth"
+        ]
+      },
+      "delete": {
+        "operationId": "QuestionnaireAttemptController_workspaceErase",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "revision"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Erase my attempt at the supplied revision in this workspace or project",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/sso/providers": {
       "get": {
         "operationId": "SsoProvidersController_providers",
@@ -95903,6 +96883,526 @@
           "scopes"
         ]
       },
+      "OnboardingCondition": {
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "equals",
+              "includes"
+            ]
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "op",
+          "value"
+        ]
+      },
+      "OnboardingQuestion": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "multiselect"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "enum": [
+                  "goals"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        },
+                        "ru": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en",
+                        "ru"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  },
+                  "ru": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en",
+                  "ru"
+                ]
+              },
+              "audience": {
+                "$ref": "#/components/schemas/AnswerAudience"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "when": {
+                "$ref": "#/components/schemas/OnboardingCondition"
+              }
+            },
+            "required": [
+              "audience",
+              "id",
+              "key",
+              "options",
+              "prompt",
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "choice"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "enum": [
+                  "interests.page-writing",
+                  "interests.page-templates",
+                  "interests.project-blueprints",
+                  "interests.file-import",
+                  "interests.web-sources",
+                  "interests.search",
+                  "interests.knowledge-graph",
+                  "interests.assisted-research",
+                  "interests.decision-capture",
+                  "interests.git-remote",
+                  "interests.repository-import",
+                  "interests.architecture-diagrams",
+                  "interests.api-reference",
+                  "interests.api-testing",
+                  "interests.test-fixtures",
+                  "interests.page-comments",
+                  "interests.merge-review",
+                  "interests.knowledge-health",
+                  "interests.conflict-resolution",
+                  "interests.ai-chat",
+                  "interests.connected-clients",
+                  "interests.agent-runs",
+                  "interests.agent-memory",
+                  "interests.workflows",
+                  "interests.personal-notes",
+                  "interests.workspace-recordings",
+                  "interests.share-links",
+                  "interests.published-sites",
+                  "interests.export",
+                  "interests.usage-analytics",
+                  "interests.search-gaps"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        },
+                        "ru": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en",
+                        "ru"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  },
+                  "ru": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en",
+                  "ru"
+                ]
+              },
+              "audience": {
+                "$ref": "#/components/schemas/AnswerAudience"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "when": {
+                "$ref": "#/components/schemas/OnboardingCondition"
+              }
+            },
+            "required": [
+              "audience",
+              "id",
+              "key",
+              "options",
+              "prompt",
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "scale"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "enum": [
+                  "experience.writing",
+                  "experience.development",
+                  "experience.git",
+                  "experience.ai",
+                  "experience.apis",
+                  "experience.publishing",
+                  "experience.collaboration"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        },
+                        "ru": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en",
+                        "ru"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  },
+                  "ru": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en",
+                  "ru"
+                ]
+              },
+              "audience": {
+                "$ref": "#/components/schemas/AnswerAudience"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "when": {
+                "$ref": "#/components/schemas/OnboardingCondition"
+              }
+            },
+            "required": [
+              "audience",
+              "id",
+              "key",
+              "options",
+              "prompt",
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "enum": [
+                  "responsibilities",
+                  "preferredMethodology"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  },
+                  "ru": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en",
+                  "ru"
+                ]
+              },
+              "audience": {
+                "$ref": "#/components/schemas/AnswerAudience"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "when": {
+                "$ref": "#/components/schemas/OnboardingCondition"
+              }
+            },
+            "required": [
+              "audience",
+              "id",
+              "key",
+              "prompt",
+              "type"
+            ]
+          }
+        ]
+      },
+      "OnboardingQuestionnaire": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "person",
+              "person-in-workspace"
+            ]
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingQuestion"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "scope",
+          "questions"
+        ]
+      },
+      "OnboardingRecommendationsResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number"
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "capabilityId": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "setup"
+                  ]
+                },
+                "reason": {
+                  "$ref": "#/components/schemas/RecommendationReason"
+                }
+              },
+              "required": [
+                "capabilityId",
+                "action",
+                "reason"
+              ]
+            }
+          },
+          "blocked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityAvailability"
+            }
+          },
+          "deferred": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityId"
+            }
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityId"
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "optional"
+                      ]
+                    },
+                    "methodology": {
+                      "type": "string",
+                      "enum": [
+                        "construction",
+                        "discovery"
+                      ]
+                    },
+                    "omitted": {
+                      "$ref": "#/components/schemas/CapabilityId"
+                    },
+                    "alternative": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/CapabilityId"
+                        }
+                      ],
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "methodology",
+                    "omitted",
+                    "alternative"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "dependency"
+                      ]
+                    },
+                    "capabilityId": {
+                      "$ref": "#/components/schemas/CapabilityId"
+                    },
+                    "requires": {
+                      "$ref": "#/components/schemas/CapabilityId"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "capabilityId",
+                    "requires"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "version",
+          "workspaceId",
+          "projectId",
+          "suggestions",
+          "blocked",
+          "deferred",
+          "rejected",
+          "conflicts"
+        ]
+      },
       "OpsProcessKind": {
         "type": "string",
         "enum": [
@@ -99124,6 +100624,155 @@
           "lowThreshold"
         ]
       },
+      "QuestionnaireAttemptResponse": {
+        "type": "object",
+        "properties": {
+          "depth": {
+            "$ref": "#/components/schemas/QuestionnaireDepth"
+          },
+          "quick": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/QuestionnaireState"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "form": {
+            "$ref": "#/components/schemas/OnboardingQuestionnaire"
+          },
+          "cursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "draft": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "active": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "active",
+          "cursor",
+          "depth",
+          "draft",
+          "form",
+          "id",
+          "missing",
+          "projectId",
+          "quick",
+          "revision",
+          "state",
+          "unavailable",
+          "updatedAt",
+          "workspaceId"
+        ]
+      },
+      "QuestionnaireAttemptSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/QuestionnaireState"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "state",
+          "updatedAt"
+        ]
+      },
+      "QuestionnaireAttemptsResponse": {
+        "type": "object",
+        "properties": {
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionnaireAttemptSummary"
+            }
+          }
+        },
+        "required": [
+          "attempts"
+        ]
+      },
+      "QuestionnaireDepth": {
+        "type": "string",
+        "enum": [
+          "quick",
+          "guided",
+          "explore"
+        ]
+      },
+      "QuestionnaireState": {
+        "type": "string",
+        "enum": [
+          "not-started",
+          "in-progress",
+          "awaiting-approval",
+          "ready-for-review",
+          "applying",
+          "completed",
+          "skipped",
+          "needs-attention"
+        ]
+      },
       "RankApiTestFixturesResponse": {
         "type": "object",
         "properties": {
@@ -99148,6 +100797,125 @@
           "high",
           "xhigh",
           "max"
+        ]
+      },
+      "RecommendationReason": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "preference"
+                ]
+              },
+              "interest": {
+                "type": "string",
+                "enum": [
+                  "essential",
+                  "interested"
+                ]
+              }
+            },
+            "required": [
+              "source",
+              "interest"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "primary-goal",
+                  "secondary-goal"
+                ]
+              },
+              "goal": {
+                "$ref": "#/components/schemas/CapabilityGoal"
+              }
+            },
+            "required": [
+              "source",
+              "goal"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "methodology"
+                ]
+              },
+              "methodology": {
+                "type": "string",
+                "enum": [
+                  "construction",
+                  "discovery"
+                ]
+              }
+            },
+            "required": [
+              "source",
+              "methodology"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "experience"
+                ]
+              },
+              "domain": {
+                "type": "string",
+                "enum": [
+                  "writing",
+                  "development",
+                  "git",
+                  "ai",
+                  "apis",
+                  "publishing",
+                  "collaboration"
+                ]
+              },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "new",
+                  "familiar",
+                  "comfortable",
+                  "advanced",
+                  "expert"
+                ]
+              }
+            },
+            "required": [
+              "source",
+              "domain",
+              "level"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "usage"
+                ]
+              }
+            },
+            "required": [
+              "source"
+            ]
+          }
         ]
       },
       "RegenerateWikiResponse": {

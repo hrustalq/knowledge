@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { encryptSecret } from '../src/ai/secret-box.js';
 import { slots } from '../src/ai/secret-slots.js';
+import { newAccessContext, runInAccessContext } from '../src/auth/access-context.js';
 import { AiConfigService } from '../src/ai/ai-config.service.js';
 import { AiProvidersService } from '../src/ai/ai-providers.service.js';
 
@@ -43,6 +44,16 @@ describe('automatic tool budgets', () => {
     const svc = configService({ settings: { maxToolCalls: 2 }, provider: { provider: 'deepseek', maxToolCalls: 50 } });
     expect((await svc.resolve(WS)).maxToolCalls).toBe(6);
     expect((await svc.resolveFor(WS, 'chat', 'm1')).maxToolCalls).toBe(6);
+  });
+
+  it('reads a workspace opt-out immediately in a fresh access context', async () => {
+    const settings = { maxToolCalls: 6 };
+    const svc = configService({ settings });
+    expect((await svc.resolve(WS)).maxToolCalls).toBe(6);
+    settings.maxToolCalls = 0;
+    expect((await svc.resolve(WS)).maxToolCalls).toBe(6);
+    const current = await runInAccessContext({ ...newAccessContext(), fresh: true }, () => svc.resolve(WS));
+    expect(current.maxToolCalls).toBe(0);
   });
 
   it('preserves a workspace opt-out', async () => {

@@ -23,6 +23,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AiConfigService, type ResolvedAiConfig } from '../ai/ai-config.service.js';
 import { BUILT_IN_AGENT_DEFAULTS, type BuiltInAgentDefault } from './built-in-agents.js';
 import { missingCapabilities } from './model-capabilities.js';
+import { currentAccess } from '../auth/access-context.js';
 import { ttlCache } from '../common/ttl-cache.js';
 
 export type AgentChoiceScope = 'offered' | 'all' | AssistantChatMode;
@@ -139,10 +140,11 @@ export class AgentRegistryService {
   }
 
   private async rowsFor(workspaceId: string): Promise<Map<string, AiAgent>> {
-    return this.cache.get(workspaceId, async () => {
+    const load = async () => {
       const found = await this.prisma.aiAgent.findMany({ where: { workspaceId } });
       return new Map(found.map((row) => [row.key, row]));
-    });
+    };
+    return currentAccess()?.fresh ? load() : this.cache.get(workspaceId, load);
   }
 
   /**

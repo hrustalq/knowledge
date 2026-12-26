@@ -42,6 +42,14 @@ in the pull request that introduces them — see
   questionnaires and map active answers to private profile keys with
   `@knowledge/contracts/onboarding`. Audience labels grant no sharing
   permissions. (#2031)
+- Signed-in users can save and resume private questionnaire attempts across
+  devices through the API. Attempts retain the original questions and
+  hidden edits, recheck access and reject stale saves. Erasing a profile
+  answer clears its draft copies in that scope. (#2032)
+- Signed-in users can read ranked setup suggestions and reasons at
+  `/v1/me/personalization/recommendations` and its workspace counterpart.
+  The API explains blocked requests and keeps deferred or rejected tools
+  out of suggestions, even when a methodology recommends them. (#2035)
 
 ### Changed
 
@@ -87,6 +95,9 @@ in the pull request that introduces them — see
   Leave both tables in place on rollback. If they contain requests,
   [pause workspace deletion on older APIs](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
   (#2020)
+- Apply `20271227100000_questionnaire_attempts` before the API upgrade.
+  [Keep erasure and workspace teardown on upgraded instances](docs/architecture/06-auth-acl.md#questionnaire-migration-and-rollback)
+  during mixed deployments and rollback. (#2032)
 
 ## [0.85.0] — 2026-12-26
 

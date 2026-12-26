@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { newAccessContext, runInAccessContext } from '../src/auth/access-context.js';
 import { AiConfigService } from '../src/ai/ai-config.service.js';
 import { AiSettingsService } from '../src/ai/ai-settings.service.js';
 import { AssistantClient } from '../src/assistant/assistant.client.js';
@@ -65,6 +66,15 @@ const model = (over = {}) => ({
   capabilities: null,
   provider: { name: 'Luna', provider: 'gen-api', enabled: true },
   ...over,
+});
+
+it('rechecks the model roster in a fresh access context', async () => {
+  const findMany = vi.fn().mockResolvedValueOnce([model()]).mockResolvedValueOnce([]);
+  const svc = new AiModelsService({ aiModel: { findMany } } as never);
+  expect(await svc.roster(WS)).toHaveLength(1);
+  expect(await svc.roster(WS)).toHaveLength(1);
+  expect(await runInAccessContext({ ...newAccessContext(), fresh: true }, () => svc.roster(WS))).toEqual([]);
+  expect(findMany).toHaveBeenCalledTimes(2);
 });
 
 /** The real resolver over a fake store: `rows` are ai_models, `route` the chat route. */

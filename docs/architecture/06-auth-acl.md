@@ -392,7 +392,8 @@ back to open signup. Eligible invitations, SSO and SCIM keep their own grants
 and skip public registration approval and default enrollment. SSO still
 requires provider eligibility, verified claims and domain authority for
 address linking and JIT. After external authentication, LDAP, OIDC and SAML
-recheck the provider version and eligibility before resolving the account.
+recheck the provider version and eligibility under a shared lock through
+account resolution and role synchronization.
 Exchange also checks that the provider is still enabled.
 
 `GET /v1/auth/sso/providers` reports `signupEnabled` and
@@ -414,7 +415,9 @@ verified can claim the original grant under the current policy. A changed
 grant, closed registration, invitation or managed identity prevents enrollment.
 A database trigger cancels the pending grant when any workspace membership
 is added, even if that membership is later revoked. Neither sign-in nor a
-replayed link restores removed roles. Grants invalidate cached permissions.
+replayed link restores removed roles. Verification, reset and intervening
+grants lock the account before the pending link to avoid deadlocks. Grants
+invalidate cached permissions.
 The target must still exist and be active. There is no fallback, and even
 workspace Admin grants no trusted operator or platform authority. The
 administrative controls for approval and automatic enrollment remain staged

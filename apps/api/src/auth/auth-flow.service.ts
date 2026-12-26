@@ -310,12 +310,19 @@ export class AuthFlowService {
     return this.echoTokens ? { ok: true, debugToken: token } : { ok: true };
   }
 
+  // Verification, reset, managed claims and membership grants take the user
+  // lock before touching a pending enrollment or spending a link. Otherwise
+  // the original and a resend can each hold a row the other needs.
+  private async lockAccount(userId: string): Promise<void> {
+    await this.prisma.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+  }
+
   /**
    * Redeems a `kr_` token, whichever mail carried it: a reset the person asked
    * for, or an invite an admin sent (docs/features/41). Either way the link
    * arrived at the address, so following it also proves the address.
    *
-   * The spend is the first statement and is guarded, so two submissions of one
+   * The spend is the first write and is guarded, so two submissions of one
    * link set the password once; the read above only shapes the early refusal.
    * A reset also spends the person's other open links, reset or invite: one in
    * an old mailbox must stop working once the password is set.
@@ -326,9 +333,10 @@ export class AuthFlowService {
       throw new BadRequestException(t('error.auth.invalidResetToken'));
     }
     const passwordHash = await hashPassword(password); // before the boundary: hashing holds no connection
-    const now = new Date();
     // The revoke commits with the reset (#656): the token is spent, so a retry could never repair a missed one.
     await this.prisma.withTransaction(async () => {
+      await this.lockAccount(reset.userId);
+      const now = new Date();
       const spent = await this.prisma.passwordResetToken.updateMany({
         where: { id: reset.id, usedAt: null, expiresAt: { gt: now } },
         data: { usedAt: now },
@@ -372,13 +380,14 @@ export class AuthFlowService {
       where: { tokenHash: hashToken(token) },
       include: { user: true },
     });
-    const now = new Date();
-    if (!row || row.expiresAt < now || row.user.email !== row.email || row.user.disabledAt) {
+    if (!row || row.expiresAt < new Date() || row.user.email !== row.email || row.user.disabledAt) {
       throw new BadRequestException(t('error.auth.invalidVerifyToken'));
     }
     // The spent token and the verified address commit together (#658), or a
     // failure between them burns the link and leaves the address unverified.
     await this.prisma.withTransaction(async () => {
+      await this.lockAccount(row.userId);
+      const now = new Date();
       const spent = await this.prisma.emailVerificationToken.updateMany({
         where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
         data: { usedAt: now },

@@ -214,6 +214,7 @@ describe('AuthFlowService — verification', () => {
     const created: Record<string, unknown>[] = [];
     const userUpdates: unknown[] = [];
     const prisma = {
+      $queryRaw: vi.fn(),
       withTransaction: async (fn: () => Promise<unknown>) => fn(),
       onCommit: (fn: () => Promise<unknown>) => void fn(),
       user: {

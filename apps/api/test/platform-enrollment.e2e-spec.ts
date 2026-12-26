@@ -8,7 +8,7 @@ import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.
 import type { PlatformAccessPolicy } from '../src/auth/platform-access-policy.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
-import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAuthPolicy, platformPolicy } from './auth-policy-fakes.js';
 
 // PostgreSQL only. The policy and every account created here roll back together.
 const db = createPrismaService();
@@ -174,4 +174,63 @@ describe('direct signup enrollment (#2017)', () => {
       await save({ defaultMembership: { workspaceId: randomUUID(), role: 'admin' } });
       expect(await grants((await signup()).userId)).toEqual([]);
     }));
+});
+
+describe('concurrent enrollment (#2017)', () => {
+  it.each(['original', 'reset', 'resend', 'membership'])('takes the account before any token during a concurrent %s', async action => {
+    const peer = new PrismaClient();
+    const email = `${randomUUID()}@example.test`;
+    const { id: userId } = await db.user.create({ data: { email, displayName: 'Person' } });
+    const { id: workspaceId } = await db.workspace.create({ data: { name: 'Direct grant' } });
+    const policy = platformPolicy({ requireVerifiedEmail: true, defaultMembership: { workspaceId, role: 'editor' } });
+    const config = new ConfigService({ AUTH_PASSWORD_LOGIN_ENABLED: true, AUTH_SESSION_TTL_HOURS: 1 });
+    const sessions = new SessionsService(db, config as never);
+    const flow = new AuthFlowService(db, config as never, sessions, { enqueue: vi.fn() } as never, {} as never, noAuthPolicy, policy);
+    const original = mintToken('kv_');
+    const resend = mintToken('kv_');
+    const reset = mintToken('kr_');
+    const expiresAt = new Date(Date.now() + 60_000);
+    const where = { userId };
+    let contender: Promise<unknown> | undefined;
+    try {
+      await db.emailVerificationToken.createMany({ data: [
+        { userId, email, expiresAt, tokenHash: original.tokenHash, pendingWorkspaceId: workspaceId, pendingRole: 'editor' },
+        { userId, email, expiresAt, tokenHash: resend.tokenHash },
+      ] });
+      await db.passwordResetToken.create({ data: { userId, expiresAt, tokenHash: reset.tokenHash } });
+      // Hold the account on another connection. A contender must wait here,
+      // leaving both the link and membership free for the lock holder.
+      await peer.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+        if (action === 'membership') {
+          contender = Promise.resolve(db.workspaceMember.create({ data: { workspaceId, userId, role: 'viewer' } }));
+        } else if (action === 'reset') {
+          contender = flow.resetPassword(reset.token, 'new correct horse');
+        } else {
+          contender = flow.verifyEmail(action === 'original' ? original.token : resend.token);
+        }
+        await vi.waitFor(async () => {
+          const [row] = await tx.$queryRaw<{ blocked: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+              WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked`;
+          expect(row.blocked).toBe(true);
+        }, { timeout: 3000 });
+        const links = await tx.$queryRaw`SELECT id FROM email_verification_tokens WHERE user_id = ${userId}::uuid FOR UPDATE NOWAIT`;
+        expect(links).toHaveLength(2);
+        const resets = await tx.$queryRaw`SELECT id FROM password_reset_tokens WHERE user_id = ${userId}::uuid FOR UPDATE NOWAIT`;
+        expect(resets).toHaveLength(1);
+      });
+      await contender;
+      await flow.verifyEmail(original.token);
+      const members = await db.workspaceMember.findMany({ where });
+      expect(members).toMatchObject([{ workspaceId, role: action === 'membership' ? 'viewer' : 'editor' }]);
+    } finally {
+      if (contender) await Promise.allSettled([contender]);
+      await peer.$disconnect();
+      await db.workspaceMember.deleteMany({ where });
+      await db.passwordResetToken.deleteMany({ where });
+      await db.user.delete({ where: { id: userId } });
+      await db.workspace.delete({ where: { id: workspaceId } });
+    }
+  });
 });

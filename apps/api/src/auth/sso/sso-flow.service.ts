@@ -475,15 +475,33 @@ export class SsoFlowService {
 
   /** External authentication can outlast an admin edit. Only the same live provider version may act on these claims. */
   private async resolveIdentity(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
-    const kind = provider.kind as IdpKind;
-    const current = await this.liveProvider(provider.id, kind);
-    if (!current || !liveIdpKinds(this.config).includes(kind)) {
-      return { ok: false, error: 'failed', reason: 'provider disabled during sign-in' };
+    const provision = async (): Promise<SsoLoginOutcome> => {
+      // Lock before re-reading the provider. Other sign-ins can proceed, but
+      // an edit or deletion must wait for the identity and role writes to commit.
+      const [locked] = await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM identity_providers WHERE id = ${provider.id}::uuid FOR SHARE
+      `;
+      const kind = provider.kind as IdpKind;
+      const current = locked ? await this.liveProvider(provider.id, kind) : null;
+      if (!current || !liveIdpKinds(this.config).includes(kind)) {
+        return { ok: false, error: 'failed', reason: 'provider disabled during sign-in' };
+      }
+      if (current.updatedAt.getTime() !== provider.updatedAt.getTime() || current.jitEnabled !== provider.jitEnabled) {
+        return { ok: false, error: 'failed', reason: 'provider changed during sign-in' };
+      }
+      return this.login.resolve(current, identity);
+    };
+
+    try {
+      return await this.prisma.withTransaction(provision);
+    } catch (e) {
+      // Racing first sign-ins can hit a unique index. PostgreSQL aborted the
+      // transaction, so re-lock and recheck once before looking up the winner.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        return this.prisma.withTransaction(provision);
+      }
+      throw e;
     }
-    if (current.updatedAt.getTime() !== provider.updatedAt.getTime() || current.jitEnabled !== provider.jitEnabled) {
-      return { ok: false, error: 'failed', reason: 'provider changed during sign-in' };
-    }
-    return this.login.resolve(current, identity);
   }
 
   /**

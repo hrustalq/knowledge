@@ -1,6 +1,6 @@
 import { claimUnverifiedAccount } from '../account-claim.js';
 import { Injectable } from '@nestjs/common';
-import { Prisma, type IdentityProvider, type User } from '@prisma/client';
+import type { IdentityProvider, User } from '@prisma/client';
 import type { SsoLoginError } from '@knowledge/contracts';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { currentLocale } from '../../i18n/t.js';
@@ -46,6 +46,7 @@ export class SsoLoginService {
     private readonly platform: PlatformAccessPolicyService,
   ) {}
 
+  /** Called under SsoFlowService's provider lock, through the final role and login writes. */
   async resolve(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
     const found = await this.findOrCreate(provider, identity);
     if (!found.ok) return found;
@@ -65,11 +66,7 @@ export class SsoLoginService {
     return { ok: true, user, created };
   }
 
-  private async findOrCreate(
-    provider: IdentityProvider,
-    identity: ExternalIdentity,
-    retried = false,
-  ): Promise<SsoLoginOutcome> {
+  private async findOrCreate(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
     const linked = await this.prisma.userIdentity.findUnique({
       where: { providerId_subject: { providerId: provider.id, subject: identity.subject } },
       include: { user: true },
@@ -81,84 +78,75 @@ export class SsoLoginService {
     const refusal = await this.refuseAddress(provider, identity, email);
     const existing = await this.prisma.user.findUnique({ where: { email } });
 
-    try {
-      if (existing) {
-        if (refusal) return { ...refusal, userId: existing.id };
-        if (existing.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
-        // A platform admin passes enforced SSO as break-glass, so a provider
-        // that could claim their address would hold every workspace. Never
-        // linked by address; they sign in with their password
-        // (GHSA-xj6f-x636-xrx8).
-        if (existing.isAdmin) {
-          return { ok: false, error: 'admin-link-refused', reason: 'platform admin accounts are not linked by address', userId: existing.id };
-        }
-        // The link and the claim commit together: a provider that speaks for
-        // the domain now owns an address signup never proved (#1094).
-        const claimed = await this.prisma.withTransaction(async () => {
-          await this.prisma.userIdentity.create({
-            data: { userId: existing.id, providerId: provider.id, subject: identity.subject, emailAtLink: email },
-          });
-          return existing.emailVerifiedAt ? false : claimUnverifiedAccount(this.prisma, existing.id);
+    if (existing) {
+      if (refusal) return { ...refusal, userId: existing.id };
+      if (existing.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
+      // A platform admin passes enforced SSO as break-glass, so a provider
+      // that could claim their address would hold every workspace. Never
+      // linked by address; they sign in with their password
+      // (GHSA-xj6f-x636-xrx8).
+      if (existing.isAdmin) {
+        return { ok: false, error: 'admin-link-refused', reason: 'platform admin accounts are not linked by address', userId: existing.id };
+      }
+      // The link and the claim commit together: a provider that speaks for
+      // the domain now owns an address signup never proved (#1094).
+      const claimed = await this.prisma.withTransaction(async () => {
+        await this.prisma.userIdentity.create({
+          data: { userId: existing.id, providerId: provider.id, subject: identity.subject, emailAtLink: email },
         });
-        if (claimed) {
-          void this.audit.record({
-            workspaceId: provider.workspaceId,
-            actor: existing.id,
-            action: 'auth.account_claimed',
-            params: { via: 'sso', providerId: provider.id },
-            ok: true,
-            target: existing.id,
-          });
-        }
+        return existing.emailVerifiedAt ? false : claimUnverifiedAccount(this.prisma, existing.id);
+      });
+      if (claimed) {
         void this.audit.record({
           workspaceId: provider.workspaceId,
           actor: existing.id,
-          action: 'sso.identity_linked',
-          params: { providerId: provider.id, email },
+          action: 'auth.account_claimed',
+          params: { via: 'sso', providerId: provider.id },
           ok: true,
           target: existing.id,
         });
-        // LDAP opens the session directly from this result. A successful
-        // claim verified the address and removed the old password in storage.
-        const user = claimed ? await this.prisma.user.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
-        return { ok: true, user, created: false };
       }
-
-      if (!provider.jitEnabled) return { ok: false, error: 'jit-disabled', reason: 'jit off' };
-      if (refusal) return refusal;
-      // JIT and domain proof establish eligibility. Managed grants stay
-      // with role sync even when public signup has a default workspace.
-      const { policy } = await this.platform.read();
-      const decision = registrationDecision(policy, { via: 'sso', eligible: true, emailVerified: identity.emailVerified });
-      if (decision.outcome !== 'allow') return { ok: false, error: 'failed', reason: 'managed registration unavailable' };
-      const user = await this.prisma.user.create({
-        data: {
-          email,
-          displayName: (identity.displayName ?? email.slice(0, email.indexOf('@'))).slice(0, 120),
-          passwordHash: null,
-          // The provider vouched for it, which is what a confirmation link proves.
-          emailVerifiedAt: new Date(),
-          locale: currentLocale(),
-          identities: { create: { providerId: provider.id, subject: identity.subject, emailAtLink: email } },
-        },
-      });
       void this.audit.record({
         workspaceId: provider.workspaceId,
-        actor: user.id,
-        action: 'sso.jit_user_created',
+        actor: existing.id,
+        action: 'sso.identity_linked',
         params: { providerId: provider.id, email },
         ok: true,
-        target: user.id,
+        target: existing.id,
       });
-      return { ok: true, user, created: true };
-    } catch (e) {
-      // Two first sign-ins racing: the loser's insert hits a unique index, and
-      // the winner's row is now there to be found.
-      if (!retried && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        return this.findOrCreate(provider, identity, true);
-      }
-      throw e;
+      // LDAP opens the session directly from this result. A successful
+      // claim verified the address and removed the old password in storage.
+      const user = claimed ? await this.prisma.user.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
+      return { ok: true, user, created: false };
     }
+
+    if (!provider.jitEnabled) return { ok: false, error: 'jit-disabled', reason: 'jit off' };
+    if (refusal) return refusal;
+    // JIT and domain proof establish eligibility. Managed grants stay
+    // with role sync even when public signup has a default workspace.
+    const { policy } = await this.platform.read();
+    const decision = registrationDecision(policy, { via: 'sso', eligible: true, emailVerified: identity.emailVerified });
+    if (decision.outcome !== 'allow') return { ok: false, error: 'failed', reason: 'managed registration unavailable' };
+    const user = await this.prisma.user.create({
+      data: {
+        email,
+        displayName: (identity.displayName ?? email.slice(0, email.indexOf('@'))).slice(0, 120),
+        passwordHash: null,
+        // The provider vouched for it, which is what a confirmation link proves.
+        emailVerifiedAt: new Date(),
+        locale: currentLocale(),
+        identities: { create: { providerId: provider.id, subject: identity.subject, emailAtLink: email } },
+      },
+    });
+    void this.audit.record({
+      workspaceId: provider.workspaceId,
+      actor: user.id,
+      action: 'sso.jit_user_created',
+      params: { providerId: provider.id, email },
+      ok: true,
+      target: user.id,
+    });
+    return { ok: true, user, created: true };
   }
 
   /**

@@ -63,6 +63,7 @@ export function fakePrisma() {
   const prisma = {
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
     onCommit: (fn: () => Promise<unknown>) => void fn(),
+    $queryRaw: vi.fn(async (_sql: TemplateStringsArray, id: string) => db.providers.filter((p) => p.id === id).map((p) => ({ id: p.id }))),
     idpGroupMapping: { findMany: vi.fn(async () => []) },
     ssoDomain: {
       findMany: vi.fn(async ({ where }: Row) =>

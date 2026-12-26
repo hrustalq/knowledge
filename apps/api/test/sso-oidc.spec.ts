@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
 import { BadRequestException, ForbiddenException, Logger, type LoggerService } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { closeBacktest, configureBacktest, createRootLogger } from '@knowledge/observability';
 import { traceMiddleware } from '@knowledge/observability/express';
@@ -228,6 +229,28 @@ describe('OIDC sign-in', () => {
     expect(h.db.identities).toHaveLength(0);
     expect(h.db.members).toHaveLength(0);
     expect(h.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it('rechecks JIT on a first-login retry even if the timestamp is unchanged', async () => {
+    const h = harness();
+    const p = h.provider();
+    h.prisma.user.create.mockImplementationOnce(async () => {
+      h.db.providers[0] = { ...p, jitEnabled: false };
+      throw new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' });
+    });
+    expect(await signIn(h, p.id, person())).toBe(`${WEB}/login?error=failed`);
+    expect(h.failures()).toMatchObject([{ error: 'provider changed during sign-in' }]);
+    expect(h.db.identities).toHaveLength(0);
+    expect(h.db.members).toHaveLength(0);
+  });
+
+  it('propagates a second unique conflict instead of retrying again', async () => {
+    const h = harness();
+    const p = h.provider();
+    const conflict = new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' });
+    h.prisma.user.create.mockRejectedValue(conflict);
+    await expect(signIn(h, p.id, person())).rejects.toBe(conflict);
+    expect(h.prisma.user.create).toHaveBeenCalledTimes(2);
   });
 
   it('refuses an exchange if the provider was disabled after the callback', async () => {

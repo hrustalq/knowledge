@@ -21,6 +21,7 @@ import {
   BUILT_IN_BLUEPRINT_KEYS,
   PROJECT_DELETION_MODES,
   SUPPORTED_LOCALES,
+  type Blueprint,
   type Locale,
   type ProjectDeletionMode,
 } from '@knowledge/contracts';
@@ -115,6 +116,16 @@ export class ScaffoldProjectDto {
   @IsString()
   @MaxLength(100)
   blueprintKey?: string;
+
+  @ApiPropertyOptional({
+    allOf: [{ $ref: '#/components/schemas/Blueprint' }],
+    description:
+      'For a new project with blueprintKey, the complete blueprint reviewed from GET /v1/blueprints. ' +
+      'Returns 409 if it changed or is no longer available. Omit blueprint, parentId and methodologyKey.',
+  })
+  @ValidateIf((o: ScaffoldProjectDto) => o.reviewedBlueprint !== undefined)
+  @IsObject()
+  reviewedBlueprint?: Blueprint;
 
   @ApiPropertyOptional({
     type: String,

@@ -14,9 +14,10 @@ import { parseBlueprint } from './blueprint.schema.js';
 import { BUILT_IN_BLUEPRINTS } from './built-in/index.js';
 import { canonical, MethodologyMaterializerService } from './methodology-materializer.service.js';
 import { UUID_RE } from '@knowledge/contracts';
-import { withSubjectLock } from '../common/subject-lock.js';
+import { lockSubject, withSubjectLock } from '../common/subject-lock.js';
 
 const BLUEPRINTS_MAX_PER_WORKSPACE = 100;
+const overrideLock = (workspaceId: string, key: string) => `blueprint-override:${workspaceId.toLowerCase()}:${key}`;
 
 const withCurrent = { versions: { orderBy: { version: 'desc' }, take: 1 } } as const;
 type Row = Prisma.ProjectBlueprintGetPayload<{ include: typeof withCurrent }>;
@@ -53,24 +54,47 @@ export class BlueprintsService {
   /**
    * The blueprint `key` names in this workspace, as scaffold takes it: a
    * built-in key (with its override applied) or a saved blueprint's id. A
-   * hidden or unknown one is a 404 — a key the list does not offer is not one.
+   * hidden or unknown one is a 404, or a stale review when the caller supplied one.
    */
-  async resolve(workspaceId: string, key: string): Promise<Blueprint> {
-    const notFound = () => new NotFoundException(t('error.blueprint.notFound', { key }));
+  async resolve(workspaceId: string, key: string, reviewed?: Blueprint): Promise<Blueprint> {
+    return (await this.resolveEntry(workspaceId, key, reviewed)).blueprint;
+  }
+
+  private async resolveEntry(workspaceId: string, key: string, reviewed?: Blueprint): Promise<BlueprintEntry> {
+    let entry: BlueprintEntry | undefined;
     if (isBuiltInBlueprintKey(key)) {
       const row = await this.prisma.projectBlueprint.findFirst({ where: { workspaceId, builtInKey: key }, include: withCurrent });
-      const entry = this.builtInEntry(key, row ?? undefined);
-      if (!entry.enabled) throw notFound();
-      return entry.blueprint;
+      entry = this.builtInEntry(key, row ?? undefined);
+    } else if (UUID_RE.test(key)) {
+      const row = await this.prisma.projectBlueprint.findFirst({
+        where: { id: key, workspaceId, builtInKey: null, enabled: true },
+        include: withCurrent,
+      });
+      // Re-parsed: a version stored under an older schema must not skip today's checks.
+      if (row?.versions[0]) entry = { ...this.entry(row), blueprint: parseBlueprint(row.versions[0].blueprint) };
     }
-    if (!UUID_RE.test(key)) throw notFound();
-    const row = await this.prisma.projectBlueprint.findFirst({
-      where: { id: key, workspaceId, builtInKey: null, enabled: true },
-      include: withCurrent,
-    });
-    // Re-parsed: a version stored under an older schema must not skip today's checks.
-    if (!row?.versions[0]) throw notFound();
-    return parseBlueprint(row.versions[0].blueprint);
+    // Compare the entire wire value, including array order. Only server content can be applied.
+    if (reviewed !== undefined && (!entry?.enabled || canonical(entry.blueprint) !== canonical(reviewed))) {
+      throw new ConflictException({ statusCode: 409, message: t('error.blueprint.reviewChanged'), reason: 'blueprint-changed' });
+    }
+    if (!entry?.enabled) throw new NotFoundException(t('error.blueprint.notFound', { key }));
+    return entry;
+  }
+
+  /**
+   * Hold the reviewed source through the scaffold transaction. A version append,
+   * disable or delete needs the same row. For an untouched built-in there is no
+   * row yet, so also serialize with both ways its first override can appear.
+   */
+  async lockForScaffold(workspaceId: string, key: string): Promise<void> {
+    if (isBuiltInBlueprintKey(key)) {
+      await lockSubject(this.prisma, overrideLock(workspaceId, key));
+      await this.prisma.$queryRaw`SELECT id FROM project_blueprints
+        WHERE workspace_id = ${workspaceId}::uuid AND built_in_key = ${key} FOR UPDATE`;
+    } else if (UUID_RE.test(key)) {
+      await this.prisma.$queryRaw`SELECT id FROM project_blueprints
+        WHERE workspace_id = ${workspaceId}::uuid AND id = ${key}::uuid FOR UPDATE`;
+    }
   }
 
   /** A saved blueprint, or (with `builtInKey`) the workspace's one override of a built-in. */
@@ -83,16 +107,17 @@ export class BlueprintsService {
     if (total >= BLUEPRINTS_MAX_PER_WORKSPACE) {
       throw new ConflictException(t('error.blueprint.limitReached', { max: BLUEPRINTS_MAX_PER_WORKSPACE }));
     }
-    if (input.builtInKey !== undefined) {
-      if (!isBuiltInBlueprintKey(input.builtInKey)) throw new NotFoundException(t('error.blueprint.notFound', { key: input.builtInKey }));
-      // App-side uniqueness, the template override's rule: a race can insert
-      // two; the list reads one, and a reset of it lets the other take over.
-      const existing = await this.prisma.projectBlueprint.findFirst({ where: { workspaceId, builtInKey: input.builtInKey }, select: { id: true } });
-      if (existing) throw new ConflictException({ statusCode: 409, message: t('error.blueprint.alreadyCustomized'), blueprintId: existing.id });
+    if (input.builtInKey !== undefined && !isBuiltInBlueprintKey(input.builtInKey)) {
+      throw new NotFoundException(t('error.blueprint.notFound', { key: input.builtInKey }));
     }
     const blueprint = input.blueprint === undefined ? null : parseBlueprint(input.blueprint);
     if (!blueprint && input.builtInKey === undefined) throw new BadRequestException(t('error.blueprint.contentRequired'));
     const row = await this.prisma.withTransaction(async () => {
+      if (input.builtInKey !== undefined) {
+        await lockSubject(this.prisma, overrideLock(workspaceId, input.builtInKey));
+        const existing = await this.prisma.projectBlueprint.findFirst({ where: { workspaceId, builtInKey: input.builtInKey }, select: { id: true } });
+        if (existing) throw new ConflictException({ statusCode: 409, message: t('error.blueprint.alreadyCustomized'), blueprintId: existing.id });
+      }
       const created = await this.prisma.projectBlueprint.create({
         data: {
           workspaceId,
@@ -144,17 +169,17 @@ export class BlueprintsService {
     await this.materializer.materialize(workspaceId, id, blueprint, userId);
   }
 
-  /**
-   * One guarded statement: a second delete (or a race) is a 404, not a 500.
-   * A blueprint a project links is refused (#1121): archive it instead.
-   */
+  /** Wait for a concurrent scaffold to commit its link before counting projects. */
   async remove(id: string): Promise<void> {
-    const projects = await this.prisma.project.count({ where: { blueprintId: id } });
-    if (projects) {
-      throw new ConflictException({ statusCode: 409, message: t('error.blueprint.inUse', { count: projects }), reason: 'blueprint-in-use', projects });
-    }
-    const { count } = await this.prisma.projectBlueprint.deleteMany({ where: { id } });
-    if (!count) throw new NotFoundException(t('error.blueprint.notFound', { key: id }));
+    await this.prisma.withTransaction(async () => {
+      await this.prisma.$queryRaw`SELECT id FROM project_blueprints WHERE id = ${id}::uuid FOR UPDATE`;
+      const projects = await this.prisma.project.count({ where: { blueprintId: id } });
+      if (projects) {
+        throw new ConflictException({ statusCode: 409, message: t('error.blueprint.inUse', { count: projects }), reason: 'blueprint-in-use', projects });
+      }
+      const { count } = await this.prisma.projectBlueprint.deleteMany({ where: { id } });
+      if (!count) throw new NotFoundException(t('error.blueprint.notFound', { key: id }));
+    });
   }
 
   /**
@@ -164,14 +189,15 @@ export class BlueprintsService {
    * unknown key is a 404, as `resolve`. Under a lock per (workspace, key), so
    * two first links of one built-in share one row.
    */
-  async rowFor(workspaceId: string, key: string, userId: string): Promise<{ id: string; blueprint: Blueprint }> {
-    const blueprint = await this.resolve(workspaceId, key);
-    if (!isBuiltInBlueprintKey(key)) return { id: key, blueprint };
-    return withSubjectLock(this.prisma, `blueprint-override:${workspaceId}:${key}`, async () => {
-      const row =
-        (await this.prisma.projectBlueprint.findFirst({ where: { workspaceId, builtInKey: key }, select: { id: true } })) ??
-        (await this.prisma.projectBlueprint.create({ data: { workspaceId, builtInKey: key, currentVersion: 0, createdBy: userId }, select: { id: true } }));
-      return { id: row.id, blueprint };
+  async rowFor(workspaceId: string, key: string, userId: string, reviewed?: Blueprint): Promise<{ id: string; blueprint: Blueprint }> {
+    if (!isBuiltInBlueprintKey(key)) return { id: key, blueprint: await this.resolve(workspaceId, key, reviewed) };
+    return withSubjectLock(this.prisma, overrideLock(workspaceId, key), async () => {
+      const entry = await this.resolveEntry(workspaceId, key, reviewed);
+      const id = entry.id ?? (await this.prisma.projectBlueprint.create({
+        data: { workspaceId, builtInKey: key, currentVersion: 0, createdBy: userId },
+        select: { id: true },
+      })).id;
+      return { id, blueprint: entry.blueprint };
     });
   }
 

@@ -22,6 +22,8 @@ import { SCAFFOLD_ORIGIN } from '../common/scaffold-stub.js';
 import { parseBlueprint } from '../blueprints/blueprint.schema.js';
 import { BlueprintsService } from '../blueprints/blueprints.service.js';
 import { MethodologyMaterializerService } from '../blueprints/methodology-materializer.service.js';
+import { newAccessContext, runInAccessContext } from '../auth/access-context.js';
+import { AccessService } from '../auth/access.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { ScaffoldProjectDto } from './projects.dto.js';
 import { ProjectsService } from './projects.service.js';
@@ -63,6 +65,7 @@ export class ProjectScaffoldService {
     private readonly aclEvents: AclEventsService,
     private readonly blueprints: BlueprintsService,
     private readonly materializer: MethodologyMaterializerService,
+    private readonly access: AccessService,
   ) {}
 
   /**
@@ -71,14 +74,26 @@ export class ProjectScaffoldService {
    * it edited inline), else `blueprintKey` — when that blueprint is a
    * methodology. Adding pages under an existing page links nothing.
    */
-  async methodologyFor(dto: Pick<ScaffoldProjectDto, 'workspaceId' | 'blueprintKey' | 'methodologyKey' | 'parentId'>): Promise<string | null> {
+  async methodologyFor(
+    dto: Pick<ScaffoldProjectDto, 'workspaceId' | 'blueprintKey' | 'methodologyKey' | 'parentId'>,
+    resolved?: Blueprint,
+  ): Promise<string | null> {
     const key = dto.methodologyKey ?? dto.blueprintKey;
     if (dto.parentId || !key) return null;
-    return isMethodology(await this.blueprints.resolve(dto.workspaceId, key)) ? key : null;
+    const source = resolved && key === dto.blueprintKey ? resolved : await this.blueprints.resolve(dto.workspaceId, key);
+    return isMethodology(source) ? key : null;
   }
 
   /** The blueprint a request names: a built-in or saved one by key, or an inline one parsed by the one schema. */
-  async resolve(dto: Pick<ScaffoldProjectDto, 'workspaceId' | 'blueprintKey' | 'blueprint'>): Promise<Blueprint> {
+  async resolve(
+    dto: Pick<ScaffoldProjectDto, 'workspaceId' | 'blueprintKey' | 'blueprint' | 'reviewedBlueprint' | 'methodologyKey' | 'parentId'>,
+  ): Promise<Blueprint> {
+    if (dto.reviewedBlueprint !== undefined) {
+      if (!dto.blueprintKey || dto.blueprint !== undefined || dto.methodologyKey !== undefined || dto.parentId !== undefined) {
+        throw new BadRequestException(t('error.blueprint.reviewSource'));
+      }
+      return this.blueprints.resolve(dto.workspaceId, dto.blueprintKey, dto.reviewedBlueprint);
+    }
     if (!dto.blueprintKey === !dto.blueprint) throw new BadRequestException(t('error.blueprint.oneSource'));
     return dto.blueprint ? parseBlueprint(dto.blueprint) : this.blueprints.resolve(dto.workspaceId, dto.blueprintKey!);
   }
@@ -87,7 +102,6 @@ export class ProjectScaffoldService {
   async scaffold(dto: ScaffoldProjectDto, blueprint: Blueprint, principal: Principal, methodologyKey: string | null = null): Promise<ScaffoldProjectResponse> {
     const { workspaceId, locale } = dto;
     const authorId = principal.userId;
-    const link = methodologyKey ? await this.blueprints.rowFor(workspaceId, methodologyKey, authorId) : null;
     const scope = await this.permissions.scopeFor(principal, workspaceId);
 
     let parent: { id: string; projectId: string } | null = null;
@@ -105,6 +119,20 @@ export class ProjectScaffoldService {
     const { projectId, pageCount } = await withLocale(locale, () =>
       this.prisma.withTransaction(
         async () => {
+          // A guard or controller read may predate an edit, archive or permission change.
+          // Recheck under the lock before even creating a built-in's first link row.
+          if (dto.reviewedBlueprint !== undefined) {
+            await this.blueprints.lockForScaffold(workspaceId, dto.blueprintKey!);
+            blueprint = await this.resolve(dto);
+            methodologyKey = await this.methodologyFor(dto, blueprint);
+          }
+          const copiesStyleguide = !parent && !methodologyKey && blueprint.conventions?.styleguide;
+          if (dto.reviewedBlueprint !== undefined || copiesStyleguide) {
+            await runInAccessContext({ ...newAccessContext(), fresh: true }, () =>
+              this.access.requireRole(principal, workspaceId, copiesStyleguide ? 'admin' : 'editor'),
+            );
+          }
+          const link = methodologyKey ? await this.blueprints.rowFor(workspaceId, methodologyKey, authorId, dto.reviewedBlueprint) : null;
           const projectId =
             parent?.projectId ??
             (await this.projects.create({ workspaceId, name: dto.name!, description: dto.description }, authorId)).project

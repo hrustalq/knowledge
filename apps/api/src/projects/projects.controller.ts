@@ -111,7 +111,7 @@ export class ProjectsController {
   @ApiOperation({ summary: 'Create a project from a blueprint: pages, styleguide, templates and glossary in one go' })
   async scaffold(@Body() dto: ScaffoldProjectDto, @CurrentPrincipal() principal: Principal): Promise<ScaffoldProjectResponse> {
     const blueprint = await this.scaffolder.resolve(dto);
-    const methodology = await this.scaffolder.methodologyFor(dto);
+    const methodology = await this.scaffolder.methodologyFor(dto, blueprint);
     return this.scaffolder.scaffold(dto, blueprint, principal, methodology);
   }
 

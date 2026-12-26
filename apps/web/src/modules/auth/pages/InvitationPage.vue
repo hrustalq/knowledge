@@ -54,6 +54,7 @@ function continueTo(result: InvitationReviewResponse) {
 async function checkRecipient(accept: boolean) {
   if (!auth.me?.emailVerified) await auth.reload()
   if (!auth.me?.emailVerified) {
+    await api.post('/v1/invitations/prepare-verification', { body: { token } })
     error.value = 'emailUnverified'
     return
   }

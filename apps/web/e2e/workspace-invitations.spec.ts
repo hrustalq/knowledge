@@ -275,10 +275,17 @@ test('a workspace admin sends a fixed grant and revokes its pending link', async
 test('an unverified account can resend and recheck before review', async ({ page }) => {
   const state = await setup(page)
   let verified = false
+  let prepared = false
+  await page.route('**/v1/invitations/prepare-verification', route => {
+    expect(route.request().postDataJSON()).toEqual({ token })
+    prepared = true
+    return route.fulfill({ status: 204 })
+  })
   await page.route('**/v1/me', route => route.fulfill({ json: { ...account, emailVerified: verified } }))
   await page.route('**/v1/auth/resend-verification', route => route.fulfill({ json: { alreadyVerified: false } }))
   await page.goto(url)
   await expect(page.getByRole('alert')).toContainText('Verify your email')
+  expect(prepared).toBe(true)
   await expect(page.getByText('Handbook')).toHaveCount(0)
   await page.getByRole('button', { name: 'Send a new link' }).click()
   await expect(page.getByRole('status')).toContainText('confirmation link')

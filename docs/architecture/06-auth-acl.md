@@ -521,8 +521,18 @@ The public `POST /v1/invitations/entry` returns sign-in hints only. When
 password registration is permitted for this invitation, `/signup` under
 the same prefix requires the exact address and mailed credential. It can
 create a verified account once. Existing accounts must sign in independently.
-Neither signup nor review creates membership. SSO linking, domain proof,
-JIT and group synchronization retain their normal rules.
+Neither signup nor review creates membership. A signed-in recipient who
+opens the link before proving their address calls
+`POST /v1/invitations/prepare-verification`. It checks the credential and
+session under the same account lock as email verification, then clears
+the pending direct-signup default. It reveals no workspace details and
+neither verifies the address nor spends the invitation. Merely receiving
+mail leaves an unrelated signup alone.
+
+SSO retains identity linking and domain proof. For a live invitation from
+a current admin to that same person and workspace, sign-in skips a new
+JIT fallback so the recipient can confirm the offered role. Explicit group
+mappings, SCIM and existing memberships keep their usual authority.
 
 `POST /v1/invitations/review` and `/accept` require a live session for the
 verified recipient. Both check policy and workspace eligibility against

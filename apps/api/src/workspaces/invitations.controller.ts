@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthSessionResponse, InvitationEntryResponse, InvitationReviewResponse, WorkspaceInvitationsResponse } from '@knowledge/contracts';
-import { Access, CurrentPrincipal, Public, SessionOnly } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Public, SessionOnly, UnverifiedOk } from '../auth/access.decorator.js';
 import { AuthRateLimit, AuthRateLimitGuard } from '../auth/auth-rate-limit.guard.js';
 import type { Principal } from '../auth/principal.js';
 import { setSessionCookie } from '../auth/session-cookie.js';
@@ -81,6 +81,17 @@ export class InvitationsController {
     tokenOnly(req, dto, ['email', 'displayName', 'password']);
     const issued = await this.invitations.signup(dto, requestMeta(req));
     return setSessionCookie(res, issued, this.config.get('WEB_BASE_URL', { infer: true }));
+  }
+
+  @Post('invitations/prepare-verification')
+  @HttpCode(204)
+  @SessionOnly()
+  @UnverifiedOk()
+  @UseGuards(AuthRateLimitGuard)
+  @AuthRateLimit('verify')
+  @ApiOperation({ summary: 'Continue verification as an invitee without applying the direct signup default' })
+  prepareVerification(@CurrentPrincipal() principal: Principal, @Body() dto: InvitationTokenDto, @Req() req: Request): Promise<void> {
+    return this.invitations.prepareVerification(principal, tokenOnly(req, dto));
   }
 
   @Post('invitations/review')

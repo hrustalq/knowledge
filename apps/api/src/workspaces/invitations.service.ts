@@ -202,7 +202,27 @@ export class InvitationsService {
     }));
   }
 
-  private async checkIdentity(principal: Principal, row: WorkspaceInvitation): Promise<Principal> {
+  /** Only the signed-in recipient presenting the link can change their signup path.
+   * Sending an unsolicited invitation cannot cancel another workspace's enrollment. */
+  async prepareVerification(principal: Principal, token: string): Promise<void> {
+    await this.prisma.withTransaction(async () => {
+      const row = await this.invitation(token, true);
+      if (row.acceptedAt) unavailable();
+      await this.workspace(row.workspaceId);
+      await this.authority(row.workspaceId, row.inviterId);
+      const { user } = await this.recipientSession(principal, row);
+      if (user.emailVerifiedAt) return;
+      // Share the account lock with verifyEmail and resetPassword. Keep the
+      // verification links valid, but cancel the grant attached to signup.
+      await this.prisma.emailVerificationToken.updateMany({
+        where: { userId: user.id, email: row.email, pendingWorkspaceId: { not: null } },
+        data: { pendingWorkspaceId: null, pendingRole: null },
+      });
+    });
+  }
+
+  private async recipientSession(principal: Principal, row: WorkspaceInvitation) {
+    if (principal.mode !== 'session' || !principal.sessionId || principal.apiKey) throw new ForbiddenException(t('error.auth.sessionRequired'));
     const userId = principal.userId;
     if (principal.email !== row.email || (row.recipientId && row.recipientId !== userId)) wrongAccount();
     await this.prisma.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
@@ -210,6 +230,12 @@ export class InvitationsService {
       where: { id: principal.sessionId, userId, revokedAt: null, expiresAt: { gt: new Date() } }, include: { user: true },
     });
     if (!session || session.user.disabledAt || session.user.email !== row.email) wrongAccount();
+    return session;
+  }
+
+  private async checkIdentity(principal: Principal, row: WorkspaceInvitation): Promise<Principal> {
+    const userId = principal.userId;
+    const session = await this.recipientSession(principal, row);
     if (!session.user.emailVerifiedAt) throw new ForbiddenException({ statusCode: 403, message: t('error.auth.emailUnverified'), reason: 'emailUnverified' });
     const caller = { ...principal, isAdmin: session.user.isAdmin, emailVerified: true, sessionCreatedAt: session.createdAt.toISOString() };
     if (session.authMethod !== principal.authMethod || session.providerId !== (principal.providerId ?? null)) unavailable();

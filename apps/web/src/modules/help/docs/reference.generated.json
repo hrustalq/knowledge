@@ -7792,6 +7792,16 @@
     },
     {
       "method": "POST",
+      "path": "/v1/invitations/prepare-verification",
+      "tag": "workspaces",
+      "summary": "Continue verification as an invitee without applying the direct signup default",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/invitations/review",
       "tag": "workspaces",
       "summary": "Check identity and sign-in policy before previewing a workspace grant",

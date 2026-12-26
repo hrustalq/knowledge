@@ -16,6 +16,8 @@ import { EditingPolicyService } from '../src/auth/editing-policy.service.js';
 import { FeaturesService } from '../src/auth/features.service.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
+import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
+import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { UrlTicketsService } from '../src/auth/url-tickets.service.js';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
@@ -51,7 +53,7 @@ async function start() {
     controllers: [InvitationsController],
     providers: [
       InvitationsService, AuthFlowService, TokenAuthService, SessionsService, AuthPolicyService,
-      AccessService, PermissionService, AccessCacheService,
+      AccessService, PermissionService, AccessCacheService, RoleSyncService, SsoLoginService,
       { provide: ConfigService, useValue: config },
       { provide: PrismaService, useValue: db },
       { provide: MailProducer, useValue: { enqueue: async ({ token }: { token: string }) => links.set(hashToken(token), token) } },
@@ -112,6 +114,7 @@ afterAll(async () => {
   await db.identityProvider.deleteMany({ where });
   await db.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
   await db.apiKey.deleteMany({ where: { user: accounts() } });
+  await db.emailVerificationToken.deleteMany({ where: { user: accounts() } });
   await db.session.deleteMany({ where: { user: accounts() } });
   await db.user.deleteMany({ where: accounts() });
   await server.app.close();
@@ -224,6 +227,73 @@ describe('workspace invitations (#2023)', () => {
     const [accept, revoke] = await Promise.all([post(user.auth, token), server.http.delete(adminPath + '/' + id).set('Authorization', admin)]);
     expect([accept.status, revoke.status].sort()).toEqual([200, 410]);
     expect(await grants(user.id)).toHaveLength(accept.status === 200 ? 1 : 0);
+  });
+
+  it('changes pending default enrollment only for a signed-in invitee presenting the link', async () => {
+    const platform = server.app.get(PlatformAccessPolicyService);
+    const policy = await platform.readForWrite();
+    const open = vi.spyOn(platform, 'readForWrite').mockResolvedValue({ ...policy, registration: 'open' });
+    try {
+      for (const present of [false, true]) {
+        const user = await person();
+        await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
+        const proof = randomUUID();
+        await db.emailVerificationToken.create({ data: {
+          userId: user.id, email: user.email, pendingWorkspaceId: other, pendingRole: 'admin',
+          tokenHash: hashToken(proof), expiresAt: new Date(Date.now() + 60_000),
+        } });
+        const { token } = await invite(user.email);
+        await post(admin, token, 'prepare-verification').expect(403);
+        if (present) {
+          await post(user.auth, token, 'prepare-verification').expect(204);
+          await post(user.auth, token, 'prepare-verification').expect(204);
+          await post(user.auth, token, 'review').expect(403);
+          await post(user.auth, token).expect(403);
+          expect(await grants(user.id)).toEqual([]);
+        }
+        await server.app.get(AuthFlowService).verifyEmail(proof);
+        if (!present) {
+          expect(await grants(user.id)).toMatchObject([{ workspaceId: other, role: 'admin' }]);
+          continue;
+        }
+        expect(await grants(user.id)).toEqual([]);
+        await post(user.auth, token).expect(200);
+        expect(await grants(user.id)).toMatchObject([{ workspaceId, role: 'viewer' }]);
+      }
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  it('replaces pending invitations under one lock regardless of workspace UUID case', async () => {
+    const email = randomUUID() + suffix;
+    const send = (id: string) => server.http.post('/v1/workspaces/' + id + '/invitations')
+      .set('Authorization', admin).send({ email, role: 'viewer' }).expect(201);
+    await Promise.all([send(workspaceId), send(workspaceId.toUpperCase())]);
+    expect(await db.workspaceInvitation.count({ where: { email } })).toBe(2);
+    expect(await db.workspaceInvitation.count({ where: { email, revokedAt: null } })).toBe(1);
+  });
+
+  it('defers a new JIT fallback until the invitee can confirm the fixed Admin grant', async () => {
+    const email = randomUUID() + suffix;
+    const { token } = await invite(email, 'admin');
+    const provider = await db.identityProvider.create({ data: {
+      workspaceId, name: 'Directory', kind: 'oidc', enabled: true, platformWide: true,
+      jitEnabled: true, defaultRole: 'viewer', allowedDomains: [suffix.slice(1)],
+    } });
+    const login = () => db.withTransaction(() => server.app.get(SsoLoginService).resolve(provider, {
+      subject: email, email, emailVerified: true, displayName: null, groups: [], notes: [], idpSessionId: null, hostedDomain: null,
+    }));
+    const result = await login();
+    if (!result.ok) throw new Error(result.reason);
+    const userId = result.user.id;
+    expect(await grants(userId)).toEqual([]);
+    const auth = 'Bearer ' + (await server.sessions.create(userId, { authMethod: 'oidc', providerId: provider.id })).token;
+    await post(auth, token, 'review').expect(200);
+    expect(await grants(userId)).toEqual([]);
+    await post(auth, token).expect(200);
+    await login();
+    expect(await grants(userId)).toMatchObject([{ workspaceId, role: 'admin', source: 'manual' }]);
   });
 
   it('rejects stale password and foreign-provider sessions after enforcement changes', async () => {

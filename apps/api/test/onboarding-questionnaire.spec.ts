@@ -52,6 +52,22 @@ describe('onboarding question contracts (#2031)', () => {
     expect(stale['git-interest']).toBe('essential');
   });
 
+  it('requires a multiselect only while the chosen scale level activates it', () => {
+    const parsed = parseQuestionnaire({ ...form, questions: [
+      { ...scale, when: undefined },
+      { ...goals, required: true, when: { questionId: scale.id, op: 'equals', value: 'advanced' } },
+    ] })!;
+    const evaluate = (level: string, intentions: string[]) =>
+      evaluateQuestionnaire(parsed, { 'git-level': level, intentions });
+    expect(evaluate('advanced', [])).toMatchObject({ active: [scale.id, goals.id], missing: [goals.id] });
+    expect(evaluate('advanced', ['research'])).toMatchObject({
+      missing: [], answers: [{ key: scale.key, value: 'advanced' }, { key: goals.key, value: ['research'] }],
+    });
+    expect(evaluate('new', ['research'])).toEqual({
+      ok: true, active: [scale.id], missing: [], answers: [{ key: scale.key, value: 'new' }],
+    });
+  });
+
   it('keeps audience separate from scope, consent, identity and authority', () => {
     for (const audience of ANSWER_AUDIENCES) {
       const local = parseQuestionnaire({

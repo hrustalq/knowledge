@@ -8441,6 +8441,57 @@
       "skippedNoAccess"
     ]
   },
+  "CapabilityGoal": {
+    "type": "string",
+    "enum": [
+      "personal-knowledge",
+      "team-knowledge",
+      "research",
+      "software-development",
+      "system-documentation",
+      "api-contracts",
+      "meetings",
+      "publication",
+      "ai-agents",
+      "exploration"
+    ]
+  },
+  "CapabilityId": {
+    "type": "string",
+    "enum": [
+      "page-writing",
+      "page-templates",
+      "project-blueprints",
+      "file-import",
+      "web-sources",
+      "search",
+      "knowledge-graph",
+      "assisted-research",
+      "decision-capture",
+      "git-remote",
+      "repository-import",
+      "architecture-diagrams",
+      "api-reference",
+      "api-testing",
+      "test-fixtures",
+      "page-comments",
+      "merge-review",
+      "knowledge-health",
+      "conflict-resolution",
+      "ai-chat",
+      "connected-clients",
+      "agent-runs",
+      "agent-memory",
+      "workflows",
+      "personal-notes",
+      "workspace-recordings",
+      "share-links",
+      "published-sites",
+      "export",
+      "usage-analytics",
+      "search-gaps"
+    ]
+  },
   "CaptureApiKey": {
     "type": "object",
     "properties": {
@@ -25502,6 +25553,138 @@
       "source"
     ]
   },
+  "PersonalPreferences": {
+    "type": "object",
+    "properties": {
+      "interests": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "capabilityId": {
+              "$ref": "#/components/schemas/CapabilityId"
+            },
+            "interest": {
+              "type": "string",
+              "enum": [
+                "essential",
+                "interested",
+                "later",
+                "not-relevant"
+              ]
+            }
+          },
+          "required": [
+            "capabilityId",
+            "interest"
+          ]
+        }
+      }
+    }
+  },
+  "PersonalProfile": {
+    "type": "object",
+    "properties": {
+      "interests": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "capabilityId": {
+              "$ref": "#/components/schemas/CapabilityId"
+            },
+            "interest": {
+              "type": "string",
+              "enum": [
+                "essential",
+                "interested",
+                "later",
+                "not-relevant"
+              ]
+            }
+          },
+          "required": [
+            "capabilityId",
+            "interest"
+          ]
+        }
+      },
+      "goals": {
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/CapabilityGoal"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "other"
+              ]
+            }
+          ]
+        }
+      },
+      "responsibilities": {
+        "type": "string"
+      },
+      "experience": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "domain": {
+              "type": "string",
+              "enum": [
+                "writing",
+                "development",
+                "git",
+                "ai",
+                "apis",
+                "publishing",
+                "collaboration"
+              ]
+            },
+            "level": {
+              "type": "string",
+              "enum": [
+                "new",
+                "familiar",
+                "comfortable",
+                "advanced",
+                "expert"
+              ]
+            }
+          },
+          "required": [
+            "domain",
+            "level"
+          ]
+        }
+      },
+      "preferredMethodology": {
+        "type": "string"
+      }
+    }
+  },
+  "PersonalProfileResponse": {
+    "type": "object",
+    "properties": {
+      "scope": {
+        "type": "string",
+        "enum": [
+          "person"
+        ]
+      },
+      "profile": {
+        "$ref": "#/components/schemas/PersonalProfile"
+      }
+    },
+    "required": [
+      "scope",
+      "profile"
+    ]
+  },
   "PipelineSteeringWarningCode": {
     "type": "string",
     "enum": [
@@ -36068,6 +36251,28 @@
       "trustedOperator",
       "capabilities",
       "source"
+    ]
+  },
+  "WorkspacePersonalizationResponse": {
+    "type": "object",
+    "properties": {
+      "scope": {
+        "type": "string",
+        "enum": [
+          "person-in-workspace"
+        ]
+      },
+      "workspaceId": {
+        "type": "string"
+      },
+      "overrides": {
+        "$ref": "#/components/schemas/PersonalPreferences"
+      }
+    },
+    "required": [
+      "scope",
+      "workspaceId",
+      "overrides"
     ]
   },
   "WorkspacePurposeResponse": {

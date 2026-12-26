@@ -2052,6 +2052,46 @@
     },
     {
       "method": "GET",
+      "path": "/v1/me/personalization",
+      "tag": "auth",
+      "summary": "Read my private profile, even before joining a workspace",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/me/personalization",
+      "tag": "auth",
+      "summary": "Replace my private profile without changing workspace overrides or granting access",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/personalization/workspaces/{id}",
+      "tag": "auth",
+      "summary": "Read only my private overrides for this workspace",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/me/personalization/workspaces/{id}",
+      "tag": "auth",
+      "summary": "Replace only my private overrides for this workspace",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/me/sessions",
       "tag": "auth",
       "summary": "The caller's live login sessions — method, IP, user agent, last seen; never the tokens",

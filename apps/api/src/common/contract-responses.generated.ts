@@ -341,6 +341,7 @@ import type {
   OAuthDecisionResponse,
   OAuthRequestView,
   PageInsightsResponse,
+  PersonalProfileResponse,
   PlaudAuthorizeResponse,
   PlaudImportsResponse,
   PlaudLinkResponse,
@@ -469,6 +470,7 @@ import type {
   WorkspaceDeletionPreviewResponse,
   WorkspaceFeaturesResponse,
   WorkspaceGraphResponse,
+  WorkspacePersonalizationResponse,
   WorkspacePurposeResponse,
   WorkspaceShareLinksResponse,
 } from '@knowledge/contracts';
@@ -816,6 +818,7 @@ export interface ContractResponses {
   OAuthDecisionResponse: OAuthDecisionResponse;
   OAuthRequestView: OAuthRequestView;
   PageInsightsResponse: PageInsightsResponse;
+  PersonalProfileResponse: PersonalProfileResponse;
   PlaudAuthorizeResponse: PlaudAuthorizeResponse;
   PlaudImportsResponse: PlaudImportsResponse;
   PlaudLinkResponse: PlaudLinkResponse;
@@ -944,6 +947,7 @@ export interface ContractResponses {
   WorkspaceDeletionPreviewResponse: WorkspaceDeletionPreviewResponse;
   WorkspaceFeaturesResponse: WorkspaceFeaturesResponse;
   WorkspaceGraphResponse: WorkspaceGraphResponse;
+  WorkspacePersonalizationResponse: WorkspacePersonalizationResponse;
   WorkspacePurposeResponse: WorkspacePurposeResponse;
   WorkspaceShareLinksResponse: WorkspaceShareLinksResponse;
 }

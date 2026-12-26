@@ -9,6 +9,7 @@ import type {
 import { preserveAdminLogin } from './admin-login.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { t } from '../i18n/t.js';
+import { currentAccess } from './access-context.js';
 import { AuditService } from './audit.service.js';
 import type { Principal } from './principal.js';
 import { breakGlassEmails, enforcedDomainFor, type EnforcedDomain } from './password-policy.js';
@@ -107,6 +108,7 @@ export class AuthPolicyService {
   }
 
   async effective(workspaceId: string): Promise<EffectivePolicy> {
+    if (currentAccess()?.fresh) return this.load(workspaceId);
     return this.cache.get(workspaceId, () => this.load(workspaceId));
   }
 

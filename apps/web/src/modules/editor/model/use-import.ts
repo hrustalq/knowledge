@@ -8,6 +8,7 @@
  */
 import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { confirm } from '@knowledge/ui/confirm'
 import type {
   CreateImportResponse,
   DocumentCategory,
@@ -92,11 +93,23 @@ export function useImport(workspaceId: string, projectId: string | null, explici
   ): Promise<string | undefined> {
     reset()
     busy.value = true
-    uploadProgress.value = 0
     const controller = new AbortController()
     abort = controller
 
     try {
+      // The destination can differ from the project that opened the wizard.
+      // Keep its existing job reachable until a replacement actually starts.
+      const replacing = sessionStorage.getItem(projectKey(destination.projectId))
+      if (replacing) {
+        const accepted = await confirm({
+          title: t('import.replaceTitle'),
+          description: t('import.replaceHint'),
+          action: t('import.replaceAction'),
+          destructive: true,
+        })
+        if (!accepted || controller.signal.aborted) return
+      }
+      uploadProgress.value = 0
       const created = (await request('post', '/v1/imports', {
         body: {
           workspaceId,
@@ -112,9 +125,8 @@ export function useImport(workspaceId: string, projectId: string | null, explici
 
       if (controller.signal.aborted) return
       job.value = created.import
-      sessionStorage.setItem(projectKey(created.import.projectId), created.import.importId)
-      // Workspace launches also need to survive a reload of /:workspace/import.
-      if (!projectId) sessionStorage.setItem(workspaceKey, created.import.importId)
+      // For a first job, retain the ID even if the start reply is lost.
+      if (!replacing) remember(created.import)
 
       await presignedPut(created.upload, file, (f) => (uploadProgress.value = f), controller.signal)
 
@@ -125,6 +137,7 @@ export function useImport(workspaceId: string, projectId: string | null, explici
       })) as ImportJobResponse
       if (controller.signal.aborted) return
       job.value = started.import
+      if (replacing) remember(started.import)
       poll()
       return started.import.projectId
     } catch (e) {
@@ -275,6 +288,11 @@ export function useImport(workspaceId: string, projectId: string | null, explici
 
   function fail(e: unknown): void {
     error.value = messageOf(e, t)
+  }
+
+  function remember(current: ImportJobInfo) {
+    sessionStorage.setItem(projectKey(current.projectId), current.importId)
+    if (!projectId) sessionStorage.setItem(workspaceKey, current.importId)
   }
 
   function forget(current: ImportJobInfo) {

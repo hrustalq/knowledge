@@ -25,7 +25,10 @@ DELETE /v1/imports/:id       discard, and delete the staged files
 The worker keeps parsing after you leave. Returning in the same tab rejoins
 the job. If you open the importer in one project and choose another destination,
 the URL follows the destination once parsing starts. Reloading or switching
-back to that project reopens the same job.
+back to that project reopens the same job. If the destination already has a
+saved import, the wizard asks before replacing it. Cancelling or failing to
+upload the second file keeps the first job available. The saved ID changes
+only after the replacement starts.
 
 The wizard stores the job ID in sessionStorage under
 `kn_import_active:<projectId>` using the server's destination. Imports started

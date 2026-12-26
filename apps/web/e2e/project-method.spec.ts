@@ -305,7 +305,7 @@ async function switchProject(page: Page, name: string) {
   await page.getByRole('button', { name: new RegExp(name) }).press('Enter')
 }
 
-async function startManualsImport(page: Page) {
+async function chooseManualsFile(page: Page) {
   const chooser = page.getByRole('region', { name: 'Choose a file and destination' })
   const projectField = chooser.getByRole('combobox', { name: 'Project' })
   await projectField.fill('Manuals')
@@ -313,6 +313,10 @@ async function startManualsImport(page: Page) {
   await expect(projectField).toHaveValue('Manuals')
   await chooser.locator('input[type=file]').setInputFiles({ name: 'manuals.md', mimeType: 'text/markdown', buffer: Buffer.from('Text') })
   await page.getByRole('main').getByRole('button', { name: 'Import', exact: true }).press('Enter')
+}
+
+async function startManualsImport(page: Page) {
+  await chooseManualsFile(page)
   await expect(page.getByRole('region', { name: 'Parsing' })).toContainText('manuals.md')
 }
 
@@ -497,4 +501,41 @@ test('Retry recovers after the router and preview could not load permissions', a
   await main.getByRole('combobox').selectOption(custom)
   await expect(main.getByText('Pilot', { exact: true })).toBeVisible()
   expect(state.writes).toEqual([])
+})
+
+test('declining a replacement or losing its upload preserves the destination’s import', async ({ page }) => {
+  await mockImport(page, 'running')
+  await page.route('**/v1/imports/original', route => route.fulfill({ json: { import: {
+    importId: 'original', workspaceId, projectId: project.projectId, status: 'running', sourceFilename: 'original.md',
+  } } }))
+  let reservations = 0
+  page.on('request', req => { if (req.url().endsWith('/v1/imports') && req.method() === 'POST') reservations++ })
+  await page.route('**/mock-put', route => route.abort())
+  await page.goto('/acme/archive/import')
+  await page.evaluate(key => sessionStorage.setItem(key, 'original'), manualsKey)
+  await chooseManualsFile(page)
+  const dialog = page.getByRole('alertdialog', { name: 'Replace the saved import?' })
+  await dialog.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(dialog).toBeHidden()
+  expect(reservations).toBe(0)
+  await page.getByRole('main').getByRole('button', { name: 'Import', exact: true }).press('Enter')
+  await dialog.getByRole('button', { name: 'Replace import' }).press('Enter')
+  await expect(page.getByRole('region', { name: 'Import failed' })).toBeVisible()
+  expect(reservations).toBe(1)
+  expect(await page.evaluate(key => sessionStorage.getItem(key), manualsKey)).toBe('original')
+  await switchProject(page, 'Manuals')
+  await expect(page.getByRole('region', { name: 'Parsing' })).toContainText('original.md')
+})
+
+test('a confirmed replacement becomes resumable once parsing starts', async ({ page }) => {
+  await mockImport(page, 'running')
+  await page.goto('/acme/archive/import')
+  await page.evaluate(key => sessionStorage.setItem(key, 'original'), manualsKey)
+  await chooseManualsFile(page)
+  const dialog = page.getByRole('alertdialog', { name: 'Replace the saved import?' })
+  await dialog.getByRole('button', { name: 'Replace import' }).press('Enter')
+  await expect(page).toHaveURL('/acme/manuals/import')
+  expect(await page.evaluate(key => sessionStorage.getItem(key), manualsKey)).toBe('manuals-job')
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Parsing' })).toContainText('manuals.md')
 })

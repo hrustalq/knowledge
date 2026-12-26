@@ -8399,6 +8399,139 @@
       "skippedNoAccess"
     ]
   },
+  "CapabilityAction": {
+    "type": "string",
+    "enum": [
+      "learn",
+      "setup",
+      "restore",
+      "create-workspace",
+      "select-project",
+      "create-project",
+      "request-project-edit",
+      "enable-notes",
+      "write-page",
+      "add-api-specification",
+      "configure-ai",
+      "create-workflow"
+    ]
+  },
+  "CapabilityAvailability": {
+    "type": "object",
+    "properties": {
+      "capabilityId": {
+        "$ref": "#/components/schemas/CapabilityId"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "enabled",
+          "denied",
+          "unavailable",
+          "missing-prerequisite"
+        ]
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "platform"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "workspace-policy"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "permission"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "project-edit"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "dependency"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "workspace"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "project"
+            ]
+          },
+          {
+            "$ref": "#/components/schemas/CapabilityPrerequisite"
+          }
+        ],
+        "nullable": true
+      },
+      "blockedBy": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CapabilityId"
+          }
+        ],
+        "nullable": true
+      },
+      "hidden": {
+        "type": "boolean"
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityAction"
+        }
+      }
+    },
+    "required": [
+      "capabilityId",
+      "status",
+      "reason",
+      "blockedBy",
+      "hidden",
+      "actions"
+    ]
+  },
+  "CapabilityAvailabilityResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "capabilities": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityAvailability"
+        }
+      }
+    },
+    "required": [
+      "workspaceId",
+      "projectId",
+      "capabilities"
+    ]
+  },
   "CapabilityGoal": {
     "type": "string",
     "enum": [
@@ -8448,6 +8581,22 @@
       "export",
       "usage-analytics",
       "search-gaps"
+    ]
+  },
+  "CapabilityPrerequisite": {
+    "type": "string",
+    "enum": [
+      "page",
+      "ai-provider",
+      "http-operation",
+      "merge-request",
+      "open-conflict",
+      "workflow",
+      "git-service",
+      "transcription",
+      "notes-enabled",
+      "public-sharing",
+      "site-publishing"
     ]
   },
   "CaptureApiKey": {

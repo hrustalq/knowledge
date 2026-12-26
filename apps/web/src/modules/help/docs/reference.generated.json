@@ -2092,6 +2092,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/me/personalization/capabilities",
+      "tag": "auth",
+      "summary": "Check my capability setup options before selecting a workspace",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/me/personalization/workspaces/{id}",
       "tag": "auth",
       "summary": "Read only my private overrides for this workspace",
@@ -2145,6 +2155,16 @@
       "path": "/v1/me/personalization/workspaces/{id}/answers/reuse",
       "tag": "auth",
       "summary": "Preview only my answers permitted for this destination in this workspace",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/personalization/workspaces/{id}/capabilities",
+      "tag": "auth",
+      "summary": "Check my capability setup options in a workspace and optional project",
       "role": "viewer",
       "source": "workspace",
       "public": false,

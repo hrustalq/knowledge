@@ -31,6 +31,7 @@ export const USER_TEARDOWN = {
   ScimGroupMember: 'cascade',
 
   // User-scoped, no cascade: an account route must delete each one explicitly.
+  OnboardingRequest: 'delete', // Includes justifications and decisions through the event FK.
   Session: 'delete',
   PasswordResetToken: 'delete',
   WorkspaceMember: 'delete',

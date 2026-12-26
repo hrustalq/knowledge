@@ -1143,6 +1143,42 @@ model AccessGrant {
   @@map("access_grants")
 }
 
+/// Account and workspace admission (#2020). Scope and requested grant are
+/// fixed on submission. The migration enforces one pending application per target.
+model OnboardingRequest {
+  id            String   @id @default(uuid()) @db.Uuid
+  ownerId       String   @map("owner_id") @db.Uuid
+  kind          String
+  workspaceId   String?  @map("workspace_id") @db.Uuid
+  workspaceName String?  @map("workspace_name")
+  requestedRole String?  @map("requested_role")
+  status        String   @default("pending")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz
+
+  events OnboardingRequestEvent[]
+
+  @@index([ownerId, createdAt])
+  @@index([workspaceId, status, createdAt])
+  @@index([status, expiresAt])
+  @@map("onboarding_requests")
+}
+
+/// The opening event holds the justification. A partial unique index admits
+/// only one terminal event. Only a system expiry has no actor.
+model OnboardingRequestEvent {
+  requestId  String   @map("request_id") @db.Uuid
+  status     String
+  actorId    String?  @map("actor_id") @db.Uuid
+  reason     String?
+  occurredAt DateTime @default(dbgenerated("clock_timestamp()")) @map("occurred_at") @db.Timestamptz
+
+  request OnboardingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@id([requestId, status])
+  @@map("onboarding_request_events")
+}
+
 /// Somebody refused a page or project asking for a level on it (#76, phase 5).
 /// No FK on workspace, resource, requester or decider (house policy). At most
 /// one pending row per requester and resource: a partial unique index in the

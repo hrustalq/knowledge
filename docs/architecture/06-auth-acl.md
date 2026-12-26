@@ -428,6 +428,54 @@ row until their transaction commits. Password session issuance locks the user
 row and rechecks the credentials so that a concurrent reset or managed
 account claim either prevents that session or revokes it.
 
+### Onboarding request history (#2020)
+
+`OnboardingRequestsService` in the API's auth module owns the internal
+application lifecycle. It adds no routes and enables no approval mode.
+Page and project requests still use `AccessRequestsService` and the existing
+node managers.
+
+| Request | Stored target | Decision authority |
+| --- | --- | --- |
+| Registration | Applicant account | Platform admin |
+| Workspace creation | Proposed workspace name | Platform admin |
+| Membership or elevation | Workspace ID and requested role | Explicit admin member of that live workspace |
+
+An authenticated session supplies the owner or actor. A person can read
+their own history and withdraw their pending application. A reviewer can
+read and decide another person's request. The service locks the reviewer's
+active user row and, for a local decision, the admin membership and workspace
+through commit. Local review also checks the current workspace sign-in
+policy. An implicit platform admin role alone cannot decide local requests.
+
+Submission records a pending event with the applicant's optional
+justification. One pending request per owner, kind and target is allowed.
+Changing a requested role does not bypass this limit. Withdrawal, rejection,
+approval or expiry ends the request. Each event records its timestamp,
+actor and optional reason. Expiry has no human actor. The system can call
+`expire(id)` when due. A late review or withdrawal also records expiry,
+discarding the attempted decision and its reason. History reads report
+persisted events and do not schedule or apply expiry.
+
+All terminal actions lock the request before checking the deadline against
+the database clock. A guarded update claims the pending row. A competing
+decision or retry gets a conflict. The winning transaction appends exactly
+one terminal event. Only approval invokes the matching workflow's grant
+callback with the stored request. Use its transaction client for writes,
+let failures abort the transaction and defer external effects until commit.
+The registration, creation and membership workflows supply eligibility
+checks and deadlines. They must recheck policy and the applicant's current
+eligibility inside the grant.
+
+#### Onboarding request migration and rollback
+
+Apply `20271226140000_onboarding_requests` with `prisma migrate deploy`.
+It creates two empty tables, with no changes to existing accounts or grants.
+Leave both tables in place on rollback. Older APIs ignore them. If requests
+have been written, pause workspace deletion on older instances until the
+new teardown code is active again. It deletes workspace-scoped applications
+and their events together. Platform applications stay with the applicant.
+
 ### Access policy migration and rollback (#2015)
 
 Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL

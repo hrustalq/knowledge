@@ -187,7 +187,9 @@ export function refusal(
   // A workspace nobody has said the purpose of (#934): its admin is asked once,
   // and `next` carries them on to where they were heading. Confirm and Skip both
   // set the flag in the store before navigating, so this cannot loop.
-  if (!features.purposeAsked && permissions.allows('workspace:admin') && memberPath(to.path) !== access.PURPOSE_SETUP_PATH) {
+  // The first landing after acceptance goes straight to the approved
+  // destination. This skips only a voluntary interview, never a guard.
+  if (to.query.invited !== '1' && !features.purposeAsked && permissions.allows('workspace:admin') && memberPath(to.path) !== access.PURPOSE_SETUP_PATH) {
     return { path: access.PURPOSE_SETUP_PATH, query: to.fullPath === '/' ? {} : { next: to.fullPath } }
   }
   return null

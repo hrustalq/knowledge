@@ -16,10 +16,11 @@ looking at the app.
 | Confirm your email        | signup; `POST /v1/auth/resend-verification`                    | `/verify-email?token=kv_…`               |
 | Reset your password       | `POST /v1/auth/forgot-password`                                | `/reset-password?token=kr_…`             |
 | You have been invited     | an admin creates a user with no password                       | `/reset-password?token=kr_…&invite=1`    |
+| Workspace invitation      | a workspace admin chooses an address and fixed role             | `/auth/invitation#ki_…`                  |
 | Your password was changed | reset, change-password, an admin's password override           | `/forgot-password` ("if this wasn't you") |
 | Mentioned / review / assigned | a notification row with reason `mention`, `review-requested` or `assigned` | the page or merge request        |
 
-Every message is rendered in the recipient's `users.locale` (en, ru) from
+Messages for existing accounts are rendered in the recipient's `users.locale` (en, ru) from
 `src/i18n/{en,ru}/mail.json`, as text and HTML from one source
 (`mail/mail.templates.ts`). Signup now stores the request's language in
 `users.locale`, and an admin-created account takes the admin's, so the first
@@ -33,7 +34,7 @@ API (auth flow, users, announce)          worker
 ```
 
 - **The API enqueues, the worker sends.** `MailQueueModule` (producer) is
-  imported by `AuthModule`, `UsersModule` and `EventsModule`;
+  imported by `AuthModule`, `UsersModule`, `WorkspacesModule` and `EventsModule`;
   `MailWorkerModule` (processor + transport) only by `worker.module.ts`. One
   process holds an SMTP connection.
 - **Queued, never inline.** Besides retries (5 attempts, exponential backoff),
@@ -42,8 +43,10 @@ API (auth flow, users, announce)          worker
 - **The enqueue never throws** into its caller (the `ActivityService.record`
   contract). A signup does not fail because Redis blinked; the person can ask for
   the link again.
-- **The recipient is resolved at send time.** A job carries a `userId` (or a
-  `notificationId`), never an address. The processor reads the address, the
+- **The recipient is resolved at send time.** A job identifies a user,
+  notification or workspace invitation. A workspace invitation resolves its
+  original address from the token hash, skips expired, revoked or accepted
+  links and uses the sender's language for a new address. The processor reads the address, the
   language and whether the account is still enabled when the message leaves.
   Tokens do travel in the job, because only their hash is stored. Failed jobs
   are dropped after a day so tokens don't sit in Redis.
@@ -113,7 +116,7 @@ The web holds a gated account on `/verify-email` (router guard on
 unverified registered account works normally and sees a dismissable banner with a Resend
 button.
 
-## Invites
+## Password setup invitations
 
 `POST /v1/users` without a password mints a `kr_` token with
 `password_reset_tokens.purpose = 'invite'` and `AUTH_INVITE_TTL_HOURS` (72),
@@ -122,6 +125,14 @@ there is no second redemption path to keep correct. `purpose` selects the
 mail, the TTL and the page heading (`?invite=1`). Accepting an invitation
 sets a first password, skips the "password changed" notice and never grants
 the default membership reserved for direct signup.
+
+## Workspace invitations
+
+A workspace administrator can send a separate, email-bound invitation from
+**Settings → Access → Invitations**. The link uses the same lifetime as
+password setup. It can prove a new account's address during invited signup,
+but cannot reset an existing password. Opening it never grants a role.
+See [workspace invitations and rollback](../architecture/06-auth-acl.md#workspace-invitations-2023).
 
 ## Notification mail
 

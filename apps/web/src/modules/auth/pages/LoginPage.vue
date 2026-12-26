@@ -5,8 +5,8 @@
  * a password or the organization's identity provider, and the workspace's
  * provider buttons sit under the form for anyone who would rather click one.
  *
- * The SSO probe runs in the browser only: until it answers, the page renders
- * the plain form, so SSR and the first client render agree.
+ * The SSO probe runs in the browser only. Invitations requiring SSO wait for
+ * it without rendering a password form, including during SSR.
  *
  * `?reauth=sso|session&workspaceId=` is how a workspace that enforces SSO
  * sends a password session here (#75 phase 4): the notice says why, and the
@@ -22,7 +22,8 @@ import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
 import type { SsoLoginProvider, SsoProvidersResponse } from '@knowledge/contracts'
 import { useAuthStore } from '@/stores/auth'
-import { isApiRequestError } from '@/shared/api/queries'
+import { invitationToken } from '../model/invitation'
+import { api, isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { ownPath, reauthKindOf, ssoErrorOf, ssoStartUrl } from '@/modules/auth/model/sso'
 import { isOtherApp } from '@/shared/utils/own-path'
@@ -42,6 +43,8 @@ const busy = ref(false)
 const redirect = computed(() => ownPath(route.query.redirect))
 /** Back where the sign-in started; the admin console is another app, so a full load. */
 const follow = (path: string) => (isOtherApp(path) ? window.location.assign(path) : router.push(path))
+const invitation = computed(() => redirect.value === '/auth/invitation')
+const invitationSso = computed(() => invitation.value && reauth.value === 'sso')
 const callbackError = computed(() => ssoErrorOf(route.query.error))
 const reauth = computed(() => reauthKindOf(route.query.reauth))
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -51,6 +54,7 @@ const providersFor = computed(() =>
 
 /** null until probed, and stays null when SSO is off. */
 const sso = ref<SsoProvidersResponse | null>(null)
+const probing = ref(true)
 /**
  * `email`: asking for the address; `password`: the address may use one; `sso`:
  * its domain belongs to a provider; `ldap`: directory credentials for `ldapProvider`.
@@ -61,16 +65,29 @@ const passwordAllowed = ref(true)
 /** The address's domain is verified and enforced: the password is gone for a reason the person can act on. */
 const domainEnforced = ref(false)
 
+function focusField(id: string) {
+  void nextTick(() => document.getElementById(id)?.focus())
+}
+
 onMounted(async () => {
   try {
-    sso.value = await auth.ssoProviders(providersFor.value)
+    let workspaceId = providersFor.value
+    if (invitationSso.value && callbackError.value) {
+      // Recover the current provider scope without adding the credential to the return URL.
+      const entry = await api.post('/v1/invitations/entry', { body: { token: invitationToken() } })
+      workspaceId = entry.workspaceId
+    }
+    sso.value = await auth.ssoProviders(workspaceId)
   } catch {
-    sso.value = null // a failed probe leaves the password form, which still works
+    sso.value = null // A password may still be allowed outside enforced SSO.
+  } finally {
+    probing.value = false
+    if (invitationSso.value && sso.value) focusField('email')
   }
 })
 
 const emailFirst = computed(() => sso.value !== null)
-const showPassword = computed(() => !emailFirst.value || step.value === 'password')
+const showPassword = computed(() => !invitationSso.value && (!emailFirst.value || step.value === 'password'))
 
 /**
  * A refused sign-in is said under the form, not only in a toast (#651): the
@@ -82,28 +99,39 @@ const passwordInvalid = ref(false)
 watch(password, () => (passwordInvalid.value = false))
 
 async function submit() {
+  if (busy.value) return
   busy.value = true
   formError.value = null
   try {
     if (emailFirst.value && step.value === 'email') {
       const found = await auth.discover(email.value)
+      // A verified domain can offer a provider hidden on the login page.
+      // An invitation requiring SSO cannot use discovery's password fallback.
+      if (invitationSso.value && (found.method !== 'sso' || !found.providers.length)) {
+        formError.value = t('invitation.noMatch')
+        focusField('email')
+        return
+      }
       matched.value = found.providers
       passwordAllowed.value = found.passwordAllowed
       domainEnforced.value = found.enforced
       step.value = found.method === 'sso' ? 'sso' : 'password'
+      if (step.value === 'sso') focusField('matched-provider')
       return
     }
+    if (invitationSso.value) return
     try {
       await auth.login(email.value, password.value)
     } catch (e) {
       formError.value = (e as Error).message
       passwordInvalid.value = true
-      void nextTick(() => document.getElementById('password')?.focus())
+      focusField('password')
       return
     }
     await follow(redirect.value)
   } catch (e) {
     formError.value = (e as Error).message
+    if (invitationSso.value) focusField('email')
   } finally {
     busy.value = false
   }
@@ -114,6 +142,7 @@ function changeEmail() {
   step.value = 'email'
   password.value = ''
   matched.value = []
+  focusField('email')
 }
 
 const startUrl = (p: SsoLoginProvider) => ssoStartUrl(p.id, redirect.value, p.kind)
@@ -131,7 +160,7 @@ function openLdap(p: SsoLoginProvider) {
   password.value = ''
   step.value = 'ldap'
   // The step replaces the button that was focused; keep the keyboard where the typing goes.
-  void nextTick(() => document.getElementById(username.value ? 'ldap-password' : 'ldap-username')?.focus())
+  focusField(username.value ? 'ldap-password' : 'ldap-username')
 }
 
 function leaveLdap() {
@@ -181,7 +210,7 @@ async function submitLdap() {
         <!-- The address belongs to an identity provider. -->
         <div v-if="emailFirst && step === 'sso'" class="space-y-3">
           <p class="text-sm text-muted-foreground">{{ t('auth.sso.domainUsesSso', { email }) }}</p>
-          <Button v-for="p in matched" :key="p.id" v-bind="providerButton(p)" class="w-full">
+          <Button v-for="(p, index) in matched" :id="index === 0 ? 'matched-provider' : undefined" :key="p.id" v-bind="providerButton(p)" class="w-full">
             <KeyRound class="size-4" aria-hidden="true" />
             {{ t('auth.sso.continueWith', { name: p.name }) }}
           </Button>
@@ -190,7 +219,7 @@ async function submitLdap() {
               {{ t('auth.sso.changeEmail') }}
             </button>
             <button
-              v-if="passwordAllowed"
+              v-if="passwordAllowed && !invitationSso"
               type="button"
               class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline"
               @click="step = 'password'"
@@ -222,6 +251,8 @@ async function submitLdap() {
           </div>
         </form>
 
+        <p v-else-if="invitationSso && probing" role="status">{{ t('auth.sso.checking') }}</p>
+        <p v-else-if="invitationSso && !sso" role="alert">{{ t('invitation.noProvider') }}</p>
         <form v-else class="space-y-3" @submit.prevent="submit">
           <div class="space-y-1">
             <label class="text-sm font-medium" for="email">{{ t('auth.email') }}</label>
@@ -233,6 +264,7 @@ async function submitLdap() {
               autocomplete="email"
               placeholder="you@example.com"
               :readonly="emailFirst && step === 'password'"
+              :aria-describedby="invitationSso && formError ? 'login-error' : undefined"
             />
           </div>
           <template v-if="showPassword">
@@ -261,7 +293,7 @@ async function submitLdap() {
 
         <!-- `min-h-11` is the touch target, and the negative inline margin
              keeps it from pushing the two links away from the form's edges. -->
-        <div v-if="step === 'email' || step === 'password'" class="mt-1 flex items-center justify-between text-sm text-muted-foreground">
+        <div v-if="!invitationSso && (step === 'email' || step === 'password')" class="mt-1 flex items-center justify-between text-sm text-muted-foreground">
           <button
             v-if="emailFirst && step === 'password'"
             type="button"
@@ -271,9 +303,10 @@ async function submitLdap() {
             {{ t('auth.sso.changeEmail') }}
           </button>
           <RouterLink v-else class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" to="/forgot-password">{{ t('auth.forgotPassword') }}</RouterLink>
-          <RouterLink class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" to="/signup">{{ t('auth.createAccount') }}</RouterLink>
+          <RouterLink class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" :to="invitation ? '/auth/invitation' : '/signup'">{{ t(invitation ? 'invitation.title' : 'auth.createAccount') }}</RouterLink>
         </div>
 
+        <RouterLink v-if="invitationSso" to="/auth/invitation" class="inline-flex min-h-11 items-center text-sm underline">{{ t('invitation.title') }}</RouterLink>
         <!-- The workspace's providers, for anyone who would rather click than type. -->
         <div v-if="emailFirst && step === 'email' && sso && sso.providers.length" class="mt-4 space-y-2">
           <div class="flex items-center gap-3 text-xs text-muted-foreground">

@@ -57,6 +57,7 @@ export class SsoLoginService {
     await this.roleSync.apply({
       provider,
       userId: user.id,
+      email: user.email,
       groups: identity.groups,
       groupsKnown: !identity.notes.includes('groups-overage'),
     });

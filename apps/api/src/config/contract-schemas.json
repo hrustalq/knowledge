@@ -18198,6 +18198,98 @@
       "questions"
     ]
   },
+  "InvitationEntryResponse": {
+    "type": "object",
+    "properties": {
+      "signupAllowed": {
+        "type": "boolean"
+      },
+      "ssoRequired": {
+        "type": "boolean"
+      },
+      "workspaceId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "signupAllowed",
+      "ssoRequired",
+      "workspaceId"
+    ]
+  },
+  "InvitationReviewResponse": {
+    "type": "object",
+    "properties": {
+      "workspace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ]
+      },
+      "role": {
+        "$ref": "#/components/schemas/InvitationRole"
+      },
+      "destination": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "projectSlug": {
+                "type": "string"
+              },
+              "documentSlug": {
+                "type": "string",
+                "nullable": true
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "projectSlug",
+              "documentSlug",
+              "title"
+            ]
+          }
+        ],
+        "nullable": true
+      },
+      "destinationUnavailable": {
+        "type": "boolean"
+      },
+      "accepted": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "workspace",
+      "role",
+      "destination",
+      "destinationUnavailable",
+      "accepted"
+    ]
+  },
+  "InvitationRole": {
+    "type": "string",
+    "enum": [
+      "viewer",
+      "editor",
+      "admin"
+    ]
+  },
   "KnowledgeConflictDto": {
     "type": "object",
     "properties": {
@@ -36489,6 +36581,43 @@
       "edges",
       "pageLinks",
       "truncated"
+    ]
+  },
+  "WorkspaceInvitationEntry": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string"
+      },
+      "role": {
+        "$ref": "#/components/schemas/InvitationRole"
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "email",
+      "role",
+      "expiresAt"
+    ]
+  },
+  "WorkspaceInvitationsResponse": {
+    "type": "object",
+    "properties": {
+      "invitations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkspaceInvitationEntry"
+        }
+      }
+    },
+    "required": [
+      "invitations"
     ]
   },
   "WorkspaceMemberEntry": {

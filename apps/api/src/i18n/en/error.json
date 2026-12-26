@@ -7,6 +7,10 @@
   "payloadTooLarge": "Request body is too large. Split the content, or attach a file instead of pasting its contents.",
   "invalidUuid": "{subject} must be a UUID",
   "auth": {
+    "invitationUnavailable": "This invitation is no longer available.",
+    "invitationAccount": "Sign in with the invited account.",
+    "invitationMember": "This person is already a member.",
+    "invitationDestination": "Choose a project or page in this workspace.",
     "missingBearer": "Missing Authorization: Bearer <api key or session token>",
     "invalidSession": "Invalid or expired session — log in again",
     "accountDisabled": "Account is disabled",

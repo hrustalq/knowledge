@@ -371,3 +371,23 @@ describe('SMTP credentials', async () => {
     expect(() => validateEnv({ ...env, MAIL_SMTP_URL: 'smtps://h:465' })).not.toThrow();
   });
 });
+
+describe('workspace invitation mail (#2023)', () => {
+  it.each(['en', 'ru'] as const)('delivers only a current link, in the account language (%s)', async locale => {
+    const invitation = { email: 'ada@example.test', recipientId: 'ada', expiresAt: new Date(Date.now() + 3_600_000) };
+    const prisma = {
+      workspaceInvitation: { findUnique: vi.fn().mockResolvedValueOnce(invitation).mockResolvedValueOnce(null).mockResolvedValueOnce(invitation) },
+      user: { findUnique: vi.fn().mockResolvedValueOnce({ id: 'ada', locale }).mockResolvedValueOnce({ id: 'someone-else' }) },
+    };
+    const send = vi.fn();
+    const worker = new MailProcessor(prisma as never, { send } as never, config() as never);
+    const job = { data: { template: 'workspace-invite', token: 'ki_test', locale: 'en' } } as never;
+    await worker.process(job);
+    await worker.process(job);
+    await worker.process(job);
+    expect(send).toHaveBeenCalledExactlyOnceWith(invitation.email, expect.objectContaining({
+      subject: locale === 'en' ? 'Workspace invitation' : 'Приглашение в пространство',
+      text: expect.stringContaining('https://kb.example/auth/invitation#ki_test'),
+    }));
+  });
+});

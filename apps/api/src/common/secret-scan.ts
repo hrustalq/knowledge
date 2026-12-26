@@ -9,6 +9,7 @@
  */
 export const SECRET_PATTERNS: ReadonlyArray<readonly [name: string, re: RegExp]> = [
   ['knowledge-api-key', /\bk[ns]_[A-Za-z0-9_-]{20,}/],
+  ['knowledge-invitation', /\bki_[a-f0-9]{64}/],
   ['github-token', /\bgh[pousr]_[A-Za-z0-9]{30,}/],
   ['github-pat', /\bgithub_pat_[A-Za-z0-9_]{22,}/],
   ['provider-api-key', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/],

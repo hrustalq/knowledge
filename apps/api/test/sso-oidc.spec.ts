@@ -412,6 +412,28 @@ describe('OIDC sign-in', () => {
     expect(h.failures()[0]).toMatchObject({ ok: false, params: { error: 'id-token-invalid' } });
   });
 
+  it('keeps invitation retry after the expired OIDC transaction has been swept', async () => {
+    const h = harness();
+    const p = h.provider();
+    const query = authorize(await h.sso.start(p.id, '/auth/invitation', BROWSER), person());
+    h.db.requests.length = 0;
+    expect(await h.sso.callback(p.id, query, meta)).toBe(`${WEB}/login?error=invalid-state&redirect=%2Fauth%2Finvitation&reauth=sso`);
+    expect(h.db.users).toHaveLength(0);
+  });
+
+  it('keeps the invitation retry on the login screen after cancellation or a failed exchange', async () => {
+    const h = harness();
+    const p = h.provider();
+    const returnTo = '/auth/invitation';
+    const start = new URL(await h.sso.start(p.id, returnTo, BROWSER));
+    const cancelled = new URLSearchParams({ state: start.searchParams.get('state')!, error: 'access_denied' });
+    expect(await h.sso.callback(p.id, cancelled, meta)).toBe(`${WEB}/login?error=provider-error&redirect=%2Fauth%2Finvitation&reauth=sso`);
+    const redirect = new URL(await signIn(h, p.id, person(), { returnTo }));
+    const hash = new URLSearchParams(redirect.hash.slice(1));
+    expect(hash.get('invitation')).toBe('1');
+    expect((await h.sso.exchange(hash.get('code')!, meta, BROWSER)).returnTo).toBe(returnTo);
+  });
+
   it("an IdP error comes back as provider-error, with the IdP's words kept for the audit row only", async () => {
     const h = harness();
     const p = h.provider();

@@ -326,7 +326,7 @@ for (const [locale, width] of [['en', 1280], ['ru', 1280], ['en', 360], ['ru', 3
     await page.setViewportSize({ width, height: 800 })
     const state = await setup(page, { ...account, canCreateWorkspace: false })
     const name = 'Acme' + 'x'.repeat(94)
-    const candidate = { workspaceId, name, kind: 'membership', roles: ['viewer', 'editor'], request: null }
+    const candidate = { workspaceId, name, slug: 'acme', kind: 'membership', roles: ['viewer', 'editor'], request: null }
     const request = { id: 'request', requestedRole: 'editor', status: 'pending', reason: null }
     const firstRead = holdResponse()
     const delivered = holdResponse()
@@ -421,6 +421,108 @@ for (const [locale, width] of [['en', 1280], ['ru', 1280], ['en', 360], ['ru', 3
   })
 }
 
+for (const locale of ['en', 'ru'] as const) {
+  test(`phone keyboard distinguishes duplicate discovery recipients in ${locale}`, async ({ page, context, baseURL }) => {
+    const ru = locale === 'ru'
+    await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 800 })
+    await setup(page, { ...account, canCreateWorkspace: false })
+    const first = { workspaceId, name: 'Acme Docs', slug: 'acme-east', kind: 'membership', roles: ['viewer'], request: null }
+    // All three names render identically, but a search with one space only matches the first.
+    const second = { ...first, workspaceId: crypto.randomUUID(), name: 'Acme  Docs', slug: 'acme-west' }
+    const third = { ...second, workspaceId: crypto.randomUUID(), slug: 'acme-north' }
+    await page.route('**/v1/me/workspace-discovery', route => route.fulfill({ json: { workspaces: [second, third, first] } }))
+    await page.route('**/v1/me/workspace-discovery/*/requests', route => {
+      expect(route.request().url()).toContain(`/workspace-discovery/${workspaceId}/requests`)
+      expect(route.request().postDataJSON()).toEqual({ requestedRole: 'viewer', justification: 'East docs' })
+      return route.fulfill({ json: { id: 'east', requestedRole: 'viewer', status: 'pending', reason: null } })
+    })
+    await page.goto('/')
+    await hydrated(page)
+    const section = page.getByRole('region', { name: ru ? 'Найти пространство' : 'Find a workspace' })
+    const action = ru ? 'Запросить доступ' : 'Request access'
+    for (const slug of [first.slug, second.slug, third.slug]) {
+      await expect(section.getByRole('heading', { name: `Acme Docs (/${slug})` })).toBeVisible()
+      await expect(section.getByRole('button', { name: `${action} · Acme Docs (/${slug})` })).toBeVisible()
+    }
+    await section.getByRole('searchbox').fill('Acme Docs')
+    await expect(section.getByRole('listitem')).toHaveCount(1)
+    await expect(section.getByRole('heading', { name: /acme-east/ })).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(section.getByRole('button', { name: /acme-east/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await section.getByRole('textbox').fill('East docs')
+    await page.keyboard.press('Tab')
+    const send = ru ? 'Отправить заявку' : 'Send request'
+    await expect(section.getByRole('button', { name: `${send} · Acme Docs (/acme-east)` })).toBeFocused()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.keyboard.press('Enter')
+    await expect(section.getByRole('status')).toContainText(ru ? 'Заявка отправлена' : 'Request sent')
+  })
+
+  test(`phone admin can restore Private after a lost discovery response in ${locale}`, async ({ page, context, baseURL }) => {
+    const ru = locale === 'ru'
+    await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 800 })
+    await setup(page, { ...account, memberships: [member] })
+    await page.route('**/v1/workspaces/*/features', route => route.fulfill({ json: { workspaceId, disabled: [], unavailable: [], purposeAsked: true } }))
+    let mode = 'private'
+    let failRead = false
+    let reads = 0
+    const writes: string[] = []
+    await page.route('**/v1/workspaces/*/discovery', route => {
+      if (route.request().method() === 'GET') {
+        reads++
+        if (failRead) return route.fulfill({ status: 503, json: {} })
+        return route.fulfill({ json: { mode } })
+      }
+      const requested = route.request().postDataJSON().mode
+      writes.push(requested)
+      if (writes.length === 1) return route.fulfill({ status: 503, json: {} })
+      mode = requested
+      // Commit the opt-in before dropping its response.
+      if (mode === 'verified') return route.abort('connectionreset')
+      return route.fulfill({ json: { mode } })
+    })
+    await page.goto('/acme/settings/general')
+    await hydrated(page)
+    const privateMode = page.getByRole('radio', { name: ru ? 'Скрыто из поиска' : 'Private' })
+    const verified = page.getByRole('radio', { name: ru ? /подтвердил почту/ : /Anyone with a verified/ })
+    const form = page.locator('form').filter({ has: privateMode })
+    const save = form.getByRole('button', { name: ru ? 'Сохранить' : 'Save', exact: true })
+    await expect(privateMode).toBeChecked()
+    await privateMode.press('ArrowRight')
+    await save.press('Enter')
+    await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось сохранить' : 'Couldn’t save')
+    await expect(verified).toBeChecked()
+    await expect(save).toBeEnabled()
+    for (const offline of [false, true]) {
+      failRead = offline
+      if (offline) await privateMode.press('ArrowRight')
+      await save.press('Enter')
+      if (offline) {
+        await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
+        await expect(form.getByRole('button', { name: ru ? 'Загрузить настройки заново' : 'Reload settings' })).toBeVisible()
+        await expect(save).toBeEnabled()
+      } else {
+        await expect(form.getByRole('status')).toContainText(ru ? 'Настройки видимости сохранены' : 'Discovery settings saved')
+        await expect(save).toBeDisabled()
+      }
+      expect(reads).toBe(offline ? 4 : 3)
+      expect(mode).toBe('verified')
+      await verified.press('ArrowLeft')
+      await expect(privateMode).toBeChecked()
+      await expect(save).toBeEnabled()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await save.press('Enter')
+      await expect(form.getByRole('status')).toContainText(ru ? 'Настройки видимости сохранены' : 'Discovery settings saved')
+      await expect(save).toBeDisabled()
+      expect(mode).toBe('private')
+    }
+    expect(writes).toEqual(['verified', 'verified', 'private', 'verified', 'private'])
+  })
+}
+
 test('an unverified account cannot discover even when verification is optional', async ({ page }) => {
   await setup(page, { ...account, emailVerified: false })
   let reads = 0
@@ -435,7 +537,7 @@ test('an unverified account cannot discover even when verification is optional',
 test('a member can ask for a higher role from profile without a justification', async ({ page }) => {
   await setup(page, { ...account, memberships: [{ workspaceId, role: 'editor' }] })
   await page.route('**/v1/me/workspace-discovery', route => route.fulfill({ json: { workspaces: [{
-    workspaceId, name: 'Acme', kind: 'elevation', roles: ['admin'], request: null,
+    workspaceId, name: 'Acme', slug: 'acme', kind: 'elevation', roles: ['admin'], request: null,
   }] } }))
   await page.route('**/v1/me/workspace-discovery/*/requests', route => {
     expect(route.request().postDataJSON()).toEqual({ requestedRole: 'admin' })

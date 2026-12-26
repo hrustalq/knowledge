@@ -14,39 +14,66 @@ const busy = ref(true)
 const error = ref('')
 const saved = ref(false)
 
-async function sync(save = false) {
-  if (save && (busy.value || !mode.value || mode.value === current.value)) return
+function lostAccess(e: unknown) {
+  return isApiRequestError(e) && [403, 404].includes(e.status)
+}
+
+async function load(verifySave = false) {
+  // A lost PUT response can leave discovery enabled. Until a read succeeds,
+  // the previous setting is no longer a safe reason to disable Save.
+  current.value = undefined
   busy.value = true
   error.value = ''
   saved.value = false
-  const path = { id: props.workspaceId }
   try {
-    const settings = save && mode.value
-      ? await api.put('/v1/workspaces/{id}/discovery', { path, body: { mode: mode.value } })
-      : await api.get('/v1/workspaces/{id}/discovery', { path })
+    const settings = await api.get('/v1/workspaces/{id}/discovery', { path: { id: props.workspaceId } })
     current.value = settings.mode
-    mode.value = settings.mode
-    saved.value = save
+    if (!verifySave) mode.value = settings.mode
+    else if (mode.value === current.value) saved.value = true
+    else error.value = t('discovery.saveFailed')
   } catch (e) {
     // An implicit platform admin may manage other settings without local authority.
-    if (!save && isApiRequestError(e) && e.status === 404) hidden.value = true
-    else {
-      if (isApiRequestError(e) && [403, 404].includes(e.status)) current.value = undefined
-      error.value = t(save ? 'discovery.saveFailed' : 'discovery.loadFailed')
+    if (!mode.value && isApiRequestError(e) && e.status === 404) hidden.value = true
+    if (lostAccess(e)) mode.value = undefined
+    error.value = t(mode.value ? 'discovery.unconfirmed' : 'discovery.loadFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+async function save() {
+  if (busy.value || !mode.value || mode.value === current.value) return
+  busy.value = true
+  error.value = ''
+  saved.value = false
+  try {
+    const settings = await api.put('/v1/workspaces/{id}/discovery', {
+      path: { id: props.workspaceId }, body: { mode: mode.value },
+    })
+    current.value = settings.mode
+    mode.value = settings.mode
+    saved.value = true
+  } catch (e) {
+    if (lostAccess(e)) {
+      current.value = undefined
+      mode.value = undefined
+      error.value = t('discovery.saveFailed')
+    } else {
+      await load(true)
     }
   } finally {
     busy.value = false
   }
 }
-onMounted(() => sync())
+onMounted(() => load())
 </script>
 
 <template>
-  <form v-if="!hidden" class="space-y-3 border-t pt-6 text-sm" @submit.prevent="sync(true)">
+  <form v-if="!hidden" class="space-y-3 border-t pt-6 text-sm" @submit.prevent="save">
     <fieldset :disabled="busy">
       <legend class="font-medium">{{ t('discovery.settings') }}</legend>
       <p class="mt-1 max-w-prose text-xs text-muted-foreground">{{ t('discovery.hint') }}</p>
-      <div v-if="current" class="mt-2">
+      <div v-if="mode" class="mt-2">
         <label v-for="option in WORKSPACE_DISCOVERY_MODES" :key="option" class="flex min-h-10 items-center gap-2">
           <input v-model="mode" type="radio" name="discovery" :value="option" class="size-4 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring" />
           {{ t(`discovery.modes.${option}`) }}
@@ -56,10 +83,13 @@ onMounted(() => sync())
     </fieldset>
     <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
     <p v-if="saved && mode === current" role="status">{{ t('discovery.saved') }}</p>
-    <Button v-if="current" type="submit" variant="outline" :disabled="busy || mode === current">
-      {{ t(busy ? 'common.saving' : 'common.save') }}
-    </Button>
-    <p v-else-if="busy" role="status">{{ t('common.loading') }}</p>
-    <Button v-else type="button" variant="outline" @click="sync()">{{ t('common.retry') }}</Button>
+    <p v-if="busy && !current" role="status">{{ t('common.loading') }}</p>
+    <div v-else-if="mode" class="flex flex-wrap gap-2">
+      <Button type="submit" variant="outline" :disabled="busy || mode === current">
+        {{ t(busy ? 'common.saving' : 'common.save') }}
+      </Button>
+      <Button v-if="!current" type="button" variant="ghost" @click="load()">{{ t('discovery.reload') }}</Button>
+    </div>
+    <Button v-else type="button" variant="outline" @click="load()">{{ t('common.retry') }}</Button>
   </form>
 </template>

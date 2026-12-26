@@ -648,6 +648,8 @@
     },
     "domainHint": "Manage domains under Security → Domains. Until you verify a domain, this workspace stays hidden.",
     "saved": "Discovery settings saved.",
+    "unconfirmed": "Couldn’t confirm who can find this workspace. Save your choice again or reload the settings.",
+    "reload": "Reload settings",
     "saveFailed": "Couldn’t save discovery settings. Try again."
   },
   "invitation": {

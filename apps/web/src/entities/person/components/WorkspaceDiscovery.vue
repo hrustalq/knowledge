@@ -14,6 +14,28 @@ const items = ref<DiscoverableWorkspace[]>([])
 const loading = ref(true)
 const failed = ref(false)
 const search = ref('')
+
+function nameKey(name: string) {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+// Compare the full eligible list before filtering, including pending requests.
+const duplicateNames = computed(() => {
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const item of items.value) {
+    const key = nameKey(item.name)
+    if (seen.has(key)) duplicates.add(key)
+    seen.add(key)
+  }
+  return duplicates
+})
+
+function workspaceLabel(item: DiscoverableWorkspace) {
+  if (duplicateNames.value.has(nameKey(item.name))) return `${item.name} (/${item.slug})`
+  return item.name
+}
+
 const results = computed(() => {
   const query = search.value.trim().toLowerCase()
   return items.value.filter(item => item.name.toLowerCase().includes(query))
@@ -25,6 +47,7 @@ const sending = ref(false)
 const error = ref('')
 const stale = ref(false)
 const busy = computed(() => props.disabled || loading.value || sending.value)
+const sendLabel = computed(() => t(sending.value ? 'discovery.sending' : 'discovery.send'))
 
 async function load() {
   if (sending.value) return
@@ -103,11 +126,11 @@ async function submit(item: DiscoverableWorkspace) {
       <ul class="divide-y">
         <li v-for="item in results" :key="item.workspaceId" class="space-y-2 py-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="min-w-0 font-medium">{{ item.name }}</h3>
+            <h3 class="min-w-0 font-medium">{{ workspaceLabel(item) }}</h3>
             <Button
               v-if="item.roles.length && item.request?.status !== 'pending'"
               type="button" variant="outline" :disabled="busy" :aria-expanded="selected === item.workspaceId"
-              :aria-label="t('discovery.for', { name: item.name, action: actionLabel(item) })"
+              :aria-label="t('discovery.for', { name: workspaceLabel(item), action: actionLabel(item) })"
               @click="select(item)"
             >{{ actionLabel(item) }}</Button>
           </div>
@@ -135,8 +158,11 @@ async function submit(item: DiscoverableWorkspace) {
             <p class="text-xs text-muted-foreground">{{ t('discovery.review') }}</p>
             <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
             <Button v-if="stale" type="button" variant="outline" :disabled="busy" @click="load">{{ t('discovery.refresh') }}</Button>
-            <Button v-else type="submit" class="w-full" :disabled="busy || !role">
-              {{ sending ? t('discovery.sending') : t('discovery.send') }}
+            <Button
+              v-else type="submit" class="w-full" :disabled="busy || !role"
+              :aria-label="t('discovery.for', { name: workspaceLabel(item), action: sendLabel })"
+            >
+              {{ sendLabel }}
             </Button>
           </form>
         </li>

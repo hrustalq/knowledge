@@ -742,6 +742,45 @@ for other answers. Each write rotates the revision. Erasing and re-entering
 a value always starts private. Workspace teardown also deletes decisions
 targeting that workspace while keeping the personal answers.
 
+### Onboarding questionnaires (#2031)
+
+Use `parseQuestionnaire` and `evaluateQuestionnaire` from
+`@knowledge/contracts/onboarding` in both the renderer and the API.
+`BUILTIN_QUESTIONNAIRE_V1` is an immutable English and Russian definition.
+Each version is a positive integer. For example, this owner draft activates
+both Git questions in version 1.
+
+```ts
+evaluateQuestionnaire(BUILTIN_QUESTIONNAIRE_V1, {
+  intentions: ['research', 'software-development'],
+  'git-interest': 'essential',
+  'git-level': 'advanced',
+})
+```
+
+Parse a definition before use. Invalid JSON shapes return `null`. Question
+IDs and mapped keys must each be unique. Render prompts and option labels
+as plain text in the selected locale. Conditions use stable option values.
+A `when` can only reference an earlier question by `questionId`, using
+`includes` for a multiselect or `equals` for a choice or scale. This excludes
+cycles, free-text comparisons and scripts.
+
+| Question type | Private answer key and value |
+| --- | --- |
+| Multiselect | `goals` in supplied order, primary first. An empty list clears the selection in the draft. |
+| Choice | `interests.<capabilityId>` with one catalogue interest. Only this mapping is allowed for `person-in-workspace`. |
+| Scale | `experience.<domain>` with one of five ordered levels. |
+| Optional text | `responsibilities` or `preferredMethodology`, trimmed with the same limits as the profile API. |
+
+Use a trusted definition for the current scope and version. Pass only that
+owner’s draft, keyed by question ID. On success, `active` lists applicable
+questions and `missing` lists unanswered required ones. Hidden edits stay in
+the input draft but cannot trigger branches or appear in `answers`. Treat
+the entire result as private. It is a selection of answers, never a full
+profile replacement. The question’s `audience` defaults to `personal` and
+describes intended use before entry. [Consent checks](#answer-audiences-and-consent-2030)
+still apply to every disclosure, including provider use.
+
 ### Answer consent migration and rollback
 
 Apply `20271226120000_answer_consent` before starting the new API. It adds

@@ -1,0 +1,254 @@
+// Data only (#2031). The browser and server parse the same versioned JSON.
+// Unlike code-defined question flows, this format never accepts a predicate.
+import { CAPABILITY_GOALS, CAPABILITY_IDS, type CapabilityId } from '@knowledge/contracts/capabilities';
+import { SUPPORTED_LOCALES, type Locale } from '@knowledge/contracts/core';
+import {
+  ANSWER_AUDIENCES, CAPABILITY_INTERESTS, EXPERIENCE_DOMAINS, EXPERIENCE_LEVELS,
+  PROFILE_TEXT_LIMITS, isProfileText,
+  type AnswerAudience, type PersonalizationAnswer, type PersonalizationAnswersResponse,
+} from '@knowledge/contracts/identity';
+
+export const PROFILE_GOALS = [...CAPABILITY_GOALS, 'other'] as const;
+
+type Localized = Readonly<Record<Locale, string>>;
+type Option = Readonly<{ value: string; label: Localized }>;
+
+export interface OnboardingCondition {
+  readonly questionId: string;
+  readonly op: 'equals' | 'includes';
+  readonly value: string;
+}
+
+interface QuestionBase {
+  readonly id: string;
+  readonly prompt: Localized;
+  /** Intended audience for display before entry. Never a consent decision. */
+  readonly audience: AnswerAudience;
+  readonly required?: boolean;
+  readonly when?: OnboardingCondition;
+}
+
+/** Values are language-independent. Each key addresses one answer from #2030. */
+export type OnboardingQuestion = QuestionBase & (
+  | { readonly type: 'multiselect'; readonly key: 'goals'; readonly options: readonly Option[] }
+  | { readonly type: 'choice'; readonly key: `interests.${CapabilityId}`; readonly options: readonly Option[] }
+  | { readonly type: 'scale'; readonly key: `experience.${typeof EXPERIENCE_DOMAINS[number]}`; readonly options: readonly Option[] }
+  | { readonly type: 'text'; readonly key: keyof typeof PROFILE_TEXT_LIMITS }
+);
+
+export interface OnboardingQuestionnaire {
+  readonly version: number;
+  readonly scope: PersonalizationAnswersResponse['scope'];
+  readonly questions: readonly OnboardingQuestion[];
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function only(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).every(key => keys.includes(key));
+}
+
+function localized(value: unknown): Localized | null {
+  if (!record(value) || !only(value, SUPPORTED_LOCALES)) return null;
+  for (const locale of SUPPORTED_LOCALES) {
+    const label = value[locale];
+    if (typeof label !== 'string' || !isProfileText(label.trim())) return null;
+  }
+  return Object.freeze({ en: value.en as string, ru: value.ru as string });
+}
+
+function options(input: unknown, allowed: readonly string[]): readonly Option[] | null {
+  if (!Array.isArray(input) || !input.length || input.length > allowed.length) return null;
+  const remaining = new Set(allowed);
+  const result: Option[] = [];
+  for (const item of input) {
+    if (!record(item) || !only(item, ['value', 'label'])) return null;
+    const label = localized(item.label);
+    if (!label || typeof item.value !== 'string' || !remaining.delete(item.value)) return null;
+    result.push(Object.freeze({ value: item.value, label }));
+  }
+  return Object.freeze(result);
+}
+
+// References go strictly backwards in dependency order. This rules out self
+// references and cycles, and lets evaluation ignore stale hidden answers in one pass.
+function condition(input: unknown, earlier: Map<string, OnboardingQuestion>): OnboardingCondition | null {
+  if (!record(input) || !only(input, ['questionId', 'op', 'value'])) return null;
+  const { questionId, value } = input;
+  if (typeof questionId !== 'string' || typeof value !== 'string') return null;
+  const source = earlier.get(questionId);
+  if (!source || source.type === 'text' || !source.options.some(option => option.value === value)) return null;
+  const op = source.type === 'multiselect' ? 'includes' : 'equals';
+  if (input.op !== op) return null;
+  return Object.freeze({ questionId, op, value });
+}
+
+function question(input: unknown, earlier: Map<string, OnboardingQuestion>): OnboardingQuestion | null {
+  if (!record(input)) return null;
+  const { id, type, key, audience = 'personal', required } = input;
+  const fields = ['id', 'type', 'key', 'prompt', 'audience', 'required', 'when'];
+  if (type !== 'text') fields.push('options');
+  if (!only(input, fields) || typeof id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(id) || id === 'constructor') return null;
+  if (earlier.has(id) || (required !== undefined && typeof required !== 'boolean')) return null;
+  const intended = ANSWER_AUDIENCES.find(a => a === audience);
+  const prompt = localized(input.prompt);
+  if (!intended || !prompt) return null;
+  const when = input.when === undefined ? undefined : condition(input.when, earlier);
+  if (when === null) return null;
+  const base: QuestionBase = { id, prompt, audience: intended, required, when };
+  switch (type) {
+    case 'multiselect': {
+      const values = options(input.options, PROFILE_GOALS);
+      if (key !== 'goals' || !values) return null;
+      return { ...base, type, key, options: values };
+    }
+    case 'choice': {
+      const capability = CAPABILITY_IDS.find(item => key === 'interests.' + item);
+      const values = options(input.options, CAPABILITY_INTERESTS);
+      if (!capability || !values) return null;
+      return { ...base, type, key: `interests.${capability}`, options: values };
+    }
+    case 'scale': {
+      const domain = EXPERIENCE_DOMAINS.find(item => key === 'experience.' + item);
+      const values = options(input.options, EXPERIENCE_LEVELS);
+      if (!domain || !values || !EXPERIENCE_LEVELS.every((level, i) => values[i]?.value === level)) return null;
+      return { ...base, type, key: `experience.${domain}`, options: values };
+    }
+    case 'text':
+      if (required || (key !== 'responsibilities' && key !== 'preferredMethodology')) return null;
+      return { ...base, type, key };
+    default:
+      return null;
+  }
+}
+
+/** Validate untrusted JSON and return a detached, immutable definition, or null. */
+export function parseQuestionnaire(input: unknown): OnboardingQuestionnaire | null {
+  if (!record(input) || !only(input, ['version', 'scope', 'questions'])) return null;
+  const { version, scope, questions } = input;
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return null;
+  if (scope !== 'person' && scope !== 'person-in-workspace') return null;
+  if (!Array.isArray(questions) || !questions.length) return null;
+  const earlier = new Map<string, OnboardingQuestion>();
+  const keys = new Set<string>();
+  for (const item of questions) {
+    const parsed = question(item, earlier);
+    if (!parsed || keys.has(parsed.key) || (scope === 'person-in-workspace' && parsed.type !== 'choice')) return null;
+    earlier.set(parsed.id, Object.freeze(parsed));
+    keys.add(parsed.key);
+  }
+  return Object.freeze({ version, scope, questions: Object.freeze([...earlier.values()]) });
+}
+
+function answer(question: OnboardingQuestion, value: unknown): PersonalizationAnswer['value'] | null {
+  if (question.type === 'text') {
+    if (typeof value !== 'string') return null;
+    const text = value.trim();
+    if (!isProfileText(text) || text.length > PROFILE_TEXT_LIMITS[question.key]) return null;
+    return text;
+  }
+  const allowed = new Set(question.options.map(option => option.value));
+  if (question.type === 'multiselect') {
+    if (!Array.isArray(value) || value.length > allowed.size) return null;
+    for (const item of value) if (!allowed.delete(item)) return null;
+    return [...value];
+  }
+  return typeof value === 'string' && allowed.has(value) ? value : null;
+}
+
+function matches(condition: OnboardingCondition, value: PersonalizationAnswer['value'] | undefined): boolean {
+  if (condition.op === 'includes') return Array.isArray(value) && value.includes(condition.value);
+  return value === condition.value;
+}
+
+export type QuestionnaireEvaluation =
+  | { ok: false; reason: 'invalid-input' | 'unknown-question' | 'invalid-answer' }
+  | { ok: true; active: string[]; missing: string[]; answers: PersonalizationAnswer[] };
+
+/** Evaluate a parsed definition against the owner's draft, keyed by question ID.
+ * Omission means unanswered. Only active answers can affect a later branch.
+ * The result stays private, including answers with a requested shared audience. */
+export function evaluateQuestionnaire(form: OnboardingQuestionnaire, draft: unknown): QuestionnaireEvaluation {
+  if (!record(draft)) return { ok: false, reason: 'invalid-input' };
+  if (!only(draft, form.questions.map(q => q.id))) return { ok: false, reason: 'unknown-question' };
+  const active: string[] = [];
+  const missing: string[] = [];
+  const answers: PersonalizationAnswer[] = [];
+  const values = new Map<string, PersonalizationAnswer['value']>();
+  for (const q of form.questions) {
+    if (q.when && !matches(q.when, values.get(q.when.questionId))) continue;
+    active.push(q.id);
+    const raw = draft[q.id];
+    if (!Object.hasOwn(draft, q.id) || (q.type === 'multiselect' && Array.isArray(raw) && !raw.length)) {
+      if (q.required) missing.push(q.id);
+      continue;
+    }
+    const value = answer(q, raw);
+    if (value === null) return { ok: false, reason: 'invalid-answer' };
+    values.set(q.id, value);
+    answers.push({ key: q.key, value });
+  }
+  return { ok: true, active, missing, answers };
+}
+
+// A small standalone definition, independent of the later journey and depth controls.
+function option(value: string, en: string, ru: string): Option {
+  return { value, label: { en, ru } };
+}
+
+const builtIn = parseQuestionnaire({
+  version: 1,
+  scope: 'person',
+  questions: [
+    {
+      id: 'intentions', type: 'multiselect', key: 'goals',
+      prompt: { en: 'What would you like to do?', ru: 'Чем вы хотите заняться?' },
+      options: [
+        option('personal-knowledge', 'Organize my notes', 'Упорядочить свои заметки'),
+        option('team-knowledge', 'Share knowledge with my team', 'Обмениваться знаниями с командой'),
+        option('research', 'Conduct research', 'Проводить исследования'),
+        option('software-development', 'Develop software', 'Разрабатывать ПО'),
+        option('system-documentation', 'Document systems', 'Документировать системы'),
+        option('api-contracts', 'Describe API contracts', 'Описывать контракты API'),
+        option('meetings', 'Keep meeting notes', 'Вести протоколы встреч'),
+        option('publication', 'Publish material', 'Публиковать материалы'),
+        option('ai-agents', 'Work with AI agents', 'Работать с ИИ-агентами'),
+        option('exploration', 'Explore the platform', 'Изучить возможности платформы'),
+        option('other', 'Something else', 'Другое'),
+      ],
+    },
+    {
+      id: 'git-interest', type: 'choice', key: 'interests.git-remote',
+      when: { questionId: 'intentions', op: 'includes', value: 'software-development' },
+      prompt: { en: 'How important is Git remote access to you?', ru: 'Насколько вам важен удалённый доступ по Git?' },
+      options: [
+        option('essential', 'Essential', 'Необходим'),
+        option('interested', 'Interested', 'Интересен'),
+        option('later', 'Later', 'Понадобится позже'),
+        option('not-relevant', 'Not relevant', 'Не нужен'),
+      ],
+    },
+    {
+      id: 'git-level', type: 'scale', key: 'experience.git',
+      when: { questionId: 'git-interest', op: 'equals', value: 'essential' },
+      prompt: { en: 'How familiar are you with Git?', ru: 'Как хорошо вы знаете Git?' },
+      options: [
+        option('new', 'I have never used Git', 'Никогда не работал(а) с Git'),
+        option('familiar', 'I know the basics', 'Знаю основы'),
+        option('comfortable', 'I use Git regularly', 'Регулярно использую Git'),
+        option('advanced', 'I customize Git workflows', 'Настраиваю процессы работы с Git'),
+        option('expert', 'I design workflows and teach others', 'Разрабатываю процессы и обучаю других'),
+      ],
+    },
+    {
+      id: 'responsibilities', type: 'text', key: 'responsibilities',
+      prompt: { en: 'What are your responsibilities?', ru: 'Чем вы занимаетесь?' },
+    },
+  ],
+});
+if (!builtIn) throw new Error('Invalid built-in onboarding questionnaire');
+export const BUILTIN_QUESTIONNAIRE_V1 = builtIn;

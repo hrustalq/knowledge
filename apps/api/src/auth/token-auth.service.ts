@@ -181,7 +181,7 @@ export class TokenAuthService {
     if (!row || row.oauthClientId || row.purpose === 'install' || row.toolsets) {
       throw new UnauthorizedException(t('error.auth.unknownApiKey'));
     }
-    return { ...this.keyPrincipal(row, new Date()), locale: owner.locale };
+    return { ...await this.keyPrincipal(row, new Date()), locale: owner.locale };
   }
 
   /** A long-lived transport must not keep the grant it saw at initialization. */

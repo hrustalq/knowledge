@@ -132,13 +132,13 @@ describe('last console sign-in (#2016)', () => {
     expect(await workingAdminIds(tx, config({ AUTH_BREAK_GLASS_EMAILS: email }), 2)).toEqual(['one']);
     settings.allowPasswordForAdmins = true;
     await expect(guard(() => { settings.allowPasswordForAdmins = false; })).rejects.toMatchObject({ status: 409 });
-    user.identities = [{ provider: { kind: 'oidc' } }];
+    user.identities = [{ provider: { kind: 'oidc', preset: 'google', config: { clientId: 'test' } } }];
     expect(await workingAdminIds(tx, config(), 2)).toEqual(['one']);
     expect(db.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { isAdmin: true, disabledAt: null },
       select: expect.objectContaining({ identities: {
         where: { provider: { enabled: true, kind: { in: ['oidc', 'saml'] } } },
-        select: { provider: { select: { id: true, workspaceId: true, kind: true, config: true, secretCipher: true,
+        select: { provider: { select: { id: true, workspaceId: true, kind: true, preset: true, config: true, secretCipher: true,
           showOnLogin: true, platformWide: true, allowedDomains: true } } },
       } }),
     }));
@@ -149,8 +149,26 @@ describe('last console sign-in (#2016)', () => {
     const { tx, user } = fixture();
     user.email = 'operator@localhost';
     expect(await workingAdminIds(tx, config(), 1)).toEqual([]);
-    user.identities = [{ provider: { kind: 'oidc' } }];
+    user.identities = [{ provider: { kind: 'oidc', preset: 'google', config: { clientId: 'test' } } }];
     expect(await workingAdminIds(tx, config(), 1)).toEqual(['one']);
+  });
+
+  it('rejects locally blocked OIDC issuers without discovery or DNS', async () => {
+    const { tx, user } = fixture();
+    user.passwordHash = '';
+    const provider = { kind: 'oidc', preset: 'generic', config: { clientId: 'example', issuer: 'https://login.example.org' } };
+    user.identities = [{ provider }];
+    const ids = (allow = false) => workingAdminIds(tx, config({ AUTH_SSO_ALLOW_PRIVATE_URLS: allow }), 1);
+    expect(await ids()).toEqual(['one']);
+    for (const issuer of ['http://login.example.org', 'https://10.0.0.1', 'https://[::1]', 'https://localhost']) {
+      provider.config.issuer = issuer;
+      expect(await ids()).toEqual([]);
+      expect(await ids(true)).toEqual(['one']);
+    }
+    provider.config.issuer = 'broken';
+    expect(await ids(true)).toEqual([]);
+    provider.preset = 'google';
+    expect(await ids()).toEqual(['one']);
   });
 
   it('counts a linked SAML provider only when its SP key is readable in its own slot', async () => {

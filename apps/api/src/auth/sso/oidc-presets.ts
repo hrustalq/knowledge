@@ -1,4 +1,6 @@
-import type { IdpPreset } from '@knowledge/contracts';
+import type { IdentityProvider } from '@prisma/client';
+import type { IdpPreset, OidcProviderConfig } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 
 /**
  * What each preset changes about an OIDC sign-in (#75). Everything not here
@@ -44,4 +46,13 @@ export const OIDC_PRESETS: Record<IdpPreset, OidcPreset> = {
 
 export function presetOf(stored: string): IdpPreset {
   return stored in OIDC_PRESETS ? (stored as IdpPreset) : 'generic';
+}
+
+export function oidcConfigOf(provider: Pick<IdentityProvider, 'config'>): OidcProviderConfig {
+  const raw = (provider.config ?? {}) as Record<string, unknown>;
+  return {
+    issuer: typeof raw.issuer === 'string' ? raw.issuer : '',
+    clientId: typeof raw.clientId === 'string' ? raw.clientId : '',
+    scopes: stringArray(raw.scopes),
+  };
 }

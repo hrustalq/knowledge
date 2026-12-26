@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   memberCapabilitiesOf,
@@ -126,6 +126,22 @@ export class UsersService {
     // Disabling or overriding the password invalidates existing logins, in the same commit (#656).
     const update = async () => {
       if (dto.disabled === true || dto.password !== undefined) {
+        // Recovery locks the account before revoking sessions. Hashing can
+        // outlast that recovery, so recheck a self-override under the lock.
+        await this.prisma.$executeRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+        if (actor.userId === userId && actor.mode !== 'dev') {
+          const now = new Date();
+          const credential = actor.mode === 'session' && actor.sessionId
+            ? { sessions: { some: { id: actor.sessionId, revokedAt: null, expiresAt: { gt: now } } } }
+            : actor.apiKey && { apiKeys: { some: {
+                id: actor.apiKey.id, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+              } } };
+          const current = credential && await this.prisma.user.findUnique({
+            where: { id: userId, disabledAt: null, isAdmin: true, passwordHash: user.passwordHash, ...credential },
+            select: { id: true },
+          });
+          if (!current) throw new UnauthorizedException(t('error.auth.invalidSession'));
+        }
         await this.sessions.revokeAllForUser(userId);
       }
       if (dto.password !== undefined) this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId }));

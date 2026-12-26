@@ -3,14 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import type { IdentityProvider } from '@prisma/client';
 import * as client from 'openid-client';
 import { createRemoteJWKSet, customFetch, jwtVerify, type JWTVerifyGetKey } from 'jose';
-import type { OidcProviderConfig, TestIdentityProviderResponse } from '@knowledge/contracts';
-import { stringArray } from '@knowledge/utils/string-array';
+import type { TestIdentityProviderResponse } from '@knowledge/contracts';
 import { decryptSecret, parseKey } from '../../ai/secret-box.js';
 import { slots } from '../../ai/secret-slots.js';
 import { safeFetch } from '../../common/safe-fetch.js';
 import type { Env } from '../../config/env.js';
 import { identityFromClaims, identityFromYandex, type ClaimsResult } from './oidc-claims.js';
-import { OIDC_PRESETS, presetOf } from './oidc-presets.js';
+import { OIDC_PRESETS, oidcConfigOf, presetOf } from './oidc-presets.js';
 
 /** What the login transaction remembers between start and callback. */
 export interface OidcChecks {
@@ -34,15 +33,6 @@ export interface LogoutClaims {
   sid: string | null;
   sub: string | null;
   jti: string | null;
-}
-
-export function oidcConfigOf(provider: Pick<IdentityProvider, 'config'>): OidcProviderConfig {
-  const raw = (provider.config ?? {}) as Record<string, unknown>;
-  return {
-    issuer: typeof raw.issuer === 'string' ? raw.issuer : '',
-    clientId: typeof raw.clientId === 'string' ? raw.clientId : '',
-    scopes: stringArray(raw.scopes),
-  };
 }
 
 /**

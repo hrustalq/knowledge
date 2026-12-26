@@ -14,6 +14,7 @@ import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { verifyPassword } from '../src/auth/password.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { FRESH_PLATFORM_ACCESS_POLICY } from '../src/auth/platform-access-policy.js';
+import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
 import { UsersService } from '../src/users/users.service.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 
@@ -117,6 +118,28 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
     expect(await db.session.count({ where: { userId: admin.userId, revokedAt: null } })).toBe(1);
     const final = await db.user.findUniqueOrThrow({ where: { email } });
     expect(await verifyPassword(finalPassword, final.passwordHash!)).toBe(true);
+
+    // The console's own password override also authenticates before hashing.
+    const actor = await tokens.resolveSessionCookie(freshToken);
+    const mail = { enqueue: vi.fn() };
+    const consoleUsers = new UsersService(stale, sessions, mail as never, config as never, { record: vi.fn() } as never, {} as never);
+    const operatorLink = await issue();
+    const operatorPassword = 'newest operator password';
+    vi.spyOn(stale, 'withTransaction').mockImplementationOnce(async fn => {
+      freshToken = (await setup.redeem(operatorLink, email, operatorPassword, meta)).token;
+      return transact(fn);
+    });
+    const override = () => consoleUsers.update(actor, actor.userId, { password: 'stale console override' });
+    await expect(override()).rejects.toMatchObject({ status: 401 });
+    await expect(override()).rejects.toMatchObject({ status: 401 });
+    expect(mail.enqueue).not.toHaveBeenCalled();
+    expect(await sessions.resolve(freshToken)).toMatchObject({ userId: actor.userId });
+    const latest = await db.user.findUniqueOrThrow({ where: { email } });
+    expect(await verifyPassword(operatorPassword, latest.passwordHash!)).toBe(true);
+    const freshActor = await tokens.resolveSessionCookie(freshToken);
+    await consoleUsers.update(freshActor, actor.userId, { password: 'authorized console override' });
+    expect(await sessions.resolve(freshToken)).toBeNull();
+    expect(mail.enqueue).toHaveBeenCalledOnce();
   } finally {
     await stale.$disconnect();
   }
@@ -147,6 +170,20 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   await expect(domains.remove(workspaceId, 'example.org', admin)).rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
   expect(await db.ssoDomain.count({ where: { workspaceId } })).toBe(1);
   expect(audit.record).not.toHaveBeenCalled();
+
+  // A different workspace can own the only domain routing to a platform directory.
+  const home = await db.workspace.create({ data: { name: 'Directory owner' } });
+  await db.identityProvider.update({ where: { id: directory.id }, data: {
+    workspaceId: home.id, platformWide: true, allowedDomains: [],
+  } });
+  await db.ssoDomain.update({ where: { domain: 'example.org' }, data: { enforced: true, providerId: directory.id } });
+  const sweeper = { sweep: vi.fn() };
+  const workspaces = new WorkspacesService(db, audit as never, { preview: async () => ({}) } as never,
+    sweeper as never, new PlatformAccessPolicyService(db, ldapOnly as never, {} as never), {} as never, {} as never);
+  await expect(workspaces.remove(admin, workspaceId, workspace.name)).rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+  expect((await db.workspace.findUniqueOrThrow({ where: { id: workspaceId } })).deletedAt).toBeNull();
+  expect(await db.ssoDomain.count({ where: { workspaceId } })).toBe(1);
+  expect(sweeper.sweep).not.toHaveBeenCalled();
   await db.identityProvider.update({ where: { id: directory.id }, data: { showOnLogin: true } });
   await domains.remove(workspaceId, 'example.org', admin);
   expect(await db.ssoDomain.count({ where: { workspaceId } })).toBe(0);

@@ -2,12 +2,14 @@ import { ConflictException } from '@nestjs/common';
 import type { IdentityProvider, Prisma } from '@prisma/client';
 import { isEmail } from 'class-validator';
 import { parseKey } from '../ai/secret-box.js';
+import { isPrivateAddress } from '../common/safe-url.js';
 import { t } from '../i18n/t.js';
 import { platformAccessPolicySchema } from './platform-access-policy.js';
 import { breakGlassEmails, enforcedDomainFor, passwordAllowedFor, type ConfigReader } from './password-policy.js';
 import { offeredForDomain } from './sso/domain-proof.js';
 import { ldapConfigOf, ldapUrlProblem } from './sso/ldap-profile.js';
 import { liveIdpKinds } from './sso/live-kinds.js';
+import { OIDC_PRESETS, oidcConfigOf, presetOf } from './sso/oidc-presets.js';
 import { readSpKey } from './sso/saml-cert.js';
 
 type Db = Prisma.TransactionClient;
@@ -35,7 +37,7 @@ export async function adminPasswordAllowed(tx: Db, config: ConfigReader, email: 
 }
 
 const loginProvider = {
-  id: true, workspaceId: true, kind: true, config: true, secretCipher: true,
+  id: true, workspaceId: true, kind: true, preset: true, config: true, secretCipher: true,
   showOnLogin: true, platformWide: true, allowedDomains: true,
 } as const;
 
@@ -43,7 +45,17 @@ const loginProvider = {
 // form behind a workspace login button or a provider found by email discovery.
 async function usableProvider(tx: Db, config: ConfigReader, email: string, provider: Pick<IdentityProvider, keyof typeof loginProvider>) {
   if (provider.kind === 'saml') return !!readSpKey(provider, parseKey(config.get<string>('SETTINGS_ENCRYPTION_KEY')));
-  if (provider.kind !== 'ldap') return provider.kind === 'oidc';
+  if (provider.kind === 'oidc') {
+    // Enforce locally knowable discovery restrictions without resolving
+    // names or contacting any issuer while the policy row is locked.
+    const { issuer, clientId } = oidcConfigOf(provider);
+    const url = URL.parse(OIDC_PRESETS[presetOf(provider.preset)].issuer ?? issuer);
+    if (!clientId || !url || url.username || url.password) return false;
+    if (config.get<boolean>('AUTH_SSO_ALLOW_PRIVATE_URLS')) return url.protocol === 'https:' || url.protocol === 'http:';
+    const host = url.hostname.replace(/^\[|\]$|\.$/g, '');
+    return url.protocol === 'https:' && host !== 'localhost' && !host.endsWith('.localhost') && !isPrivateAddress(host);
+  }
+  if (provider.kind !== 'ldap') return false;
   if (ldapUrlProblem(ldapConfigOf(provider), config.get<boolean>('AUTH_LDAP_ALLOW_INSECURE') === true)) return false;
   if (provider.showOnLogin) return true;
   if (!browserLoginEmail(email)) return false;

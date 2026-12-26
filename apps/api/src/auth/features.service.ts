@@ -6,6 +6,7 @@ import { WORKSPACE_FEATURES, isWorkspaceFeature, isWorkspaceUse, suggestedDisabl
 import { PrismaService } from '../prisma/prisma.service.js';
 import { t } from '../i18n/t.js';
 import { ttlCache } from '../common/ttl-cache.js';
+import { currentAccess } from './access-context.js';
 import { AuditService } from './audit.service.js';
 
 const FEATURES_TTL_MS = 30_000;
@@ -67,6 +68,7 @@ export class FeaturesService {
   }
 
   state(workspaceId: string): Promise<FeatureState> {
+    if (currentAccess()?.fresh) return this.stored(workspaceId);
     return this.cache.get(workspaceId, () => this.stored(workspaceId));
   }
 

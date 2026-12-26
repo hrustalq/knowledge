@@ -191,11 +191,13 @@ describe('capability availability (#2028)', () => {
       }).expect(200);
       expect((await preview(alice, one, project))('workflows')).toMatchObject({ hidden: false, status: 'enabled' });
       expect((await preview(alice, two, other))('workflows').hidden).toBe(true);
+      // A change on another server can precede its cache invalidation message.
+      expect(await app.get(FeaturesService).disabled(one)).not.toContain('workflows');
       await db.workspaceSettings.create({ data: { workspaceId: one, disabledFeatures: ['workflows'] } });
-      app.get(FeaturesService).invalidate(one);
       expect((await preview(alice, one, project))('workflows')).toMatchObject({
         status: 'unavailable', reason: 'workspace-policy', actions: ['learn'],
       });
+      app.get(FeaturesService).invalidate(one);
       await http().put(local(one)).set(as(alice)).set('If-Match', restored.headers.etag).send({}).expect(200);
       expect((await preview(alice, one, project))('workflows')).toMatchObject({ hidden: true, status: 'unavailable' });
       await list().expect(404);

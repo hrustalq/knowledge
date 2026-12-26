@@ -5,6 +5,8 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AuditService } from '../src/auth/audit.service.js';
+import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
+import { platformPolicy } from './auth-policy-fakes.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import { AuthRateLimitGuard } from '../src/auth/auth-rate-limit.guard.js';
@@ -62,13 +64,14 @@ async function boot(values: Record<string, unknown>) {
       { provide: ConfigService, useValue: config },
       { provide: AuditService, useValue: audit },
       { provide: SessionsService, useValue: {} },
-      { provide: AuthFlowService, useValue: {} },
+      { provide: PlatformAccessPolicyService, useValue: platformPolicy() },
+      { provide: AuthFlowService, useValue: { signupOptions: async () => ({ signupEnabled: false, emailVerificationRequired: true }) } },
       { provide: AclEventsService, useValue: {} },
       { provide: PublicRateLimiter, useValue: { hit: vi.fn(async () => ({ allowed: true })) } },
       AuthRateLimitGuard,
       AuthPolicyService,
     ],
-    exports: [ConfigService, AuditService, SessionsService, AuthFlowService, AclEventsService, PublicRateLimiter, AuthRateLimitGuard, AuthPolicyService],
+    exports: [ConfigService, PlatformAccessPolicyService, AuditService, SessionsService, AuthFlowService, AclEventsService, PublicRateLimiter, AuthRateLimitGuard, AuthPolicyService],
   };
   const moduleRef = await Test.createTestingModule({ imports: [authStandIn, SsoModule, ScimModule] })
     .overrideProvider(PrismaService)
@@ -161,7 +164,7 @@ describe('SSO and SCIM routes while disabled', () => {
     const nest = await boot(values);
     const res = await request(nest.getHttpServer()).get('/v1/auth/sso/providers');
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ enabled: false, providers: [] });
+    expect(res.body).toMatchObject({ enabled: false, providers: [], signupEnabled: false, emailVerificationRequired: true });
   });
 
   it('control: switched on under api-key, the same routes are there', async () => {

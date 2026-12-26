@@ -1,3 +1,4 @@
+import { FRESH_PLATFORM_ACCESS_POLICY as fresh } from '../src/auth/platform-access-policy.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   BadRequestException,
@@ -2401,8 +2402,8 @@ describe('NoteSettingsService', () => {
 
 describe('the /me wiring', () => {
   it('MeResponse carries the effective availability', () => {
-    expect(toMeResponse(session, [], false, false, true).notesEnabled).toBe(true);
-    expect(toMeResponse(session, [], false, false, false).notesEnabled).toBe(false);
+    expect(toMeResponse(session, [], fresh, true).notesEnabled).toBe(true);
+    expect(toMeResponse(session, [], fresh, false).notesEnabled).toBe(false);
   });
 
   it('PATCH /v1/me/notes is a session route', () => {

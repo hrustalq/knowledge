@@ -1,3 +1,4 @@
+import { platformPolicy } from './auth-policy-fakes.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 
@@ -25,7 +26,7 @@ function flow(user: Record<string, unknown> | null) {
   const config = { get: () => undefined };
   const policy = { enforcedDomainFor: vi.fn(async () => null), isBreakGlass: () => false };
   const audit = { record: vi.fn(async () => undefined) };
-  return new AuthFlowService(prisma as never, config as never, {} as never, {} as never, audit as never, policy as never);
+  return new AuthFlowService(prisma as never, config as never, {} as never, {} as never, audit as never, policy as never, platformPolicy());
 }
 
 describe('login timing (#1092)', () => {

@@ -1,3 +1,4 @@
+import { platformPolicy } from './auth-policy-fakes.js';
 import { createHash } from 'node:crypto';
 import { WIKI_AUTO_REGENERATE_CONFIG_KEY, WIKI_CONFIG_KEY } from '@knowledge/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -403,7 +404,7 @@ describe('#658 write pairs commit together', () => {
 
   describe('auth', () => {
     const auth = (prisma: never, mail = { enqueue: vi.fn() }) =>
-      new AuthFlowService(prisma, config({ AUTH_SIGNUP_ENABLED: true, AUTH_DEFAULT_WORKSPACE_ID: WS }), {} as never, mail as never, {} as never, {} as never);
+      new AuthFlowService(prisma, config({}), {} as never, mail as never, {} as never, {} as never, platformPolicy({ defaultMembership: { workspaceId: WS, role: 'viewer' } }));
 
     it('verifyEmail: no spent token with the address unverified', async () => {
       const { prisma, committed } = fakePrisma({
@@ -473,7 +474,7 @@ describe('#656 revoke and offboard commit with the change', () => {
 
   it.each(['session.updateMany', 'identityProvider.delete'])('provider delete, %s fails: the provider stays while its sessions stay', async (failing) => {
     const { prisma, committed } = fakePrisma({
-      'identityProvider.findFirst': { id: P, workspaceId: WS, kind: 'oidc', name: 'IdP' },
+      $queryRaw: [{ id: P, workspaceId: WS, kind: 'oidc', name: 'IdP' }],
       'session.updateMany': { count: 2 },
       'identityProvider.delete': {},
       [failing]: boom,
@@ -532,7 +533,7 @@ describe('#656 revoke and offboard commit with the change', () => {
 
   describe('passwords', () => {
     const auth = (prisma: never, mail: { enqueue: ReturnType<typeof vi.fn> }) =>
-      new AuthFlowService(prisma, config({}), failingSessions() as never, mail as never, {} as never, {} as never);
+      new AuthFlowService(prisma, config({}), failingSessions() as never, mail as never, {} as never, {} as never, platformPolicy());
 
     it('resetPassword: the token stays unspent and the old hash stays', async () => {
       const { prisma, committed } = fakePrisma({

@@ -79,8 +79,8 @@ export class AuthGuard implements CanActivate {
     bindTrace({ userId: req.principal.userId });
 
     if (
-      this.tokenAuth.blocksUnverified(req.principal) &&
-      !this.reflector.getAllAndOverride<boolean>(UNVERIFIED_OK_META, [ctx.getHandler(), ctx.getClass()])
+      !this.reflector.getAllAndOverride<boolean>(UNVERIFIED_OK_META, [ctx.getHandler(), ctx.getClass()]) &&
+      await this.tokenAuth.blocksUnverified(req.principal)
     ) {
       throw new ForbiddenException({
         statusCode: HttpStatus.FORBIDDEN,

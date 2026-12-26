@@ -11,8 +11,7 @@ import type {
   NoteSettingsResponse,
   RotateApiKeyResponse,
 } from '@knowledge/contracts';
-import { ConfigService } from '@nestjs/config';
-import type { Env } from '../config/env.js';
+import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { toMeResponse } from './me-response.js';
 import { Access, CurrentPrincipal, SessionOnly, UnverifiedOk } from './access.decorator.js';
 import { AccessService } from './access.service.js';
@@ -49,7 +48,7 @@ export class MeController {
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     private readonly apiKeys: ApiKeysService,
-    private readonly config: ConfigService<Env, true>,
+    private readonly platform: PlatformAccessPolicyService,
     private readonly sessions: SessionsService,
     private readonly audit: AuditService,
     private readonly permissions: PermissionsResolver,
@@ -192,8 +191,7 @@ export class MeController {
     return toMeResponse(
       principal,
       await this.access.memberships(principal),
-      this.config.get('AUTH_REQUIRE_VERIFIED_EMAIL', { infer: true }),
-      this.config.get('AUTH_SIGNUP_ENABLED', { infer: true }),
+      (await this.platform.read()).policy,
       await this.noteSettings.availableFor(principal),
     );
   }

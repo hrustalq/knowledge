@@ -1,3 +1,4 @@
+import { platformPolicy } from './auth-policy-fakes.js';
 import { describe, expect, it, vi } from 'vitest';
 import { validateEnv } from '../src/config/env.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
@@ -63,7 +64,7 @@ function flow(values: Record<string, unknown>) {
     passwordResetToken: { create: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 0 })), deleteMany: vi.fn(async () => ({ count: 0 })) },
   };
   const config = { get: (k: string) => values[k] };
-  return new AuthFlowService(prisma as never, config as never, {} as never, { enqueue: vi.fn() } as never, {} as never, { enforcedDomainFor: async () => null } as never);
+  return new AuthFlowService(prisma as never, config as never, {} as never, { enqueue: vi.fn() } as never, {} as never, { enforcedDomainFor: async () => null } as never, platformPolicy());
 }
 
 describe('forgot-password (#1093): no token in the answer by default', () => {

@@ -224,7 +224,7 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       const principal = await withLocale(locale, () =>
         bearer || !query ? this.tokenAuth.resolve(bearer) : this.tokenAuth.resolveTicket(query),
       );
-      if (this.tokenAuth.blocksUnverified(principal)) {
+      if (await this.tokenAuth.blocksUnverified(principal)) {
         authenticated(false);
         socket.close(4403, 'email unverified');
         return;

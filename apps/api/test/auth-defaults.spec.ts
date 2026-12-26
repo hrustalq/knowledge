@@ -1,3 +1,5 @@
+import { FRESH_PLATFORM_ACCESS_POLICY as fresh } from '../src/auth/platform-access-policy.js';
+import { platformPolicy } from './auth-policy-fakes.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
@@ -46,6 +48,7 @@ function world(values: Record<string, unknown>) {
   const byWhere = (rows: Row[], where: Row) => rows.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)) ?? null;
   const prisma = {
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
+    $queryRaw: async (_sql: TemplateStringsArray, id: string) => db.users.filter(user => user.id === id),
     onCommit: (fn: () => Promise<unknown>) => void fn(),
     user: {
       findUnique: vi.fn(async ({ where }: Row) => byWhere(db.users, where)),
@@ -67,7 +70,7 @@ function world(values: Record<string, unknown>) {
       }),
       findMany: vi.fn(async ({ where }: Row) => db.members.filter((m) => m.userId === where.userId)),
     },
-    emailVerificationToken: { create: vi.fn(async () => ({})) },
+    emailVerificationToken: { create: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 0 })) },
     passwordResetToken: {
       create: vi.fn(async ({ data }: Row) => {
         const row = { id: randomUUID(), usedAt: null, ...data };
@@ -121,7 +124,7 @@ function world(values: Record<string, unknown>) {
   const mail = { enqueue: vi.fn(async () => undefined) };
   const sessions = new SessionsService(prisma as never, config as never);
   const policy = new AuthPolicyService(prisma as never, config as never, audit as never);
-  const flow = new AuthFlowService(prisma as never, config as never, sessions, mail as never, audit as never, policy);
+  const flow = new AuthFlowService(prisma as never, config as never, sessions, mail as never, audit as never, policy, platformPolicy({ defaultMembership: { workspaceId: WS, role: 'viewer' } }));
   const tokens = new TokenAuthService(config as never, prisma as never, sessions, {} as never);
   const templates = () => mail.enqueue.mock.calls.map((c) => (c as unknown as [{ template: string }])[0].template);
   /** The link the last mail carried — what the person would click (no `debugToken` by default, #1093). */
@@ -198,6 +201,23 @@ describe.each([
   });
 });
 
+describe('account changes during password verification', () => {
+  it.each([
+    { email: 'changed@example.com' },
+    { disabledAt: new Date() },
+    { passwordHash: null },
+    { passwordHash: 'replacement' },
+  ])('refuses the original credentials after %o', async change => {
+    const { db, prisma, flow } = world(env());
+    await flow.signup(EMAIL, 'Ada', PASSWORD);
+    // The password check starts on the original row. The locked read sees the change.
+    prisma.user.findUnique.mockResolvedValueOnce({ ...db.users[0] });
+    Object.assign(db.users[0], change);
+    await expect(flow.login(EMAIL, PASSWORD)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(db.sessions).toHaveLength(1);
+  });
+});
+
 describe('tokens on the real defaults', () => {
   it('AUTH_MODE=none: any token, or none, is the dev principal', async () => {
     const { tokens } = world(env());
@@ -228,7 +248,7 @@ describe('rows from before the #75 migration', () => {
     const principal = await tokens.resolve('ks_legacy');
     expect(principal).toMatchObject({ mode: 'session', sessionId: 's-old', authMethod: 'password' });
     expect('providerId' in principal).toBe(false);
-    expect(toMeResponse(principal, [], false, true).authMethod).toBe('password');
+    expect(toMeResponse(principal, [], fresh, false).authMethod).toBe('password');
   });
 
   it('a member with no source reads, and edits, as manual', async () => {

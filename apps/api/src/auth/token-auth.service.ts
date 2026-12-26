@@ -5,6 +5,7 @@ import { userAvatarUrl } from '../common/avatar-url.js';
 import { apiKeyScopeOf, authMethodOf, keyToolsetsOf } from '@knowledge/contracts';
 import { DEV_PRINCIPAL, type Principal } from './principal.js';
 import { projectPinOf } from './api-keys.service.js';
+import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { SessionsService } from './sessions.service.js';
 import { UrlTicketsService } from './url-tickets.service.js';
 import { asLocale } from '../i18n/locale.js';
@@ -33,6 +34,7 @@ export class TokenAuthService {
     private readonly prisma: PrismaService,
     private readonly sessions: SessionsService,
     private readonly tickets: UrlTicketsService,
+    private readonly platform: PlatformAccessPolicyService,
   ) {}
 
   /**
@@ -74,16 +76,16 @@ export class TokenAuthService {
   }
 
   /**
-   * AUTH_REQUIRE_VERIFIED_EMAIL (docs/features/41): a login session whose
+   * Stored verification policy (docs/features/41): a login session whose
    * address is unproven may reach only the `@UnverifiedOk` routes. One
    * predicate, read by AuthGuard and the live gateway alike, so the socket is
    * not a way around the gate. API keys are minted by an admin and pass.
    */
-  blocksUnverified(principal: Principal): boolean {
+  async blocksUnverified(principal: Principal): Promise<boolean> {
     return (
       principal.mode === 'session' &&
-      principal.emailVerified === false &&
-      this.config.get<boolean>('AUTH_REQUIRE_VERIFIED_EMAIL') === true
+      principal.emailVerified !== true &&
+      (await this.platform.read()).policy.requireVerifiedEmail
     );
   }
 
@@ -126,14 +128,15 @@ export class TokenAuthService {
     const live = (row: { revokedAt: Date | null; expiresAt: Date | null } | null) =>
       !!row && !row.revokedAt && !(row.expiresAt && row.expiresAt <= now);
     const [user, keyLive, sessionLive] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: principal.userId }, select: { disabledAt: true, isAdmin: true } }),
+      this.prisma.user.findUnique({ where: { id: principal.userId }, select: { disabledAt: true, isAdmin: true, emailVerifiedAt: true } }),
       principal.apiKey ? this.prisma.apiKey.findUnique({ where: { id: principal.apiKey.id }, select }).then(live) : true,
       principal.sessionId ? this.prisma.session.findUnique({ where: { id: principal.sessionId }, select }).then(live) : true,
     ]);
     // #1143: a principal minted while the person was a platform admin carries
     // that bypass for as long as it lives; once the flag is gone, it no longer stands.
     if (!user || user.disabledAt || (principal.isAdmin && !user.isAdmin)) return false;
-    return keyLive && sessionLive;
+    if (!keyLive || !sessionLive) return false;
+    return !(await this.blocksUnverified({ ...principal, emailVerified: !!user.emailVerifiedAt }));
   }
 
   private async resolveSession(token: string): Promise<Principal> {

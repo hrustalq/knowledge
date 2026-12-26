@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { PlatformAccessPolicyService } from '../auth/platform-access-policy.service.js';
 import {
   memberCapabilitiesOf,
   membershipSourceOf,
@@ -42,7 +42,7 @@ export class WorkspacesService {
     private readonly audit: AuditService,
     private readonly teardown: WorkspaceTeardownService,
     private readonly sweeper: WorkspaceTeardownSweeper,
-    private readonly config: ConfigService,
+    private readonly platform: PlatformAccessPolicyService,
     private readonly aclEvents: AclEventsService,
     private readonly voice: VoiceProfileService,
   ) {}
@@ -70,18 +70,18 @@ export class WorkspacesService {
   }
 
   async create(principal: Principal, name: string): Promise<CreateWorkspaceResponse> {
-    const refusal = workspaceCreationRefusal(principal, this.config.get<boolean>('AUTH_SIGNUP_ENABLED') === true);
-    if (refusal === 'pinned') throw new ForbiddenException(t('error.auth.apiKeyPinnedNoCreate'));
-    if (refusal === 'closed') throw new ForbiddenException(t('error.workspace.creationClosed'));
+    if (principal.apiKey?.workspaceId) throw new ForbiddenException(t('error.auth.apiKeyPinnedNoCreate'));
     // One transaction: a workspace whose founding admin never committed is
     // invisible to its creator (list scopes to membership), un-joinable (adding a
     // member is admin-gated) and undeletable — an
     // orphan row nobody can reach (deleting one takes an admin, #479).
-    const workspace = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.workspace.create({ data: { name: name.trim() } });
+    const workspace = await this.prisma.withTransaction(async () => {
+      const refusal = workspaceCreationRefusal(principal, await this.platform.readForWrite());
+      if (refusal) throw new ForbiddenException(t('error.workspace.creationClosed'));
+      const created = await this.prisma.workspace.create({ data: { name: name.trim() } });
       // The dev principal has no users row — membership would violate the FK.
       if (principal.mode !== 'dev') {
-        await tx.workspaceMember.create({
+        await this.prisma.workspaceMember.create({
           data: { workspaceId: created.id, userId: principal.userId, role: 'admin', trustedOperator: true },
         });
       }
@@ -143,9 +143,10 @@ export class WorkspacesService {
       const tombstoned = await tx.workspace.updateMany({ where: { id: workspaceId, deletedAt: null }, data: { deletedAt: now } });
       if (tombstoned.count === 0) return false;
       await tx.publishingSettings.deleteMany({ where });
+      // Match SSO provisioning, which locks the provider before an account claim revokes keys.
+      await tx.identityProvider.updateMany({ where, data: { enabled: false } });
       await tx.apiKey.updateMany({ where: { ...where, revokedAt: null }, data: { revokedAt: now } });
       await tx.scimToken.updateMany({ where: { ...where, revokedAt: null }, data: { revokedAt: now } });
-      await tx.identityProvider.updateMany({ where, data: { enabled: false } });
       await tx.connector.updateMany({ where, data: { enabled: false } });
       await tx.chatIntegration.updateMany({ where, data: { enabled: false } });
       await tx.agentTrigger.updateMany({ where, data: { enabled: false } });

@@ -150,7 +150,7 @@ export const QueryTokenOk = () => SetMetadata(QUERY_TOKEN_OK_META, true);
 
 /**
  * A route a session with an unproven address may still call while
- * AUTH_REQUIRE_VERIFIED_EMAIL is on (docs/features/41): the ones it needs to
+ * the platform requires verification (docs/features/41): the ones it needs to
  * see who it is, change its language, sign out and ask for the link again.
  * Everything else answers 403 `emailUnverified` until the link is followed.
  */

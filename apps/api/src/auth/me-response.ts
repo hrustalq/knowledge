@@ -1,5 +1,6 @@
 import { memberCapabilitiesOf, membershipSourceOf, type MeResponse, type WorkspaceRole } from '@knowledge/contracts';
 import type { WorkspaceMember } from '@prisma/client';
+import type { PlatformAccessPolicy } from './platform-access-policy.js';
 import type { Principal } from './principal.js';
 import { workspaceCreationRefusal } from './workspace-creation.js';
 
@@ -11,8 +12,7 @@ import { workspaceCreationRefusal } from './workspace-creation.js';
 export function toMeResponse(
   principal: Principal,
   memberships: Pick<WorkspaceMember, 'workspaceId' | 'role' | 'trustedOperator' | 'capabilities' | 'source'>[],
-  verificationRequired: boolean,
-  signupEnabled: boolean,
+  policy: PlatformAccessPolicy,
   notesEnabled: boolean,
 ): MeResponse {
   return {
@@ -24,9 +24,9 @@ export function toMeResponse(
     isAdmin: principal.isAdmin,
     locale: principal.savedLocale ?? principal.locale,
     authMethod: principal.mode === 'session' ? (principal.authMethod ?? 'password') : null,
-    emailVerified: principal.emailVerified ?? true,
-    emailVerificationRequired: verificationRequired,
-    canCreateWorkspace: workspaceCreationRefusal(principal, signupEnabled) === null,
+    emailVerified: principal.emailVerified ?? (principal.mode !== 'session'),
+    emailVerificationRequired: policy.requireVerifiedEmail,
+    canCreateWorkspace: workspaceCreationRefusal(principal, policy) === null,
     notesEnabled,
     memberships: memberships.map((m) => ({
       workspaceId: m.workspaceId,

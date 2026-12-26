@@ -18,7 +18,9 @@ const STARTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0001';
 const STATE = { workspaceId: WS, userId: STARTER, returnTo: '/settings/connectors' };
 
 const tokenAuth = {
+  blocksUnverified: async (principal: { emailVerified?: boolean }) => principal.emailVerified === false,
   resolveSessionCookie: vi.fn(async (token: string) => {
+    if (token === 'ks_unverified') return { userId: STARTER, emailVerified: false };
     if (token === 'ks_starter') return { userId: STARTER };
     if (token === 'ks_colleague') return { userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbb0002' };
     throw new UnauthorizedException('invalid session');
@@ -53,6 +55,7 @@ describe.each(['github', 'figma', 'plaud'] as const)('%s OAuth callback (#1095)'
     ['no session', undefined],
     ["a colleague's session", 'ks_colleague'],
     ['a dead session', 'ks_revoked'],
+    ['a session held for verification', 'ks_unverified'],
   ])('with %s, lands on outcome=error and stores nothing', async (_label, session) => {
     const { complete, ensure, calls } = providers();
     const res = { redirect: vi.fn() };

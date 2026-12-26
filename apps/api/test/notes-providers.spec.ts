@@ -175,7 +175,7 @@ function controller(store: Store, enabled = true) {
           throw new NotFoundException();
         }),
   };
-  const tokenAuth = { resolveSessionCookie: vi.fn(async () => ({ userId: USER })) };
+  const tokenAuth = { blocksUnverified: async () => false, resolveSessionCookie: vi.fn(async () => ({ userId: USER })) };
   return {
     notes,
     zoom: new ZoomController(store.zoom, notes as never, store.config as never, tokenAuth as never),

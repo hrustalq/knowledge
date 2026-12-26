@@ -1,3 +1,5 @@
+import type { PlatformAccessPolicy } from '../src/auth/platform-access-policy.js';
+import type { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { vi } from 'vitest';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 
@@ -61,4 +63,12 @@ export function policyByWorkspace(byWorkspace: Record<string, Record<string, unk
   const config = { get: (k: string) => ({ AUTH_SSO_ENABLED: true, AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 720 })[k] };
   const audit = { record: vi.fn(async () => undefined) };
   return { policy: new AuthPolicyService(prisma as never, config as never, audit as never), prisma, audit };
+}
+
+/** A complete snapshot at the policy service boundary, independent of test env. */
+export function platformPolicy(overrides: Partial<PlatformAccessPolicy> = {}) {
+  const policy: PlatformAccessPolicy = {
+    registration: 'open', workspaceCreation: 'self-service', requireVerifiedEmail: false, defaultMembership: null, ...overrides,
+  };
+  return { read: async () => ({ revision: 1, policy }), readForWrite: async () => policy } as PlatformAccessPolicyService;
 }

@@ -26,15 +26,16 @@
 // template instead" — and the import is dropped, since nothing was imported.
 //
 // The wizard holds an import id, not the work. The row on the server is the
-// truth, so closing the tab mid-parse loses nothing and coming back rejoins it.
+// truth, so returning in the same tab can rejoin a running parse.
 import { useI18n } from 'vue-i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useEventListener } from '@vueuse/core'
+import { confirm } from '@knowledge/ui/confirm'
 import { useRouteScope } from '@/shared/route-scope'
 import { toast } from 'vue-sonner'
 import { ArrowLeft, RotateCcw } from 'lucide-vue-next'
 import { DOCUMENT_CATEGORIES, type DocumentCategory, type TemplateDetail } from '@knowledge/contracts'
-import { getWorkspaceId } from '@/shared/api/api'
 import { useDocumentsStore } from '@/stores/documents'
 import { useProjectsStore } from '@/stores/projects'
 import { usePermission } from '@/stores/permissions'
@@ -60,7 +61,7 @@ const canContribute = usePermission('workspace:contribute')
 const templates = useTemplatesStore()
 
 const file = ref<File | null>(null)
-const { projectId: openingProject } = useRouteScope()
+const { projectId: openingProject, workspaceId, projectPath } = useRouteScope()
 const explicitProject = useRoute().query.project === openingProject && !!openingProject
 const projectId = ref(openingProject ?? projects.activeId ?? '')
 const category = ref<DocumentCategory>('other')
@@ -107,7 +108,7 @@ const {
   discard,
   reset,
   stop,
-} = useImport(openingProject, explicitProject)
+} = useImport(workspaceId, openingProject, explicitProject)
 
 /** What the body renders. `destination` is step 1 revisited from the review. */
 const view = computed<'choose' | 'destination' | 'working' | 'review' | 'failed'>(() => {
@@ -164,20 +165,61 @@ onBeforeUnmount(() => stop())
 
 // The parsed result seeds the review fields exactly once — after that they are
 // the reviewer's, and a late poll must not overwrite what they have typed.
+let originalReview: { title: string; markdown: string } | null = null
 watch(content, (c) => {
+  originalReview = null
   if (!c) return
   title.value = c.title ?? job.value?.sourceFilename.replace(/\.[^.]+$/, '') ?? ''
   markdown.value = c.markdown
 })
 
+// Compare the editor's normalized Markdown. Returning from the filing step
+// remounts the editor, but must never mark the reviewer's changes as saved.
+function reviewReady(body: string) {
+  originalReview ??= { title: title.value, markdown: body }
+}
+
+function hasEdits() {
+  if (!originalReview) return false
+  const body = reviewRef.value?.flush() ?? markdown.value
+  return title.value !== originalReview.title || body !== originalReview.markdown
+}
+
+function confirmLeave() {
+  if (!hasEdits()) return true
+  return confirm({
+    title: t('import.discardEdits'),
+    description: t('import.discardEditsHint'),
+    action: t('editor.discardChangesAction'),
+    destructive: true,
+  })
+}
+
+onBeforeRouteLeave(confirmLeave)
+onBeforeRouteUpdate((to, from) => to.meta.scope?.projectId === from.meta.scope?.projectId || confirmLeave())
+useEventListener('beforeunload', (event) => {
+  if (!hasEdits()) return
+  event.preventDefault()
+  event.returnValue = ''
+})
+
+function changeDestination() {
+  reviewRef.value?.flush()
+  editingDestination.value = true
+}
+
 async function start(): Promise<void> {
   if (!file.value || !projectId.value) return
-  await begin(file.value, {
-    workspaceId: getWorkspaceId(),
+  const startedProject = await begin(file.value, {
     projectId: projectId.value,
     category: category.value,
     ...(parentId.value ? { parentId: parentId.value } : {}),
   })
+  // Once the upload is safely with the worker, reload should rejoin the
+  // selected destination even if the wizard opened under another project.
+  if (openingProject && startedProject && startedProject !== openingProject) {
+    await router.replace(projectPath(startedProject, '/import'))
+  }
 }
 
 async function create(): Promise<void> {
@@ -196,6 +238,7 @@ async function create(): Promise<void> {
     toast.error(error.value ?? t('import.couldNotCreatePage'))
     return
   }
+  originalReview = null
   toast.success(res.attachmentId ? t('import.pageCreatedWithAttachment') : t('import.pageCreated'))
   void documents.fetchList()
   await router.push(`/documents/${res.documentId}`)
@@ -329,7 +372,8 @@ function tryAgain(): void {
             :category="category"
             v-model:template-ref="templateRef"
             :parent-id="parentId"
-            @back="editingDestination = true"
+            @ready="reviewReady"
+            @back="changeDestination"
           />
         </section>
 

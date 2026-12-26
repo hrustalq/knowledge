@@ -22,14 +22,24 @@ POST /v1/imports/:id/submit  create the page, attach the original, index it
 DELETE /v1/imports/:id       discard, and delete the staged files
 ```
 
-Parsing is a **worker job, not a request**: a 300-page PDF outlasts any sensible
-HTTP timeout, and the person who started it may close the tab. The row is the
-truth, the queue is the scheduler, the wizard is a view of the row — so leaving
-and coming back rejoins the same parse (`kn_import_active` in sessionStorage).
-Project routes use `kn_import_active:<projectId>`. Switching projects reopens
-the importer for the selected project. A shared job moves into that project's
-slot only if the server confirms its destination. Opening Import directly from
-new project setup always leaves the shared job alone.
+The worker keeps parsing after you leave. Returning in the same tab rejoins
+the job. If you open the importer in one project and choose another destination,
+the URL follows the destination once parsing starts. Reloading or switching
+back to that project reopens the same job.
+
+The wizard stores the job ID in sessionStorage under
+`kn_import_active:<projectId>` using the server's destination. Imports started
+at workspace level also use `kn_import_active:workspace:<workspaceId>` so the
+workspace URL can resume them. Every resume checks the workspace and, for
+project routes, the project. Older tabs may have a shared `kn_import_active`
+entry. A matching project can adopt it. New project setup skips it, and new
+imports never overwrite it. Submit and discard clear only entries for that job.
+
+Title and Markdown corrections live in the tab until you create the page.
+Switching projects, going Back or leaving the importer asks before losing those
+edits. **Cancel** or Escape keeps the review open. **Discard changes** leaves
+the original parse available to reopen. **Discard** in the review itself
+deletes the staged import.
 
 ## Why a new table
 

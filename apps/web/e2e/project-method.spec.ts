@@ -7,7 +7,7 @@ const project = { workspaceId, projectId: '668396b5-2fa4-4ab9-a4e3-4ef97bd92af5'
 const previous = { workspaceId, projectId: 'old', name: 'Archive', slug: 'archive' }
 const setup = '/acme/projects/new/methodology'
 
-async function mockWorkspace(page: Page) {
+async function mockWorkspace(page: Page, withManuals = false) {
   const state = {
     roster: 'ready', loseResponse: false, changedOnSubmit: false, permitted: true, version: 1, removed: false,
     writes: [] as { path: string; body: unknown }[],
@@ -57,8 +57,8 @@ async function mockWorkspace(page: Page) {
       workspaces: { workspaces: [{ workspaceId, name: 'Acme', slug: 'acme' }] },
       [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: true },
       [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
-      projects: { projects: state.writes.length && state.roster === 'ready' ? [previous, project] : [previous] },
-      'imports/old-job': { import: { importId: 'old-job', projectId: previous.projectId, status: 'running', category: 'other', sourceFilename: 'archive.pdf' } },
+      projects: { projects: (withManuals || state.writes.length) && state.roster === 'ready' ? [previous, project] : [previous] },
+      'imports/old-job': { import: { importId: 'old-job', workspaceId, projectId: previous.projectId, status: 'running', category: 'other', sourceFilename: 'archive.pdf' } },
       blueprints: { blueprints: blueprints.filter(b => !state.removed || b.key !== custom) },
       'me/personalization': { profile: {} },
       [`me/personalization/workspaces/${workspaceId}/capabilities`]: {
@@ -270,9 +270,7 @@ test('Import opens file selection for the new project and leaves normal resume i
   await page.goto('/acme/archive/import')
   const parsing = page.getByRole('region', { name: 'Parsing' })
   await expect(parsing).toContainText('archive.pdf')
-  const back = page.getByRole('button', { name: /Back to projects/ })
-  if (await back.isVisible()) await back.click()
-  await page.getByRole('button', { name: /Manuals/ }).click()
+  await switchProject(page, 'Manuals')
   await expect(page).toHaveURL('/acme/manuals/import')
   await expect(chooser.getByRole('combobox', { name: 'Project' })).toHaveValue('Manuals')
   await expect(parsing).toHaveCount(0)
@@ -280,6 +278,160 @@ test('Import opens file selection for the new project and leaves normal resume i
   await expect(parsing).toContainText('archive.pdf')
   expect(state.writes).toEqual(plainCreation)
 })
+
+const manualsKey = `kn_import_active:${project.projectId}`
+
+async function mockImport(page: Page, status: 'running' | 'parsed') {
+  await mockWorkspace(page, true)
+  const job = {
+    workspaceId, projectId: project.projectId, importId: 'manuals-job', category: 'other',
+    status, sourceFilename: 'manuals.md', sizeBytes: 100,
+  }
+  await page.route('**/v1/imports', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ workspaceId, projectId: project.projectId })
+    return route.fulfill({ json: { import: { ...job, status: 'awaiting-upload' }, upload: { url: '/mock-put' } } })
+  })
+  await page.route('**/mock-put', route => route.fulfill({ status: 200 }))
+  await page.route('**/v1/imports/manuals-job/start', route => route.fulfill({ json: { import: job } }))
+  await page.route('**/v1/imports/manuals-job', route => route.fulfill({ json: { import: job } }))
+  await page.route('**/v1/imports/manuals-job/content', route => route.fulfill({ json: {
+    title: 'Manual', markdown: 'Original text\n\n', warnings: [], meta: {},
+  } }))
+}
+
+async function switchProject(page: Page, name: string) {
+  const back = page.getByRole('button', { name: /Back to projects|К проектам/ })
+  if (await back.isVisible()) await back.press('Enter')
+  await page.getByRole('button', { name: new RegExp(name) }).press('Enter')
+}
+
+async function startManualsImport(page: Page) {
+  const chooser = page.getByRole('region', { name: 'Choose a file and destination' })
+  const projectField = chooser.getByRole('combobox', { name: 'Project' })
+  await projectField.fill('Manuals')
+  await projectField.press('Enter')
+  await expect(projectField).toHaveValue('Manuals')
+  await chooser.locator('input[type=file]').setInputFiles({ name: 'manuals.md', mimeType: 'text/markdown', buffer: Buffer.from('Text') })
+  await page.getByRole('main').getByRole('button', { name: 'Import', exact: true }).press('Enter')
+  await expect(page.getByRole('region', { name: 'Parsing' })).toContainText('manuals.md')
+}
+
+test('changing the import destination keeps the job with that project across reload and navigation', async ({ page }) => {
+  await mockImport(page, 'running')
+  await page.goto('/acme/archive/import?project=old')
+  await page.evaluate(() => sessionStorage.setItem('kn_import_active', 'old-job'))
+  await startManualsImport(page)
+  await expect(page).toHaveURL('/acme/manuals/import')
+  await page.reload()
+  const parsing = page.getByRole('region', { name: 'Parsing' })
+  await expect(parsing).toContainText('manuals.md')
+  expect(await page.evaluate(() => sessionStorage.getItem('kn_import_active'))).toBe('old-job')
+  await switchProject(page, 'Archive')
+  await expect(parsing).toContainText('archive.pdf')
+  await switchProject(page, 'Manuals')
+  await expect(parsing).toContainText('manuals.md')
+  await page.getByRole('button', { name: 'Cancel import' }).press('Enter')
+  await expect(page.getByRole('region', { name: 'Choose a file and destination' })).toBeVisible()
+  expect(await page.evaluate(key => sessionStorage.getItem(key), manualsKey)).toBeNull()
+  await page.goBack()
+  await expect(parsing).toContainText('archive.pdf')
+})
+
+test('a misplaced project slot cannot open another project’s review', async ({ page }) => {
+  await mockImport(page, 'parsed')
+  await page.goto(setup)
+  await page.evaluate(() => sessionStorage.setItem('kn_import_active:old', 'manuals-job'))
+  await page.goto('/acme/archive/import')
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue('Archive')
+  await switchProject(page, 'Manuals')
+  await expect(page.getByRole('textbox', { name: 'Page title' })).toHaveValue('Manual')
+  await page.goBack()
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue('Archive')
+})
+
+test('a workspace import resumes from either route and preserves another workspace’s shared job', async ({ page }) => {
+  await mockImport(page, 'running')
+  await page.route('**/v1/imports/foreign', route => route.fulfill({ json: {
+    import: { importId: 'foreign', workspaceId: 'other', projectId: 'foreign-project', status: 'running' },
+  } }))
+  await page.goto(setup)
+  await page.evaluate(() => sessionStorage.setItem('kn_import_active', 'foreign'))
+  await page.goto('/acme/import')
+  await startManualsImport(page)
+  await page.reload()
+  const parsing = page.getByRole('region', { name: 'Parsing' })
+  await expect(parsing).toContainText('manuals.md')
+  await switchProject(page, 'Manuals')
+  await expect(page).toHaveURL('/acme/manuals/import')
+  await expect(parsing).toContainText('manuals.md')
+  await page.getByRole('button', { name: 'Cancel import' }).press('Enter')
+  await expect(parsing).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL('/acme/import')
+  await expect(page.getByRole('region', { name: 'Choose a file and destination' })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem('kn_import_active'))).toBe('foreign')
+})
+
+test('submitting edited review text leaves without a second confirmation', async ({ page }) => {
+  await mockImport(page, 'parsed')
+  const doc = { workspaceId, projectId: project.projectId, documentId: '46bc9635-536f-461d-b420-3e4f7844ab01', slug: 'manual' }
+  await page.route('**/v1/imports/manuals-job/submit', route => route.fulfill({ json: { documentId: doc.documentId } }))
+  await page.route(`**/v1/documents/${doc.documentId}/location`, route => route.fulfill({ json: doc }))
+  await page.goto(setup)
+  await page.evaluate(key => sessionStorage.setItem(key, 'manuals-job'), manualsKey)
+  await page.goto('/acme/manuals/import')
+  await page.getByRole('textbox', { name: 'Page title' }).fill('Final title')
+  const body = page.locator('.ProseMirror').first()
+  await body.press('End')
+  await page.keyboard.type(' edited')
+  const submit = page.waitForRequest('**/v1/imports/manuals-job/submit')
+  await page.getByRole('button', { name: 'Create page', exact: true }).press('Enter')
+  expect((await submit).postDataJSON()).toMatchObject({ title: 'Final title', markdown: expect.stringContaining('Original text edited') })
+  await expect(page).toHaveURL('/acme/manuals/documents/manual')
+  expect(await page.evaluate(key => sessionStorage.getItem(key), manualsKey)).toBeNull()
+})
+
+for (const locale of ['en', 'ru']) {
+  test(`import review protects title and Markdown on a sidebar switch and Back in ${locale}`, async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await mockImport(page, 'parsed')
+    await page.goto('/acme/archive/import')
+    await hydrated(page)
+    await page.evaluate(key => sessionStorage.setItem(key, 'manuals-job'), manualsKey)
+    await switchProject(page, 'Manuals')
+    const title = page.getByRole('textbox', { name: /Page title|Название страницы/ })
+    const body = page.locator('.ProseMirror').first()
+    await expect(title).toHaveValue('Manual')
+    await title.fill('Revised title')
+    await switchProject(page, 'Archive')
+    const dialog = page.getByRole('alertdialog', { name: locale === 'en' ? 'Discard your changes to the import?' : 'Отменить правки импорта?' })
+    await expect(dialog).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(page).toHaveURL('/acme/manuals/import')
+    await expect(title).toHaveValue('Revised title')
+
+    await title.fill('Manual')
+    await body.press('End')
+    await page.keyboard.type(' edited')
+    await page.evaluate(() => history.back())
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: /Cancel|Отмена/ }).press('Enter')
+    await expect(page).toHaveURL('/acme/manuals/import')
+    await expect(body).toContainText('Original text edited')
+    await title.fill('Keep me')
+    await switchProject(page, 'Archive')
+    await dialog.getByRole('button', { name: /Discard changes|Отменить правки/ }).press('Enter')
+    await expect(page).toHaveURL('/acme/archive/import')
+    await page.goBack()
+    await expect(title).toHaveValue('Manual')
+    await expect(body).toHaveText('Original text')
+    await title.fill('Discard me')
+    await page.getByRole('button', { name: /^(Discard|Отбросить)$/ }).press('Enter')
+    await expect(page.getByRole('region', { name: /Choose a file and destination|Выберите файл и назначение/ })).toBeVisible()
+    expect(await page.evaluate(key => sessionStorage.getItem(key), manualsKey)).toBeNull()
+  })
+}
 
 for (const locale of ['en', 'ru']) {
   test(`retry after creation only reopens the project in ${locale}`, async ({ page, baseURL }) => {

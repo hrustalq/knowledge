@@ -30,8 +30,16 @@ const POLL_MS = 900
 /** A parse that has said nothing for this long is treated as lost rather than pending. */
 const POLL_TIMEOUT_MS = 10 * 60 * 1000
 
-export function useImport(projectId: string | null, explicitProject: boolean) {
-  const resumeKey = projectId ? `${RESUME_KEY}:${projectId}` : RESUME_KEY
+function projectKey(id: string) {
+  return `${RESUME_KEY}:${id}`
+}
+
+function removeIfCurrent(key: string, id: string) {
+  if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key)
+}
+
+export function useImport(workspaceId: string, projectId: string | null, explicitProject: boolean) {
+  const workspaceKey = `${RESUME_KEY}:workspace:${workspaceId}`
   const { t } = useI18n()
 
   const job = shallowRef<ImportJobInfo | null>(null)
@@ -80,17 +88,18 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
 
   async function begin(
     file: File,
-    destination: { workspaceId: string; projectId: string; category: DocumentCategory; parentId?: string },
-  ): Promise<void> {
+    destination: { projectId: string; category: DocumentCategory; parentId?: string },
+  ): Promise<string | undefined> {
     reset()
     busy.value = true
     uploadProgress.value = 0
-    abort = new AbortController()
+    const controller = new AbortController()
+    abort = controller
 
     try {
       const created = (await request('post', '/v1/imports', {
         body: {
-          workspaceId: destination.workspaceId,
+          workspaceId,
           projectId: destination.projectId,
           filename: file.name,
           contentType: file.type || 'application/octet-stream',
@@ -98,21 +107,26 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
           category: destination.category,
           ...(destination.parentId ? { parentId: destination.parentId } : {}),
         },
-        signal: abort.signal,
+        signal: controller.signal,
       })) as CreateImportResponse
 
+      if (controller.signal.aborted) return
       job.value = created.import
-      remember(created.import.importId)
+      sessionStorage.setItem(projectKey(created.import.projectId), created.import.importId)
+      // Workspace launches also need to survive a reload of /:workspace/import.
+      if (!projectId) sessionStorage.setItem(workspaceKey, created.import.importId)
 
-      await presignedPut(created.upload, file, (f) => (uploadProgress.value = f), abort.signal)
+      await presignedPut(created.upload, file, (f) => (uploadProgress.value = f), controller.signal)
 
       // The browser's part is done; from here the ring belongs to the worker.
       uploadProgress.value = null
       const started = (await request('post', '/v1/imports/{id}/start', {
         path: { id: created.import.importId },
       })) as ImportJobResponse
+      if (controller.signal.aborted) return
       job.value = started.import
       poll()
+      return started.import.projectId
     } catch (e) {
       uploadProgress.value = null
       fail(e)
@@ -123,25 +137,33 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
 
   /** Re-attach to a job left running by an earlier visit. */
   async function resume(): Promise<boolean> {
-    const saved = sessionStorage.getItem(resumeKey)
-    // Older clients and unscoped imports used one slot. Adopt that job
-    // only when the server confirms that its destination matches.
-    const legacy = projectId && !explicitProject && !saved
-    const id = legacy ? sessionStorage.getItem(RESUME_KEY) : saved
+    const key = projectId ? projectKey(projectId) : workspaceKey
+    const saved = sessionStorage.getItem(key)
+    // A setup handoff may rejoin its own job, never a shared one.
+    const id = saved ?? (explicitProject ? null : sessionStorage.getItem(RESUME_KEY))
     if (!id) return false
     const controller = new AbortController()
     abort = controller
     try {
       const res = (await request('get', '/v1/imports/{id}', { path: { id }, signal: controller.signal })) as ImportJobResponse
-      if (controller.signal.aborted) return false
-      if (legacy) {
-        if (res.import.projectId !== projectId) return false
-        remember(id)
-        if (sessionStorage.getItem(RESUME_KEY) === id) sessionStorage.removeItem(RESUME_KEY)
-      }
+      if (controller.signal.aborted || res.import.workspaceId !== workspaceId) return false
       if (res.import.status === 'submitted') {
-        forget()
+        forget(res.import)
         return false
+      }
+      if (projectId && res.import.projectId !== projectId) {
+        // Earlier builds could park B's job under the opening project A.
+        if (saved) {
+          const actual = projectKey(res.import.projectId)
+          if (!sessionStorage.getItem(actual)) sessionStorage.setItem(actual, id)
+          removeIfCurrent(key, id)
+        }
+        return false
+      }
+      if (!saved) {
+        // Adopt a shared job only after verifying the destination.
+        sessionStorage.setItem(key, id)
+        if (projectId) removeIfCurrent(RESUME_KEY, id)
       }
       job.value = res.import
       if (res.import.status === 'parsed') await loadContent()
@@ -152,7 +174,7 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
       if (controller.signal.aborted) return false
       // A stale id (discarded, or from another workspace) is not worth a
       // message — the wizard simply opens at step one.
-      forget()
+      if (saved) removeIfCurrent(key, id)
       return false
     }
   }
@@ -165,16 +187,16 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
     parentId?: string | null
     templateRef?: string
   }): Promise<SubmitImportResponse | null> {
-    const id = job.value?.importId
-    if (!id) return null
+    const current = job.value
+    if (!current) return null
     busy.value = true
     error.value = null
     try {
       const res = (await request('post', '/v1/imports/{id}/submit', {
-        path: { id },
+        path: { id: current.importId },
         body: input,
       })) as SubmitImportResponse
-      forget()
+      forget(current)
       return res
     } catch (e) {
       error.value = messageOf(e, t)
@@ -186,11 +208,11 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
 
   /** Abandoning at the review step is normal — clean the staged files up. */
   async function discard(): Promise<void> {
-    const id = job.value?.importId
+    const current = job.value
     stop()
-    forget()
-    if (id) {
-      await request('delete', '/v1/imports/{id}', { path: { id } }).catch(() => undefined)
+    if (current) {
+      forget(current)
+      await request('delete', '/v1/imports/{id}', { path: { id: current.importId } }).catch(() => undefined)
     }
     reset()
   }
@@ -255,8 +277,11 @@ export function useImport(projectId: string | null, explicitProject: boolean) {
     error.value = messageOf(e, t)
   }
 
-  const remember = (id: string) => sessionStorage.setItem(resumeKey, id)
-  const forget = () => sessionStorage.removeItem(resumeKey)
+  function forget(current: ImportJobInfo) {
+    removeIfCurrent(projectKey(current.projectId), current.importId)
+    removeIfCurrent(workspaceKey, current.importId)
+    removeIfCurrent(RESUME_KEY, current.importId)
+  }
 
   return {
     job,

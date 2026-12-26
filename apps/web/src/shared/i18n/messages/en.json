@@ -4399,6 +4399,8 @@
     "changeDestination": "Change the destination",
     "whereThisPageGoes": "Where this page goes",
     "parsing": "Parsing",
+    "discardEdits": "Discard your changes to the import?",
+    "discardEditsHint": "You can reopen the parsed file, but your edits to the title and text will be lost.",
     "reviewResult": "Review the result",
     "importFailed": "Import failed",
     "couldNotImport": "This file could not be imported",

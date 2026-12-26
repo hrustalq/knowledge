@@ -45,7 +45,7 @@ const props = defineProps<{
   parentId: string
 }>()
 
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{ back: []; ready: [markdown: string] }>()
 
 const title = defineModel<string>('title', { required: true })
 const markdown = defineModel<string>('markdown', { required: true })
@@ -92,12 +92,11 @@ const destination = computed(() => {
  * Never submit stale text: the editor debounces, so the page flushes through
  * here before it reads the markdown.
  */
-defineExpose({
-  flush(): string {
-    markdown.value = editorRef.value?.flush() ?? markdown.value
-    return markdown.value
-  },
-})
+function flush(): string {
+  // The v-model prop reflects this emission only on the next render.
+  return editorRef.value?.flush() ?? markdown.value
+}
+defineExpose({ flush })
 
 const mentionablePages = computed(() =>
   documents.items.map((d) => ({ documentId: d.documentId, title: d.title, category: d.category })),
@@ -111,7 +110,7 @@ const empty = computed(() => markdown.value.trim().length === 0)
     <!-- The same main column the editor page uses: RichEditor fills it, and its
          own surface is what scrolls. -->
     <div class="kn-page-main">
-      <RichEditor ref="editorRef" v-model="markdown" :pages="mentionablePages">
+      <RichEditor ref="editorRef" v-model="markdown" :pages="mentionablePages" @ready="emit('ready', flush())">
         <template #lede>
           <textarea
             v-model="title"

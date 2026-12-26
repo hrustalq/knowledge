@@ -31,7 +31,7 @@ describe('onboarding capability catalogue (#2027)', () => {
     // Existing choices must survive additions and reordering.
     expect(CAPABILITY_IDS).toEqual(expect.arrayContaining([
       'page-writing', 'page-templates', 'project-blueprints', 'file-import', 'web-sources',
-      'search', 'knowledge-graph', 'deep-research', 'decision-capture', 'git-remote',
+      'search', 'knowledge-graph', 'assisted-research', 'decision-capture', 'git-remote',
       'repository-import', 'architecture-diagrams', 'api-reference', 'api-testing', 'test-fixtures',
       'page-comments', 'merge-review', 'knowledge-health', 'conflict-resolution', 'ai-chat',
       'connected-clients', 'agent-runs', 'agent-memory', 'workflows', 'personal-notes',
@@ -93,11 +93,23 @@ describe('onboarding capability catalogue (#2027)', () => {
     expect(catalogue['api-reference'].feature).toBeNull();
     const testing = catalogue['api-testing'];
     const fixtures = catalogue['test-fixtures'];
+    expect(testing.prerequisites).toEqual(['http-operation', 'ai-provider']);
+    expect(fixtures.setup).toContain('check-fixture-in-library');
+    expect(fixtures.evidence).toBe('saved-fixture-checked-against-specs');
     expect(testing.feature).toBe('qa');
     expect(testing.feature).toBe(featureOfToolset('qa'));
     expect(fixtures.feature).toBe(testing.feature);
     expect(fixtures.setup).not.toEqual(testing.setup);
     expect(fixtures.evidence).not.toBe(testing.evidence);
+  });
+
+  it('keeps workspace templates and model-free background runs available independently of chat', () => {
+    expect(catalogue['page-templates'].scope).toBe('workspace');
+    // Curator can report orphaned pages without a provider. Researcher runs in an interactive thread.
+    expect(catalogue['agent-runs'].prerequisites).not.toContain('ai-provider');
+    expect(catalogue['assisted-research']).toMatchObject({
+      feature: 'assistant', dependencies: ['ai-chat'], setup: ['ask-research-question-in-thread', 'review-citations'],
+    });
   });
 
   it('separates chat, client operations, agent runs and memory, with no implicit chat dependency', () => {

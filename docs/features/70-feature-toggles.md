@@ -63,11 +63,18 @@ and `test-fixtures` while `api-reference` remains separate.
 
 Each entry names relevant goals, the context and resources its setup needs,
 required capabilities (`dependencies`), optional neighbours (`related`) and
-a learning link. For example, running tests needs an HTTP operation from API
-reference. A fixture is optional. Setup keys describe the steps in order.
+a learning link. For example, generating a test suite needs an HTTP operation from
+API reference and a working Tester model. A fixture is optional. The QA
+library checks a saved fixture against current specifications. Setup keys
+describe the steps in order.
 The evidence key names the outcome to verify, such as a client tool call
 succeeding. Issuing a key cannot prove that outcome. A blueprint can complete
 project setup without proving that a person wrote a page.
+
+Assisted research uses an interactive assistant thread. The requirements
+for a background run depend on the selected agent. Curator can identify
+orphaned pages even without a model. A template can belong to a whole
+workspace or to a specific project.
 
 This inventory collects no events and makes no access decisions. A null
 `feature` means no workspace section switch applies. Personal notes still

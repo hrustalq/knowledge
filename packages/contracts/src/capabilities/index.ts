@@ -29,7 +29,7 @@ const catalogue = {
   },
   'page-templates': {
     families: ['writing-and-organization', 'personal-productivity'], goals: ['team-knowledge', 'system-documentation'],
-    scope: 'project', feature: null, prerequisites: [], dependencies: [], related: ['page-writing', 'project-blueprints'],
+    scope: 'workspace', feature: null, prerequisites: [], dependencies: [], related: ['page-writing', 'project-blueprints'],
     learn: `${features}/42-page-templates.md`, setup: ['define-template', 'save-template'], evidence: 'template-saved',
   },
   'project-blueprints': {
@@ -57,10 +57,10 @@ const catalogue = {
     scope: 'workspace', feature: null, prerequisites: ['page'], dependencies: [], related: ['search', 'architecture-diagrams'],
     learn: '/settings/docs/graph-relations', setup: ['select-page', 'trace-relationship'], evidence: 'useful-relationship-confirmed',
   },
-  'deep-research': {
+  'assisted-research': {
     families: ['research-and-decisions', 'ai-and-automation'], goals: ['research'],
-    scope: 'workspace', feature: null, prerequisites: ['ai-provider'], dependencies: ['agent-runs'], related: ['web-sources', 'decision-capture'],
-    learn: `${features}/29-deep-research.md`, setup: ['provide-research-question', 'run-researcher'], evidence: 'research-finding-recorded',
+    scope: 'workspace', feature: 'assistant', prerequisites: ['ai-provider'], dependencies: ['ai-chat'], related: ['web-sources', 'decision-capture'],
+    learn: '/settings/docs/assistant', setup: ['ask-research-question-in-thread', 'review-citations'], evidence: 'useful-research-finding-confirmed',
   },
   'decision-capture': {
     families: ['research-and-decisions', 'collaboration'], goals: ['research', 'meetings', 'software-development'],
@@ -89,13 +89,13 @@ const catalogue = {
   },
   'api-testing': {
     families: ['api-development', 'quality-and-governance'], goals: ['api-contracts', 'software-development'],
-    scope: 'project', feature: 'qa', prerequisites: ['http-operation'], dependencies: ['api-reference'], related: ['test-fixtures'],
+    scope: 'project', feature: 'qa', prerequisites: ['http-operation', 'ai-provider'], dependencies: ['api-reference'], related: ['test-fixtures'],
     learn: `${features}/62-qa-fixtures-runs.md`, setup: ['choose-operation', 'generate-test-suite', 'run-suite'], evidence: 'suite-run-with-case-results',
   },
   'test-fixtures': {
     families: ['api-development', 'quality-and-governance'], goals: ['api-contracts'],
     scope: 'project', feature: 'qa', prerequisites: [], dependencies: [], related: ['api-testing'],
-    learn: `${features}/62-qa-fixtures-runs.md`, setup: ['define-fixture-steps', 'save-test-fixture'], evidence: 'test-fixture-finalized',
+    learn: `${features}/62-qa-fixtures-runs.md`, setup: ['define-fixture-steps', 'save-test-fixture', 'check-fixture-in-library'], evidence: 'saved-fixture-checked-against-specs',
   },
   'page-comments': {
     families: ['collaboration'], goals: ['team-knowledge', 'research'],
@@ -115,7 +115,7 @@ const catalogue = {
   'conflict-resolution': {
     families: ['quality-and-governance', 'research-and-decisions'], goals: ['team-knowledge', 'research'],
     scope: 'workspace', feature: 'conflicts', prerequisites: ['open-conflict'], dependencies: [], related: ['knowledge-health', 'merge-review'],
-    learn: `${features}/20-agents.md`, setup: ['compare-conflicting-passages', 'resolve-conflict'], evidence: 'conflict-resolved',
+    learn: `${features}/57-temporal-graph.md`, setup: ['compare-conflicting-passages', 'resolve-conflict'], evidence: 'conflict-resolved',
   },
   'ai-chat': {
     families: ['ai-and-automation', 'knowledge-discovery'], goals: ['exploration', 'research', 'personal-knowledge'],
@@ -129,7 +129,7 @@ const catalogue = {
   },
   'agent-runs': {
     families: ['ai-and-automation'], goals: ['ai-agents', 'research'],
-    scope: 'workspace', feature: null, prerequisites: ['ai-provider'], dependencies: [], related: ['deep-research', 'agent-memory', 'workflows'],
+    scope: 'workspace', feature: null, prerequisites: [], dependencies: [], related: ['agent-memory', 'workflows'],
     learn: '/settings/docs/ai', setup: ['select-background-agent', 'run-agent'], evidence: 'agent-run-succeeded',
   },
   'agent-memory': {

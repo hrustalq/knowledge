@@ -1,4 +1,47 @@
 {
+  "questionnaire": {
+    "title": "Setup questionnaire",
+    "privacy": "Your draft is private. Sharing an answer requires your permission.",
+    "audience": {
+      "personal": "Only you",
+      "workspace": "Intended for your workspace",
+      "platform": "Intended for the platform"
+    },
+    "step": {
+      "welcome": "How would you like to get started?",
+      "multiselect": "Your goals",
+      "scale": "Your experience",
+      "text": "How you work",
+      "tools": "Tool preferences",
+      "review": "Review your answers",
+      "conflict": "Choose which edits to keep",
+      "closed": "This draft is no longer editable",
+      "finished": "Your choice is saved"
+    },
+    "guided": "Guided",
+    "recommended": "Guided (recommended)",
+    "quick": "Quick",
+    "explore": "Explore on my own",
+    "invalidText": "This edit contains unsupported text. Your previous answer is unchanged.",
+    "pathHint": "Quick covers the basics. Guided adds follow-up questions. Explore closes this draft without applying any changes.",
+    "depth": "Questionnaire length",
+    "switch": "Change path",
+    "loadFailed": "Couldn’t open your draft. Try again.",
+    "saveFailed": "Couldn’t confirm the save. Keep this page open and retry.",
+    "saved": "Saved",
+    "progress": "Step {current} of {total}",
+    "required": "Choose an answer to continue.",
+    "priority": "Which goal comes first?",
+    "browse": "Browse all tools",
+    "empty": "No answer",
+    "edit": "Edit answer to “{prompt}”",
+    "skip": "Skip",
+    "finish": "Save for review",
+    "compare": "Your draft changed elsewhere. Choose one version of each answer before continuing. This includes answers from inactive sections.",
+    "same": "Your answers match the saved draft. Continue from the latest version.",
+    "local": "This device",
+    "latest": "Latest saved version"
+  },
   "scriptAccess": {
     "mcp": "MCP",
     "digest": "SHA-256",

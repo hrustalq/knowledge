@@ -46,6 +46,10 @@ in the pull request that introduces them — see
   devices through the API. Attempts retain the original questions and
   hidden edits, recheck access and reject stale saves. Erasing a profile
   answer clears its draft copies in that scope. (#2032)
+- Web integrations can embed an English or Russian questionnaire with
+  Quick and Guided paths, keyboard navigation and editable review. People
+  can retry a save, compare competing edits or leave through Explore
+  without applying changes. (#2033)
 - Signed-in users can read ranked setup suggestions and reasons at
   `/v1/me/personalization/recommendations` and its workspace counterpart.
   The API explains blocked requests and keeps deferred or rejected tools

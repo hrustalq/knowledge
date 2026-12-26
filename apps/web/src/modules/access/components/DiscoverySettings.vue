@@ -27,10 +27,14 @@ async function load(verifySave = false) {
   saved.value = false
   try {
     const settings = await api.get('/v1/workspaces/{id}/discovery', { path: { id: props.workspaceId } })
-    current.value = settings.mode
-    if (!verifySave) mode.value = settings.mode
-    else if (mode.value === current.value) saved.value = true
-    else error.value = t('discovery.saveFailed')
+    // A read may overtake a disconnected write. On mismatch keep the
+    // server state unknown so an explicit corrective save stays possible.
+    if (verifySave && mode.value !== settings.mode) {
+      error.value = t('discovery.unconfirmed')
+      return
+    }
+    current.value = mode.value = settings.mode
+    saved.value = verifySave
   } catch (e) {
     // An implicit platform admin may manage other settings without local authority.
     if (!mode.value && isApiRequestError(e) && e.status === 404) hidden.value = true

@@ -15,30 +15,14 @@ const loading = ref(true)
 const failed = ref(false)
 const search = ref('')
 
-function nameKey(name: string) {
-  return name.trim().replace(/\s+/g, ' ').toLowerCase()
-}
-
-// Compare the full eligible list before filtering, including pending requests.
-const duplicateNames = computed(() => {
-  const seen = new Set<string>()
-  const duplicates = new Set<string>()
-  for (const item of items.value) {
-    const key = nameKey(item.name)
-    if (seen.has(key)) duplicates.add(key)
-    seen.add(key)
-  }
-  return duplicates
-})
-
+// Names are user-controlled and can themselves look like a name plus slug.
 function workspaceLabel(item: DiscoverableWorkspace) {
-  if (duplicateNames.value.has(nameKey(item.name))) return `${item.name} (/${item.slug})`
-  return item.name
+  return `${item.name} (/${item.slug})`
 }
 
 const results = computed(() => {
   const query = search.value.trim().toLowerCase()
-  return items.value.filter(item => item.name.toLowerCase().includes(query))
+  return items.value.filter(item => workspaceLabel(item).toLowerCase().includes(query))
 })
 const selected = ref('')
 const role = ref<RequestedWorkspaceRole>()

@@ -428,10 +428,11 @@ for (const locale of ['en', 'ru'] as const) {
     await page.setViewportSize({ width: 360, height: 800 })
     await setup(page, { ...account, canCreateWorkspace: false })
     const first = { workspaceId, name: 'Acme Docs', slug: 'acme-east', kind: 'membership', roles: ['viewer'], request: null }
-    // All three names render identically, but a search with one space only matches the first.
+    // A workspace name can even contain the label of a different workspace.
     const second = { ...first, workspaceId: crypto.randomUUID(), name: 'Acme  Docs', slug: 'acme-west' }
     const third = { ...second, workspaceId: crypto.randomUUID(), slug: 'acme-north' }
-    await page.route('**/v1/me/workspace-discovery', route => route.fulfill({ json: { workspaces: [second, third, first] } }))
+    const mimic = { ...first, workspaceId: crypto.randomUUID(), name: 'Acme Docs (/acme-east)', slug: 'acme-mirror' }
+    await page.route('**/v1/me/workspace-discovery', route => route.fulfill({ json: { workspaces: [second, third, first, mimic] } }))
     await page.route('**/v1/me/workspace-discovery/*/requests', route => {
       expect(route.request().url()).toContain(`/workspace-discovery/${workspaceId}/requests`)
       expect(route.request().postDataJSON()).toEqual({ requestedRole: 'viewer', justification: 'East docs' })
@@ -442,14 +443,17 @@ for (const locale of ['en', 'ru'] as const) {
     const section = page.getByRole('region', { name: ru ? 'Найти пространство' : 'Find a workspace' })
     const action = ru ? 'Запросить доступ' : 'Request access'
     for (const slug of [first.slug, second.slug, third.slug]) {
-      await expect(section.getByRole('heading', { name: `Acme Docs (/${slug})` })).toBeVisible()
-      await expect(section.getByRole('button', { name: `${action} · Acme Docs (/${slug})` })).toBeVisible()
+      await expect(section.getByRole('heading', { name: `Acme Docs (/${slug})`, exact: true })).toBeVisible()
+      await expect(section.getByRole('button', { name: `${action} · Acme Docs (/${slug})`, exact: true })).toBeVisible()
     }
-    await section.getByRole('searchbox').fill('Acme Docs')
+    await expect(section.getByRole('heading', { name: 'Acme Docs (/acme-east) (/acme-mirror)', exact: true })).toBeVisible()
+    await section.getByRole('searchbox').fill('acme-mirror')
     await expect(section.getByRole('listitem')).toHaveCount(1)
-    await expect(section.getByRole('heading', { name: /acme-east/ })).toBeVisible()
+    await section.getByRole('searchbox').fill('acme-east')
+    await expect(section.getByRole('listitem')).toHaveCount(2)
+    await expect(section.getByRole('heading', { name: 'Acme Docs (/acme-east)', exact: true })).toBeVisible()
     await page.keyboard.press('Tab')
-    await expect(section.getByRole('button', { name: /acme-east/ })).toBeFocused()
+    await expect(section.getByRole('button', { name: `${action} · Acme Docs (/acme-east)`, exact: true })).toBeFocused()
     await page.keyboard.press('Enter')
     await section.getByRole('textbox').fill('East docs')
     await page.keyboard.press('Tab')
@@ -493,12 +497,19 @@ for (const locale of ['en', 'ru'] as const) {
     await expect(privateMode).toBeChecked()
     await privateMode.press('ArrowRight')
     await save.press('Enter')
-    await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось сохранить' : 'Couldn’t save')
+    await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
     await expect(verified).toBeChecked()
     await expect(save).toBeEnabled()
+    // The verification GET saw Private, but the lost write committed later.
+    mode = 'verified'
+    await verified.press('ArrowLeft')
+    await expect(save).toBeEnabled()
+    await save.press('Enter')
+    await expect(save).toBeDisabled()
+    expect(mode).toBe('private')
     for (const offline of [false, true]) {
       failRead = offline
-      if (offline) await privateMode.press('ArrowRight')
+      await privateMode.press('ArrowRight')
       await save.press('Enter')
       if (offline) {
         await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
@@ -519,7 +530,7 @@ for (const locale of ['en', 'ru'] as const) {
       await expect(save).toBeDisabled()
       expect(mode).toBe('private')
     }
-    expect(writes).toEqual(['verified', 'verified', 'private', 'verified', 'private'])
+    expect(writes).toEqual(['verified', 'private', 'verified', 'private', 'verified', 'private'])
   })
 }
 

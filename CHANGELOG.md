@@ -33,6 +33,10 @@ in the pull request that introduces them — see
   `{}`, clears sharing for that scope. Send the scope’s latest `ETag` in
   `If-Match` on replacement. If missing (428) or stale (412), reload and
   review edits before retrying to avoid restoring erased answers. (#2030)
+- Onboarding integrations can validate versioned English and Russian
+  questionnaires and map active answers to private profile keys with
+  `@knowledge/contracts/onboarding`. Audience labels grant no sharing
+  permissions. (#2031)
 
 ### Operations
 

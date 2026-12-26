@@ -4,20 +4,20 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import {
   ANSWER_AUDIENCES,
-  CAPABILITY_GOALS,
   CAPABILITY_IDS,
   CAPABILITY_INTERESTS,
   EXPERIENCE_DOMAINS,
   EXPERIENCE_LEVELS,
+  PROFILE_GOALS,
+  PROFILE_TEXT_LIMITS,
+  isProfileText,
 } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 
-const goals = [...CAPABILITY_GOALS, 'other'] as const;
 const experience = z.strictObject({ domain: z.enum(EXPERIENCE_DOMAINS), level: z.enum(EXPERIENCE_LEVELS) });
 const choice = z.strictObject({ capabilityId: z.enum(CAPABILITY_IDS), interest: z.enum(CAPABILITY_INTERESTS) });
 
-// PostgreSQL JSONB cannot store NUL or unpaired surrogates.
-const text = z.string().trim().min(1).refine(value => !value.includes('\0') && !/\p{Surrogate}/u.test(value));
+const text = z.string().trim().min(1).refine(isProfileText);
 
 export const workspaceOverrides = z.strictObject({
   interests: z.array(choice).max(CAPABILITY_IDS.length)
@@ -25,11 +25,11 @@ export const workspaceOverrides = z.strictObject({
 });
 
 export const personalProfile = workspaceOverrides.extend({
-  goals: z.array(z.enum(goals)).max(goals.length).refine(items => new Set(items).size === items.length).optional(),
+  goals: z.array(z.enum(PROFILE_GOALS)).max(PROFILE_GOALS.length).refine(items => new Set(items).size === items.length).optional(),
   experience: z.array(experience).max(EXPERIENCE_DOMAINS.length)
     .refine(items => new Set(items.map(item => item.domain)).size === items.length).optional(),
-  responsibilities: text.max(500).optional(),
-  preferredMethodology: text.max(120).optional(),
+  responsibilities: text.max(PROFILE_TEXT_LIMITS.responsibilities).optional(),
+  preferredMethodology: text.max(PROFILE_TEXT_LIMITS.preferredMethodology).optional(),
 });
 
 export const eraseAnswer = z.strictObject({

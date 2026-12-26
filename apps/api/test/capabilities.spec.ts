@@ -15,7 +15,7 @@ function rig() {
   const rights = Object.fromEntries(WORKSPACE_ACTIONS.map(action => [action, true])) as Record<WorkspaceAction, boolean>;
   const present = async () => true;
   const resources = {
-    hasProject: true, editProject: true, page: present, editablePage: present, publicPage: present,
+    hasProject: true, canCreate: present, page: present, editablePage: present, publicPage: present,
     operation: present, workflow: present, review: present, conflict: present,
   };
   const config = new ConfigService({
@@ -44,6 +44,7 @@ function rig() {
       profile: async () => ({ body: { profile: {} } }),
       workspace: async () => ({ body: { overrides: { interests: [...local].map(capabilityId => ({ capabilityId, interest: 'not-relevant' })) } } }),
     } as never,
+    { effective: async () => ({ ssoEnforced: false, allowApiKeys: true }) } as never,
   );
   const read = async () => (await service.resolve(person, 'workspace', 'project')).capabilities;
   return { service, read, disabled, rights, local, config, agents };

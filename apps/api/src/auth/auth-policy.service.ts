@@ -43,6 +43,11 @@ const NO_POLICY: WorkspaceAuthPolicySettings = {
   sessionMaxAgeHours: null,
 };
 
+/** Ordinary API keys, including those used by the Git remote. */
+export function allowsApiKeys(policy: WorkspaceAuthPolicyApplied): boolean {
+  return !policy.ssoEnforced || policy.allowApiKeys;
+}
+
 /**
  * Why `principal` may not reach a workspace under `policy`, or null if it may
  * (#75 phase 4). Pure, so the matrix is testable without a database, and so
@@ -62,7 +67,7 @@ export function policyFailure(principal: Principal, policy: WorkspaceAuthPolicyA
   // An OAuth grant (#1352) is judged as the sign-in that approved it, never as a
   // key: `allowApiKeys` does not let a password sign-in through a client's token.
   const grant = principal.apiKey?.oauth;
-  if (principal.apiKey && !grant) return policy.ssoEnforced && !policy.allowApiKeys ? 'api-key' : null;
+  if (principal.apiKey && !grant) return allowsApiKeys(policy) ? null : 'api-key';
   if (!grant && !principal.sessionId) return null;
   const signIn = grant
     ? { method: grant.signInMethod, providerId: grant.signInProviderId, at: grant.grantedAt }

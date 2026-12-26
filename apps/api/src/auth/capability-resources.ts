@@ -6,7 +6,7 @@ import { t } from '../i18n/t.js';
 import { canSeeProject, OPEN_TO_WORKSPACE, visibilitySql, visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { projectScope, scopeWhere, shadowByScope } from '../projects/methodology-scope.js';
+import { projectScope, scopeWhere } from '../projects/methodology-scope.js';
 
 /** Existence only. Never return titles, IDs, counts or content as prerequisite evidence. */
 @Injectable()
@@ -37,31 +37,25 @@ export class CapabilityResources {
     let pending: Promise<unknown> | undefined;
     let editable: Promise<boolean> | undefined;
     let levels: ReturnType<PermissionService['rowLevels']> | undefined;
-    const canEdit = async (where: Prisma.DocumentWhereInput, workflow = false) => {
+    const canEdit = async (where: Prisma.DocumentWhereInput) => {
       levels ??= this.permissions.rowLevels(scope);
       const level = await levels;
-      const checked = new Set<string>();
       let after: string | undefined;
       // A visible page need not be editable. Walk small batches until a suitable root is found.
       for (;;) {
-        const filter = { ...where, id: { gt: after } };
-        if (checked.size) filter.projectId = { notIn: [...checked] };
         const rows = await this.prisma.document.findMany({
-          where: filter, orderBy: { id: 'asc' }, take: 100,
+          where: { AND: [where, { id: { gt: after } }] }, orderBy: { id: 'asc' }, take: 100,
           select: { id: true, projectId: true, path: true },
         });
-        for (const row of rows) {
-          if (checked.has(row.projectId) || !levelReaches(level(row), 'edit')) continue;
-          if (!workflow || await this.hasWorkflow(workspaceId, row.projectId)) return true;
-          checked.add(row.projectId);
-        }
+        if (rows.some(row => levelReaches(level(row), 'edit'))) return true;
         if (rows.length < 100) return false;
         after = rows.at(-1)!.id;
       }
     };
+    const editablePage = () => editable ??= canEdit(listed);
     return {
       hasProject: !!project,
-      editProject,
+      canCreate: async () => !!projectId && (editProject || editablePage()),
       canRequestEdit: async () => {
         if (!projectId || editProject) return false;
         pending ??= this.prisma.accessRequest.findFirst({
@@ -71,27 +65,37 @@ export class CapabilityResources {
         return !(await pending);
       },
       page: () => page ??= exists(listed),
-      editablePage: () => editable ??= canEdit(listed),
+      editablePage,
       publicPage: () => publishable ??= exists({ ...listed, ...OPEN_TO_WORKSPACE }),
       // An MR may itself be the only way to a pending first page.
       review: () => canEdit({ ...visible, mergeRequests: { some: { status: 'open' } } }),
       workflow: async () => {
-        // A selected project already has an editable page when this prerequisite is checked.
-        if (projectId) return this.hasWorkflow(workspaceId, projectId);
-        const any = await this.prisma.workflowDefinition.findFirst({ where: { workspaceId, enabled: true }, select: { id: true } });
-        return !!any && canEdit(listed, true);
+        // The picker filters disabled definitions before resolving name clashes.
+        // Shadowing cannot remove the last enabled match, so only scopes matter.
+        if (projectId) {
+          return !!await this.prisma.workflowDefinition.findFirst({
+            where: { workspaceId, enabled: true, ...scopeWhere(await projectScope(this.prisma, projectId)) },
+            select: { id: true },
+          });
+        }
+        const definitions = await this.prisma.workflowDefinition.findMany({
+          where: { workspaceId, enabled: true }, select: { projectId: true, blueprintId: true },
+        });
+        if (!definitions.length) return false;
+        const projects = new Set<string>();
+        const blueprints = new Set<string>();
+        for (const row of definitions) {
+          if (row.projectId) projects.add(row.projectId);
+          else if (row.blueprintId) blueprints.add(row.blueprintId);
+          else return editablePage();
+        }
+        return canEdit({
+          ...listed, project: { OR: [{ id: { in: [...projects] } }, { blueprintId: { in: [...blueprints] } }] },
+        });
       },
       conflict: () => this.hasConflict(scope),
       operation: async () => !!projectId && this.hasOperation(scope, projectId),
     };
-  }
-
-  private async hasWorkflow(workspaceId: string, projectId: string) {
-    const rows = await this.prisma.workflowDefinition.findMany({
-      where: { workspaceId, ...scopeWhere(await projectScope(this.prisma, projectId)) },
-      select: { projectId: true, blueprintId: true, name: true, enabled: true },
-    });
-    return shadowByScope(rows).some(row => row.enabled);
   }
 
   private async hasOperation(scope: AccessScope, projectId: string) {

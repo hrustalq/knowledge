@@ -15,6 +15,7 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { PermissionsResolver } from '../permissions/permissions.resolver.js';
 import { PublishingSettingsService } from '../publishing/publishing-settings.service.js';
 import { newAccessContext, runInAccessContext } from './access-context.js';
+import { allowsApiKeys, AuthPolicyService } from './auth-policy.service.js';
 import { CapabilityResources } from './capability-resources.js';
 import { FeaturesService } from './features.service.js';
 import { PersonalizationService } from './personalization.service.js';
@@ -58,7 +59,7 @@ const requirements: Record<CapabilityId, readonly WorkspaceAction[]> = {
   'search-gaps': ['workspace:admin'],
 };
 
-// Creation at the project root. Other setups (comments, reviews, workflows) check the page itself.
+// Creation needs an editable project root or an editable parent page.
 const createUnder = new Set<CapabilityId>(['page-writing', 'file-import', 'web-sources', 'api-reference', 'test-fixtures']);
 
 type Decision = Omit<CapabilityAvailability, 'capabilityId' | 'hidden'>;
@@ -83,6 +84,7 @@ export class CapabilitiesService {
     private readonly ai: AiConfigService,
     private readonly agents: AgentRegistryService,
     private readonly personalization: PersonalizationService,
+    private readonly authPolicy: AuthPolicyService,
   ) {}
 
   async resolve(principal: Principal, workspaceId?: string, projectId?: string): Promise<CapabilityAvailabilityResponse> {
@@ -183,13 +185,17 @@ export class CapabilitiesService {
       const agent = await this.agents.resolve(workspaceId, 'tester');
       tester = { enabled: agent.enabled, ready: agent.config.enabled && !agent.missing.length };
     }
-    return { workspaceId, projectId, resources, rights, disabled, publishing, capture, tester };
+    // Git accepts keys only, even for someone viewing this preview through SSO.
+    const gitKeys = principal.mode === 'dev' || principal.isAdmin
+      || allowsApiKeys(await this.authPolicy.effective(workspaceId));
+    return { workspaceId, projectId, resources, rights, disabled, publishing, capture, tester, gitKeys };
   }
 
   private async gate(id: CapabilityId, ws: Workspace): Promise<Decision | null> {
     const { feature, scope, prerequisites } = CAPABILITY_CATALOGUE[id];
     const { rights, projectId, resources } = ws;
     if (feature && ws.disabled.includes(feature)) return decide('unavailable', 'workspace-policy');
+    if (id === 'git-remote' && !ws.gitKeys) return decide('unavailable', 'workspace-policy');
     if (prerequisites.includes('public-sharing') && !ws.publishing.allowShareLinks) return decide('unavailable', 'workspace-policy');
     if (prerequisites.includes('site-publishing') && !ws.publishing.allowPublicSites) return decide('unavailable', 'workspace-policy');
     if (id === 'decision-capture' && !ws.capture.enabled.effective) {
@@ -206,7 +212,7 @@ export class CapabilitiesService {
       if (rights['workspace:contribute']) actions.push('create-project');
       return decide('missing-prerequisite', 'project', ...actions);
     }
-    if (createUnder.has(id) && !resources.editProject) {
+    if (createUnder.has(id) && !(await resources.canCreate())) {
       if (await resources.canRequestEdit()) return decide('denied', 'project-edit', 'request-project-edit');
       return decide('denied', 'project-edit');
     }
@@ -218,7 +224,7 @@ export class CapabilitiesService {
     switch (key) {
       case 'page': {
         if (await this.hasPage(id, ws)) return null;
-        if (resources.editProject && id !== 'share-links' && id !== 'published-sites') {
+        if (id !== 'share-links' && id !== 'published-sites' && await resources.canCreate()) {
           return decide('missing-prerequisite', key, 'write-page');
         }
         return decide('missing-prerequisite', key);
@@ -233,7 +239,7 @@ export class CapabilitiesService {
       }
       case 'http-operation':
         if (await resources.operation()) return null;
-        if (resources.editProject) return decide('missing-prerequisite', key, 'add-api-specification');
+        if (await resources.canCreate()) return decide('missing-prerequisite', key, 'add-api-specification');
         return decide('missing-prerequisite', key);
       case 'merge-request':
         if (await resources.review()) return null;

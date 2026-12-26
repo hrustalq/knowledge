@@ -103,7 +103,7 @@ though starting a run requires edit access to the root page.
 | Status | How to interpret the actions |
 | --- | --- |
 | `enabled` | `setup` can begin. A hidden entry also offers `restore`. |
-| `denied` | A permission is missing. An editor with view-only access to the selected project may request edit access unless a request is already pending. |
+| `denied` | A permission is missing. An editor without an editable project root or parent page may request project edit access unless a request is already pending. |
 | `unavailable` | The deployment or workspace has switched the capability off. A personal choice cannot turn it on. |
 | `missing-prerequisite` | Check `reason` for the first missing requirement. For example, an editor without a project can create one before importing a file. |
 
@@ -113,7 +113,10 @@ visible HTTP operation at the current default-branch head and a usable
 Tester. The person can test an existing reference without permission to
 author one. Page checks use the caller's visibility and, where needed,
 edit level. A workflow needs an editable page in a project where the
-definition applies. The preview returns no resource names or content.
+definition applies. The preview considers enabled definitions before resolving name clashes, as
+the workflow picker does. Git requires history access and permission to use
+API keys, even when the current browser session meets SSO requirements.
+The preview returns no resource names or content.
 
 `CapabilitiesService` resolves the switches, grants and prerequisites before
 applying the owner's [private interests](../architecture/06-auth-acl.md#private-personalization-2029).

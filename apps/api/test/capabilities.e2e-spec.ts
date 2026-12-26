@@ -50,6 +50,9 @@ describe('capability availability (#2028)', () => {
   const [alice, bob, waiting, admin] = Array.from({ length: 4 }, () => randomUUID());
   const people = [alice, bob, waiting, admin];
   const [one, two, project, other, page] = Array.from({ length: 5 }, () => randomUUID());
+  const workflowSpace = randomUUID();
+  const ssoSpace = randomUUID();
+  const spaces = [one, two, workflowSpace, ssoSpace];
   const sessions = new Map<string, string>();
   const { token, tokenHash } = mintToken('kn_');
   const base = '/v1/me/personalization';
@@ -73,7 +76,7 @@ describe('capability availability (#2028)', () => {
       providers: [
         { provide: PrismaService, useValue: db },
         { provide: ConfigService, useValue: new ConfigService({
-          AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
+          AUTH_MODE: 'api-key', AUTH_SSO_ENABLED: true, AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
           WEB_SOURCES_ENABLED: false, NOTES_ENABLED: true, GIT_REMOTE_ENABLED: true, PUBLIC_SHARING_ENABLED: true,
           PUBLIC_SITES_ENABLED: false, TRANSCRIPTION_PROVIDER: 'none',
         }) },
@@ -102,7 +105,7 @@ describe('capability availability (#2028)', () => {
       sessions.set(id, (await app.get(SessionsService).create(id)).token);
     }
     await db.apiKey.create({ data: { userId: alice, name: 'tool', scope: 'write', keyHash: tokenHash, prefix: token.slice(0, 11) } });
-    for (const id of [one, two]) {
+    for (const id of spaces) {
       await db.workspace.create({ data: { id, name: id } });
       await db.workspaceMember.createMany({ data: [
         { workspaceId: id, userId: alice, role: 'editor' },
@@ -115,7 +118,7 @@ describe('capability availability (#2028)', () => {
 
   afterAll(async () => {
     const where = { userId: { in: people } };
-    const workspaces = { workspaceId: { in: [one, two] } };
+    const workspaces = { workspaceId: { in: spaces } };
     await db.accessGrant.deleteMany({ where: workspaces });
     await db.workflowRun.deleteMany({ where: workspaces });
     await db.workflowDefinition.deleteMany({ where: workspaces });
@@ -129,7 +132,8 @@ describe('capability availability (#2028)', () => {
     await db.workspaceMember.deleteMany({ where });
     await db.session.deleteMany({ where });
     await db.apiKey.deleteMany({ where });
-    await db.workspace.deleteMany({ where: { id: { in: [one, two] } } });
+    await db.identityProvider.deleteMany({ where: workspaces });
+    await db.workspace.deleteMany({ where: { id: { in: spaces } } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app?.close();
   });
@@ -243,6 +247,52 @@ describe('capability availability (#2028)', () => {
     expect((await preview(alice, one, id))('share-links').status).toBe('enabled');
   });
 
+  it('checks the Git key policy even when the current browser session satisfies SSO', async () => {
+    const workspaceId = ssoSpace;
+    const provider = await db.identityProvider.create({ data: { workspaceId, kind: 'oidc', name: 'Test', enabled: true } });
+    const project = await db.project.create({ data: { workspaceId, name: 'Git' } });
+    await db.workspaceSettings.create({ data: { workspaceId, ssoEnforced: true, allowApiKeys: false } });
+    const git = async (id: string) => {
+      const { token } = await app.get(SessionsService).create(id, { authMethod: 'oidc', providerId: provider.id });
+      return (await preview(token, workspaceId, project.id))('git-remote');
+    };
+    expect(await git(alice)).toMatchObject({ status: 'unavailable', reason: 'workspace-policy', actions: ['learn'] });
+    expect((await git(admin)).status).toBe('enabled');
+    await db.workspaceSettings.update({ where: { workspaceId }, data: { allowApiKeys: true } });
+    expect((await git(alice)).status).toBe('enabled');
+  });
+
+  it('checks enabled workflow scopes in bulk and keeps a fallback behind a disabled namesake', async () => {
+    const workspaceId = workflowSpace;
+    const blueprintId = randomUUID();
+    const projects = Array.from({ length: 120 }, () => randomUUID());
+    const hidden = randomUUID();
+    await db.project.createMany({ data: projects.map(id => ({ id, name: id, workspaceId, blueprintId })) });
+    await db.project.create({ data: { id: hidden, workspaceId, name: 'Hidden', restricted: true } });
+    await db.document.createMany({ data: projects.map(projectId => {
+      const id = randomUUID();
+      return { id, workspaceId, projectId, title: 'Root', path: '/' + id + '/' };
+    }) });
+    const graph = { steps: [{ id: 'check', kind: 'review', title: 'Check', next: [] }] };
+    await db.workflowDefinition.create({ data: { workspaceId, projectId: hidden, name: 'Private', graph } });
+    const scopes = vi.spyOn(db.project, 'findUnique');
+    const definitions = vi.spyOn(db.workflowDefinition, 'findMany');
+    try {
+      expect((await preview(alice, workspaceId))('workflows').reason).toBe('workflow');
+      expect(scopes.mock.calls.length).toBeLessThanOrEqual(1);
+      expect(definitions.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      scopes.mockRestore();
+      definitions.mockRestore();
+    }
+    await db.workflowDefinition.createMany({ data: [
+      { workspaceId, blueprintId, name: 'Review', graph },
+      { workspaceId, projectId: projects[0], name: 'REVIEW', graph, enabled: false },
+    ] });
+    expect((await preview(alice, workspaceId, projects[0]))('workflows').status).toBe('enabled');
+    expect((await preview(alice, workspaceId))('workflows').status).toBe('enabled');
+  });
+
   it('resolves grant and project changes, platform ceilings and missing resources without cross-project hints', async () => {
     const noProject = await preview(alice, two);
     expect(noProject('file-import')).toMatchObject({ reason: 'project', actions: ['learn', 'select-project', 'create-project'] });
@@ -267,6 +317,18 @@ describe('capability availability (#2028)', () => {
     expect((await preview(alice, two, other))('file-import')).toMatchObject({
       status: 'denied', reason: 'project-edit', actions: ['learn', 'request-project-edit'],
     });
+    const child = randomUUID();
+    await db.document.create({ data: {
+      id: child, workspaceId: two, projectId: other, title: 'Parent', path: '/' + child + '/',
+      restricted: true, restrictedBy: [other, child],
+    } });
+    await db.accessGrant.create({ data: {
+      workspaceId: two, resourceType: 'document', resourceId: child, subjectType: 'user', subjectId: alice, level: 'edit',
+    } });
+    const underParent = await preview(alice, two, other);
+    for (const id of ['page-writing', 'file-import', 'api-reference', 'test-fixtures'] as const) {
+      expect(underParent(id)).toMatchObject({ status: 'enabled', actions: ['learn', 'setup'] });
+    }
     await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: two, userId: bob } } });
     await http().get(local(two) + '/capabilities').set(as(bob)).expect(403);
   });

@@ -332,3 +332,28 @@ for (const restricted of [false, true]) {
     expect(calls).toEqual(['auth/logout', 'auth/reset-password'])
   })
 }
+
+test('freezing while session lookup is pending discards the unmounted form’s proof', async ({ page }) => {
+  const calls = await setup(page)
+  await page.route('**/v1/me', async route => {
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+    return route.fallback()
+  })
+  await page.goto(recovery)
+  await expect(page.getByRole('alert')).toContainText('Missing reset token')
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(proof)
+  expect(calls).toEqual([])
+})
+
+test('a failed session lookup cannot bypass account separation', async ({ page }) => {
+  const calls = await setup(page)
+  await page.route('**/v1/me', route => route.fulfill({ status: 503, json: {} }))
+  await page.route('**/v1/auth/logout', route => route.fulfill({ status: 401, json: {} }))
+  await page.goto(recovery)
+  const signOut = page.getByRole('button', { name: 'Sign out' })
+  await expect(signOut).toBeVisible()
+  await expect(page.getByRole('radio')).toHaveCount(0)
+  await signOut.press('Enter')
+  await expect(page.getByRole('radio')).toHaveCount(2)
+  expect(calls).toEqual([])
+})

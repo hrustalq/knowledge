@@ -20,7 +20,10 @@ const router = useRouter()
 
 const invite = computed(() => route.query.invite === '1')
 const recovery = computed(() => !invite.value && route.query.registration === '1')
-const needsSignOut = computed(() => !!auth.registration || (recovery.value && auth.authenticated && !auth.isDev))
+const needsSignOut = computed(() => {
+  if (auth.registration) return true
+  return recovery.value && (auth.sessionUnknown || (auth.authenticated && !auth.isDev))
+})
 const recoveryProof = ref<string>()
 const alert = ref<HTMLElement>()
 const token = computed(() => {

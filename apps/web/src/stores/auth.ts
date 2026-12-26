@@ -50,6 +50,8 @@ export const useAuthStore = defineStore('auth', {
     registration: null as { id?: string } | null,
     /** /v1/me has been attempted (success or 401). */
     loaded: false,
+    /** No conclusive answer about the HttpOnly cookie on this visit. */
+    sessionUnknown: false,
   }),
   getters: {
     authenticated: (s) => s.me !== null,
@@ -85,7 +87,10 @@ export const useAuthStore = defineStore('auth', {
       } catch (e) {
         if (isApiRequestError(e) && e.status === 403 && e.details?.reason === 'registrationRequired') {
           this.registration = {}
-        } else if (!(isApiRequestError(e) && e.status === 401)) console.error('auth: /v1/me failed', e)
+        } else if (!(isApiRequestError(e) && e.status === 401)) {
+          this.sessionUnknown = true
+          console.error('auth: /v1/me failed', e)
+        }
         this.me = null
       }
       this.loaded = true
@@ -148,6 +153,7 @@ export const useAuthStore = defineStore('auth', {
         if (requireConfirmation && !(isApiRequestError(e) && e.status === 401)) return false
       }
       this.me = null
+      this.sessionUnknown = false
       this.registration = null
       // Nothing the signed-out session read may answer for the next one.
       this.queryClient.clear()
@@ -183,6 +189,7 @@ export const useAuthStore = defineStore('auth', {
 
     /** A provisional workspace for independent routes before the router selects one. */
     adopt(me: MeResponse) {
+      this.sessionUnknown = false
       this.registration = null
       this.me = me
       const seesAll = me.mode === 'dev' || me.isAdmin

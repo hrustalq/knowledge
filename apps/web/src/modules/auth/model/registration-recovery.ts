@@ -3,6 +3,12 @@
 const key = 'kn:registration-recovery'
 let proof = ''
 
+// Capture runs before the router waits for the session and locale. The
+// browser can freeze a page in that interval, before the form even mounts.
+function discardCachedProof(event: PageTransitionEvent) {
+  if (event.persisted) clearRegistrationRecovery()
+}
+
 export function captureRegistrationRecovery() {
   const { pathname, search, hash } = window.location
   if (pathname === '/reset-password' && hash && (hash.startsWith('#kr_') || search === '?registration=1')) {
@@ -12,6 +18,7 @@ export function captureRegistrationRecovery() {
     clearRegistrationRecovery()
     return
   }
+  window.addEventListener('pagehide', discardCachedProof)
   proof = /^#kr_[a-f0-9]{64}$/.test(hash) ? hash.slice(1) : ''
   try {
     // A fresh visit (including a malformed link) must never borrow the
@@ -40,12 +47,9 @@ export function onRegistrationFragment(receive: (token: string) => void) {
     captureRegistrationRecovery()
     receive(takeRegistrationRecovery())
   }
-  // A cached page keeps its mounted component. Drop both copies before
-  // it freezes. A normal reload has persisted=false and may resume.
+  // A cached page also keeps its mounted form, including entered fields.
   function leaving(event: PageTransitionEvent) {
-    if (!event.persisted) return
-    clearRegistrationRecovery()
-    receive('')
+    if (event.persisted) receive('')
   }
   window.addEventListener('pagehide', leaving)
   window.addEventListener('popstate', changed, true)
@@ -56,6 +60,8 @@ export function onRegistrationFragment(receive: (token: string) => void) {
 }
 
 export function clearRegistrationRecovery() {
+  proof = ''
+  window.removeEventListener('pagehide', discardCachedProof)
   try {
     sessionStorage.removeItem(key)
   } catch {

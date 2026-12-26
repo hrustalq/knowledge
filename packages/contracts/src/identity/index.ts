@@ -46,6 +46,7 @@ export interface WorkspaceRequestResponse {
 
 export interface DiscoverableWorkspace {
   workspaceId: string;
+  slug: string;
   name: string;
   kind: 'membership' | 'elevation';
   roles: RequestedWorkspaceRole[];

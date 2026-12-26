@@ -201,9 +201,11 @@ export class McpServices {
    * included. The dev principal skips the lookup exactly as AclGuard does.
    */
   guardFor(principal: Principal) {
-    const check = async (resolve: () => Promise<string>, role: WorkspaceRole, operator = false, capture = false) => {
+    const check = async (target: string | (() => Promise<string>), role: WorkspaceRole, operator = false, capture = false) => {
       if (principal.mode === 'dev') return;
-      await this.access.requireRole(principal, await resolve(), role, operator, { capture });
+      // Direct workspace IDs go through membership before any existence or SSO lookup.
+      const workspaceId = typeof target === 'string' ? target.toLowerCase() : await target();
+      await this.access.requireRole(principal, workspaceId, role, operator, { capture });
     };
     /**
      * A viewer tool whose answer is filtered to what the caller may open, so
@@ -212,7 +214,7 @@ export class McpServices {
      */
     const pages = async (workspaceId: string) => {
       if (principal.mode !== 'dev') {
-        await this.access.requireRole(principal, await this.access.workspaceExists(workspaceId), 'viewer', false, {
+        await this.access.requireRole(principal, workspaceId.toLowerCase(), 'viewer', false, {
           allowGuest: true,
         });
       }
@@ -271,19 +273,19 @@ export class McpServices {
     };
     return {
       sessions: async (workspaceId: string) => {
-        await check(() => this.access.workspaceExists(workspaceId), 'viewer');
+        await check(workspaceId, 'viewer');
         const live = await this.tokens.sessionGrant(principal);
         if (!live || !isOffered('knowledge_list_sessions', live)) throw new ForbiddenException();
         await this.access.requireRole(live, workspaceId, 'viewer');
         return { principal: live, workspaceId };
       },
       ws: (workspaceId: string, role: WorkspaceRole, operator = false) =>
-        check(() => this.access.workspaceExists(workspaceId), role, operator),
+        check(workspaceId, role, operator),
       /**
        * `ws` for a CAPTURE_TOOLS handler (issue #73): the one guard that lets a
        * `capture` key reach editor. Never call it from any other tool.
        */
-      captureWs: (workspaceId: string) => check(() => this.access.workspaceExists(workspaceId), 'editor', false, true),
+      captureWs: (workspaceId: string) => check(workspaceId, 'editor', false, true),
       // A page, its merge request or a project: the same page-level check the
       // REST guard makes (#76), so an MCP client opens exactly what its person can.
       // `doc` and `project` return the workspace they resolved, for a tool that then needs its scope.

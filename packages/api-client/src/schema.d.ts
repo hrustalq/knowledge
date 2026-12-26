@@ -18449,6 +18449,7 @@ export interface components {
         };
         DiscoverableWorkspace: {
             workspaceId: string;
+            slug: string;
             name: string;
             /** @enum {string} */
             kind: "membership" | "elevation";

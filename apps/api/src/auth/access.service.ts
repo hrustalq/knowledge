@@ -44,29 +44,22 @@ export class AccessService {
     // platform-admin shortcut, or an admin's read-only key would write anyway.
     if (principal.apiKey) this.requireKeyAllows(principal.apiKey, workspaceId, role, opts);
     if (principal.mode === 'dev') return; // AUTH_MODE=none — full access
-    // Ahead of the admin shortcut: a deleted workspace (#479) is gone to everyone,
-    // whichever resolver found its id — most read it off a child row that
-    // outlives the tombstone until the teardown sweeper reaches it.
-    await this.workspaceExists(workspaceId);
-    // The workspace's sign-in policy (#75): enforced SSO, keys under it, a
-    // session age cap. Ahead of the admin shortcut so an admin's crossing is
-    // audited as break-glass; behind the key, which narrows first regardless.
-    await this.policy.enforce(principal, workspaceId);
-    if (principal.isAdmin) return; // platform admin — implicit admin + operator everywhere
-    // One membership read per request (docs/features/90): the guard's
-    // `requireResource` and the handler ask the same question, and everything
-    // above stays outside the memo — a key, a tombstone and the sign-in policy
-    // are re-decided on every call. The process cache (#1652) sits inside the
-    // loader, so a request asks it at most once and the next one may not reach
-    // PostgreSQL at all.
-    const member = await memoMember(principal, workspaceId, () =>
+    // Refuse nonmembers before looking up the workspace or its SSO policy.
+    // A caller-supplied UUID must not distinguish an unknown tenant from a
+    // private one. Only the membership read participates in the request memo.
+    const member = principal.isAdmin ? null : await memoMember(principal, workspaceId, () =>
       this.cache.get(memberCacheKey(workspaceId, principal.userId), { workspaceId, userId: principal.userId }, () =>
         this.prisma.workspaceMember.findUnique({
           where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
         }),
       ),
     );
-    if (!member) throw new ForbiddenException(t('error.auth.notMember', { workspaceId }));
+    if (!member && !principal.isAdmin) throw new ForbiddenException(t('error.auth.notMember', { workspaceId }));
+    // Recheck tombstones and sign-in policy on every call, including for
+    // platform admins whose break-glass access is audited by enforce().
+    await this.workspaceExists(workspaceId);
+    await this.policy.enforce(principal, workspaceId);
+    if (!member) return; // implicit platform admin
     // `allowGuest`: a route that filters its answer by page grants reads a
     // guest as a viewer of what they were granted (#76, `@Access({ guests })`).
     const held = member.role === 'guest' && opts.allowGuest ? ROLE_ORDER.viewer : (ROLE_ORDER[member.role as WorkspaceRole] ?? -1);
@@ -147,7 +140,7 @@ export class AccessService {
     };
   }
 
-  /** For @Access(..., 'workspace') routes: 404 for unknown — or deleted (#479) — workspaces before the membership check. */
+  /** A missing or deleted workspace is gone even to members and platform admins (#479). */
   async workspaceExists(workspaceId: string): Promise<string> {
     const ws = await this.prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true, deletedAt: true } });
     if (!ws || ws.deletedAt) throw new NotFoundException(t('error.workspace.notFound', { id: workspaceId }));

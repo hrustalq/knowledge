@@ -8,6 +8,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CAPABILITY_IDS, type CapabilityAvailabilityResponse, type CapabilityId } from '@knowledge/contracts';
+import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
+import { WorkspaceDiscoveryController } from '../src/workspaces/workspace-discovery.controller.js';
 import { ActivityService } from '../src/activity/activity.service.js';
 import { AgentRegistryService } from '../src/agents/agent-registry.service.js';
 import { AiConfigService } from '../src/ai/ai-config.service.js';
@@ -72,7 +74,7 @@ describe('capability availability (#2028)', () => {
 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
-      controllers: [CapabilitiesController, PersonalizationController, WorkflowsController],
+      controllers: [WorkspacesController, WorkspaceDiscoveryController, CapabilitiesController, PersonalizationController, WorkflowsController],
       providers: [
         { provide: PrismaService, useValue: db },
         { provide: ConfigService, useValue: new ConfigService({
@@ -136,6 +138,28 @@ describe('capability availability (#2028)', () => {
     await db.workspace.deleteMany({ where: { id: { in: spaces } } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app?.close();
+  });
+
+  it('hides private workspace existence and SSO settings from nonmembers on both route families', async () => {
+    const unknown = randomUUID();
+    const read = (id: string, suffix: string) => http().get('/v1/workspaces/' + id + '/' + suffix).set(as(waiting));
+    const enforce = vi.spyOn(app.get(AuthPolicyService), 'enforce');
+    try {
+      for (const [route, status] of [['discovery', 404], ['features', 403]] as const) {
+        const missing = await read(unknown, route).expect(status);
+        const hidden = await read(one, route).expect(status);
+        expect(JSON.stringify(hidden.body).replaceAll(one, unknown)).toBe(JSON.stringify(missing.body));
+      }
+      const principal = await app.get(TokenAuthService).resolve(sessions.get(waiting)!);
+      const tools = app.get(McpService).guardFor(principal);
+      for (const id of [one, unknown]) {
+        await expect(tools.ws(id, 'viewer')).rejects.toMatchObject({ status: 403 });
+        await expect(tools.pages(id)).rejects.toMatchObject({ status: 403 });
+      }
+      expect(enforce).not.toHaveBeenCalled();
+    } finally {
+      enforce.mockRestore();
+    }
   });
 
   it('uses current creation policy before membership and refuses foreign contexts and API keys', async () => {

@@ -137,7 +137,11 @@ export class AclGuard implements CanActivate {
     // included — so the dev shortcut resolves the workspace when a route has one.
     const feature = this.reflector.getAllAndOverride<WorkspaceFeature | undefined>(FEATURE_META, [ctx.getHandler(), ctx.getClass()]);
     if (principal.mode === 'dev') {
-      if (feature) await this.features.require((await this.resolveTarget(spec, req)).workspaceId, feature);
+      if (feature) {
+        const { workspaceId } = await this.resolveTarget(spec, req);
+        if (spec.source === 'workspace') await this.access.workspaceExists(workspaceId);
+        await this.features.require(workspaceId, feature);
+      }
       // AUTH_MODE=none returns before the workspace is ever resolved, so for
       // logging take whatever the request declared. Deliberately no DB lookup:
       // adding a query to the hot path to populate a log field is not a trade
@@ -274,7 +278,7 @@ export class AclGuard implements CanActivate {
     // Match PostgreSQL's UUID spelling before comparing a workspace-pinned key.
     if (source === 'body') return this.uuid(req.body?.workspaceId, 'workspaceId').toLowerCase();
     if (source === 'query') return this.uuid(req.query?.workspaceId, 'workspaceId');
-    if (source === 'workspace') return this.access.workspaceExists(this.uuid(req.params?.id, 'workspace'));
+    if (source === 'workspace') return this.uuid(req.params?.id, 'workspace').toLowerCase();
     const row = WORKSPACE_SOURCES[source];
     const raw = req.params?.[row.param ?? 'id'];
     return this.access.workspaceOf(source, row.int ? this.intId(raw, row.subject) : this.uuid(raw, row.subject));

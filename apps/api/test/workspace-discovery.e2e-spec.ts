@@ -88,7 +88,7 @@ describe('verified workspace discovery (#2022)', () => {
     await db.user.update({ where: { id: userId }, data: { email: applicant.email } });
     await expect(discovery.list({ ...applicant, mode: 'api-key' })).rejects.toThrow(ForbiddenException);
     expect(await visible()).toEqual([{
-      workspaceId, name: workspaceId, roles: ['viewer', 'editor', 'admin'], kind: 'membership', request: null,
+      workspaceId, slug: (await db.workspace.findUniqueOrThrow({ where: { id: workspaceId } })).slug, name: workspaceId, roles: ['viewer', 'editor', 'admin'], kind: 'membership', request: null,
     }]);
   });
 
@@ -156,5 +156,18 @@ describe('verified workspace discovery (#2022)', () => {
     await db.workspaceMember.create({ data: { workspaceId, userId: late.userId, role: 'admin' } });
     await expect(discovery.decide(admin, workspaceId, retry.id, 'approve')).rejects.toThrow(ConflictException);
     expect((await requests.history(late, retry.id)).status).toBe('pending');
+  });
+
+  it('matches the verified ASCII domain for both forms of an internationalized address', async () => {
+    const ascii = 'xn--bcher-kva.' + domain;
+    await discovery.configure(outsider, otherId, 'domain');
+    await db.ssoDomain.create({ data: { workspaceId: otherId, domain: ascii, verifiedAt: new Date(), verificationToken: randomUUID() } });
+    const where = { id: admin.userId };
+    await db.user.update({ where, data: { email: admin.userId + '@bücher.' + domain } });
+    expect((await discovery.list(admin)).workspaces.map(w => w.workspaceId)).toContain(otherId);
+    const request = await discovery.submit(admin, otherId, 'viewer');
+    await db.user.update({ where, data: { email: admin.userId + '@' + ascii } });
+    expect((await discovery.list(admin)).workspaces.map(w => w.workspaceId)).toContain(otherId);
+    await expect(discovery.decide(outsider, otherId, request.id, 'approve')).resolves.toMatchObject({ status: 'approved' });
   });
 });

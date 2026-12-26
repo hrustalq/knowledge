@@ -7,6 +7,7 @@ import {
 } from '@knowledge/contracts/identity';
 import { AuditService } from '../auth/audit.service.js';
 import { OnboardingRequestsService } from '../auth/onboarding-requests.service.js';
+import { normalizeDomain } from '../auth/sso/identity-providers.service.js';
 import { ROLE_ORDER, type Principal } from '../auth/principal.js';
 import { AclEventsService } from '../permissions/acl-events.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -15,6 +16,7 @@ const APPLICATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface Candidate {
   workspaceId: string;
+  slug: string;
   name: string;
   role: WorkspaceRole | null;
   source: string | null;
@@ -69,9 +71,9 @@ export class WorkspaceDiscoveryService {
     `;
     if (!user) throw new ForbiddenException();
     const at = user.email.lastIndexOf('@');
-    const domain = at > 0 ? user.email.slice(at + 1).toLowerCase() : null;
+    const domain = at > 0 ? normalizeDomain(user.email.slice(at + 1)) : null;
     return this.db.$queryRaw<Candidate[]>`
-      SELECT w.id AS "workspaceId", w.name, m.role, m.source
+      SELECT w.id AS "workspaceId", w.slug, w.name, m.role, m.source
       FROM workspaces w
       LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ${userId}::uuid
       WHERE w.deleted_at IS NULL
@@ -100,17 +102,17 @@ export class WorkspaceDiscoveryService {
 
   list(actor: Principal): Promise<WorkspaceDiscoveryResponse> {
     return this.db.withTransaction(async () => {
-      await this.requests.lockSession(actor);
       const candidates = await this.candidates(actor.userId);
+      await this.requests.lockSession(actor);
       const latest = await this.latest(actor.userId, candidates.map(w => w.workspaceId));
       const byId = new Map(latest.map(({ workspaceId, ...request }) => [workspaceId, request]));
       const workspaces: DiscoverableWorkspace[] = [];
       for (const candidate of candidates) {
-        const { workspaceId, name, role } = candidate;
+        const { workspaceId, slug, name, role } = candidate;
         const request = byId.get(workspaceId) ?? null;
         const roles = availableRoles(candidate);
         if (!roles.length && !request) continue;
-        workspaces.push({ workspaceId, name, kind: role ? 'elevation' : 'membership', roles, request });
+        workspaces.push({ workspaceId, slug, name, kind: role ? 'elevation' : 'membership', roles, request });
       }
       return { workspaces };
     });

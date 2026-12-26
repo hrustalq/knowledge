@@ -222,8 +222,8 @@ once per request — `denied` (restricted nodes the caller holds no grant on) an
 on its chain. The answer may come from the process-local cache described in
 [10](10-caching.md#the-process-local-access-cache): an `acl.changed` /
 `permissions.changed` frame drops it, a missed frame bounds it at
-`ACCESS_CACHE_TTL_MS`, and `workspaceExists` is still read uncached on every
-request. It has three spellings — `canSee` (memory), `visibilityWhere`
+`ACCESS_CACHE_TTL_MS`, and `workspaceExists` is checked without caching for members
+and platform admins on every request. It has three spellings — `canSee` (memory), `visibilityWhere`
 (Prisma) and `visibilitySql` (raw) — kept adjacent and pinned against each
 other in `test/permissions.spec.ts`. **Every service method that returns pages
 takes a required `AccessScope`**, so a new call site cannot forget it.
@@ -486,12 +486,19 @@ verified account) and `domain`. Domain mode additionally requires an exact
 match between the account’s verified email domain and a verified
 `sso_domains` row belonging to this workspace. An unverified claim, a
 subdomain or a domain held by another workspace grants no visibility.
-With no matching proof the workspace stays hidden.
+Verified domains and email domains use the same canonical ASCII spelling
+for internationalized names. With no matching proof the workspace stays hidden.
+
+On member routes and MCP tools, an outsider presenting a workspace ID
+receives the same 403 for private and unknown IDs. Check membership before
+looking up existence or SSO policy. Local admin discovery routes return
+404 in both cases. Members and platform admins still receive 404 for a
+deleted workspace.
 
 The reusable `WorkspaceDiscovery` section appears on the no-membership
 setup page and in profile settings. `GET /v1/me/workspace-discovery` uses
 the live session and verified account. Search filters the returned names
-locally. The response includes only eligible IDs, names, request kind,
+locally. The response includes eligible IDs, names, stable slugs, request kind,
 available roles and the caller’s latest request status, role, ID and
 decision reason. A workspace that goes private disappears from this list.
 The applicant can still check membership via **Check access**.

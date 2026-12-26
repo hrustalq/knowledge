@@ -84433,6 +84433,9 @@
           "workspaceId": {
             "type": "string"
           },
+          "slug": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -84460,6 +84463,7 @@
         },
         "required": [
           "workspaceId",
+          "slug",
           "name",
           "kind",
           "roles",

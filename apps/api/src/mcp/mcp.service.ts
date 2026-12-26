@@ -2,7 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CAPTURE_KIT_CLIENTS, MCP_LEARNING_TARGET, SKILL_DIRS, SKILL_DIR_KEYS, mcpClients, type CaptureKitClient, type SkillDirKey } from '@knowledge/contracts';
-import type { CaptureKitResponse, McpSkillStamp, McpMemoryAccess, McpToolSummary, McpToolset, SkillStackResponse, WorkspaceFeature, WorkspaceRole } from '@knowledge/contracts';
+import type { CaptureKitResponse, McpSkillStamp, McpMemoryAccess, McpToolSummary, McpToolset, SkillStackResponse, WorkspaceFeature } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { DEV_PRINCIPAL, type Principal } from '../auth/principal.js';
 import { CAPTURE_TOOLS, MCP_SERVER_NAME, authoringOf, featureOfTool, instructionsFor, isOffered, memoryFor, offeredToolsets, settleTools, trackTools } from './mcp-tools.js';
@@ -472,26 +472,6 @@ export class McpService extends McpServices {
     return `${base}/v1/mcp`;
   }
 
-  /**
-   * The workspaces `principal` reaches, oldest first, and its role in each.
-   * WorkspacesService.list's rule (dev and platform admins see every
-   * workspace), read directly: WorkspacesModule carries a controller and so
-   * cannot load in the stdio process.
-   */
-  private async reachable(principal: Principal) {
-    const pinned = principal.apiKey?.workspaceId ?? null;
-    const seesAll = principal.mode === 'dev' || principal.isAdmin;
-    const memberships = await this.prisma.workspaceMember.findMany({ where: { userId: principal.userId } });
-    const roleOf = new Map(memberships.map((m) => [m.workspaceId, m.role as WorkspaceRole]));
-    const ids = pinned ? [pinned] : seesAll ? undefined : [...roleOf.keys()];
-    const found = await this.prisma.workspace.findMany({
-      where: ids ? { id: { in: ids } } : {},
-      orderBy: { createdAt: 'asc' },
-    });
-    // A key pinned to a workspace its owner has since left reaches nothing.
-    return { workspaces: found.filter((w) => seesAll || roleOf.has(w.id)), roleOf };
-  }
-
   /** One offer for listings, instructions, skill stamps and tools/call requests without listing extras. */
   async discoveryFor(principal: Principal, extras: McpExtras = {}) {
     const offToolsets = extras.offToolsets ?? await this.offToolsetsFor(principal).catch((err: unknown) => {
@@ -561,6 +541,7 @@ export class McpService extends McpServices {
         const guest = role === 'guest';
         return {
           workspaceId: w.id,
+          slug: w.slug,
           name: w.name,
           // What this connection may actually do, not merely the membership
           // row: a read-only key caps it, and dev/platform admin has no row.
@@ -568,7 +549,7 @@ export class McpService extends McpServices {
           publishMode: publishModeOf(modes.get(w.id)),
           projects: guest
             ? []
-            : projects[reachable.indexOf(w)].projects.map((p) => ({ projectId: p.projectId, name: p.name })),
+            : projects[reachable.indexOf(w)].projects.map((p) => ({ projectId: p.projectId, name: p.name, slug: p.slug })),
         };
       }),
     };

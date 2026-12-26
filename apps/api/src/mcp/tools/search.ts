@@ -63,14 +63,16 @@ export function registerSearchTools(ctx: McpToolContext): void {
         'its page sits: layer (system | component | interface | code | concept, from its entity keys) and ' +
         'communityPath (the titles of its communities, broadest first; never under asOf).',
       inputSchema: {
-        workspaceId: z.string().uuid(),
+        workspaceId: z.string().trim().min(1).max(2048).optional().describe('Workspace ID, name or slug. Optional for a unique project or member URL.'),
+        project: z.string().trim().min(1).max(2048).optional().describe('Exact project name, slug, ID or full member URL'),
+        path: z.string().trim().min(1).max(2048).optional().describe('Workspace/project path or full member URL. Scopes search to the project.'),
         query: z.string().min(1).describe(SEARCH_QUERY_RULE),
         limit: z.number().int().min(1).max(100).optional().describe('Max distinct pages, one best passage per page (default 8)'),
         projectIds: z
-          .array(z.string().uuid())
+          .array(z.string().trim().min(1).max(2048))
           .max(20)
           .optional()
-          .describe('Restrict results to these projects (see knowledge_list_projects)'),
+          .describe('Project IDs, exact names, slugs or member paths in a single workspace'),
         tags: z
           .array(z.string())
           .max(20)
@@ -83,8 +85,9 @@ export function registerSearchTools(ctx: McpToolContext): void {
         knownAt: z.string().optional().describe(MCP_KNOWN_AT),
       },
     },
-    async ({ workspaceId, query, limit, projectIds, tags, includeArchived, asOf, knownAt }) => {
-      const scope = await guard.pages(workspaceId);
+    async ({ workspaceId: workspace, query, limit, projectIds: refs, project, path, tags, includeArchived, asOf, knownAt }) => {
+      const target = await guard.searchScope(workspace, refs, path, project);
+      const { workspaceId, scope, projectIds } = target;
       // One merged object: separate spreads would clobber each other.
       const filters = {
         ...(projectIds?.length ? { projectIds } : {}),
@@ -112,6 +115,7 @@ export function registerSearchTools(ctx: McpToolContext): void {
       ]);
       return pageJson('knowledge_search', {
         ...res,
+        ...('path' in target && { target: { workspaceId, projectIds, path: target.path } }),
         // The highlighted snippet is for the web search widget only.
         results: hits.map(({ snippetParts: _parts, ...hit }) => ({ ...hit, breadcrumb: trails?.get(hit.documentId) })),
         traceId: currentTrace()?.traceId ?? newTraceId(),

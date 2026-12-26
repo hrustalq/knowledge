@@ -819,7 +819,7 @@ describe('directory-bound setup', () => {
     expect(state.requests).toEqual([]);
     expect((await invoke(root, ['install', ...install, '--api-key', KEY])).err).toContain('pinned');
     expect((await invoke(root, ['install', ...install, '--workspace', 'wrong', '--project', other])).err).toContain('workspace');
-    expect(state.requests).toEqual(Array(2).fill('GET /v1/mcp/connection'));
+    expect(state.requests).toEqual(['GET /v1/mcp/connection', 'GET /v1/workspaces']);
     expect((await invoke(root, ['init', '--harness', 'antigravity', '--mcp', 'global', '--yes'])).err).toContain('global');
     const exported = await invoke(root, lock);
     fs.writeFileSync(path.join(root, 'lock.json'), exported.out);

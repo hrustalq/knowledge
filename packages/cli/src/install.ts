@@ -1,8 +1,9 @@
 import type { CaptureKitResponse, McpConnectionInfo } from '@knowledge/contracts';
 import type { HarnessScope, Os } from '@knowledge/setup/harness';
 import { ApiClient, ApiError } from './api.js';
-import { applyChange, entryKey, mergeLedger, planChange, type ChangeResult } from './apply.js';
-import { writeConfig, type ConfigFile, type MemoryHookMode, type Profile } from './config.js';
+import { applyChange, entryKey, mergeLedger, planChange, readIfPresent, type ChangeResult } from './apply.js';
+import { writeConfig, type ConfigFile, type ClientScopes, type MemoryHookMode, type Profile } from './config.js';
+import { readServer } from './mcp-file.js';
 import { CliError } from './errors.js';
 import { excludeFile } from './git.js';
 import { configPath, homeDir, safeFile } from './paths.js';
@@ -17,6 +18,7 @@ export interface InstallInput {
   cliVersion: string;
   os: Os;
   harnesses: string[];
+  clients?: Record<string, ClientScopes>;
   mcpScope: HarnessScope | null;
   skillsScope: HarnessScope | null;
   hooksScope: HarnessScope | null;
@@ -27,6 +29,7 @@ export interface InstallInput {
   /** Memory hooks (#1783); `off` installs none. */
   memory: MemoryHookMode;
   repoRoot: string | null;
+  confirm?: (report: InstallReport) => Promise<boolean>;
   force: boolean;
   dryRun: boolean;
   api: ApiClient;
@@ -95,8 +98,11 @@ export async function runInstall(input: InstallInput): Promise<InstallReport> {
   const harnesses: HarnessReport[] = [];
   const results: ChangeResult[] = [];
   const options = { force: input.force, dryRun: input.dryRun, cliVersion: input.cliVersion, profile: input.profileName };
+  const initial = new Map<string, string | null>();
+  const planned = new Map<string, string>();
   const hashes = new Map(input.cfg.installs.filter(e => e.profile === input.profileName).map(e => [entryKey(e), e.skillHash]));
   for (const harness of input.harnesses) {
+    const scopes = input.clients?.[harness];
     const plan: HarnessPlan = await planHarness({
       harness,
       os: input.os,
@@ -104,8 +110,8 @@ export async function runInstall(input: InstallInput): Promise<InstallReport> {
       signIn: input.profile.defaults?.signIn ?? 'key',
       apiKey: input.profile.apiKey ?? null,
       provider,
-      mcp: input.mcpScope,
-      skills: input.skillsScope,
+      mcp: scopes?.mcp === undefined ? input.mcpScope : scopes.mcp,
+      skills: scopes?.skills === undefined ? input.skillsScope : scopes.skills,
       hooks: input.hooksScope,
       skill: input.skillForm,
       kit: input.kit,
@@ -121,29 +127,50 @@ export async function runInstall(input: InstallInput): Promise<InstallReport> {
         if (!exclude || !safeFile(input.repoRoot, exclude)) throw new CliError('unsafe Git exclude path');
       }
     }
-    // Ordinary installs can merge multiple hooks into the same file. Each merge must see the previous write.
+    // Compose shared files in memory so the confirmation and the writes see the same plan.
     const changes = plan.changes.map(change => {
-      if (locked && !safeFile(change.repoRoot ?? homeDir(input.env), change.absPath)) {
-        throw new CliError(`unsafe skill path: ${change.path}`);
+      if ((locked || change.part === 'mcp') && !safeFile(change.repoRoot ?? homeDir(input.env), change.absPath)) {
+        throw new CliError(`unsafe ${locked ? "skill" : "MCP"} path: ${change.path}`);
       }
-      const result = planChange(change, input.force, hashes.get(entryKey(change)), Boolean(locked));
-      if (!locked) applyChange(result, options);
+      const file = change.absPath;
+      if (!initial.has(file)) initial.set(file, readIfPresent(file));
+      const existing = planned.get(file) ?? initial.get(file)!;
+      if (change.part === 'mcp' && change.marker) {
+        const owned = input.cfg.installs.filter(e => entryKey(e) === entryKey(change));
+        if (owned.some(e => e.profile !== input.profileName || e.mcp)) {
+          return { ...change, kind: 'skipped' as const, reason: 'managed-use-mcp-update' };
+        }
+        if (!owned.length && existing) {
+          try {
+            if (readServer(existing, harness, change.marker)) {
+              return { ...change, kind: 'skipped' as const, reason: 'unmanaged-use-migrate' };
+            }
+          } catch {
+            return { ...change, kind: 'skipped' as const, reason: 'unreadable-config' };
+          }
+        }
+      }
+      const result = planChange(change, input.force, hashes.get(entryKey(change)), Boolean(locked), existing);
+      if (result.desired !== undefined) planned.set(file, result.desired);
       return result;
     });
     results.push(...changes);
     harnesses.push({ harness, changes, notes: plan.notes, refused: plan.refused });
   }
+  const counts = { add: 0, replace: 0, unchanged: 0, skipped: 0 };
+  for (const result of results) counts[result.kind] += 1;
+  const report = { profile: input.profileName, url, os: input.os, dryRun: input.dryRun, server: connection, harnesses, counts };
   const writes = locked ? results.filter(r => r.kind === 'add' || r.kind === 'replace') : results;
   if (!input.dryRun && (!locked || writes.length)) {
-    if (locked) {
-      for (const result of writes) applyChange(result, options);
+    if (input.confirm && !await input.confirm(report)) throw new CliError('cancelled', 130);
+    for (const [file, original] of initial) {
+      if (readIfPresent(file) !== original) throw new CliError('File changed during setup. Please retry.');
     }
+    for (const result of writes) applyChange(result, options);
     input.cfg.installs = mergeLedger(input.cfg.installs, writes, options);
     writeConfig(input.cfg, configPath(input.env));
   }
-  const counts = { add: 0, replace: 0, unchanged: 0, skipped: 0 };
-  for (const result of results) counts[result.kind] += 1;
-  return { profile: input.profileName, url, os: input.os, dryRun: input.dryRun, server: connection, harnesses, counts };
+  return report;
 }
 
 export async function connectionOf(api: ApiClient): Promise<McpConnectionInfo> {

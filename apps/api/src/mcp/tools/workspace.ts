@@ -51,11 +51,15 @@ export function registerWorkspaceTools(ctx: McpToolContext): void {
     'knowledge_list_projects',
     {
       description:
-        'List the projects in a workspace. Workspace > Project > Document — every document belongs to exactly one project.',
-      inputSchema: { workspaceId: z.string().uuid() },
+        'Find accessible projects by name, slug, ID, workspace/project path or full Knowledge URL. Returns stable member paths and IDs.',
+      inputSchema: {
+        workspaceId: z.string().trim().min(1).max(2048).optional().describe('Workspace ID, name, slug or member URL'),
+        search: z.string().trim().min(1).max(2048).optional().describe('Project name fragment, slug, ID or member URL'),
+        path: z.string().trim().min(1).max(2048).optional().describe('Member path or URL, e.g. /personal/network/documents'),
+      },
     },
-    async ({ workspaceId }) => {
-      return json(await svc.projects.list({ workspaceId }, await guard.pages(workspaceId)));
+    async ({ workspaceId, search, path }) => {
+      return json(await guard.projectList(workspaceId, search, path));
     },
   );
 

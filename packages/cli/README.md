@@ -12,11 +12,93 @@ table (Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code, Kimi Code,
 DeepSeek Harness, pi, Oh My Pi, Hermes, Cursor, VS Code, Claude Desktop, Windsurf,
 opencode, Zed).
 
+## Find a project or paste a link
+
+Use an exact display name, slug, ID, or a workspace/project path wherever
+setup asks for a project. Use a full member URL as the server URL to configure
+that project directly. The CLI keeps only the deployment origin and resolved
+IDs in the profile.
+
+```sh
+knowledge init --url https://knowledge.hrustalq.dev/personal/network/documents
+knowledge projects search net
+knowledge resolve "Network Services" --json
+knowledge resolve https://knowledge.hrustalq.dev/personal/network/documents
+knowledge search "DNS settings" --project "Network Services"
+knowledge search "DNS settings" --path /personal/network/documents
+knowledge bind set . --profile work --project personal/network --dry-run
+```
+
+The example link selects workspace slug `personal`, project slug `network`,
+and route `/documents`. A link ending in `/personal/documents` selects the
+workspace documents view. The route is reported separately. Page search
+uses the resolved project as a filter and does not narrow to an individual
+document. Query strings and fragments never select a project.
+
+`projects search` accepts part of a name. Setup, bindings and page search
+require one exact match. Use the path returned by `projects` if two projects
+share a name. A full link must match the selected deployment.
+
+## Review and upgrade existing installations
+
+Run `knowledge init` in a terminal and choose **Review all projects** or
+**Migrate an older setup**. The offline inventory includes global client
+files, the current repository, private directory bindings, installations
+across profiles, and local folders known to Claude Code and Codex. Add parent folders to find other checkouts.
+The wizard can remember these folders. Repeat `--repo` to restrict a run
+to exact repositories and exclude global changes.
+
+```sh
+knowledge mcp list --root ~/Projects --root ~/work
+knowledge mcp check --root ~/Projects --json
+knowledge mcp update --all-managed --dry-run
+knowledge mcp update --repo ~/Projects/shop --yes
+```
+
+The list shows configured servers, including third-party and disabled
+entries. It never launches them. The check compares the CLI with npm and
+the Knowledge configurations with their verified deployments. A deployment
+can be behind the latest release while its client config is already current.
+Only the operator can update the server. Use `knowledge doctor` for the
+related skill, capture kit and memory hook checks.
+
+For older CLI installations, run `npx @hrustalq/knowledge-cli@latest init`.
+If hooks use a global npm installation, update it with
+`npm install --global @hrustalq/knowledge-cli@latest` and run `knowledge`
+from PATH before migrating. Existing v1 profiles remain readable. The first
+managed update or adoption saves v2 ownership details. Older CLIs cannot
+read v2. A one-off npx invocation does not update the binary used by hooks.
+
+For installations made by hand or with the shell installer, create a profile
+without installing files if needed. Review the entry IDs in the preview.
+Replace `ENTRY_ID` and `RUN_ID` below with the IDs printed by the CLI.
+
+```sh
+knowledge init --profile work --profile-only
+knowledge migrate --profile work --root ~/Projects --dry-run
+knowledge migrate --profile work --root ~/Projects --adopt ENTRY_ID --yes
+knowledge migrate restore RUN_ID --dry-run
+knowledge migrate restore RUN_ID --yes
+```
+
+An adoption lets the CLI update an existing matching server. Uninstall
+restores the fields changed during adoption. An entry name alone never
+grants ownership. Third-party servers, custom commands, inline secrets,
+unsupported locations and ambiguous targets require manual review.
+Check the reported coverage gaps for malformed or unreadable files.
+GUI-only registrations cannot be enumerated from config files.
+
+Recovery files under `~/.config/knowledge/recovery/` contain private
+pre-change copies and may include credentials. Keep them private. The
+filename without `.json` is the run ID, including after interruption.
+Delete a backup when you no longer need to undo that run. Restore refuses
+to overwrite subsequent edits. It cannot revoke a separately created key.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `knowledge init` | Server, key, knowledge scope, harnesses and per-component scopes — then installs. Every answer is also a flag. |
+| `knowledge init` | Server, key, knowledge scope, harnesses and per-client scopes. Review changes before installation. |
 | `knowledge install` | Idempotent re-apply of the saved profile: prints `add` / `replace` / `unchanged` / `skipped` per harness. |
 | `knowledge skills lock --harness <id>` | Print a JSON lock for the generated skills offered to this connection. |
 | `knowledge install --lock <file> --skills project\|global` | Verify and install only the listed skills. |

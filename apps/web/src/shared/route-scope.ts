@@ -1,3 +1,4 @@
+import { projectReserved, workspaceReserved } from '@knowledge/contracts/member-path'
 import { inject, type InjectionKey } from 'vue'
 import type { RouteLocationNormalized } from 'vue-router'
 
@@ -27,18 +28,7 @@ export function useRouteScope() {
   return scope
 }
 
-// Static routes take precedence over names at each level. The migration
-// applies these same reservations during both backfill and insert.
-export const projectReserved = new Set([
-  'access', 'activity', 'agents', 'analytics', 'assistant', 'captures', 'chat', 'conflicts',
-  'create', 'docs', 'documents', 'glossary', 'import', 'knowledge-health', 'memos',
-  'merge-requests', 'notes', 'notifications', 'projects', 'qa', 'search', 'settings', 'setup',
-  'skills', 'u', 'upload', 'workflows',
-])
-export const workspaceReserved = new Set([
-  ...projectReserved, '403', '404', 'admin', 'api', 'assets', 'auth', 'forgot-password', 'login',
-  'oauth', 'pub', 'reset-password', 's', 'signup', 'site-sign-in', 'verify-email',
-])
+export { projectReserved, workspaceReserved }
 
 export function isModulePath(path: string) {
   const first = path.split(/[/?#]/, 2)[1]

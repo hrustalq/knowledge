@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
-import { parse as parseToml } from 'smol-toml';
+import { differences, endpoint, expectedServer, readServer } from './mcp-file.js';
+import { detectOs } from './paths.js';
 import type { McpConnectionInfo } from '@knowledge/contracts';
 import { skillHash } from './apply.js';
 import { ApiClient, ApiError } from './api.js';
@@ -213,7 +214,7 @@ function checkHarness(
   const out: Check[] = [];
   const connection = state.connection;
   for (const entry of entries.filter((e) => e.part === 'mcp')) {
-    out.push(checkMcpEntry(entry, connection, env));
+    out.push(checkMcpEntry(entry, connection, env, profile));
   }
   const skills = entries.filter((e) => e.part === 'skills');
   if (skills.length > 0) out.push(checkSkillsCheck(harness, skills, connection, env));
@@ -297,72 +298,26 @@ function readText(file: string | null): string | null {
   }
 }
 
-function checkMcpEntry(entry: LedgerEntry, connection: McpConnectionInfo | undefined, env: NodeJS.ProcessEnv): Check {
+function checkMcpEntry(entry: LedgerEntry, connection: McpConnectionInfo | undefined, env: NodeJS.ProcessEnv, profile: Profile): Check {
   const id = `mcp:${entry.harness}:${entry.scope}`;
   const file = absOf(entry, env);
   const text = readText(file);
   if (text === null) return { id, status: 'fail', message: `${entry.path} is missing` };
-  const found = entry.action === 'upsert-toml' ? tomlEntryUrl(text, entry.marker) : jsonEntryUrl(text, entry.marker);
-  if (!found) return { id, status: 'fail', message: `no ${entry.marker} entry in ${entry.path}` };
-  if (!connection) return { id, status: 'skip', message: `${entry.path} has ${entry.marker} (server unknown)` };
-  if (found !== connection.url) {
-    return {
-      id,
-      status: 'fail',
-      message: `${entry.path} points at a different server. Expected ${connection.url} (run knowledge install)`,
-      details: { server: connection.url, path: entry.path },
-    };
-  }
-  return { id, status: 'ok', message: `${entry.path} → ${found}`, details: { path: entry.path, url: found } };
-}
-
-/** The `url`/`serverUrl` of the entry named `marker`, wherever in the JSON object it sits (max depth 3). */
-export function jsonEntryUrl(text: string, marker: string | null): string | null {
-  if (!marker) return null;
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    const found = entry.marker && readServer(text, entry.harness, entry.marker);
+    if (!found) return { id, status: 'fail', message: `no ${entry.marker} entry in ${entry.path}` };
+    if (!connection) return { id, status: 'skip', message: `${entry.path} has ${entry.marker} (server unknown)` };
+    const expected = expectedServer(entry, connection, profile.defaults?.os ?? detectOs(),
+      entry.mcp?.signIn ?? profile.defaults?.signIn ?? 'key', profile.apiKey);
+    // Early ledgers did not record the client's sign-in choice. Keep their URL-only verdict.
+    const hasSignIn = entry.mcp || profile.defaults?.signIn;
+    if (endpoint(found) !== connection.url || (hasSignIn && (!expected || differences(found, expected.server).length))) {
+      return { id, status: 'fail', message: `${entry.path} differs from the verified connection. Run knowledge mcp check.` };
+    }
+    return { id, status: 'ok', message: `${entry.path} → ${connection.url}`, details: { path: entry.path, url: connection.url } };
   } catch {
-    return null;
+    return { id, status: 'fail', message: `Cannot read the MCP configuration in ${entry.path}` };
   }
-  const found = findEntry(parsed, marker, 3);
-  if (found === undefined) return null;
-  for (const key of ['url', 'serverUrl', 'server_url']) {
-    const value = (found as Record<string, unknown>)[key];
-    if (typeof value === 'string') return value;
-  }
-  return '';
-}
-
-function findEntry(value: unknown, marker: string, depth: number): unknown {
-  if (typeof value !== 'object' || value === null || Array.isArray(value) || depth < 0) return undefined;
-  const record = value as Record<string, unknown>;
-  if (marker in record) return record[marker];
-  for (const inner of Object.values(record)) {
-    const found = findEntry(inner, marker, depth - 1);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-function tomlEntryUrl(text: string, marker: string | null): string | null {
-  if (!marker) return null;
-  let parsed: unknown;
-  try {
-    parsed = parseToml(text);
-  } catch {
-    return null;
-  }
-  // The table path ends in the marker: `mcp_servers.knowledge`.
-  const stack: [string, unknown][] = [['', parsed]];
-  while (stack.length) {
-    const [path, node] = stack.pop()!;
-    if (typeof node !== 'object' || node === null || Array.isArray(node)) continue;
-    const record = node as Record<string, unknown>;
-    if (path.split('.').pop() === marker && typeof record.url === 'string') return record.url;
-    for (const [k, v] of Object.entries(record)) stack.push([path ? `${path}.${k}` : k, v]);
-  }
-  return null;
 }
 
 const STACK_STAMP = new RegExp('<\\!--\\s*knowledge-skill-stack v\\d+ stamp ([0-9a-f]+):');

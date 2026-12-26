@@ -106,7 +106,9 @@ export class RoleSyncService {
     // Another workspace's mapping of this provider counts only while the
     // provider is platform-wide; switching that off makes them inert.
     const usable = mappings.filter((m) => m.workspaceId === provider.workspaceId || provider.platformWide);
-    const workspaceIds = [...new Set([provider.workspaceId, ...usable.map((m) => m.workspaceId)])];
+    // Provisioning holds membership locks until commit. Reciprocal mappings
+    // must take them in the same order regardless of the provider's home.
+    const workspaceIds = [...new Set([provider.workspaceId, ...usable.map((m) => m.workspaceId)])].sort();
     const members = await this.prisma.workspaceMember.findMany({ where: { userId, workspaceId: { in: workspaceIds } } });
     const ctx: SyncContext = {
       owned: SIGN_IN_SOURCES,

@@ -114,8 +114,7 @@ export class SsoLoginService {
         ok: true,
         target: existing.id,
       });
-      // LDAP opens the session directly from this result. A successful
-      // claim verified the address and removed the old password in storage.
+      // Return the verified address and cleared password after a successful claim.
       const user = claimed ? await this.prisma.user.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
       return { ok: true, user, created: false };
     }

@@ -183,6 +183,7 @@ describe('concurrent enrollment (#2017)', () => {
     const { id: userId } = await db.user.create({ data: { email, displayName: 'Person' } });
     const { id: workspaceId } = await db.workspace.create({ data: { name: 'Direct grant' } });
     const policy = platformPolicy({ requireVerifiedEmail: true, defaultMembership: { workspaceId, role: 'editor' } });
+    const policyLock = vi.spyOn(policy, 'readForWrite');
     const config = new ConfigService({ AUTH_PASSWORD_LOGIN_ENABLED: true, AUTH_SESSION_TTL_HOURS: 1 });
     const sessions = new SessionsService(db, config as never);
     const flow = new AuthFlowService(db, config as never, sessions, { enqueue: vi.fn() } as never, {} as never, noAuthPolicy, policy);
@@ -215,6 +216,7 @@ describe('concurrent enrollment (#2017)', () => {
               WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked`;
           expect(row.blocked).toBe(true);
         }, { timeout: 3000 });
+        if (action !== 'membership') expect(policyLock).toHaveBeenCalledOnce();
         const links = await tx.$queryRaw`SELECT id FROM email_verification_tokens WHERE user_id = ${userId}::uuid FOR UPDATE NOWAIT`;
         expect(links).toHaveLength(2);
         const resets = await tx.$queryRaw`SELECT id FROM password_reset_tokens WHERE user_id = ${userId}::uuid FOR UPDATE NOWAIT`;

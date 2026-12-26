@@ -1,11 +1,16 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { type Prisma, PrismaClient } from '@prisma/client';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../src/auth/audit.service.js';
+import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
+import { SessionsService } from '../src/auth/sessions.service.js';
+import { IdentityProvidersService } from '../src/auth/sso/identity-providers.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
 import { SsoFlowService } from '../src/auth/sso/sso-flow.service.js';
 import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
+import { lockSubject } from '../src/common/subject-lock.js';
 import { AclEventsService } from '../src/permissions/acl-events.service.js';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
 import { noAuthPolicy, platformPolicy } from './auth-policy-fakes.js';
@@ -18,13 +23,22 @@ afterAll(async () => {
   await Promise.all([db.$disconnect(), peer.$disconnect()]);
 });
 
-async function fixture() {
+async function waitForBlocked(tx: Prisma.TransactionClient, count: number) {
+  await vi.waitFor(async () => {
+    const waiting = await tx.$queryRaw`
+      SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+    `;
+    expect(waiting).toHaveLength(count);
+  }, { timeout: 3000 });
+}
+
+async function fixture(kind: 'oidc' | 'ldap' = 'oidc', groups: string[] = []) {
   const { id: workspaceId } = await db.workspace.create({ data: { name: 'SSO provisioning' } });
   const email = `${randomUUID()}@example.test`;
   const state = randomUUID();
   const { id } = await db.identityProvider.create({
     data: {
-      workspaceId, kind: 'oidc', name: 'Test', enabled: true, platformWide: true,
+      workspaceId, kind, name: 'Test', enabled: true, platformWide: true,
       allowedDomains: ['example.test'], jitEnabled: true, defaultRole: 'editor',
       authRequests: { create: { stateHash: hashToken(state), returnTo: '/', expiresAt: new Date(Date.now() + 60_000) } },
     },
@@ -36,21 +50,31 @@ async function fixture() {
   const login = new SsoLoginService(db, audit, new RoleSyncService(db, audit, acl), platform);
   const complete = vi.fn(async () => ({
     ok: true,
-    identity: { subject: 'person', email, emailVerified: true, displayName: null, groups: [], notes: [], idpSessionId: null, hostedDomain: null },
+    identity: { subject: 'person', email, emailVerified: true, displayName: null, groups, notes: [], idpSessionId: null, hostedDomain: null },
   }));
-  const sso = new SsoFlowService(
-    db, fakeConfig() as never, { redirectUri: () => 'https://example.test/callback', complete } as never,
-    login, {} as never, audit, noAuthPolicy, {} as never, {} as never,
-  );
-  const callback = () => sso.callback(id, new URLSearchParams({ state }), { ip: '127.0.0.1', userAgent: null });
+  const config = fakeConfig({ AUTH_LDAP_ENABLED: true }) as never;
+  const sessions = new SessionsService(db, config);
+  const flow = new AuthFlowService(db, config, sessions, {} as never, audit, noAuthPolicy, platform);
+  const oidc = { redirectUri: () => 'https://example.test/callback', complete, forget: vi.fn() } as never;
+  const ldap = { authenticate: async () => ({ ok: true, entry: { entryUUID: 'person', mail: email } }) } as never;
+  const sso = new SsoFlowService(db, config, oidc, login, flow, audit, noAuthPolicy, {} as never, ldap);
+  const providers = new IdentityProvidersService(db, config, oidc, audit, noAuthPolicy, {} as never, ldap);
+  const meta = { ip: '127.0.0.1', userAgent: null };
+  const callback = () => sso.callback(id, new URLSearchParams({ state }), meta);
+  const signIn = async () => {
+    if (kind === 'ldap') return sso.ldapLogin(id, 'person', 'password', meta);
+    const code = new URLSearchParams(new URL(await callback()).hash.slice(1)).get('code')!;
+    return sso.exchange(code, meta, undefined);
+  };
   const cleanup = async () => {
-    await db.identityProvider.delete({ where: { id } });
+    await db.session.deleteMany({ where: { providerId: id } });
+    await db.identityProvider.deleteMany({ where: { id } });
     await db.workspaceMember.deleteMany({ where: { workspaceId } });
     await db.auditLog.deleteMany({ where: { workspaceId } });
     await db.user.deleteMany({ where: { email } });
     await db.workspace.delete({ where: { id: workspaceId } });
   };
-  return { id, workspaceId, email, login, platform, complete, callback, publish, cleanup };
+  return { id, workspaceId, email, login, platform, complete, callback, publish, flow, providers, signIn, sessions, cleanup };
 }
 
 describe('SSO provisioning (#2017)', () => {
@@ -84,6 +108,84 @@ describe('SSO provisioning (#2017)', () => {
         { action: 'role_sync.applied', target: userId }, { action: 'sso.jit_user_created', target: userId },
       ]);
       expect(publish).toHaveBeenCalledExactlyOnceWith({ type: 'permissions.changed', workspaceId, userId });
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('queues reciprocal provider mappings on the same first membership lock', async () => {
+    const a = await fixture('oidc', ['staff']);
+    const b = await fixture('oidc', ['staff']);
+    const workspaceIds = [a.workspaceId, b.workspaceId].sort();
+    const attempts: Promise<string>[] = [];
+    try {
+      for (const [home, other] of [[a, b], [b, a]]) {
+        const { id: userId } = await db.user.create({ data: { email: home.email, displayName: 'Member', emailVerifiedAt: new Date() } });
+        await db.workspaceMember.createMany({ data: workspaceIds.map(workspaceId => ({ workspaceId, userId, role: 'viewer', source: 'group' })) });
+        await db.idpGroupMapping.create({ data: { providerId: home.id, workspaceId: other.workspaceId, externalGroup: 'staff', role: 'editor' } });
+      }
+      await peer.$transaction(async tx => {
+        await lockSubject(tx, `workspace_members:${workspaceIds[0]}`);
+        attempts.push(a.callback(), b.callback());
+        await waitForBlocked(tx, 2);
+        // Neither sign-in may already hold the second lock while waiting for the first.
+        const second = `workspace_members:${workspaceIds[1]}`;
+        expect(await tx.$queryRaw`SELECT pg_try_advisory_xact_lock(hashtextextended(${second}, 0)) AS free`).toEqual([{ free: true }]);
+      });
+      for (const url of await Promise.all(attempts)) expect(url).toContain('/auth/sso/complete#code=');
+      expect(await db.workspaceMember.count({ where: { workspaceId: { in: workspaceIds }, role: 'editor' } })).toBe(4);
+    } finally {
+      await Promise.allSettled(attempts);
+      await db.workspaceMember.deleteMany({ where: { workspaceId: { in: workspaceIds } } });
+      await Promise.all([a.cleanup(), b.cleanup()]);
+    }
+  });
+
+  it.each(['ldap', 'oidc'] as const)('deletion waits for a pending %s session and revokes it after commit', async kind => {
+    const { id, workspaceId, flow, providers, signIn, sessions, cleanup } = await fixture(kind);
+    // Start deletion in its own request context, outside the issuer's ambient transaction.
+    const remove = AsyncLocalStorage.bind(() => providers.remove(workspaceId, id, { userId: 'admin' } as never));
+    let deletion: Promise<void> | undefined;
+    const issue = flow.issueSession.bind(flow);
+    vi.spyOn(flow, 'issueSession').mockImplementationOnce(async (...args) => {
+      const issued = await issue(...args);
+      expect(await peer.session.count({ where: { providerId: id } })).toBe(0);
+      expect(await peer.$queryRaw`SELECT id FROM identity_providers WHERE id = ${id}::uuid FOR SHARE NOWAIT`).toEqual([{ id }]);
+      await expect(peer.$queryRaw`SELECT id FROM identity_providers WHERE id = ${id}::uuid FOR NO KEY UPDATE NOWAIT`)
+        .rejects.toMatchObject({ code: 'P2010', meta: { code: '55P03' } });
+      deletion = remove();
+      await waitForBlocked(db, 1);
+      return issued;
+    });
+    try {
+      const { token } = await signIn();
+      await deletion;
+      expect(await sessions.resolve(token)).toBeNull();
+      expect(await peer.session.findMany({ where: { providerId: id } })).toMatchObject([{ authMethod: kind, revokedAt: expect.any(Date) }]);
+      expect(await peer.auditLog.findFirst({ where: { workspaceId, action: 'sso.provider_deleted' } })).toMatchObject({
+        params: { providerId: id, sessionsRevoked: 1 },
+      });
+    } finally {
+      if (deletion) await Promise.allSettled([deletion]);
+      await cleanup();
+    }
+  });
+
+  it('rolls back a failed session without retrying provisioning or restoring the spent code', async () => {
+    const { id, workspaceId, flow, signIn, complete, cleanup } = await fixture();
+    const issue = flow.issueSession.bind(flow);
+    const failure = new Error('abort after issuing the session');
+    vi.spyOn(flow, 'issueSession').mockImplementationOnce(async (...args) => {
+      await issue(...args);
+      expect(await db.session.count({ where: { providerId: id } })).toBe(1);
+      throw failure;
+    });
+    try {
+      await expect(signIn()).rejects.toBe(failure);
+      expect(complete).toHaveBeenCalledOnce();
+      expect(await peer.ssoAuthRequest.findFirst({ where: { providerId: id } })).toMatchObject({ exchangeCodeHash: null, userId: expect.any(String) });
+      expect(await peer.session.count({ where: { providerId: id } })).toBe(0);
+      expect(await peer.auditLog.count({ where: { workspaceId, action: 'auth.login' } })).toBe(0);
     } finally {
       await cleanup();
     }

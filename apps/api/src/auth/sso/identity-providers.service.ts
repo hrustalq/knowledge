@@ -36,6 +36,8 @@ import { SamlService } from './saml.service.js';
 import { AuthPolicyService } from '../auth-policy.service.js';
 import { unprovenDomains } from './domain-proof.js';
 
+type AuditedProvider = Pick<IdentityProvider, 'id' | 'workspaceId' | 'kind' | 'name'>;
+
 const ISSUER_KEYS = {
   invalid: 'error.sso.issuerInvalid',
   notHttps: 'error.sso.issuerNotHttps',
@@ -137,9 +139,14 @@ export class IdentityProvidersService {
 
   /** Deleting a provider also ends the sessions it vouched for: nothing stands behind them any more. */
   async remove(workspaceId: string, providerId: string, principal: Principal): Promise<void> {
-    const existing = await this.owned(workspaceId, providerId);
-    // One commit (#656): a retry 404s in owned(), so a delete that outlived a failed revoke would leave the sessions live for good.
     await this.prisma.withTransaction(async () => {
+      // Wait for in-flight issuers before scanning sessions. Their FOR SHARE
+      // locks last through commit, and no new issuer can pass us before deletion.
+      const [existing] = await this.prisma.$queryRaw<AuditedProvider[]>`
+        SELECT id, workspace_id AS "workspaceId", kind, name FROM identity_providers
+        WHERE id = ${providerId}::uuid AND workspace_id = ${workspaceId}::uuid FOR UPDATE
+      `;
+      if (!existing) throw new NotFoundException(t('error.sso.providerNotFound'));
       const { count } = await this.prisma.session.updateMany({
         where: { providerId: existing.id, revokedAt: null },
         data: { revokedAt: new Date() },
@@ -344,7 +351,7 @@ export class IdentityProvidersService {
   }
 
   /** An audit row about a provider, less its action — which each call site spells out. */
-  private entry(principal: Principal, provider: IdentityProvider, fields: string[], extra: Record<string, unknown> = {}) {
+  private entry(principal: Principal, provider: AuditedProvider, fields: string[], extra: Record<string, unknown> = {}) {
     return {
       workspaceId: provider.workspaceId,
       actor: principal.userId,

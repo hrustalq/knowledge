@@ -474,7 +474,7 @@ describe('#656 revoke and offboard commit with the change', () => {
 
   it.each(['session.updateMany', 'identityProvider.delete'])('provider delete, %s fails: the provider stays while its sessions stay', async (failing) => {
     const { prisma, committed } = fakePrisma({
-      'identityProvider.findFirst': { id: P, workspaceId: WS, kind: 'oidc', name: 'IdP' },
+      $queryRaw: [{ id: P, workspaceId: WS, kind: 'oidc', name: 'IdP' }],
       'session.updateMany': { count: 2 },
       'identityProvider.delete': {},
       [failing]: boom,

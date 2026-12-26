@@ -209,6 +209,13 @@ describe('RoleSyncService', () => {
     }
   });
 
+  it('takes guarded writes in workspace order even when the provider belongs to the last workspace', async () => {
+    const members = [OTHER, HOME].map((workspaceId) => ({ workspaceId, userId: ADA, role: 'viewer', source: 'group' }));
+    const s = sync(members, [mapping('staff', 'editor')]);
+    const changes = await s.run(provider({ workspaceId: OTHER, platformWide: true, jitEnabled: true, defaultRole: 'editor' }), ['staff']);
+    expect(changes).toEqual([{ workspaceId: HOME, kind: 'updated' }, { workspaceId: OTHER, kind: 'updated' }]);
+  });
+
   it("counts another workspace's mapping only while the provider is platform-wide", async () => {
     const foreign = [mapping('staff', 'editor', { workspaceId: OTHER })];
     const scoped = sync([], foreign);

@@ -175,6 +175,21 @@ describe('LDAP sign-in', () => {
     expect(h.sessions.create).not.toHaveBeenCalled();
   });
 
+  it('refuses a session if deletion wins after provisioning commits', async () => {
+    const h = harness();
+    const p = h.provider();
+    vi.spyOn(h.prisma, 'withTransaction').mockImplementationOnce(async (fn) => {
+      const result = await fn();
+      h.db.providers.length = 0;
+      return result;
+    });
+
+    await expect(h.sso.ldapLogin(p.id, 'ada', 'correct horse', meta)).rejects.toThrow(ForbiddenException);
+    expect(h.db.members).toHaveLength(1);
+    expect(h.sessions.create).not.toHaveBeenCalled();
+    expect(h.failures()).toMatchObject([{ target: h.db.users[0].id, params: { error: 'failed' } }]);
+  });
+
   it('returns a verified session immediately after claiming a SCIM account and preserves its managed grant', async () => {
     const platform = platformPolicy({
       registration: 'invitation-only', requireVerifiedEmail: true,

@@ -159,8 +159,7 @@ export class AuthFlowService {
   }
 
   /** Only the transaction that first proves the address may finish a signup. */
-  private async finishEnrollment(userId: string, email: string): Promise<void> {
-    const policy = await this.platform.readForWrite();
+  private async finishEnrollment(userId: string, email: string, policy: PlatformAccessPolicy): Promise<void> {
     const decision = registrationDecision(policy, { via: 'direct', eligible: true, emailVerified: true });
     if (decision.outcome !== 'allow' || !decision.defaultMembership) return;
     if (!passwordAllowedFor(email, this.config) || await this.passwordBlockedBy(email)) return;
@@ -313,8 +312,11 @@ export class AuthFlowService {
   // Verification, reset, managed claims and membership grants take the user
   // lock before touching a pending enrollment or spending a link. Otherwise
   // the original and a resend can each hold a row the other needs.
-  private async lockAccount(userId: string): Promise<void> {
+  private async lockEnrollment(userId: string): Promise<PlatformAccessPolicy> {
+    // Administrator recovery locks the policy row before the account too.
+    const policy = await this.platform.readForWrite();
     await this.prisma.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+    return policy;
   }
 
   /**
@@ -335,7 +337,7 @@ export class AuthFlowService {
     const passwordHash = await hashPassword(password); // before the boundary: hashing holds no connection
     // The revoke commits with the reset (#656): the token is spent, so a retry could never repair a missed one.
     await this.prisma.withTransaction(async () => {
-      await this.lockAccount(reset.userId);
+      const policy = await this.lockEnrollment(reset.userId);
       const now = new Date();
       const spent = await this.prisma.passwordResetToken.updateMany({
         where: { id: reset.id, usedAt: null, expiresAt: { gt: now } },
@@ -345,7 +347,7 @@ export class AuthFlowService {
       await this.prisma.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null }, data: { usedAt: now } });
       const user = await this.prisma.user.update({ where: { id: reset.userId }, data: { passwordHash } });
       const verified = await this.prisma.user.updateMany({ where: { id: reset.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
-      if (verified.count && reset.purpose === 'reset') await this.finishEnrollment(reset.userId, user.email);
+      if (verified.count && reset.purpose === 'reset') await this.finishEnrollment(reset.userId, user.email, policy);
       await this.sessions.revokeAllForUser(reset.userId); // stolen-session hygiene
       // An invite sets a first password; there was no previous one to warn about.
       if (reset.purpose !== 'invite') this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId: reset.userId }));
@@ -386,7 +388,7 @@ export class AuthFlowService {
     // The spent token and the verified address commit together (#658), or a
     // failure between them burns the link and leaves the address unverified.
     await this.prisma.withTransaction(async () => {
-      await this.lockAccount(row.userId);
+      const policy = await this.lockEnrollment(row.userId);
       const now = new Date();
       const spent = await this.prisma.emailVerificationToken.updateMany({
         where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
@@ -401,7 +403,7 @@ export class AuthFlowService {
         where: { id: row.userId, email: row.email, disabledAt: null, emailVerifiedAt: null },
         data: { emailVerifiedAt: now },
       });
-      if (verified.count) await this.finishEnrollment(row.userId, row.email);
+      if (verified.count) await this.finishEnrollment(row.userId, row.email, policy);
     });
   }
 

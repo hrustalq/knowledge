@@ -262,6 +262,21 @@ describe('OIDC sign-in', () => {
     expect(h.sessions.create).not.toHaveBeenCalled();
   });
 
+  it('refuses a provider change between spending the code and opening the session', async () => {
+    const h = harness();
+    const p = h.provider();
+    const code = fragmentCode(await signIn(h, p.id, person()))!;
+    vi.spyOn(h.prisma, 'withTransaction').mockImplementationOnce(async (fn) => {
+      expect(h.db.requests[0].exchangeCodeHash).toBeNull();
+      h.db.providers[0] = { ...p, sessionTtlHours: 1, updatedAt: new Date(p.updatedAt.getTime() + 1) };
+      return fn();
+    });
+
+    await refusal(h.sso.exchange(code, meta, BROWSER));
+    expect(h.sessions.create).not.toHaveBeenCalled();
+    expect(h.failures()).toMatchObject([{ error: 'provider changed during sign-in' }]);
+  });
+
   it('a second sign-in reuses the account and the identity link', async () => {
     const h = harness();
     const p = h.provider();

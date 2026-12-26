@@ -366,13 +366,12 @@ export class SsoFlowService {
       if (outcome.error === 'account-disabled') throw new UnauthorizedException(t('error.sso.ldapInvalidCredentials'));
       throw this.ldapRefusal(outcome.error);
     }
-    return this.flow.issueSession(outcome.user, meta, {
-      authMethod: 'ldap',
-      providerId: provider.id,
-      ttlHours: provider.sessionTtlHours,
-      workspaceId: provider.workspaceId,
-      via: 'sso',
-    });
+    const issued = await this.issueSession(provider, outcome.user.id, meta);
+    if (!issued.ok) {
+      this.fail(provider, issued.error, `${issued.reason} (${who})`, DEFAULT_RETURN, meta, outcome.user.id);
+      throw this.ldapRefusal(issued.error);
+    }
+    return issued.session;
   }
 
   /** The person is who they said, but may not sign in here: the same categories /login?error= shows. */
@@ -473,11 +472,12 @@ export class SsoFlowService {
     return UUID_RE.test(providerId) ? this.prisma.identityProvider.findFirst({ where: { id: providerId, kind: 'saml' } }) : Promise.resolve(null);
   }
 
-  /** External authentication can outlast an admin edit. Only the same live provider version may act on these claims. */
-  private async resolveIdentity(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
-    const provision = async (): Promise<SsoLoginOutcome> => {
-      // Lock before re-reading the provider. Other sign-ins can proceed, but
-      // an edit or deletion must wait for the identity and role writes to commit.
+  /** Other sign-ins can proceed, but edits and deletion must wait for these writes to commit. */
+  private withLiveProvider<T>(
+    provider: IdentityProvider,
+    write: (current: IdentityProvider) => Promise<T>,
+  ): Promise<T | { ok: false; error: 'failed'; reason: string }> {
+    return this.prisma.withTransaction(async () => {
       const [locked] = await this.prisma.$queryRaw<{ id: string }[]>`
         SELECT id FROM identity_providers WHERE id = ${provider.id}::uuid FOR SHARE
       `;
@@ -489,16 +489,20 @@ export class SsoFlowService {
       if (current.updatedAt.getTime() !== provider.updatedAt.getTime() || current.jitEnabled !== provider.jitEnabled) {
         return { ok: false, error: 'failed', reason: 'provider changed during sign-in' };
       }
-      return this.login.resolve(current, identity);
-    };
+      return write(current);
+    });
+  }
 
+  /** External authentication can outlast an admin edit. Only the same live provider version may act on these claims. */
+  private async resolveIdentity(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
+    const provision = () => this.withLiveProvider(provider, (current) => this.login.resolve(current, identity));
     try {
-      return await this.prisma.withTransaction(provision);
+      return await provision();
     } catch (e) {
       // Racing first sign-ins can hit a unique index. PostgreSQL aborted the
       // transaction, so re-lock and recheck once before looking up the winner.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
-        return this.prisma.withTransaction(provision);
+        return provision();
       }
       throw e;
     }
@@ -576,17 +580,28 @@ export class SsoFlowService {
     });
     if (spent.count === 0) throw this.exchangeRefused(row.provider, 'exchange code replayed', meta, row.userId);
 
-    const user = await this.prisma.user.findUnique({ where: { id: row.userId } });
-    if (!user || user.disabledAt) throw new UnauthorizedException(t('error.auth.accountDisabled'));
-    const session = await this.flow.issueSession(user, meta, {
-      authMethod: authMethodOf(row.provider.kind),
-      providerId: row.providerId,
-      idpSessionId: row.idpSessionId,
-      ttlHours: row.provider.sessionTtlHours,
-      workspaceId: row.provider.workspaceId,
-      via: 'sso',
+    const issued = await this.issueSession(row.provider, row.userId, meta, row.idpSessionId);
+    if (!issued.ok) throw this.exchangeRefused(row.provider, issued.reason, meta, row.userId);
+    return { ...issued.session, returnTo: row.returnTo };
+  }
+
+  /** Re-lock after provisioning or spending the code. Session.providerId has no foreign key. */
+  private issueSession(provider: IdentityProvider, userId: string, meta: RequestMeta, idpSessionId: string | null = null) {
+    return this.withLiveProvider(provider, async (current) => {
+      const user = await this.prisma.user.findUnique({ where: { id: userId } });
+      if (!user || user.disabledAt) {
+        throw new UnauthorizedException(t(current.kind === 'ldap' ? 'error.sso.ldapInvalidCredentials' : 'error.auth.accountDisabled'));
+      }
+      const session = await this.flow.issueSession(user, meta, {
+        authMethod: authMethodOf(current.kind),
+        providerId: current.id,
+        idpSessionId,
+        ttlHours: current.sessionTtlHours,
+        workspaceId: current.workspaceId,
+        via: 'sso',
+      });
+      return { ok: true, session } as const;
     });
-    return { ...session, returnTo: row.returnTo };
   }
 
   private async liveProvider(providerId: string, kind: IdpKind): Promise<IdentityProvider | null> {

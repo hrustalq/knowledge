@@ -848,6 +848,27 @@ model User {
   @@map("users")
 }
 
+// Private answers (#2029) have no relation on User or WorkspaceMember. A
+// directory query must never pick them up, even with include: { user: true }.
+model PersonalProfile {
+  userId    String   @id @map("user_id") @db.Uuid
+  answers   Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("personal_profiles")
+}
+
+model WorkspacePersonalization {
+  userId      String   @map("user_id") @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  overrides   Json
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@id([userId, workspaceId])
+  @@index([workspaceId])
+  @@map("workspace_personalizations")
+}
+
 // Named `kn_` API keys, many per person (docs/features/33). Replaces the single
 // users.api_key_hash, which is kept (and no longer read) so the previous image
 // still authenticates after a rollback; the migration copied every one of them

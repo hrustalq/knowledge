@@ -19,6 +19,19 @@ export type CapabilityFamily = (typeof CAPABILITY_FAMILIES)[number];
 // Prefer the bundled manual. For subjects without an article, link the product record.
 const features = 'https://github.com/hrustalq/knowledge/blob/main/docs/features';
 
+// A literal tuple lets the contracts generator publish the IDs without
+// traversing computed learning URLs. The catalogue checks exact coverage.
+export const CAPABILITY_IDS = [
+  'page-writing', 'page-templates', 'project-blueprints', 'file-import', 'web-sources',
+  'search', 'knowledge-graph', 'assisted-research', 'decision-capture', 'git-remote',
+  'repository-import', 'architecture-diagrams', 'api-reference', 'api-testing', 'test-fixtures',
+  'page-comments', 'merge-review', 'knowledge-health', 'conflict-resolution', 'ai-chat',
+  'connected-clients', 'agent-runs', 'agent-memory', 'workflows', 'personal-notes',
+  'workspace-recordings', 'share-links', 'published-sites', 'export', 'usage-analytics',
+  'search-gaps',
+] as const;
+export type CapabilityId = (typeof CAPABILITY_IDS)[number];
+
 // Keys are durable personal choices (#2027). Family, relevance and workspace
 // switch can all change without changing the identity of a capability.
 const catalogue = {
@@ -177,21 +190,21 @@ const catalogue = {
     scope: 'workspace', feature: 'analytics', prerequisites: [], dependencies: [], related: ['search', 'usage-analytics'],
     learn: `${features}/58-usage-analytics.md`, setup: ['identify-unanswered-queries', 'export-search-report'], evidence: 'search-report-exported',
   },
-} as const;
+} as const satisfies Record<CapabilityId, unknown>;
 
-export type CapabilityId = keyof typeof catalogue;
-
-export type CapabilityGoal =
-  | 'personal-knowledge'
-  | 'team-knowledge'
-  | 'research'
-  | 'software-development'
-  | 'system-documentation'
-  | 'api-contracts'
-  | 'meetings'
-  | 'publication'
-  | 'ai-agents'
-  | 'exploration';
+export const CAPABILITY_GOALS = [
+  'personal-knowledge',
+  'team-knowledge',
+  'research',
+  'software-development',
+  'system-documentation',
+  'api-contracts',
+  'meetings',
+  'publication',
+  'ai-agents',
+  'exploration',
+] as const;
+export type CapabilityGoal = (typeof CAPABILITY_GOALS)[number];
 
 export interface CapabilityDefinition {
   readonly families: readonly [CapabilityFamily, ...CapabilityFamily[]];
@@ -214,8 +227,6 @@ export interface CapabilityDefinition {
 }
 
 export const CAPABILITY_CATALOGUE: Readonly<Record<CapabilityId, CapabilityDefinition>> = catalogue;
-
-export const CAPABILITY_IDS = Object.keys(catalogue) as readonly CapabilityId[];
 
 export function isCapabilityId(value: unknown): value is CapabilityId {
   return typeof value === 'string' && Object.hasOwn(catalogue, value);

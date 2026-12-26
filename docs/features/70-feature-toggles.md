@@ -13,10 +13,9 @@ routes answer 404, and its MCP tools refuse and are no longer offered
 ## Decisions
 
 - **Per workspace, admin-owned.** The toggle is a workspace setting, not an env
-  var, because sections are a team's choice. One section has an env ceiling
-  over it: `sources` is off on a server without `WEB_SOURCES_ENABLED`
-  (`FeaturesService.unavailable()`), reported beside the stored choice and
-  never written into it.
+  var, because sections are a team's choice. `FeaturesService.unavailable()`
+  reports `sources` and `memory` when the server disables `WEB_SOURCES_ENABLED`
+  or `MEMORY_ENABLED` respectively. The stored choices survive either change.
 - **A purpose may suggest the list.** What a workspace is used for proposes
   which sections are on ([77 — Workspace purpose](77-workspace-purpose.md)).
   It is advice: this list stays the only switch.
@@ -47,10 +46,33 @@ that the form, the guard and the MCP gate all read:
 | `assistant`        | `/assistant`, the editor's chat panel (⌘J)                | `v1/assistant/threads*`                                                            | —                                             |
 | `git`              | The Clone dialog on a project                             | the clone-key route in `ProjectsController`; the git remote itself (`GitAccessService`) | —                                             |
 | `sources`          | "Link a source" in the new-page menu, the page Source panel | `WebSourcesController`; also under the `WEB_SOURCES_ENABLED` ceiling             | —                                             |
+| `memory`           | `/settings/memory/:id`                                     | `MemoryApiController`, `MemoryWebController`                                          | the memory bank tools                          |
 
 Review, lint, suggest, ask and related (`POST /v1/assistant/{review,lint,…}`)
 are not part of `assistant`. They are helpers inside other surfaces, and the
 search sheet's Ask goes through them.
+
+## Onboarding capabilities (#2027)
+
+[`CAPABILITY_CATALOGUE`](../../packages/contracts/src/capabilities/index.ts)
+in `@knowledge/contracts/capabilities` describes individual tools. Use its
+stable keys for personal choices. For example, `capabilitiesInFamily` returns
+`repository-import` under both software engineering and integrations. The
+`git` switch governs `git-remote` alone. The `qa` switch covers `api-testing`
+and `test-fixtures` while `api-reference` remains separate.
+
+Each entry names relevant goals, the context and resources its setup needs,
+required capabilities (`dependencies`), optional neighbours (`related`) and
+a learning link. For example, running tests needs an HTTP operation from API
+reference. A fixture is optional. Setup keys describe the steps in order.
+The evidence key names the outcome to verify, such as a client tool call
+succeeding. Issuing a key cannot prove that outcome. A blueprint can complete
+project setup without proving that a person wrote a page.
+
+This inventory collects no events and makes no access decisions. A null
+`feature` means no workspace section switch applies. Personal notes still
+depend on the person's settings, and access to a project's recordings still
+depends on project permissions and the workspace's `memos` switch.
 
 ## Storage
 

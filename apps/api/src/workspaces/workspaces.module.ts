@@ -1,3 +1,6 @@
+import { MailQueueModule } from '../mail/mail-queue.module.js';
+import { InvitationsController } from './invitations.controller.js';
+import { InvitationsService } from './invitations.service.js';
 import { Module } from '@nestjs/common';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { AuthCoreModule } from '../auth/auth-core.module.js';
@@ -22,8 +25,8 @@ import { VoiceModule } from '../voice/voice.module.js';
  * the graph and BM25 may be deleted from.
  */
 @Module({
-  imports: [PrismaModule, AuthCoreModule, PermissionsCoreModule, ProjectsModule, StorageModule, GraphModule, FulltextModule, ReadCacheCoreModule, VoiceModule],
-  controllers: [WorkspacesController, WorkspaceDiscoveryController],
-  providers: [WorkspacesService, WorkspaceDiscoveryService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
+  imports: [MailQueueModule, PrismaModule, AuthCoreModule, PermissionsCoreModule, ProjectsModule, StorageModule, GraphModule, FulltextModule, ReadCacheCoreModule, VoiceModule],
+  controllers: [WorkspacesController, InvitationsController, WorkspaceDiscoveryController],
+  providers: [InvitationsService, WorkspacesService, WorkspaceDiscoveryService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
 })
 export class WorkspacesModule {}

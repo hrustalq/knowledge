@@ -138,6 +138,15 @@ export class PermissionService {
     if (!member && !principal.isAdmin) throw new ForbiddenException(t('error.auth.notMember', { workspaceId }));
     const role = (member?.role as WorkspaceRole | undefined) ?? null;
 
+    return this.scopeWithRole(principal, workspaceId, role, readOnly);
+  }
+
+  /** An invitation preview must evaluate the proposed role without inserting or caching a membership. */
+  async invitationScope(principal: Principal, workspaceId: string, role: WorkspaceRole): Promise<AccessScope> {
+    return this.scopeWithRole(principal, workspaceId, role, false);
+  }
+
+  private async scopeWithRole(principal: Principal, workspaceId: string, role: WorkspaceRole | null, readOnly: boolean): Promise<AccessScope> {
     const groups = await this.prisma.userGroupMember.findMany({
       where: { userId: principal.userId, group: { workspaceId } },
       select: { groupId: true },

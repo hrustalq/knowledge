@@ -2402,3 +2402,32 @@ export function toolsetOf(tool: string): McpToolset | null {
 export function featureOfToolset(toolset: McpToolset): WorkspaceFeature | null {
   return (MCP_TOOLSETS[toolset] as { feature?: WorkspaceFeature }).feature ?? null;
 }
+
+/** #2023. No page-level grant or platform privileges travel with an invitation. */
+export type InvitationRole = (typeof DEFAULT_MEMBERSHIP_ROLES)[number];
+
+export interface WorkspaceInvitationEntry {
+  id: string;
+  email: string;
+  role: InvitationRole;
+  expiresAt: string;
+}
+
+export interface WorkspaceInvitationsResponse {
+  invitations: WorkspaceInvitationEntry[];
+}
+
+/** Hints for the sign-in card only. No address, workspace name, grant or content. */
+export interface InvitationEntryResponse {
+  signupAllowed: boolean;
+  ssoRequired: boolean;
+  workspaceId: string;
+}
+
+export interface InvitationReviewResponse {
+  workspace: { id: string; name: string; slug: string };
+  role: InvitationRole;
+  destination: { projectSlug: string; documentSlug: string | null; title: string } | null;
+  destinationUnavailable: boolean;
+  accepted: boolean;
+}

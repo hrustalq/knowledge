@@ -23,6 +23,8 @@ const ScopeMatch = ApiHeader({
 });
 
 function sendScope<T>(res: Response, { etag, body }: { etag: string; body: T }): T {
+  // Compression proxies can rewrite a strong ETag that the next If-Match must echo exactly.
+  res.setHeader('Cache-Control', 'no-store, no-transform');
   res.setHeader('ETag', etag);
   return body;
 }

@@ -5,6 +5,7 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CAPABILITY_IDS } from '@knowledge/contracts';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
@@ -143,6 +144,18 @@ describe('private personalization over HTTP (#2029)', () => {
     }
   });
 
+  it('keeps large GET and PUT revision tags usable through a compressing proxy', async () => {
+    const choices = { interests: CAPABILITY_IDS.map(capabilityId => ({ capabilityId, interest: 'later' })) };
+    for (const path of [profile, local(one)]) {
+      const saved = await replace(path, as(alice), choices);
+      expect(saved.text.length).toBeGreaterThan(512);
+      expect(saved.headers['cache-control']).toBe('no-store, no-transform');
+      const current = await http().get(path).set(as(alice)).set('Accept-Encoding', 'gzip')
+        .expect('Cache-Control', 'no-store, no-transform').expect('ETag', saved.headers.etag).expect(200, saved.body);
+      await http().put(path).set(as(alice)).set('If-Match', current.headers.etag).send({}).expect(200);
+    }
+  });
+
   it('requires a JSON body to replace answers and accepts an explicit empty object to reset', async () => {
     for (const url of [profile, local(one)]) {
       const saved = await replace(url, as(alice), interests('later'));
@@ -172,13 +185,13 @@ describe('private personalization over HTTP (#2029)', () => {
     await replace(local(one), as(alice), interests('interested'));
     await replace(profile, as(alice), edited);
     await replace(profile, as(bob), { responsibilities: 'B' });
-    await http().get(profile).set(as(alice)).expect('Cache-Control', 'no-store').expect(200, { scope: 'person', profile: edited });
+    await http().get(profile).set(as(alice)).expect('Cache-Control', 'no-store, no-transform').expect(200, { scope: 'person', profile: edited });
     await http().get(profile).query({ userId: alice }).set(as(bob)).expect(200, { scope: 'person', profile: { responsibilities: 'B' } });
     await http().get(profile).query({ userId: alice }).set(as(admin)).expect(200, { scope: 'person', profile: {} });
     for (const workspaceId of [one, two]) {
       const scope = 'person-in-workspace';
       const path = local(workspaceId);
-      await http().get(path).set(as(alice)).expect('Cache-Control', 'no-store')
+      await http().get(path).set(as(alice)).expect('Cache-Control', 'no-store, no-transform')
         .expect(200, { scope, workspaceId, overrides: interests(workspaceId === one ? 'interested' : 'not-relevant') });
       await http().get(path).query({ userId: alice }).set(as(bob)).expect(200, { scope, workspaceId, overrides: interests('later') });
       await http().get(path).query({ userId: alice }).set(as(admin)).expect(200, { scope, workspaceId, overrides: {} });

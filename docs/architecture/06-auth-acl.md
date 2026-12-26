@@ -633,8 +633,8 @@ return just the overrides. An omitted capability stays unanswered. The API
 rejects unknown fields, duplicate choices, and attempts to supply the owner,
 workspace, authority or audience in the body.
 
-GET and successful PUT responses include a strong `ETag`. Keep it with the
-draft and send it unchanged, including the quotes, in `If-Match` on the next
+GET and successful PUT responses use `Cache-Control: no-store, no-transform`
+so a proxy preserves the strong `ETag`. Keep the tag with the draft and send it unchanged, including the quotes, in `If-Match` on the next
 PUT to the same URL. This applies to an explicit `{}` reset too. Only a
 first write may omit the header. Two simultaneous first writes cannot
 overwrite each other. A GET before creation also supplies a tag valid only

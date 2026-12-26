@@ -619,6 +619,8 @@
     "status": "A plugin's status can only be set to disabled"
   },
   "routeNotFound": "Cannot {method} {path}",
+  "answerMatchRequired": "Send the current ETag in If-Match to replace saved answers.",
+  "answerConsentStale": "Answers or consent changed. Reload before trying again.",
   "validationFailed": "Validation failed",
   "savedFilter": {
     "notFound": "Saved filter #{id} not found",

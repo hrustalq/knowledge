@@ -24,6 +24,13 @@ in the pull request that introduces them — see
   through `/v1/me/personalization` before joining a workspace. They can also
   set their own interests per workspace. Member profiles and admin lists
   keep these answers private. (#2029)
+- Signed-in users can inspect or erase individual personalization answers
+  and grant or withdraw consent across devices. Workspace and platform reuse
+  require an explicit choice. Provider disclosure has a separate opt-in.
+  Replacing a profile or its workspace overrides, including a reset with
+  `{}`, clears sharing for that scope. Send the scope’s latest `ETag` in
+  `If-Match` on replacement. If missing (428) or stale (412), reload and
+  review edits before retrying to avoid restoring erased answers. (#2030)
 
 ### Changed
 
@@ -45,6 +52,11 @@ in the pull request that introduces them — see
 - Migration `20271226110000_private_personalization` adds two empty tables.
   [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
   to avoid leaving private overrides behind. (#2029)
+- Apply `20271226120000_answer_consent` before upgrading the API. Keep its
+  triggers on rollback so older writers invalidate consent. Older APIs can
+  still restore erased answers from stale drafts. Keep personalization PUTs
+  off those instances. [Pause workspace deletion during mixed deployments and rollback](docs/architecture/06-auth-acl.md#answer-consent-migration-and-rollback).
+  (#2030)
 - Migration `20271226130000_pending_signup_enrollment` adds two nullable
   verification fields and a trigger to cancel pending grants. Leave them in
   place on rollback. Older APIs cannot complete deferred grants. Review

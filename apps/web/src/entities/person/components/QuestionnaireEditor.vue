@@ -80,6 +80,14 @@ function change(question: OnboardingQuestion, raw: Draft[string] | null) {
   error.value = undefined
   // Changing an earlier tool can hide the review link's original target.
   save({ draft, cursor: section.value![0]!.id })
+  // Clearing a non-suggested tool removes its entire group from the short list.
+  if (raw === null && !visible.value.some(q => q.id === question.id)) focusStep()
+}
+
+function toggleTools() {
+  browse.value = !browse.value
+  // If every tool now has an answer, the toggle itself disappears.
+  if (!browse.value && visible.value.length === section.value?.length) focusStep()
 }
 
 function back() {
@@ -149,7 +157,7 @@ async function edit(question: OnboardingQuestion) {
         {{ t(`questionnaire.${local.depth}`) }} · {{ t('questionnaire.switch') }}
       </Button>
       <div v-if="section" ref="fields" class="space-y-5">
-        <Button v-if="tools && (browse || visible.length < section.length)" type="button" variant="outline" :aria-expanded="browse" @click="browse = !browse">
+        <Button v-if="tools && (browse || visible.length < section.length)" type="button" variant="outline" :aria-expanded="browse" @click="toggleTools">
           {{ browse ? t('common.showFewer') : t('questionnaire.browse') }}
         </Button>
         <QuestionnaireField

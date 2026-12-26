@@ -200,7 +200,7 @@ test('stale draft requires explicit per-answer choices including clears, with re
   expect(attempt.draft.intentions).toEqual(['team-knowledge'])
 })
 
-test('tailored tools, browse all available tools and conditional Guided collaboration', async ({ page }) => {
+async function mountTools(page: Page) {
   const git = form.questions[1]!
   const scale = form.questions[2]!
   const extended = parseQuestionnaire({
@@ -216,6 +216,31 @@ test('tailored tools, browse all available tools and conditional Guided collabor
   })!
   await mount(page, 'en', { form: extended, unavailable: ['api-testing'], state: 'in-progress',
     cursor: 'git-remote', draft: { intentions: ['team-knowledge'] } })
+}
+
+test('clearing a tool outside the short list keeps keyboard focus visible', async ({ page }) => {
+  await mountTools(page)
+  const extra = page.getByRole('group', { name: 'api-reference' })
+  await button(page, 'Browse all tools').press('Enter')
+  await extra.getByRole('radio', { name: 'Interested' }).press('Space')
+  await button(page, 'Show fewer').press('Enter')
+  await extra.getByRole('button', { name: 'Clear' }).press('Enter')
+  await expect(extra).toHaveCount(0)
+  await expect(page.getByRole('heading')).toBeFocused()
+  const suggested = page.getByRole('group', { name: 'page-comments' })
+  await suggested.getByRole('radio', { name: 'Later' }).press('Space')
+  await suggested.getByRole('button', { name: 'Clear' }).press('Enter')
+  await expect(suggested.getByRole('radio').first()).toBeFocused()
+
+  await button(page, 'Browse all tools').press('Enter')
+  for (const choice of await page.getByRole('radio', { name: 'Later' }).all()) await choice.press('Space')
+  await button(page, 'Show fewer').press('Enter')
+  await expect(button(page, 'Browse all tools')).toHaveCount(0)
+  await expect(page.getByRole('heading')).toBeFocused()
+})
+
+test('tailored tools, browse all available tools and conditional Guided collaboration', async ({ page }) => {
+  await mountTools(page)
   await expect(page.getByText('page-comments')).toBeVisible()
   await expect(page.getByText('api-reference')).toHaveCount(0)
   await button(page, 'Browse all tools').click()

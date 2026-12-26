@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CAPABILITY_CATALOGUE, CAPABILITY_IDS, WORKSPACE_ACTIONS, WORKSPACE_FEATURES,
-  type CapabilityId, type WorkspaceAction, type WorkspaceFeature,
+  type CapabilityId, type PersonalProfile, type WorkspaceAction, type WorkspaceFeature,
 } from '@knowledge/contracts';
 import { CapabilitiesService } from '../src/auth/capabilities.service.js';
 import type { Principal } from '../src/auth/principal.js';
@@ -26,6 +26,7 @@ function rig() {
     runnable: async () => [{ key: 'curator' }],
     resolve: vi.fn(async (_workspaceId: string, _key: string) => ({ enabled: true, config: { enabled: true }, missing: [] })),
   };
+  const profile: PersonalProfile = {};
   const local = new Set<CapabilityId>();
   const service = new CapabilitiesService(
     config as never, platformPolicy(),
@@ -41,13 +42,16 @@ function rig() {
     { captureSettings: async () => ({ enabled: { effective: true } }) } as never,
     agents as never,
     {
-      profile: async () => ({ body: { profile: {} } }),
-      workspace: async () => ({ body: { overrides: { interests: [...local].map(capabilityId => ({ capabilityId, interest: 'not-relevant' })) } } }),
+      profile: async () => ({ body: { profile } }),
+      workspace: async (_person: Principal, id: string) => {
+        const interests = [...local].map(capabilityId => ({ capabilityId, interest: 'not-relevant' }));
+        return { body: { overrides: { interests: id === 'workspace' ? interests : [] } } };
+      },
     } as never,
     { effective: async () => ({ ssoEnforced: false, allowApiKeys: true }) } as never,
   );
   const read = async () => (await service.resolve(person, 'workspace', 'project')).capabilities;
-  return { service, read, disabled, rights, local, config, agents };
+  return { service, read, disabled, rights, local, config, agents, profile };
 }
 
 describe('capability setup decisions (#2028)', () => {
@@ -98,5 +102,50 @@ describe('capability setup decisions (#2028)', () => {
     const { capabilities } = await service.resolve(person);
     expect(capabilities).toContainEqual(expect.objectContaining({ capabilityId: 'git-remote', reason: 'platform', actions: ['learn'] }));
     expect(capabilities).toContainEqual(expect.objectContaining({ capabilityId: 'repository-import', reason: 'workspace', actions: ['learn', 'create-workspace'] }));
+  });
+});
+
+describe('recommendations from current setup decisions (#2035)', () => {
+  it('rechecks policy, permissions and prerequisites ahead of an essential preference', async () => {
+    const { service, disabled, rights, profile, config } = rig();
+    profile.interests = [{ capabilityId: 'git-remote', interest: 'essential' }];
+    const read = () => service.recommendations(person, 'workspace', 'project');
+    config.set('GIT_REMOTE_ENABLED', false);
+    disabled.push('git');
+    rights['workspace:history'] = false;
+    for (const reason of ['platform', 'workspace-policy', 'permission']) {
+      expect(await read()).toMatchObject({
+        suggestions: [], blocked: [{ capabilityId: 'git-remote', reason, actions: ['learn'] }],
+      });
+      if (reason === 'platform') config.set('GIT_REMOTE_ENABLED', true);
+      if (reason === 'workspace-policy') disabled.pop();
+    }
+    rights['workspace:history'] = true;
+    expect(await service.recommendations(person, 'workspace')).toMatchObject({
+      suggestions: [], blocked: [{ reason: 'project', actions: ['learn', 'select-project', 'create-project'] }],
+    });
+    expect(await read()).toMatchObject({
+      suggestions: [{ capabilityId: 'git-remote', action: 'setup' }], blocked: [],
+    });
+    rights['workspace:view'] = false;
+    await expect(read()).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('keeps local overrides in scope and never returns free text or accepts API keys', async () => {
+    const { service, local, profile } = rig();
+    profile.responsibilities = 'private responsibilities';
+    profile.interests = [{ capabilityId: 'personal-notes', interest: 'essential' }];
+    local.add('personal-notes');
+    expect(await service.recommendations(person, 'workspace')).toMatchObject({
+      workspaceId: 'workspace', suggestions: [], rejected: ['personal-notes'],
+    });
+    for (const id of [undefined, 'other']) {
+      const plan = await service.recommendations(person, id);
+      expect(plan).toMatchObject({
+        workspaceId: id ?? null, projectId: null, suggestions: [{ capabilityId: 'personal-notes' }], rejected: [],
+      });
+      expect(JSON.stringify(plan)).not.toContain(profile.responsibilities);
+    }
+    await expect(service.recommendations({ ...person, mode: 'api-key' })).rejects.toMatchObject({ status: 403 });
   });
 });

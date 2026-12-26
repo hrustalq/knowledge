@@ -573,6 +573,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/personalization/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rank my available setup actions before selecting a workspace */
+        get: operations["CapabilitiesController_recommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rank my available setup actions in a workspace and optional project */
+        get: operations["CapabilitiesController_workspaceRecommendations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sso/providers": {
         parameters: {
             query?: never;
@@ -21126,6 +21160,33 @@ export interface components {
             clientId: string;
             scopes: string[];
         };
+        OnboardingRecommendationsResponse: {
+            version: number;
+            workspaceId: string | null;
+            projectId: string | null;
+            suggestions: {
+                capabilityId: components["schemas"]["CapabilityId"];
+                /** @enum {string} */
+                action: "setup";
+                reason: components["schemas"]["RecommendationReason"];
+            }[];
+            blocked: components["schemas"]["CapabilityAvailability"][];
+            deferred: components["schemas"]["CapabilityId"][];
+            rejected: components["schemas"]["CapabilityId"][];
+            conflicts: ({
+                /** @enum {string} */
+                kind: "optional";
+                /** @enum {string} */
+                methodology: "construction" | "discovery";
+                omitted: components["schemas"]["CapabilityId"];
+                alternative: components["schemas"]["CapabilityId"] | null;
+            } | {
+                /** @enum {string} */
+                kind: "dependency";
+                capabilityId: components["schemas"]["CapabilityId"];
+                requires: components["schemas"]["CapabilityId"];
+            })[];
+        };
         /** @enum {string} */
         OnboardingRequestStatus: "pending" | "approved" | "rejected" | "withdrawn" | "expired";
         /** @enum {string} */
@@ -21880,6 +21941,31 @@ export interface components {
         };
         /** @enum {string} */
         ReasoningEffort: "low" | "medium" | "high" | "xhigh" | "max";
+        RecommendationReason: {
+            /** @enum {string} */
+            source: "preference";
+            /** @enum {string} */
+            interest: "essential" | "interested";
+        } | {
+            /** @enum {string} */
+            source: "primary-goal" | "secondary-goal";
+            goal: components["schemas"]["CapabilityGoal"];
+        } | {
+            /** @enum {string} */
+            source: "methodology";
+            /** @enum {string} */
+            methodology: "construction" | "discovery";
+        } | {
+            /** @enum {string} */
+            source: "experience";
+            /** @enum {string} */
+            domain: "writing" | "development" | "git" | "ai" | "apis" | "publishing" | "collaboration";
+            /** @enum {string} */
+            level: "new" | "familiar" | "comfortable" | "advanced" | "expert";
+        } | {
+            /** @enum {string} */
+            source: "usage";
+        };
         RegenerateWikiResponse: {
             runId: string;
         };
@@ -25498,6 +25584,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapabilityAvailabilityResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    CapabilitiesController_recommendations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingRecommendationsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    CapabilitiesController_workspaceRecommendations: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingRecommendationsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

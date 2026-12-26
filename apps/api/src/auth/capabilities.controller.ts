@@ -33,4 +33,24 @@ export class CapabilitiesController {
   ) {
     return this.capabilities.resolve(principal, workspaceId, projectId);
   }
+
+  @Get('recommendations')
+  @Returns('OnboardingRecommendationsResponse')
+  @ApiOperation({ summary: 'Rank my available setup actions before selecting a workspace' })
+  recommendations(@CurrentPrincipal() principal: Principal) {
+    return this.capabilities.recommendations(principal);
+  }
+
+  @Get('workspaces/:id/recommendations')
+  @Access('viewer', 'workspace', { fresh: true })
+  @Returns('OnboardingRecommendationsResponse')
+  @ApiOperation({ summary: 'Rank my available setup actions in a workspace and optional project' })
+  @ApiQuery({ name: 'projectId', required: false, type: String, format: 'uuid' })
+  workspaceRecommendations(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', ParseUuidPipe) workspaceId: string,
+    @Query('projectId', OptionalUuidPipe) projectId?: string,
+  ) {
+    return this.capabilities.recommendations(principal, workspaceId, projectId);
+  }
 }

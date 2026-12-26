@@ -19,6 +19,7 @@ import { slots } from './secret-slots.js';
 import { resolveExternalAiActions } from './external-ai-actions.js';
 import { resolveCaptureSettings } from './capture-settings.js';
 import { resolveDecisionSettings } from './decision-settings.js';
+import { currentAccess } from '../auth/access-context.js';
 import { ttlCache } from '../common/ttl-cache.js';
 import { assertSafeBaseUrl, endpointOf } from './provider-endpoint.js';
 
@@ -149,6 +150,7 @@ export class AiConfigService {
   }
 
   private settings(workspaceId: string) {
+    if (currentAccess()?.fresh) return this.load(workspaceId);
     return this.cache.get(workspaceId, () => this.load(workspaceId));
   }
 

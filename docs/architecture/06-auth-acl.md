@@ -600,7 +600,7 @@ requires it (the SAML ACS is a cross-site POST a Lax cookie never reaches, so
 the check sits at the exchange, which both protocols pass through).
 Unsolicited SAML rows carry no hash.
 
-**Who can see whom** (#1091): a profile and an avatar are visible to yourself, a
+**Who can see whom** (#1091): a member profile and an avatar are visible to yourself, a
 platform admin, or someone sharing a workspace (`permissions/can-see-user.ts`);
 account flags (`isAdmin`, `hasPassword`, `hasApiKey`) only to the subject and a
 platform admin. A workspace admin's add-member picker matches one full address;
@@ -609,6 +609,61 @@ only a platform admin creates workspaces. One rule decides it
 (`auth/workspace-creation.ts`, which also refuses a pinned key), and `/me`
 answers it as `canCreateWorkspace`, so the web offers "New workspace" only
 where the API would take it (#1142).
+
+## Private personalization (#2029)
+
+Use a sign-in session and the normal account verification policy. API keys of
+every scope receive 403. The owner always comes from the session. Even platform
+admins can only read and replace their own answers. All responses carry
+`Cache-Control: no-store`. As elsewhere, `AUTH_MODE=none` represents one
+synthetic developer account shared by all requests.
+
+| GET or PUT path | Scope and storage | PUT body |
+| --- | --- | --- |
+| `/v1/me/personalization` | `person`, keyed by user in `personal_profiles`. Available before joining a workspace. | Optional `goals` (primary first), `responsibilities`, `experience` (one level per domain), `preferredMethodology` and `interests`. |
+| `/v1/me/personalization/workspaces/:id` | `person-in-workspace`, keyed by user and workspace in `workspace_personalizations`. Requires viewer access. | Optional `interests`, one per [capability](../features/70-feature-toggles.md#onboarding-capabilities-2027). |
+
+Each PUT replaces that scope alone. Send an explicit JSON object `{}` to
+clear the answers in that scope. Missing or empty bodies receive 400 and
+leave the saved answers unchanged. For example, send
+`{"interests":[{"capabilityId":"git-remote","interest":"later"}]}` to the
+workspace path to defer Git there. GET returns the saved fields under
+`profile` or `overrides`, with `{}` for an unanswered scope. Local reads
+return just the overrides. An omitted capability stays unanswered. The API
+rejects unknown fields, duplicate choices, and attempts to supply the owner,
+workspace, authority or audience in the body.
+
+Both workspace operations use `@Access('viewer', 'workspace', { fresh: true })`.
+This bypasses cached membership and sign-in policy during authorization.
+Removing access blocks the next read and write. Workspace teardown removes
+its overrides and preserves each person's account profile.
+
+These tables have no relation on `User` or `WorkspaceMember`. Sign-in,
+`/v1/me`, member profiles, rosters and admin user lists omit the answers.
+Self-described responsibilities and preferences have no effect on roles,
+permissions, platform policy, workspace features or project methodology.
+
+### Personalization rollback
+
+Older images ignore both tables added by `20271226110000_private_personalization`.
+Leave them in place. Before starting any older API instance, block workspace
+deletion requests and let the current API finish pending deletions. Its
+sweeper retries every minute. Confirm that
+`SELECT count(*) FROM workspaces WHERE deleted_at IS NOT NULL` returns zero.
+Keep deletion blocked until all API instances support private overrides again.
+An older API can purge a workspace without cleaning up its overrides.
+If that happened, identify orphaned workspace IDs without reading any answers.
+
+```sql
+SELECT DISTINCT p.workspace_id FROM workspace_personalizations p
+WHERE NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = p.workspace_id);
+```
+
+Check each ID against the `workspace.deleted` record in `audit_logs`. For each confirmed permanent purge,
+remove only its rows from `workspace_personalizations` in a transaction,
+filtering by the confirmed `workspace_id` and repeating the missing-workspace
+check above. Verify the row count before committing. Never remove rows for
+soft-deleted workspaces or the account's `personal_profiles` record.
 
 ## The trusted-operator escape hatch
 
@@ -910,6 +965,8 @@ POST /v1/auth/verify-email                                        @Public()
 POST /v1/auth/logout | resend-verification                        authenticated, @UnverifiedOk() (resend: rate-limited)
 POST /v1/auth/change-password                                     authenticated
 GET  /v1/me   PATCH /v1/me                                        self
+GET|PUT /v1/me/personalization                                    @SessionOnly(), self
+GET|PUT /v1/me/personalization/workspaces/:id                     @SessionOnly(), self, @Access(viewer, 'workspace', { fresh: true })
 GET  /v1/me/permissions?workspaceId=                              @Access(viewer, 'query', { guests: true }); workspace actions
 GET  /v1/documents/:id/permissions?branch=                        @Access(viewer, 'document'), no-store; document + branch actions
 GET  /v1/projects/:id | /v1/merge-requests/:id                    @Access(viewer, 'project'|'merge-request'); body carries permissions

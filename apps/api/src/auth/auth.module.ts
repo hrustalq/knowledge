@@ -12,6 +12,8 @@ import { PlatformAccessPolicyService } from './platform-access-policy.service.js
 import { AuthFlowService } from './auth-flow.service.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
+import { PersonalizationController } from './personalization.controller.js';
+import { PersonalizationService } from './personalization.service.js';
 import { MeController } from './me.controller.js';
 import { AuthTokensModule } from './auth-tokens.module.js';
 import { PublicRateLimiter } from '../public/public-rate-limit.js';
@@ -31,8 +33,9 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
   // NotesCoreModule: the person's notes switch on `/v1/me` (#1408) — a feature,
   // not a leaf, and it imports only PrismaModule, so this closes no cycle.
   imports: [PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule, NotesCoreModule],
-  controllers: [AuthController, AuthFlowController, MeController],
+  controllers: [AuthController, AuthFlowController, MeController, PersonalizationController],
   providers: [
+    PersonalizationService,
     ApiKeysService,
     AuthFlowService,
     PlatformAccessPolicyService,

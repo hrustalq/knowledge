@@ -18,6 +18,7 @@ import {
   type AccessSpec,
   type WorkspaceSource,
 } from './access.decorator.js';
+import { newAccessContext, runInAccessContext } from './access-context.js';
 import { WORKSPACE_SOURCES } from './workspace-sources.js';
 import { AccessService } from './access.service.js';
 import { FeaturesService } from './features.service.js';
@@ -114,6 +115,17 @@ export class AclGuard implements CanActivate {
       }
       return true;
     }
+    const authorize = () => this.authorizeWorkspace(ctx, spec, req, principal);
+    if (spec.fresh) return runInAccessContext({ ...newAccessContext(), fresh: true }, authorize);
+    return authorize();
+  }
+
+  private async authorizeWorkspace(
+    ctx: ExecutionContext,
+    spec: AccessSpec,
+    req: Req & { method: string; params: Record<string, string> },
+    principal: Principal,
+  ): Promise<boolean> {
     // Resolve short links before the dev shortcut, ACL checks and UUID pipes.
     // Every handler still receives the same canonical id it authorized.
     if (spec.source === 'merge-request') {

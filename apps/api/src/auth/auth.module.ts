@@ -11,6 +11,12 @@ import { AuthFlowController } from './auth-flow.controller.js';
 import { AuthFlowService } from './auth-flow.service.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
+import { AgentCoreModule } from '../agents/agent-core.module.js';
+import { AiCoreModule } from '../ai/ai-core.module.js';
+import { PublishingCoreModule } from '../publishing/publishing-core.module.js';
+import { CapabilitiesController } from './capabilities.controller.js';
+import { CapabilitiesService } from './capabilities.service.js';
+import { CapabilityResources } from './capability-resources.js';
 import { AnswerConsentService } from './answer-consent.service.js';
 import { PersonalizationController } from './personalization.controller.js';
 import { PersonalizationService } from './personalization.service.js';
@@ -33,11 +39,15 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
 @Global()
 @Module({
   // PermissionsCoreModule: AclGuard asks it about the page behind a `:id` (#76).
-  // NotesCoreModule: the person's notes switch on `/v1/me` (#1408) — a feature,
-  // not a leaf, and it imports only PrismaModule, so this closes no cycle.
-  imports: [PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule, NotesCoreModule],
-  controllers: [AuthController, AuthFlowController, MeController, PersonalizationController, QuestionnaireAttemptController],
+  // The personal setup preview reads the same effective settings as the tools (#2028).
+  imports: [
+    PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule,
+    NotesCoreModule, AgentCoreModule, AiCoreModule, PublishingCoreModule,
+  ],
+  controllers: [AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController, QuestionnaireAttemptController],
   providers: [
+    CapabilitiesService,
+    CapabilityResources,
     PersonalizationService,
     QuestionnaireAttemptService,
     QuestionnairePublications,

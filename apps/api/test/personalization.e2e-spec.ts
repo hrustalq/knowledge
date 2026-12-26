@@ -102,6 +102,7 @@ describe('private personalization over HTTP (#2029)', () => {
     for (const url of [profile, local(one)]) {
       const saved = await http().put(url).set(as(alice)).send(interests('later')).expect(200);
       await http().put(url).set(as(alice)).type('json').send('').expect(400);
+      await http().put(url).set(as(alice)).type('json').send('\uFEFF').expect(400);
       await http().put(url).set(as(alice)).type('form').send(' ').expect(400);
       await http().get(url).set(as(alice)).expect(200, saved.body);
       await http().put(url).set(as(alice)).send({}).expect(200);

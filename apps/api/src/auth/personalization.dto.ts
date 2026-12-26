@@ -31,11 +31,12 @@ export const personalProfile = workspaceOverrides.extend({
   preferredMethodology: text.max(120).optional(),
 });
 
-// Express parses a zero-byte JSON request as {}, which would reset the scope.
-// The API bootstrap preserves the raw bytes before parsing.
+// Express turns empty and BOM-only JSON into {}. Require an actual object
+// delimiter in the original bytes so only an explicit object can reset answers.
+// Express validates the JSON syntax and the schema checks the parsed object.
 export const AnswersInput = createParamDecorator((_data: unknown, ctx: ExecutionContext): unknown => {
   const req = ctx.switchToHttp().getRequest<RawBodyRequest<Request>>();
-  if (!req.rawBody?.length || !req.is('application/json')) throw new BadRequestException(t('error.validationFailed'));
+  if (!req.is('application/json') || !req.rawBody?.includes('{')) throw new BadRequestException(t('error.validationFailed'));
   return req.body;
 });
 

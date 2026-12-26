@@ -578,17 +578,20 @@ permissions, platform policy, workspace features or project methodology.
 ### Personalization rollback
 
 Older images ignore both tables added by `20271226110000_private_personalization`.
-Leave them in place. Pause workspace deletion and teardown jobs before rolling
-back because older workers lack the cleanup step for private overrides. Resume
-them after upgrading. If an older worker already purged a workspace, identify
-orphaned workspace IDs without reading any answers:
+Leave them in place. Before starting any older API instance, block workspace
+deletion requests and let the current API finish pending deletions. Its
+sweeper retries every minute. Confirm that
+`SELECT count(*) FROM workspaces WHERE deleted_at IS NOT NULL` returns zero.
+Keep deletion blocked until all API instances support private overrides again.
+An older API can purge a workspace without cleaning up its overrides.
+If that happened, identify orphaned workspace IDs without reading any answers.
 
 ```sql
 SELECT DISTINCT p.workspace_id FROM workspace_personalizations p
 WHERE NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = p.workspace_id);
 ```
 
-Check each ID against the teardown log. For each confirmed permanent purge,
+Check each ID against the `workspace.deleted` record in `audit_logs`. For each confirmed permanent purge,
 remove only its rows from `workspace_personalizations` in a transaction,
 filtering by the confirmed `workspace_id` and repeating the missing-workspace
 check above. Verify the row count before committing. Never remove rows for

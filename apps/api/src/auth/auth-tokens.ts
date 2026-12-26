@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 /**
- * An opaque credential whose plaintext is handed out once: `kr_` reset/invite
- * and `kv_` verify links, `ks_` sessions, `kn_` API keys, `kt_` URL tickets,
+ * An opaque credential whose plaintext is handed out once: `kr_` reset/password setup
+ * and `kv_` verify links, `ki_` workspace invitations, `ks_` sessions, `kn_` API keys, `kt_` URL tickets,
  * `kscim_` SCIM tokens. Only the SHA-256 is stored, so a database read cannot
  * be replayed as a credential. `bytes` keeps each kind's existing length.
  */

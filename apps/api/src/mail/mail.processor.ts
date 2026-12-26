@@ -5,12 +5,14 @@ import { Job } from 'bullmq';
 import type { Notification, User } from '@prisma/client';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { hashToken } from '../auth/auth-tokens.js';
 import { asLocale } from '../i18n/locale.js';
 import { t } from '../i18n/t.js';
 import { MAIL_QUEUE } from './mail.constants.js';
 import { isMailedReason, type MailJob } from './mail.types.js';
 import {
   inviteMail,
+  workspaceInviteMail,
   notificationMail,
   passwordChangedMail,
   passwordResetMail,
@@ -57,6 +59,19 @@ export class MailProcessor extends WorkerHost implements OnModuleInit, OnModuleD
   async process(job: Job<MailJob>): Promise<void> {
     const data = job.data;
     switch (data.template) {
+      case 'workspace-invite': {
+        // A delayed job must never follow an account to a different address.
+        const invitation = await this.prisma.workspaceInvitation.findUnique({
+          where: { tokenHash: hashToken(data.token), acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+        });
+        if (!invitation) return;
+        const user = await this.prisma.user.findUnique({ where: { email: invitation.email } });
+        if (user?.disabledAt || (invitation.recipientId && user?.id !== invitation.recipientId)) return;
+        const hours = Math.ceil((invitation.expiresAt.getTime() - Date.now()) / 3_600_000);
+        const url = this.link(`/auth/invitation#${data.token}`);
+        const locale = user ? asLocale(user.locale) : data.locale;
+        return this.transport.send(invitation.email, workspaceInviteMail(locale, url, hours));
+      }
       case 'notification':
         return this.sendNotification(data.notificationId);
       default: {

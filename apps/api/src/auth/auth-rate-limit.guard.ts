@@ -24,6 +24,7 @@ const BUCKETS = {
   ldap: { perIp: 30, perEmail: 10, failOpen: false },
   /** Each hit can insert a token row and queue a mail to the named address. */
   forgot: { perIp: 10, perEmail: 3, failOpen: false },
+  invitation: { perIp: 30, perEmail: 3, perUser: 20, failOpen: false },
   /** One scrypt per request, and one verification mail. */
   signup: { perIp: 10, perEmail: 3, failOpen: false },
   /** A token guess; the body names no address. */

@@ -428,6 +428,55 @@ row until their transaction commits. Password session issuance locks the user
 row and rechecks the credentials so that a concurrent reset or managed
 account claim either prevents that session or revokes it.
 
+### Onboarding request history (#2020)
+
+`OnboardingRequestsService` in the API's auth module owns the internal
+application lifecycle. It adds no routes and enables no approval mode.
+Page and project requests still use `AccessRequestsService` and the existing
+node managers.
+
+| Request | Stored target | Decision authority |
+| --- | --- | --- |
+| Registration | Applicant account | Platform admin |
+| Workspace creation | Proposed workspace name | Platform admin |
+| Membership or elevation | Workspace ID and requested role | Explicit admin member of that live workspace |
+
+An authenticated session supplies the owner or actor. A person can read
+their own history and withdraw their pending application. A reviewer can
+read and decide another person's request. The service locks each actor's
+active account and rechecks that their session is still live after waiting
+for the request and authority locks. It holds those rows and, for local
+review, the admin membership and workspace through commit. Local review also checks the current workspace sign-in
+policy. An implicit platform admin role alone cannot decide local requests.
+
+Submission records a pending event with the applicant's optional
+justification. One pending request per owner, kind and target is allowed.
+Changing a requested role does not bypass this limit. Withdrawal, rejection,
+approval or expiry ends the request. Each event records its timestamp,
+actor and optional reason. Expiry has no human actor. The system can call
+`expire(id)` when due. A late review or withdrawal also records expiry,
+discarding the attempted decision and its reason. History reads report
+persisted events and do not schedule or apply expiry.
+
+All terminal actions lock the request before checking the deadline against
+the database clock. A guarded update claims the pending row. A competing
+decision or retry gets a conflict. The winning transaction appends exactly
+one terminal event. Only approval invokes the matching workflow's grant
+callback with the stored request. Use its transaction client for writes,
+let failures abort the transaction and defer external effects until commit.
+The registration, creation and membership workflows supply eligibility
+checks and deadlines. They must recheck policy and the applicant's current
+eligibility inside the grant.
+
+#### Onboarding request migration and rollback
+
+Apply `20271226140000_onboarding_requests` with `prisma migrate deploy`.
+It creates two empty tables, with no changes to existing accounts or grants.
+Leave both tables in place on rollback. Older APIs ignore them. If requests
+have been written, pause workspace deletion on older instances until the
+new teardown code is active again. It deletes workspace-scoped applications
+and their events together. Platform applications stay with the applicant.
+
 ### Access policy migration and rollback (#2015)
 
 Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL
@@ -572,6 +621,55 @@ returning traffic to older images, which ignore the additive table and
 lack the guard. Keep the table, audit entries and redeemed account changes.
 Confirm the prior image can sign in with the administrator password and
 follow the access policy rollback checks above.
+
+## Workspace invitations (#2023)
+
+A signed-in workspace admin creates, lists or revokes pending invitations at
+`/v1/workspaces/:id/invitations`. Creation checks any project or page in that
+tenant, fixes the role and address, binds an existing user ID and replaces
+previous pending links for that address in that workspace. Only the mail job
+receives the random `ki_` credential. PostgreSQL keeps its SHA-256 digest.
+The link expires after `AUTH_INVITE_TTL_HOURS`. The web reads its fragment
+after hydration and retains the credential in the current tab through login
+and SSO. It posts the credential in the body and removes it on completion.
+
+The public `POST /v1/invitations/entry` returns sign-in hints only. When
+password registration is permitted for this invitation, `/signup` under
+the same prefix requires the exact address and mailed credential. It can
+create a verified account once. Existing accounts must sign in independently.
+Neither signup nor review creates membership. A signed-in recipient who
+opens the link before proving their address calls
+`POST /v1/invitations/prepare-verification`. It checks the credential and
+session under the same account lock as email verification, then clears
+the pending direct-signup default. It reveals no workspace details and
+neither verifies the address nor spends the invitation. Merely receiving
+mail leaves an unrelated signup alone.
+
+SSO retains identity linking and domain proof. For a live invitation from
+a current admin to that same person and workspace, sign-in skips a new
+JIT fallback so the recipient can confirm the offered role. Explicit group
+mappings, SCIM and existing memberships keep their usual authority.
+
+`POST /v1/invitations/review` and `/accept` require a live session for the
+verified recipient. Both check policy and workspace eligibility against
+current data. The workspace membership lock serializes replacement and
+acceptance. A conditional spend and any new manual membership commit together.
+The grant carries no operator or platform flag. A matching independent grant
+stays intact. A conflicting role or an inactive SCIM record blocks acceptance.
+A retry after success checks current access and cannot restore a removed grant.
+The destination uses the project's current visibility and the page ACL under
+the proposed role. A moved, deleted, archived or hidden page resolves to the
+workspace home without disclosing its title. The initial landing skips the
+optional workspace purpose interview.
+
+**Rollout and rollback.** Apply `20271226140000_workspace_invitations` before
+the worker, API and web upgrades. Upgrade all mail workers before allowing
+creation so every consumer understands the new job. To roll back, stop new
+invitations and drain invitation jobs on a compatible worker. Leave the table
+and index installed. Older APIs ignore the table and cannot review or redeem
+links. Accounts and granted memberships persist. Keep workspace deletion
+paused while any older teardown worker could leave invitation rows behind.
+After redeploy, expired links need a new invitation.
 
 ## Single sign-on (#75)
 

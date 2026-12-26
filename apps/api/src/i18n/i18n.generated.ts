@@ -780,6 +780,10 @@ export type I18nTranslations = {
         "payloadTooLarge": string;
         "invalidUuid": string;
         "auth": {
+            "invitationUnavailable": string;
+            "invitationAccount": string;
+            "invitationMember": string;
+            "invitationDestination": string;
             "missingBearer": string;
             "invalidSession": string;
             "accountDisabled": string;
@@ -2126,6 +2130,12 @@ export type I18nTranslations = {
             "body": string;
             "action": string;
             "footer": string;
+        };
+        "workspaceInvite": {
+            "subject": string;
+            "greeting": string;
+            "body": string;
+            "action": string;
         };
         "invite": {
             "subject": string;

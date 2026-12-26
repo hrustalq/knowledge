@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Workspace admins can invite someone by email as Viewer, Editor or Admin
+  and choose a project or page to open after acceptance. The recipient can
+  switch accounts, complete SSO and review the fixed grant before joining.
+  Invitation signup skips default membership. (#2023)
 - Onboarding integrations can identify tools across twelve families through
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
@@ -55,6 +59,9 @@ in the pull request that introduces them — see
   stop issuing links, let outstanding links expire, keep the additive table
   and confirm password access with the old image. (#2016)
 
+- Apply `20271226140000_workspace_invitations` and upgrade mail workers before
+  enabling invitation creation. On rollback keep the table, drain new mail jobs
+  and pause workspace deletion. See [invitation rollout](docs/architecture/06-auth-acl.md#workspace-invitations-2023).
 - Migration `20271226100000_platform_access_policy` records access settings
   once on API startup. Use a direct PostgreSQL connection for migration and
   keep legacy auth settings for import and rollback. Drain older APIs before
@@ -75,6 +82,11 @@ in the pull request that introduces them — see
   verification fields and a trigger to cancel pending grants. Leave them in
   place on rollback. Older APIs cannot complete deferred grants. Review
   affected accounts before assigning access manually. (#2017)
+- Migration `20271226140000_onboarding_requests` adds two empty tables for
+  applications and their decision history. Approval modes remain disabled.
+  Leave both tables in place on rollback. If they contain requests,
+  [pause workspace deletion on older APIs](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
+  (#2020)
 
 ## [0.85.0] — 2026-12-26
 

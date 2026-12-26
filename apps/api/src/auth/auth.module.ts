@@ -22,6 +22,7 @@ import { CapabilityResources } from './capability-resources.js';
 import { AnswerConsentService } from './answer-consent.service.js';
 import { PersonalizationController } from './personalization.controller.js';
 import { PersonalizationService } from './personalization.service.js';
+import { OnboardingRequestsService } from './onboarding-requests.service.js';
 import { MeController } from './me.controller.js';
 import { AuthTokensModule } from './auth-tokens.module.js';
 import { PublicRateLimiter } from '../public/public-rate-limit.js';
@@ -49,6 +50,7 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
     CapabilitiesService,
     CapabilityResources,
     PersonalizationService,
+    OnboardingRequestsService,
     AnswerConsentService,
     ApiKeysService,
     AuthFlowService,
@@ -68,6 +70,6 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
   // PermissionsCoreModule: role sync (SsoModule) tells a person their standing
   // moved (`AclEventsService.permissionsChanged`, #1297).
   // ApiKeysService: the OAuth consent screen (#1352) writes its grants through it.
-  exports: [AuthCoreModule, AuthTokensModule, PermissionsCoreModule, AuthFlowService, PublicRateLimiter, AuthRateLimitGuard, ApiKeysService],
+  exports: [AuthCoreModule, AuthTokensModule, PermissionsCoreModule, AuthFlowService, PublicRateLimiter, AuthRateLimitGuard, ApiKeysService, OnboardingRequestsService],
 })
 export class AuthModule {}

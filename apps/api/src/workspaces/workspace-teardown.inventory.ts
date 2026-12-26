@@ -39,6 +39,7 @@ export const WORKSPACE_TEARDOWN = {
   NotificationPreference: 'workspace',
   AccessGrant: 'workspace',
   AccessRequest: 'workspace',
+  OnboardingRequest: 'workspace',
   CollabDraft: 'workspace',
   ComponentDeclaration: 'workspace',
   ApiOperation: 'workspace',
@@ -198,6 +199,7 @@ export const WORKSPACE_TEARDOWN = {
   // in either direction, so it goes with the workspace like every table that
   // carries `workspace_id`. Above WorkspaceMember, which stays last.
   ConnectorPlugin: 'workspace',
+  WorkspaceInvitation: 'workspace',
   // RESTRICTs the workspaces row, which goes last of all.
   WorkspaceMember: 'workspace',
 
@@ -216,6 +218,7 @@ export const WORKSPACE_TEARDOWN = {
   MergeRequestReviewer: 'page',
   SiteVersionPage: 'page',
 
+  OnboardingRequestEvent: 'parent',
   AssistantMessage: 'parent',
   AssistantThreadShare: 'parent',
   ProjectCommitParent: 'parent',

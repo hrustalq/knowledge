@@ -1,4 +1,4 @@
-import type { NotificationReason } from '@knowledge/contracts';
+import type { Locale, NotificationReason } from '@knowledge/contracts';
 
 /**
  * Directed reasons — the ones addressed at a person by name — are the only
@@ -12,12 +12,13 @@ export const MAILED_REASONS: readonly NotificationReason[] = ['mention', 'review
 export const isMailedReason = (reason: string): boolean => (MAILED_REASONS as readonly string[]).includes(reason);
 
 /**
- * One queued message. The recipient is always a `users` row, resolved at send
+ * One queued message. The recipient is resolved from the user or invitation at send
  * time: the address and the language are read when the mail leaves, not when
  * it was asked for, so a person who switched to Russian in between gets
  * Russian. Tokens travel in the job because only their hash is stored.
  */
 export type MailJob =
+  | { template: 'workspace-invite'; token: string; locale: Locale }
   | { template: 'verify-email'; userId: string; token: string }
   | { template: 'password-reset'; userId: string; token: string }
   | { template: 'invite'; userId: string; token: string; inviter: string | null }

@@ -101,7 +101,7 @@ export async function removeMemberGuarded(
  * fine at admin-click and sign-in rates.
  */
 export async function lockMembership(prisma: PrismaService, workspaceId: string): Promise<void> {
-  await lockSubject(prisma, `workspace_members:${workspaceId}`);
+  await lockSubject(prisma, `workspace_members:${workspaceId.toLowerCase()}`);
 }
 
 /**

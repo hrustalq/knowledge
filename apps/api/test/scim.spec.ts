@@ -449,6 +449,7 @@ describe('SCIM Users', () => {
     await entra.patch(`/Users/${id}`, ENTRA_DISABLE);
     expect(db.tables.user.find((u) => u.id === id)!.disabledAt).toBeInstanceOf(Date);
     expect(sessions.revokeAllForUser).toHaveBeenCalledWith(id);
+    expect(db.prisma.user.updateMany).toHaveBeenCalledBefore(sessions.revokeAllForUser);
     await entra.patch(`/Users/${id}`, { Operations: [{ op: 'Replace', path: 'active', value: 'True' }] });
     expect(db.tables.user.find((u) => u.id === id)!.disabledAt).toBeNull();
 

@@ -302,8 +302,9 @@ export class ScimService {
       await this.sessions.revokeIssuedBy(userId, workspaceId);
       return false;
     }
-    await this.sessions.revokeAllForUser(userId);
+    // As in password reset and discovery, lock the account before sessions.
     const { count } = await this.prisma.user.updateMany({ where: { id: userId, disabledAt: null }, data: { disabledAt: new Date() } });
+    await this.sessions.revokeAllForUser(userId);
     return count > 0;
   }
 

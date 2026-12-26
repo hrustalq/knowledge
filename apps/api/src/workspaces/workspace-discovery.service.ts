@@ -45,12 +45,7 @@ export class WorkspaceDiscoveryService {
 
   configure(actor: Principal, id: string, mode: WorkspaceDiscoveryMode) {
     return this.db.withTransaction(async () => {
-      // Take the write lock first so two admins never upgrade shared locks.
-      const [before] = await this.db.$queryRaw<{ discovery: string }[]>`
-        SELECT discovery FROM workspaces WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE
-      `;
-      if (!before) throw new NotFoundException();
-      await this.requests.lockWorkspaceAdmin(actor, id);
+      const before = await this.requests.lockWorkspaceAdmin(actor, id, 'write');
       await this.requests.lockSession(actor);
       await this.db.workspace.update({ where: { id }, data: { discovery: mode } });
       await this.audit.record({

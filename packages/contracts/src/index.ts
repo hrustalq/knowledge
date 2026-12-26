@@ -18,6 +18,7 @@ export * from '@knowledge/contracts/api/fixtures';
 export * from '@knowledge/contracts/api/test-chain';
 export * from '@knowledge/contracts/reviews';
 export * from '@knowledge/contracts/identity';
+export * from '@knowledge/contracts/capabilities';
 export * from '@knowledge/contracts/notifications';
 export * from '@knowledge/contracts/ai';
 export * from '@knowledge/contracts/ai/skills';

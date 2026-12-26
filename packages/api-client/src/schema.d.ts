@@ -399,6 +399,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/personalization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read my private profile, even before joining a workspace */
+        get: operations["PersonalizationController_profile"];
+        /** Replace my private profile without changing workspace overrides or granting access */
+        put: operations["PersonalizationController_setProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read only my private overrides for this workspace */
+        get: operations["PersonalizationController_workspace"];
+        /** Replace only my private overrides for this workspace */
+        put: operations["PersonalizationController_setWorkspace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sso/providers": {
         parameters: {
             query?: never;
@@ -16800,6 +16836,10 @@ export interface components {
             skippedInFlight: number;
             skippedNoAccess: number;
         };
+        /** @enum {string} */
+        CapabilityGoal: "personal-knowledge" | "team-knowledge" | "research" | "software-development" | "system-documentation" | "api-contracts" | "meetings" | "publication" | "ai-agents" | "exploration";
+        /** @enum {string} */
+        CapabilityId: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
         CaptureApiKey: {
             id: string;
             name: string;
@@ -20691,6 +20731,34 @@ export interface components {
             projectId: string | null;
             source: string;
         };
+        PersonalPreferences: {
+            interests?: {
+                capabilityId: components["schemas"]["CapabilityId"];
+                /** @enum {string} */
+                interest: "essential" | "interested" | "later" | "not-relevant";
+            }[];
+        };
+        PersonalProfile: {
+            interests?: {
+                capabilityId: components["schemas"]["CapabilityId"];
+                /** @enum {string} */
+                interest: "essential" | "interested" | "later" | "not-relevant";
+            }[];
+            goals?: (components["schemas"]["CapabilityGoal"] | "other")[];
+            responsibilities?: string;
+            experience?: {
+                /** @enum {string} */
+                domain: "writing" | "development" | "git" | "ai" | "apis" | "publishing" | "collaboration";
+                /** @enum {string} */
+                level: "new" | "familiar" | "comfortable" | "advanced" | "expert";
+            }[];
+            preferredMethodology?: string;
+        };
+        PersonalProfileResponse: {
+            /** @enum {string} */
+            scope: "person";
+            profile: components["schemas"]["PersonalProfile"];
+        };
         /** @enum {string} */
         PipelineSteeringWarningCode: "unknown-id" | "not-selected" | "plugin-not-allowed" | "built-in-version" | "plugin-version" | "plugin-version-locked" | "duplicate";
         PlaudAuthorizeResponse: {
@@ -23142,6 +23210,12 @@ export interface components {
             capabilities: components["schemas"]["MemberCapability"][];
             source: components["schemas"]["MembershipSource"];
         };
+        WorkspacePersonalizationResponse: {
+            /** @enum {string} */
+            scope: "person-in-workspace";
+            workspaceId: string;
+            overrides: components["schemas"]["PersonalPreferences"];
+        };
         WorkspacePurposeResponse: {
             workspaceId: string;
             uses: components["schemas"]["WorkspaceUse"][];
@@ -24261,6 +24335,201 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_profile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalProfileResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_setProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    interests?: {
+                        /** @enum {string} */
+                        capabilityId: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
+                        /** @enum {string} */
+                        interest: "essential" | "interested" | "later" | "not-relevant";
+                    }[];
+                    goals?: ("personal-knowledge" | "team-knowledge" | "research" | "software-development" | "system-documentation" | "api-contracts" | "meetings" | "publication" | "ai-agents" | "exploration" | "other")[];
+                    experience?: {
+                        /** @enum {string} */
+                        domain: "writing" | "development" | "git" | "ai" | "apis" | "publishing" | "collaboration";
+                        /** @enum {string} */
+                        level: "new" | "familiar" | "comfortable" | "advanced" | "expert";
+                    }[];
+                    responsibilities?: string;
+                    preferredMethodology?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalProfileResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_workspace: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspacePersonalizationResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_setWorkspace: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    interests?: {
+                        /** @enum {string} */
+                        capabilityId: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
+                        /** @enum {string} */
+                        interest: "essential" | "interested" | "later" | "not-relevant";
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspacePersonalizationResponse"];
+                };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
             "4XX": {

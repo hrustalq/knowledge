@@ -20,6 +20,12 @@ in the pull request that introduces them — see
 - Onboarding integrations can identify tools across twelve families through
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
+- Signed-in users can save private experience, goals and tool preferences
+  through `/v1/me/personalization` before joining a workspace. They can also
+  set their own interests per workspace. Member profiles and admin lists
+  keep these answers private. Migration `20271226110000_private_personalization`
+  adds two empty tables. [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
+  to avoid leaving private overrides behind. (#2029)
 
 ### Changed
 

@@ -22,11 +22,8 @@ const PAGE_LIMIT = 12;
 /**
  * One workspace member, read as a work record.
  *
- * Everything here is derived — there is no profile table, and there must not
- * be one: a second copy of "how many pages has this person written" is a copy
- * that goes stale the first time a revision is finalized. The cost is a
- * handful of counts per view, which is what an infrequently-visited page can
- * afford.
+ * Derive the public work record on read so its counts stay current. Private
+ * PersonalProfile answers (#2029) belong only on the owner's session routes.
  */
 @Injectable()
 export class ProfilesService {

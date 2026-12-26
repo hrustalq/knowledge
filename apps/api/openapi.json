@@ -2429,6 +2429,452 @@
         ]
       }
     },
+    "/v1/me/personalization": {
+      "get": {
+        "operationId": "PersonalizationController_profile",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalProfileResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read my private profile, even before joining a workspace",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "operationId": "PersonalizationController_setProfile",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "interests": {
+                    "maxItems": 31,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "capabilityId": {
+                          "type": "string",
+                          "enum": [
+                            "page-writing",
+                            "page-templates",
+                            "project-blueprints",
+                            "file-import",
+                            "web-sources",
+                            "search",
+                            "knowledge-graph",
+                            "assisted-research",
+                            "decision-capture",
+                            "git-remote",
+                            "repository-import",
+                            "architecture-diagrams",
+                            "api-reference",
+                            "api-testing",
+                            "test-fixtures",
+                            "page-comments",
+                            "merge-review",
+                            "knowledge-health",
+                            "conflict-resolution",
+                            "ai-chat",
+                            "connected-clients",
+                            "agent-runs",
+                            "agent-memory",
+                            "workflows",
+                            "personal-notes",
+                            "workspace-recordings",
+                            "share-links",
+                            "published-sites",
+                            "export",
+                            "usage-analytics",
+                            "search-gaps"
+                          ]
+                        },
+                        "interest": {
+                          "type": "string",
+                          "enum": [
+                            "essential",
+                            "interested",
+                            "later",
+                            "not-relevant"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "capabilityId",
+                        "interest"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "goals": {
+                    "maxItems": 11,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "personal-knowledge",
+                        "team-knowledge",
+                        "research",
+                        "software-development",
+                        "system-documentation",
+                        "api-contracts",
+                        "meetings",
+                        "publication",
+                        "ai-agents",
+                        "exploration",
+                        "other"
+                      ]
+                    }
+                  },
+                  "experience": {
+                    "maxItems": 7,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "string",
+                          "enum": [
+                            "writing",
+                            "development",
+                            "git",
+                            "ai",
+                            "apis",
+                            "publishing",
+                            "collaboration"
+                          ]
+                        },
+                        "level": {
+                          "type": "string",
+                          "enum": [
+                            "new",
+                            "familiar",
+                            "comfortable",
+                            "advanced",
+                            "expert"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "level"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "responsibilities": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "preferredMethodology": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalProfileResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replace my private profile without changing workspace overrides or granting access",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/workspaces/{id}": {
+      "get": {
+        "operationId": "PersonalizationController_workspace",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePersonalizationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read only my private overrides for this workspace",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "operationId": "PersonalizationController_setWorkspace",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "interests": {
+                    "maxItems": 31,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "capabilityId": {
+                          "type": "string",
+                          "enum": [
+                            "page-writing",
+                            "page-templates",
+                            "project-blueprints",
+                            "file-import",
+                            "web-sources",
+                            "search",
+                            "knowledge-graph",
+                            "assisted-research",
+                            "decision-capture",
+                            "git-remote",
+                            "repository-import",
+                            "architecture-diagrams",
+                            "api-reference",
+                            "api-testing",
+                            "test-fixtures",
+                            "page-comments",
+                            "merge-review",
+                            "knowledge-health",
+                            "conflict-resolution",
+                            "ai-chat",
+                            "connected-clients",
+                            "agent-runs",
+                            "agent-memory",
+                            "workflows",
+                            "personal-notes",
+                            "workspace-recordings",
+                            "share-links",
+                            "published-sites",
+                            "export",
+                            "usage-analytics",
+                            "search-gaps"
+                          ]
+                        },
+                        "interest": {
+                          "type": "string",
+                          "enum": [
+                            "essential",
+                            "interested",
+                            "later",
+                            "not-relevant"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "capabilityId",
+                        "interest"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePersonalizationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replace only my private overrides for this workspace",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/sso/providers": {
       "get": {
         "operationId": "SsoProvidersController_providers",
@@ -76570,6 +77016,57 @@
           "skippedNoAccess"
         ]
       },
+      "CapabilityGoal": {
+        "type": "string",
+        "enum": [
+          "personal-knowledge",
+          "team-knowledge",
+          "research",
+          "software-development",
+          "system-documentation",
+          "api-contracts",
+          "meetings",
+          "publication",
+          "ai-agents",
+          "exploration"
+        ]
+      },
+      "CapabilityId": {
+        "type": "string",
+        "enum": [
+          "page-writing",
+          "page-templates",
+          "project-blueprints",
+          "file-import",
+          "web-sources",
+          "search",
+          "knowledge-graph",
+          "assisted-research",
+          "decision-capture",
+          "git-remote",
+          "repository-import",
+          "architecture-diagrams",
+          "api-reference",
+          "api-testing",
+          "test-fixtures",
+          "page-comments",
+          "merge-review",
+          "knowledge-health",
+          "conflict-resolution",
+          "ai-chat",
+          "connected-clients",
+          "agent-runs",
+          "agent-memory",
+          "workflows",
+          "personal-notes",
+          "workspace-recordings",
+          "share-links",
+          "published-sites",
+          "export",
+          "usage-analytics",
+          "search-gaps"
+        ]
+      },
       "CaptureApiKey": {
         "type": "object",
         "properties": {
@@ -93626,6 +94123,138 @@
           "source"
         ]
       },
+      "PersonalPreferences": {
+        "type": "object",
+        "properties": {
+          "interests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "capabilityId": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "interest": {
+                  "type": "string",
+                  "enum": [
+                    "essential",
+                    "interested",
+                    "later",
+                    "not-relevant"
+                  ]
+                }
+              },
+              "required": [
+                "capabilityId",
+                "interest"
+              ]
+            }
+          }
+        }
+      },
+      "PersonalProfile": {
+        "type": "object",
+        "properties": {
+          "interests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "capabilityId": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "interest": {
+                  "type": "string",
+                  "enum": [
+                    "essential",
+                    "interested",
+                    "later",
+                    "not-relevant"
+                  ]
+                }
+              },
+              "required": [
+                "capabilityId",
+                "interest"
+              ]
+            }
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/CapabilityGoal"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "other"
+                  ]
+                }
+              ]
+            }
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "experience": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string",
+                  "enum": [
+                    "writing",
+                    "development",
+                    "git",
+                    "ai",
+                    "apis",
+                    "publishing",
+                    "collaboration"
+                  ]
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "familiar",
+                    "comfortable",
+                    "advanced",
+                    "expert"
+                  ]
+                }
+              },
+              "required": [
+                "domain",
+                "level"
+              ]
+            }
+          },
+          "preferredMethodology": {
+            "type": "string"
+          }
+        }
+      },
+      "PersonalProfileResponse": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "person"
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/PersonalProfile"
+          }
+        },
+        "required": [
+          "scope",
+          "profile"
+        ]
+      },
       "PipelineSteeringWarningCode": {
         "type": "string",
         "enum": [
@@ -104208,6 +104837,28 @@
           "trustedOperator",
           "capabilities",
           "source"
+        ]
+      },
+      "WorkspacePersonalizationResponse": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "person-in-workspace"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "overrides": {
+            "$ref": "#/components/schemas/PersonalPreferences"
+          }
+        },
+        "required": [
+          "scope",
+          "workspaceId",
+          "overrides"
         ]
       },
       "WorkspacePurposeResponse": {

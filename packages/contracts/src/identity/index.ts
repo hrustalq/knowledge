@@ -1,3 +1,4 @@
+import type { CapabilityGoal, CapabilityId } from '@knowledge/contracts/capabilities';
 import type { IngestionJobStatus, Locale, RevisionStatus, ScopedSetting, SourceVerificationState } from '@knowledge/contracts/core';
 import type { FactExtractor } from '@knowledge/contracts/graph';
 import type { ActivityEntry } from '@knowledge/contracts/documents';
@@ -56,6 +57,36 @@ export function hasCapability(
   if (platformAdmin) return true;
   if (!member) return false;
   return member.role === 'admin' || memberCapabilitiesOf(member.capabilities).includes(capability);
+}
+
+/** Private self-assessments (#2029). These choices never enter membership or access checks. */
+export const EXPERIENCE_DOMAINS = ['writing', 'development', 'git', 'ai', 'apis', 'publishing', 'collaboration'] as const;
+export const EXPERIENCE_LEVELS = ['new', 'familiar', 'comfortable', 'advanced', 'expert'] as const;
+export const CAPABILITY_INTERESTS = ['essential', 'interested', 'later', 'not-relevant'] as const;
+
+export interface PersonalPreferences {
+  /** A missing capability is unanswered. */
+  interests?: { capabilityId: CapabilityId; interest: (typeof CAPABILITY_INTERESTS)[number] }[];
+}
+
+export interface PersonalProfile extends PersonalPreferences {
+  /** Primary goal first. */
+  goals?: (CapabilityGoal | 'other')[];
+  responsibilities?: string;
+  experience?: { domain: (typeof EXPERIENCE_DOMAINS)[number]; level: (typeof EXPERIENCE_LEVELS)[number] }[];
+  preferredMethodology?: string;
+}
+
+export interface PersonalProfileResponse {
+  scope: 'person';
+  profile: PersonalProfile;
+}
+
+export interface WorkspacePersonalizationResponse {
+  scope: 'person-in-workspace';
+  workspaceId: string;
+  /** Only local choices, without the person's defaults or any shared workspace settings. */
+  overrides: PersonalPreferences;
 }
 
 export interface WorkspaceMembership {

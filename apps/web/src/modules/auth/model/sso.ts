@@ -62,7 +62,13 @@ export async function completeSso(steps: CompleteSsoSteps): Promise<'done' | 'fa
     returnTo = await steps.exchange(code)
   } catch (e) {
     const error = (isApiRequestError(e) ? ssoErrorOf(e.details?.loginError) : null) ?? 'failed'
-    await steps.navigate(`/login?error=${error}`)
+    const invitation = new URLSearchParams(steps.hash.replace(/^#/, '')).get('invitation') === '1'
+    const query = new URLSearchParams({ error })
+    if (invitation) {
+      query.set('redirect', '/auth/invitation')
+      query.set('reauth', 'sso')
+    }
+    await steps.navigate(`/login?${query}`)
     return 'failed'
   }
   await steps.navigate(ownPath(returnTo))

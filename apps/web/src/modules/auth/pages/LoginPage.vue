@@ -22,7 +22,8 @@ import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
 import type { SsoLoginProvider, SsoProvidersResponse } from '@knowledge/contracts'
 import { useAuthStore } from '@/stores/auth'
-import { isApiRequestError } from '@/shared/api/queries'
+import { invitationToken } from '../model/invitation'
+import { api, isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { ownPath, reauthKindOf, ssoErrorOf, ssoStartUrl } from '@/modules/auth/model/sso'
 import { isOtherApp } from '@/shared/utils/own-path'
@@ -70,7 +71,13 @@ function focusField(id: string) {
 
 onMounted(async () => {
   try {
-    sso.value = await auth.ssoProviders(providersFor.value)
+    let workspaceId = providersFor.value
+    if (invitationSso.value && callbackError.value) {
+      // Recover the current provider scope without adding the credential to the return URL.
+      const entry = await api.post('/v1/invitations/entry', { body: { token: invitationToken() } })
+      workspaceId = entry.workspaceId
+    }
+    sso.value = await auth.ssoProviders(workspaceId)
   } catch {
     sso.value = null // A password may still be allowed outside enforced SSO.
   } finally {

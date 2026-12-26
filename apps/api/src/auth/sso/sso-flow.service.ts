@@ -545,7 +545,10 @@ export class SsoFlowService {
         },
       });
     }
-    return `${this.web}/auth/sso/complete#code=${encodeURIComponent(code)}`;
+    // An exchange failure cannot recover returnTo from a spent code. Pass
+    // only the retry context, never the invitation credential or destination.
+    const retry = back === '/auth/invitation' ? '&invitation=1' : '';
+    return `${this.web}/auth/sso/complete#code=${encodeURIComponent(code)}${retry}`;
   }
 
   /**
@@ -655,6 +658,7 @@ export class SsoFlowService {
   private loginUrl(error: SsoLoginError, back: string): string {
     const params = new URLSearchParams({ error });
     if (back !== DEFAULT_RETURN) params.set('redirect', back);
+    if (back === '/auth/invitation') params.set('reauth', 'sso');
     return `${this.web}/login?${params.toString()}`;
   }
 }

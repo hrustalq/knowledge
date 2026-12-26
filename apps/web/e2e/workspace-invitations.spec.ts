@@ -160,6 +160,35 @@ for (const reason of ['expired', 'revoked', 'ssoRequired']) {
   })
 }
 
+for (const loggedIn of [true, false]) {
+  for (const failure of ['callback', 'exchange']) {
+    test(`preserves invitation SSO after ${failure} failure, logged in: ${loggedIn}`, async ({ page }) => {
+      const state = await setup(page, 'ssoRequired')
+      state.loggedIn = loggedIn
+      await page.goto(url)
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+      await page.route('**/v1/auth/sso/providers*', route => {
+        expect(new URL(route.request().url()).searchParams.get('workspaceId')).toBe(workspaceId)
+        return route.fulfill({ json: { enabled: true, providers: [{ name: 'Retry SSO', id: workspaceId, kind: 'oidc' }] } })
+      })
+      if (failure === 'callback') {
+        await page.goto('/login?error=provider-error&redirect=%2Fauth%2Finvitation&reauth=sso')
+      } else {
+        await page.route('**/v1/auth/sso/exchange', route => route.fulfill({ status: 400, json: { message: 'expired' } }))
+        await page.goto('/auth/sso/complete#code=spent&invitation=1')
+      }
+      await expect(page.getByRole('alert').first()).toBeVisible()
+      await expect(page.getByRole('link', { name: /Retry SSO/ })).toBeVisible()
+      await expect(page.locator('#password')).toHaveCount(0)
+      expect(page.url()).not.toContain(token)
+      expect(page.url()).not.toContain('spent')
+      expect(await page.evaluate(() => sessionStorage.getItem('kn:invitation'))).toBe(token)
+      expect(state.accepts).toBe(0)
+    })
+  }
+}
+
 test('required SSO discovers a hidden domain provider without offering a password', async ({ page }) => {
   await setup(page, 'ssoRequired')
   await page.route('**/v1/auth/sso/providers*', route => {

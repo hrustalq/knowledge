@@ -1,5 +1,6 @@
-import { Controller, Delete, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Controller, Delete, Get, Headers, HttpCode, Param, Post, Put, Res } from '@nestjs/common';
+import { ApiHeader, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import type { PersonalProfileResponse, WorkspacePersonalizationResponse } from '@knowledge/contracts';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
@@ -11,6 +12,20 @@ import {
 } from './personalization.dto.js';
 import { PersonalizationService } from './personalization.service.js';
 import type { Principal } from './principal.js';
+
+const ScopeResponse = ApiOkResponse({
+  headers: { ETag: { description: 'Strong revision tag for the next PUT to this scope.', schema: { type: 'string' } } },
+});
+const ScopeMatch = ApiHeader({
+  name: 'If-Match',
+  required: false,
+  description: 'Send the exact ETag from GET or PUT. Omit only on creation. Missing on replacement returns 428, stale returns 412.',
+});
+
+function sendScope<T>(res: Response, { etag, body }: { etag: string; body: T }): T {
+  res.setHeader('ETag', etag);
+  return body;
+}
 
 /** The owner always comes from the session, including for platform admins. */
 @ApiTags('auth')
@@ -25,41 +40,58 @@ export class PersonalizationController {
 
   @Get()
   @Returns('PersonalProfileResponse')
+  @ScopeResponse
   @ApiOperation({ summary: 'Read my private profile, even before joining a workspace' })
-  profile(@CurrentPrincipal() principal: Principal): Promise<PersonalProfileResponse> {
-    return this.personalization.profile(principal);
+  async profile(
+    @CurrentPrincipal() principal: Principal,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<PersonalProfileResponse> {
+    return sendScope(res, await this.personalization.profile(principal));
   }
 
   @Put()
   @Returns('PersonalProfileResponse')
+  @ScopeResponse
+  @ScopeMatch
   @AnswersBody(personalProfile)
   @ApiOperation({ summary: 'Replace my profile and clear its consent decisions, leaving workspace overrides intact' })
-  setProfile(@CurrentPrincipal() principal: Principal, @AnswersInput() body: unknown): Promise<PersonalProfileResponse> {
-    return this.personalization.setProfile(principal, body);
+  async setProfile(
+    @CurrentPrincipal() principal: Principal,
+    @AnswersInput() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('if-match') ifMatch?: string,
+  ): Promise<PersonalProfileResponse> {
+    return sendScope(res, await this.personalization.setProfile(principal, body, ifMatch));
   }
 
   @Get('workspaces/:id')
   @Access('viewer', 'workspace', { fresh: true })
   @Returns('WorkspacePersonalizationResponse')
+  @ScopeResponse
   @ApiOperation({ summary: 'Read only my private overrides for this workspace' })
-  workspace(
+  async workspace(
     @CurrentPrincipal() principal: Principal,
     @Param('id', ParseUuidPipe) workspaceId: string,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<WorkspacePersonalizationResponse> {
-    return this.personalization.workspace(principal, workspaceId);
+    return sendScope(res, await this.personalization.workspace(principal, workspaceId));
   }
 
   @Put('workspaces/:id')
   @Access('viewer', 'workspace', { fresh: true })
   @Returns('WorkspacePersonalizationResponse')
+  @ScopeResponse
+  @ScopeMatch
   @AnswersBody(workspaceOverrides)
   @ApiOperation({ summary: 'Replace my overrides and clear their consent decisions in this workspace' })
-  setWorkspace(
+  async setWorkspace(
     @CurrentPrincipal() principal: Principal,
     @Param('id', ParseUuidPipe) workspaceId: string,
     @AnswersInput() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('if-match') ifMatch?: string,
   ): Promise<WorkspacePersonalizationResponse> {
-    return this.personalization.setWorkspace(principal, workspaceId, body);
+    return sendScope(res, await this.personalization.setWorkspace(principal, workspaceId, body, ifMatch));
   }
 
   @Get('answers')

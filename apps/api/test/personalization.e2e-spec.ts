@@ -43,6 +43,11 @@ describe('private personalization over HTTP (#2029)', () => {
   const local = (id: string) => profile + '/workspaces/' + id;
   const interests = (interest: string) => ({ interests: [{ capabilityId: 'git-remote', interest }] });
 
+  async function replace(path: string, session: { Authorization: string }, body: object) {
+    const current = await http().get(path).set(session).expect(200);
+    return http().put(path).set(session).set('If-Match', current.headers.etag).send(body).expect(200);
+  }
+
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
       controllers: [PersonalizationController, ProfilesController, UsersController, WorkspacesController, AuthController],
@@ -112,14 +117,40 @@ describe('private personalization over HTTP (#2029)', () => {
     await http().put(profile).set(as(waiting)).send({}).expect(403);
   });
 
+  it('allows only one initial writer and one replacement per revision in each scope', async () => {
+    const second = { Authorization: 'Bearer ' + (await app.get(SessionsService).create(alice)).token };
+    for (const path of [profile, local(one)]) {
+      const empty = await http().get(path).set(as(alice)).expect(200);
+      expect(empty.headers.etag).toMatch(/^"[^"]+"$/);
+      const created = await Promise.all([
+        http().put(path).set(as(alice)).send(interests('essential')),
+        http().put(path).set(second).send(interests('later')),
+      ]);
+      expect(created.map(r => r.status).sort()).toEqual([200, 428]);
+      const winner = created.find(r => r.status === 200)!;
+      const current = await http().get(path).set(second).expect(200, winner.body);
+      expect(current.headers.etag).toBe(winner.headers.etag);
+      expect(current.headers.etag).not.toBe(empty.headers.etag);
+      await http().put(path).set(second).set('If-Match', empty.headers.etag).send({}).expect(412);
+      const edited = await Promise.all([
+        http().put(path).set(as(alice)).set('If-Match', winner.headers.etag).send(interests('interested')),
+        http().put(path).set(second).set('If-Match', winner.headers.etag).send({}),
+      ]);
+      expect(edited.map(r => r.status).sort()).toEqual([200, 412]);
+      const saved = edited.find(r => r.status === 200)!;
+      expect(saved.headers.etag).not.toBe(winner.headers.etag);
+      await http().get(path).set(as(alice)).expect('ETag', saved.headers.etag).expect(200, saved.body);
+    }
+  });
+
   it('requires a JSON body to replace answers and accepts an explicit empty object to reset', async () => {
     for (const url of [profile, local(one)]) {
-      const saved = await http().put(url).set(as(alice)).send(interests('later')).expect(200);
-      await http().put(url).set(as(alice)).type('json').send('').expect(400);
-      await http().put(url).set(as(alice)).type('json').send('\uFEFF').expect(400);
-      await http().put(url).set(as(alice)).type('form').send(' ').expect(400);
+      const saved = await replace(url, as(alice), interests('later'));
+      await http().put(url).set(as(alice)).set('If-Match', saved.headers.etag).type('json').send('').expect(400);
+      await http().put(url).set(as(alice)).set('If-Match', saved.headers.etag).type('json').send('\uFEFF').expect(400);
+      await http().put(url).set(as(alice)).set('If-Match', saved.headers.etag).type('form').send(' ').expect(400);
       await http().get(url).set(as(alice)).expect(200, saved.body);
-      await http().put(url).set(as(alice)).send({}).expect(200);
+      await http().put(url).set(as(alice)).set('If-Match', saved.headers.etag).send({}).expect(200);
       const reset = await http().get(url).set(as(alice)).expect(200);
       expect(reset.body[url === profile ? 'profile' : 'overrides']).toEqual({});
     }
@@ -133,14 +164,14 @@ describe('private personalization over HTTP (#2029)', () => {
       goals: ['research', 'other'], ...interests('essential'),
     };
     const edited = { ...initial, experience: [{ domain: 'git', level: 'expert' }] };
-    await http().put(profile).set(as(alice)).send(initial).expect(200);
+    await replace(profile, as(alice), initial);
     for (const id of [one, two]) {
-      await http().put(local(id)).set(as(alice)).send(interests('not-relevant')).expect(200);
-      await http().put(local(id)).set(as(bob)).send(interests('later')).expect(200);
+      await replace(local(id), as(alice), interests('not-relevant'));
+      await replace(local(id), as(bob), interests('later'));
     }
-    await http().put(local(one)).set(as(alice)).send(interests('interested')).expect(200);
-    await http().put(profile).set(as(alice)).send(edited).expect(200);
-    await http().put(profile).set(as(bob)).send({ responsibilities: 'B' }).expect(200);
+    await replace(local(one), as(alice), interests('interested'));
+    await replace(profile, as(alice), edited);
+    await replace(profile, as(bob), { responsibilities: 'B' });
     await http().get(profile).set(as(alice)).expect('Cache-Control', 'no-store').expect(200, { scope: 'person', profile: edited });
     await http().get(profile).query({ userId: alice }).set(as(bob)).expect(200, { scope: 'person', profile: { responsibilities: 'B' } });
     await http().get(profile).query({ userId: alice }).set(as(admin)).expect(200, { scope: 'person', profile: {} });
@@ -195,7 +226,7 @@ describe('private personalization over HTTP (#2029)', () => {
       const project = await db.project.create({ data: { workspaceId: two, name: 'Shared' } });
       const membership = await db.workspaceMember.findMany({ where: { userId: alice }, orderBy: { workspaceId: 'asc' } });
       const secret = 'private-responsibilities';
-      await http().put(profile).set(first()).send({ responsibilities: secret, ...interests('later') }).expect(200);
+      await replace(profile, first(), { responsibilities: secret, ...interests('later') });
       const initial = await inspect(profile);
       expect(initial.body.answers).toEqual([
         { key: 'responsibilities', value: secret, ...decline, decided: false },
@@ -247,8 +278,8 @@ describe('private personalization over HTTP (#2029)', () => {
     it('keeps decisions on unedited answers only and refuses mixed workspaces', async () => {
       const path = local(one);
       const choices = { interests: [...interests('essential').interests, { capabilityId: 'api-testing', interest: 'later' }] };
-      await http().put(path).set(first()).send(choices).expect(200);
-      await http().put(local(two)).set(first()).send(choices).expect(200);
+      await replace(path, first(), choices);
+      await replace(local(two), first(), choices);
       const { revision } = (await inspect(path)).body;
       await decide(path, revision, { ...share, targetWorkspaceId: two }).expect(400);
       await decide(local(two), revision, platform).expect(409);
@@ -265,25 +296,54 @@ describe('private personalization over HTTP (#2029)', () => {
       expect((await http().get(local(two)).set(first()).expect(200)).body.overrides).toEqual(choices);
     });
 
+    it('blocks stale full saves after consent changes and erasure on another device in both scopes', async () => {
+      for (const path of [profile, local(one)]) {
+        const original = interests('essential');
+        const saved = await replace(path, first(), original);
+        const granted = await decide(path, (await inspect(path)).body.revision, platform).expect(200);
+        await http().put(path).set(second).set('If-Match', saved.headers.etag).send({}).expect(412);
+        expect((await inspect(path)).body).toEqual(granted.body);
+
+        const draft = await http().get(path).set(first()).expect(200, saved.body);
+        const tag = draft.headers.etag;
+        expect(tag).toMatch(/^"[^"]+"$/);
+        expect(tag).not.toBe(saved.headers.etag);
+        for (const invalid of ['*', 'W/' + tag, tag.slice(1, -1), tag + ', ' + saved.headers.etag]) {
+          await http().put(path).set(first()).set('If-Match', invalid).send({}).expect(412);
+        }
+        const erased = await erase(path, granted.body.revision).expect(200);
+        expect(erased.body.answers).toEqual([]);
+        await http().put(path).set(first()).send(original).expect(428);
+        await http().put(path).set(first()).set('If-Match', tag).send(original).expect(412);
+        expect((await inspect(path)).body).toEqual(erased.body);
+        const current = await http().get(path).set(first()).expect(200);
+        expect(current.headers.etag).not.toBe(tag);
+        expect(current.body[path === profile ? 'profile' : 'overrides']).toEqual({});
+        await http().put(path).set(first()).set('If-Match', current.headers.etag).send(original).expect(200, saved.body);
+        expect((await inspect(path)).body.answers).toEqual([{ key, value: 'essential', ...decline, decided: false }]);
+      }
+    });
+
     it('invalidates even identical replacements, resets, old API writes and re-entry', async () => {
       for (const path of [profile, local(one)]) {
         const original = interests('essential');
-        await http().put(path).set(first()).send(original).expect(200);
-        await http().put(path).set(as(bob)).send(original).expect(200);
+        await replace(path, first(), original);
+        await replace(path, as(bob), original);
         const bobProfile = await http().get(path + '/answers').set(as(bob)).expect(200);
         const bobBefore = await http().put(path + '/answers/consent').set(as(bob))
           .send({ ...share, revision: bobProfile.body.revision, key }).expect(200);
         for (const replacement of [original, interests('later'), {}]) {
           const initial = await inspect(path);
           const granted = await decide(path, initial.body.revision, { ...platform, providerAllowed: true }).expect(200);
-          await http().put(path).set(second).send(replacement).expect(200);
+          await replace(path, second, replacement);
           expect((await reuse(path, { destination: 'provider' })).body.answers).toEqual([]);
-          await http().put(path).set(second).send(original).expect(200);
+          await replace(path, second, original);
           await decide(path, granted.body.revision, share).expect(409);
           expect((await reuse(path, { destination: 'platform' })).body.answers).toEqual([]);
           expect((await inspect(path)).body.answers[0]).toMatchObject({ ...decline, decided: false });
         }
         const granted = await decide(path, (await inspect(path)).body.revision, platform).expect(200);
+        const beforeLegacyWrite = await http().get(path).set(first()).expect(200);
         // The exact pre-#2030 columns, bypassing the new service.
         if (path === profile) {
           await db.$executeRaw`UPDATE personal_profiles SET answers = answers WHERE user_id = ${alice}::uuid`;
@@ -292,10 +352,11 @@ describe('private personalization over HTTP (#2029)', () => {
             WHERE user_id = ${alice}::uuid AND workspace_id = ${one}::uuid`;
         }
         expect(await db.answerConsent.count({ where: { revision: granted.body.revision } })).toBe(0);
+        await http().put(path).set(first()).set('If-Match', beforeLegacyWrite.headers.etag).send({}).expect(412);
         await decide(path, granted.body.revision, platform).expect(409);
         const optedIn = await decide(path, (await inspect(path)).body.revision, share).expect(200);
         await erase(path, optedIn.body.revision).expect(200);
-        await http().put(path).set(second).send(original).expect(200);
+        await replace(path, second, original);
         await decide(path, optedIn.body.revision, share).expect(409);
         expect((await reuse(path, target(one))).body.answers).toEqual([]);
         await http().get(path + '/answers').set(as(bob)).expect(200, bobBefore.body);
@@ -303,7 +364,7 @@ describe('private personalization over HTTP (#2029)', () => {
     });
 
     it('rejects forged keys, owners, scopes, defaults and missing or ambiguous opt-ins', async () => {
-      await http().put(profile).set(first()).send(interests('essential')).expect(200);
+      await replace(profile, first(), interests('essential'));
       const initial = await inspect(profile);
       const { revision } = initial.body;
       for (const decision of [
@@ -320,7 +381,7 @@ describe('private personalization over HTTP (#2029)', () => {
     });
 
     it('allows only one consent decision for the inspected revision', async () => {
-      await http().put(profile).set(first()).send(interests('later')).expect(200);
+      await replace(profile, first(), interests('later'));
       const { revision } = (await inspect(profile)).body;
       const results = await Promise.all([decide(profile, revision, share), decide(profile, revision, decline)]);
       expect(results.map(r => r.status).sort()).toEqual([200, 409]);
@@ -360,7 +421,7 @@ describe('private personalization over HTTP (#2029)', () => {
 
   it('rechecks revoked access even with a warm member cache and refuses deleted workspaces', async () => {
     await http().get('/v1/workspaces/' + one + '/members').set(as(alice)).expect(200);
-    await http().put(profile).set(as(alice)).send(interests('later')).expect(200);
+    await replace(profile, as(alice), interests('later'));
     const path = profile + '/answers';
     const target = { destination: 'workspace', targetWorkspaceId: one };
     const { body } = await http().get(path).set(as(alice)).expect(200);

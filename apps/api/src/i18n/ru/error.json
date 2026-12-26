@@ -621,6 +621,7 @@
     "status": "Статус плагина можно установить только в disabled"
   },
   "routeNotFound": "Маршрут {method} {path} не найден",
+  "answerMatchRequired": "Чтобы заменить сохранённые ответы, передайте текущий ETag в заголовке If-Match.",
   "answerConsentStale": "Ответы или разрешения изменились. Обновите данные и повторите попытку.",
   "validationFailed": "Проверка данных не пройдена",
   "savedFilter": {

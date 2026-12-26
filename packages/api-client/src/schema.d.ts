@@ -24499,6 +24499,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -24529,6 +24531,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Send the exact ETag from GET or PUT. Omit only on creation. Missing on replacement returns 428, stale returns 412. */
+                "If-Match"?: string;
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";
             };
@@ -24559,6 +24563,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -24601,6 +24607,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -24631,6 +24639,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Send the exact ETag from GET or PUT. Omit only on creation. Missing on replacement returns 428, stale returns 412. */
+                "If-Match"?: string;
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";
             };
@@ -24654,6 +24664,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {

@@ -2449,6 +2449,14 @@
         ],
         "responses": {
           "200": {
+            "headers": {
+              "ETag": {
+                "description": "Strong revision tag for the next PUT to this scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
@@ -2487,6 +2495,15 @@
       "put": {
         "operationId": "PersonalizationController_setProfile",
         "parameters": [
+          {
+            "name": "If-Match",
+            "required": false,
+            "in": "header",
+            "description": "Send the exact ETag from GET or PUT. Omit only on creation. Missing on replacement returns 428, stale returns 412.",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "Accept-Language",
             "in": "header",
@@ -2641,6 +2658,14 @@
         },
         "responses": {
           "200": {
+            "headers": {
+              "ETag": {
+                "description": "Strong revision tag for the next PUT to this scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
@@ -2705,6 +2730,14 @@
         ],
         "responses": {
           "200": {
+            "headers": {
+              "ETag": {
+                "description": "Strong revision tag for the next PUT to this scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {
@@ -2747,6 +2780,15 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "required": false,
+            "in": "header",
+            "description": "Send the exact ETag from GET or PUT. Omit only on creation. Missing on replacement returns 428, stale returns 412.",
             "schema": {
               "type": "string"
             }
@@ -2839,6 +2881,14 @@
         },
         "responses": {
           "200": {
+            "headers": {
+              "ETag": {
+                "description": "Strong revision tag for the next PUT to this scope.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "",
             "content": {
               "application/json": {

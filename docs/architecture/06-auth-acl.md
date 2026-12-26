@@ -633,6 +633,20 @@ return just the overrides. An omitted capability stays unanswered. The API
 rejects unknown fields, duplicate choices, and attempts to supply the owner,
 workspace, authority or audience in the body.
 
+GET and successful PUT responses include a strong `ETag`. Keep it with the
+draft and send it unchanged, including the quotes, in `If-Match` on the next
+PUT to the same URL. This applies to an explicit `{}` reset too. Only a
+first write may omit the header. Two simultaneous first writes cannot
+overwrite each other. A GET before creation also supplies a tag valid only
+for creation. An empty profile after reset or erasure still has a revision.
+
+An existing record requires `If-Match` (428 if missing). A stale tag, a weak
+tag, a list or `*` receives 412. Neither error changes answers or consent.
+Every save, consent change or erasure invalidates older tags in that scope.
+On 412 or 428, reload and have the person review their edits against the
+current answers. Never retry a saved draft with a fresh tag automatically.
+That could restore an answer erased on another device.
+
 Both workspace operations use `@Access('viewer', 'workspace', { fresh: true })`.
 This bypasses cached membership and sign-in policy during authorization.
 Removing access blocks the next read and write. Workspace teardown removes
@@ -696,8 +710,13 @@ table rewrite and exclusive lock while PostgreSQL assigns the UUIDs.
 Leave the columns, table and triggers installed on rollback. A #2029 API
 can still insert, replace and reset answers. Database triggers invalidate
 decisions on replacement or deletion even if the writer knows nothing about
-consent. Old images have no consent or reuse endpoints. Keep workspace
-deletion paused as described below during mixed deployments and rollback.
+consent. These triggers cannot check the revision a legacy client read.
+A PUT handled by an old API can therefore restore erased answers from a
+stale draft. Route both personalization PUTs only to upgraded instances,
+or block those PUTs during rollback until revision checks are available
+again. Old images have no consent or reuse endpoints.
+
+Keep workspace deletion paused as described below during mixed deployments and rollback.
 The #2029 teardown cannot remove account decisions targeting a purged
 workspace. If it ran, also check for orphaned targets with the query below
 using `answer_consents` in place of `workspace_personalizations`. Exclude

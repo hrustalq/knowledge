@@ -39,6 +39,7 @@ export const WORKSPACE_TEARDOWN = {
   NotificationPreference: 'workspace',
   AccessGrant: 'workspace',
   AccessRequest: 'workspace',
+  OnboardingRequest: 'workspace',
   CollabDraft: 'workspace',
   ComponentDeclaration: 'workspace',
   ApiOperation: 'workspace',
@@ -216,6 +217,7 @@ export const WORKSPACE_TEARDOWN = {
   MergeRequestReviewer: 'page',
   SiteVersionPage: 'page',
 
+  OnboardingRequestEvent: 'parent',
   AssistantMessage: 'parent',
   AssistantThreadShare: 'parent',
   ProjectCommitParent: 'parent',

@@ -68,6 +68,11 @@ in the pull request that introduces them — see
   verification fields and a trigger to cancel pending grants. Leave them in
   place on rollback. Older APIs cannot complete deferred grants. Review
   affected accounts before assigning access manually. (#2017)
+- Migration `20271226140000_onboarding_requests` adds two empty tables for
+  applications and their decision history. Approval modes remain disabled.
+  Leave both tables in place on rollback. If they contain requests,
+  [pause workspace deletion on older APIs](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
+  (#2020)
 
 ## [0.85.0] — 2026-12-26
 

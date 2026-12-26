@@ -28,6 +28,34 @@ export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
 export const ONBOARDING_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'expired'] as const;
 export type OnboardingRequestStatus = (typeof ONBOARDING_REQUEST_STATUSES)[number];
 
+/** Workspace discovery (#2022). Domain mode requires a proven workspace domain. */
+export const WORKSPACE_DISCOVERY_MODES = ['private', 'verified', 'domain'] as const;
+export type WorkspaceDiscoveryMode = (typeof WORKSPACE_DISCOVERY_MODES)[number];
+export type RequestedWorkspaceRole = (typeof DEFAULT_MEMBERSHIP_ROLES)[number];
+
+export interface WorkspaceDiscoverySettings {
+  mode: WorkspaceDiscoveryMode;
+}
+
+export interface WorkspaceRequestResponse {
+  id: string;
+  requestedRole: RequestedWorkspaceRole;
+  status: OnboardingRequestStatus;
+  reason: string | null;
+}
+
+export interface DiscoverableWorkspace {
+  workspaceId: string;
+  name: string;
+  kind: 'membership' | 'elevation';
+  roles: RequestedWorkspaceRole[];
+  request: WorkspaceRequestResponse | null;
+}
+
+export interface WorkspaceDiscoveryResponse {
+  workspaces: DiscoverableWorkspace[];
+}
+
 /**
  * Grained permissions a member holds beside their role (#468), stored in
  * `workspace_members.capabilities`. Closed: the API guard, the agent run and
@@ -230,6 +258,7 @@ export const AUDIT_ACTIONS = [
   'workspace.deleted',
   /** A workspace was renamed (#478): `params` holds `from` and `to`. */
   'workspace.renamed',
+  'workspace.discovery_updated',
   /** The editing policy changed (#958): `params` holds the columns written, null = back to inheriting. */
   'workspace.editing_policy_updated',
   /** A memory bank was created or deleted (#986): `target` is its `bank_id`, `params` what a delete removed. */

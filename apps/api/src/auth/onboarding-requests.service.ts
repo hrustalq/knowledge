@@ -164,7 +164,8 @@ export class OnboardingRequestsService {
 
   // A session resolved by the guard can be revoked while a decision waits.
   // Lock it after the request and authority rows, then check the database clock.
-  private async lockSession(actor: Principal) {
+  async lockSession(actor: Principal) {
+    requireSession(actor);
     const [session] = await this.prisma.$queryRaw<{ id: string }[]>`
       WITH locked AS MATERIALIZED (
         SELECT id, revoked_at, expires_at FROM sessions
@@ -179,12 +180,19 @@ export class OnboardingRequestsService {
     if (actor.userId.toLowerCase() === request.ownerId) throw new ForbiddenException();
     // Hold current authority through commit. Neither a cached membership nor
     // implicit platform access to a workspace authorizes a local decision.
-    const user = await this.lockUser(actor);
     const { workspaceId } = request;
     if (!workspaceId) {
+      const user = await this.lockUser(actor);
       if (!user.isAdmin) throw new ForbiddenException();
       return;
     }
+    await this.lockWorkspaceAdmin(actor, workspaceId);
+  }
+
+  /** Also protects discovery settings. Call inside the writing transaction. */
+  async lockWorkspaceAdmin(actor: Principal, workspaceId: string) {
+    requireSession(actor);
+    const user = await this.lockUser(actor);
     const [member] = await this.prisma.$queryRaw<{ role: string }[]>`
       SELECT m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
        WHERE m.user_id = ${actor.userId}::uuid AND m.workspace_id = ${workspaceId}::uuid

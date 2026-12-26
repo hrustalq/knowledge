@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { AuthCoreModule } from '../auth/auth-core.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { WorkspaceDiscoveryController } from './workspace-discovery.controller.js';
+import { WorkspaceDiscoveryService } from './workspace-discovery.service.js';
 import { WorkspacesController } from './workspaces.controller.js';
 import { WorkspacesService } from './workspaces.service.js';
 import { WorkspaceTeardownService } from './workspace-teardown.service.js';
@@ -21,7 +23,7 @@ import { VoiceModule } from '../voice/voice.module.js';
  */
 @Module({
   imports: [PrismaModule, AuthCoreModule, PermissionsCoreModule, ProjectsModule, StorageModule, GraphModule, FulltextModule, ReadCacheCoreModule, VoiceModule],
-  controllers: [WorkspacesController],
-  providers: [WorkspacesService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
+  controllers: [WorkspacesController, WorkspaceDiscoveryController],
+  providers: [WorkspacesService, WorkspaceDiscoveryService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
 })
 export class WorkspacesModule {}

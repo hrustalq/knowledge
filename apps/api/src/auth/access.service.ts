@@ -23,6 +23,16 @@ export class AccessService {
     private readonly cache: AccessCacheService,
   ) {}
 
+  /** Hide even the existence of a private workspace from discovery probes. */
+  async requireLocalAdmin(principal: Principal, workspaceId: string): Promise<void> {
+    if (principal.mode !== 'session' || !principal.sessionId) throw new ForbiddenException();
+    const member = await this.prisma.workspaceMember.findFirst({
+      where: { workspaceId, userId: principal.userId, role: 'admin', workspace: { deletedAt: null } },
+      select: { userId: true },
+    });
+    if (!member) throw new NotFoundException();
+  }
+
   async requireRole(
     principal: Principal,
     workspaceId: string,

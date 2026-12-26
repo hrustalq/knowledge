@@ -132,6 +132,7 @@ export class AclGuard implements CanActivate {
       const number = mergeRequestNumber(req.params?.id ?? '');
       if (number) req.params.id = await this.access.mergeRequestId(number);
     }
+    if (spec.localAdmin) await this.access.requireLocalAdmin(principal, this.uuid(req.params.id, 'workspace'));
     // A switched-off section (#604) is absent for everyone, the dev principal
     // included — so the dev shortcut resolves the workspace when a route has one.
     const feature = this.reflector.getAllAndOverride<WorkspaceFeature | undefined>(FEATURE_META, [ctx.getHandler(), ctx.getClass()]);

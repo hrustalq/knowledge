@@ -477,6 +477,50 @@ have been written, pause workspace deletion on older instances until the
 new teardown code is active again. It deletes workspace-scoped applications
 and their events together. Platform applications stay with the applicant.
 
+### Workspace discovery and role requests (#2022)
+
+Workspaces start private. An explicit workspace admin can change **Settings
+→ General → Workspace discovery** using `GET` and `PUT` on
+`/v1/workspaces/:id/discovery`. The modes are `private`, `verified` (any
+verified account) and `domain`. Domain mode additionally requires an exact
+match between the account’s verified email domain and a verified
+`sso_domains` row belonging to this workspace. An unverified claim, a
+subdomain or a domain held by another workspace grants no visibility.
+With no matching proof the workspace stays hidden.
+
+The reusable `WorkspaceDiscovery` section appears on the no-membership
+setup page and in profile settings. `GET /v1/me/workspace-discovery` uses
+the live session and verified account. Search filters the returned names
+locally. The response includes only eligible IDs, names, request kind,
+available roles and the caller’s latest request status, role, ID and
+decision reason. A workspace that goes private disappears from this list.
+The applicant can still check membership via **Check access**.
+
+`POST /v1/me/workspace-discovery/:id/requests` takes `requestedRole` and
+optional `justification`. Private, unknown, deleted and domain-ineligible
+IDs all return the same 404. The server derives membership or elevation
+from the current membership. Only a higher role on a manual membership
+can be requested. The deadline is 30 days. A retry returns the existing
+request, even after a decision. To apply again after a terminal outcome,
+send its ID as `previousRequestId`. A competing role returns 409. A past
+deadline appears as expired on read and is recorded in history on the
+next decision or reapplication.
+
+An explicit local admin can send `decision` (`approve` or `reject`) and an
+optional `reason` to `POST /v1/workspaces/:id/requests/:requestId/decision`.
+The guard checks local membership before resolving workspace existence or
+SSO policy. The request service checks the decision authority again under
+lock. Approval rechecks the account, visibility and domain proof in the
+grant transaction and uses the stored role. An intervening membership,
+a lost membership during elevation or an identity-managed role prevents
+a conflicting grant. Elevation preserves capabilities and trusted operator
+status. The existing sign-in policy continues to govern workspace access.
+The full review queue and notifications are separate work (#2025).
+
+Apply `20271226150000_workspace_discovery` before upgrading. Its single
+column defaults to private for both existing rows and new writes from
+older APIs. Leave it in place on rollback. Older versions ignore it.
+
 ### Access policy migration and rollback (#2015)
 
 Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL

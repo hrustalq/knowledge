@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Workspace admins can opt into discovery by verified accounts or limit it
+  to verified workspace domains. People can search from setup or their
+  profile, request membership or a higher role, and check the decision.
+  Only a local workspace admin can approve the requested role. (#2022)
 - Onboarding integrations can identify tools across twelve families through
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
@@ -73,6 +77,9 @@ in the pull request that introduces them — see
   Leave both tables in place on rollback. If they contain requests,
   [pause workspace deletion on older APIs](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
   (#2020)
+- Apply `20271226150000_workspace_discovery` before upgrading the API.
+  Existing and new workspaces default to private. Leave the column in place
+  on rollback. Older APIs ignore it. (#2022)
 
 ## [0.85.0] — 2026-12-26
 

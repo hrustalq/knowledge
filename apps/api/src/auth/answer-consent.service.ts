@@ -7,6 +7,7 @@ import { newAccessContext, runInAccessContext } from './access-context.js';
 import { AccessService } from './access.service.js';
 import { eraseListedAnswer, listedAnswers } from './personalization-answers.js';
 import { answerConsent, answerReuse, answers, eraseAnswer, personalProfile, workspaceOverrides } from './personalization.dto.js';
+import { eraseDraftAnswers } from './questionnaire-erasure.js';
 import type { Principal } from './principal.js';
 
 type Scope = { userId: string; workspaceId?: string };
@@ -121,6 +122,7 @@ export class AnswerConsentService {
           where: { userId, revision }, data: { answers: profile }, select: { revision: true },
         });
       if (!saved) stale();
+      if (!decision) await eraseDraftAnswers(tx, userId, workspaceId ?? null, [key]);
       const data = retained
         .filter(row => !row.workspaceId || active.has(row.workspaceId))
         .map(row => ({ ...row, revision: saved.revision }));

@@ -625,6 +625,8 @@
   },
   "routeNotFound": "Cannot {method} {path}",
   "answerMatchRequired": "Send the current ETag in If-Match to replace saved answers.",
+  "attemptConflict": "This attempt changed. Compare the latest saved version before retrying.",
+  "attemptNotFound": "Questionnaire attempt not found.",
   "answerConsentStale": "Answers or consent changed. Reload before trying again.",
   "validationFailed": "Validation failed",
   "savedFilter": {

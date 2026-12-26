@@ -7,6 +7,7 @@ import { AuditService } from '../auth/audit.service.js';
 import { AuthFlowService } from '../auth/auth-flow.service.js';
 import { AuthPolicyService, policyFailure } from '../auth/auth-policy.service.js';
 import { hashToken, mintToken } from '../auth/auth-tokens.js';
+import { loginButtons } from '../auth/sso/login-buttons.js';
 import { passwordAllowedFor } from '../auth/password-policy.js';
 import { hashPassword } from '../auth/password.js';
 import { PlatformAccessPolicyService } from '../auth/platform-access-policy.service.js';
@@ -130,23 +131,29 @@ export class InvitationsService {
     return checkLink(await read());
   }
 
-  private async signIn(row: WorkspaceInvitation): Promise<InvitationEntryResponse> {
+  private async signIn(row: WorkspaceInvitation) {
+    if (row.acceptedAt) unavailable();
     const { workspaceId, email } = row;
     const policy = await this.auth.effective(workspaceId);
     const domain = await this.auth.enforcedDomainFor(email);
     const ssoRequired = policy.ssoEnforced || !passwordAllowedFor(email, this.config) || (!!domain && !this.auth.isBreakGlass(email));
     const signupAllowed = !ssoRequired && !row.recipientId && !(await this.prisma.user.findUnique({ where: { email }, select: { id: true } }));
-    const providerWorkspace = !policy.ssoEnforced && domain ? domain.workspaceId : workspaceId;
-    return { signupAllowed, ssoRequired, workspaceId: providerWorkspace };
+    const scope = !policy.ssoEnforced && domain ? domain : { workspaceId };
+    return { signupAllowed, ssoRequired, scope };
   }
 
-  entry(token: string) {
-    return runInAccessContext({ ...newAccessContext(), fresh: true }, async () => {
+  entry(token: string): Promise<InvitationEntryResponse> {
+    // Read authority, invitation state and buttons from the same snapshot.
+    // Only authenticated review/accept can replay an already spent link.
+    return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.prisma.withTransaction(async () => {
       const row = await this.invitation(token, false);
       await this.workspace(row.workspaceId);
-      if (!row.acceptedAt) await this.authority(row.workspaceId, row.inviterId);
-      return this.signIn(row);
-    });
+      await this.authority(row.workspaceId, row.inviterId);
+      const { signupAllowed, ssoRequired, scope } = await this.signIn(row);
+      const ssoEnabled = this.auth.ssoEnabled;
+      const providers = ssoEnabled ? await loginButtons(this.prisma, this.config, scope) : [];
+      return { signupAllowed, ssoRequired, workspaceId: scope.workspaceId, ssoEnabled, providers };
+    }, { isolationLevel: 'RepeatableRead' }));
   }
 
   /** Only a NEW account can use the mailed credential as address proof.
@@ -193,10 +200,11 @@ export class InvitationsService {
       // A replay can report the original result, never restore or re-role it.
       if (member && member.role !== role) unavailable('membershipChanged');
       if (row.acceptedAt && !member) unavailable('membershipChanged');
-      if (!row.acceptedAt) {
-        await this.authority(workspaceId, inviterId);
-        if (accept) await this.apply(row, caller.userId, !!member);
-      }
+      if (!row.acceptedAt) await this.authority(workspaceId, inviterId);
+      // A policy refusal names providers. First prove that this invitation
+      // still has authority or the recipient still has the original grant.
+      await this.checkSignIn(caller, row);
+      if (!row.acceptedAt && accept) await this.apply(row, caller.userId, !!member);
       const destination = await this.destination(caller, role, row);
       return { workspace, role, destination, destinationUnavailable: !!row.projectId && !destination, accepted: !!row.acceptedAt || accept };
     }));
@@ -243,14 +251,17 @@ export class InvitationsService {
       where: { workspaceId_userId: { workspaceId: row.workspaceId, userId } }, select: { active: true },
     });
     if (provisioned && !provisioned.active) unavailable();
+    return caller;
+  }
+
+  private async checkSignIn(caller: Principal, row: WorkspaceInvitation) {
     const policy = await this.auth.effective(row.workspaceId);
     const failure = policyFailure(caller, policy);
     if (failure) throw this.auth.refusal(row.workspaceId, failure, policy);
     const domain = await this.auth.enforcedDomainFor(row.email);
-    if (session.authMethod === 'password' && (!passwordAllowedFor(row.email, this.config) || (domain && !this.auth.isBreakGlass(row.email)))) {
+    if (caller.authMethod === 'password' && (!passwordAllowedFor(row.email, this.config) || (domain && !this.auth.isBreakGlass(row.email)))) {
       throw this.auth.refusal(row.workspaceId, 'password-session', policy);
     }
-    return caller;
   }
 
   private async apply(row: WorkspaceInvitation, userId: string, existing: boolean) {

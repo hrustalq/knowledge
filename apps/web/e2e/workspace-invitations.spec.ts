@@ -14,7 +14,10 @@ const review = {
 }
 
 async function setup(page: Page, reason = '') {
-  const state = { reason, loggedIn: true, accepts: 0, lost: false, scopedReads: 0 }
+  const state = {
+    reason, loggedIn: true, accepts: 0, lost: false, scopedReads: 0,
+    providerName: 'Company', failEntry: false, publicProbes: 0,
+  }
   await page.addInitScript(() => {
     document.addEventListener('readystatechange', () => {
       document.querySelector('#app')?.replaceChildren()
@@ -35,15 +38,23 @@ async function setup(page: Page, reason = '') {
       state.loggedIn = true
       return route.fulfill({ json: { me: account } })
     }
-    if (path === 'auth/sso/providers') return route.fulfill({ json: {
-      enabled: state.reason === 'ssoRequired', providers: [{ name: 'Company', id: workspaceId, kind: 'oidc' }],
-    } })
+    if (path === 'auth/sso/providers') {
+      state.publicProbes++
+      return route.fulfill({ json: { enabled: true, providers: [] } })
+    }
     if (!path.startsWith('invitations/')) {
       if (path.startsWith('workspaces') || path === 'projects') state.scopedReads++
       return route.fulfill({ json: {} })
     }
     expect(req.postDataJSON()).toEqual({ token })
-    if (path === 'invitations/entry') return route.fulfill({ json: { signupAllowed: false, workspaceId, ssoRequired: state.reason === 'ssoRequired' } })
+    if (path === 'invitations/entry') {
+      if (state.failEntry) return route.abort()
+      const ssoRequired = state.reason === 'ssoRequired'
+      return route.fulfill({ json: {
+        signupAllowed: false, workspaceId, ssoRequired, ssoEnabled: ssoRequired,
+        providers: ssoRequired && state.providerName ? [{ name: state.providerName, id: workspaceId, kind: 'oidc', preset: 'generic' }] : [],
+      } })
+    }
     if (state.reason) {
       const status = ['expired', 'revoked'].includes(state.reason) ? 410 : 403
       return route.fulfill({ status, json: {
@@ -168,10 +179,8 @@ for (const loggedIn of [true, false]) {
       await page.goto(url)
       await page.getByRole('button', { name: 'Log in' }).click()
       await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
-      await page.route('**/v1/auth/sso/providers*', route => {
-        expect(new URL(route.request().url()).searchParams.get('workspaceId')).toBe(workspaceId)
-        return route.fulfill({ json: { enabled: true, providers: [{ name: 'Retry SSO', id: workspaceId, kind: 'oidc' }] } })
-      })
+      expect(page.url()).not.toContain(workspaceId)
+      state.providerName = 'Retry SSO'
       if (failure === 'callback') {
         await page.goto('/login?error=provider-error&redirect=%2Fauth%2Finvitation&reauth=sso')
       } else {
@@ -180,6 +189,7 @@ for (const loggedIn of [true, false]) {
       }
       await expect(page.getByRole('alert').first()).toBeVisible()
       await expect(page.getByRole('link', { name: /Retry SSO/ })).toBeVisible()
+      expect(state.publicProbes).toBe(0)
       await expect(page.locator('#password')).toHaveCount(0)
       expect(page.url()).not.toContain(token)
       expect(page.url()).not.toContain('spent')
@@ -189,12 +199,25 @@ for (const loggedIn of [true, false]) {
   }
 }
 
+test('login refreshes invitation policy without trusting the URL or falling back to a password', async ({ page }) => {
+  const state = await setup(page)
+  state.loggedIn = false
+  await page.setViewportSize({ width: 360, height: 760 })
+  await page.goto(url)
+  const login = page.getByRole('button', { name: 'Log in' })
+  await expect(login).toBeVisible()
+  state.reason = 'ssoRequired'
+  await login.press('Enter')
+  await expect(page.locator('#email')).toBeFocused()
+  await expect(page.locator('#password')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+  expect(state.publicProbes).toBe(0)
+  expect(page.url()).not.toContain(token)
+})
+
 test('required SSO discovers a hidden domain provider without offering a password', async ({ page }) => {
-  await setup(page, 'ssoRequired')
-  await page.route('**/v1/auth/sso/providers*', route => {
-    expect(new URL(route.request().url()).searchParams.get('workspaceId')).toBe(workspaceId)
-    return route.fulfill({ json: { enabled: true, providers: [] } })
-  })
+  const state = await setup(page, 'ssoRequired')
+  state.providerName = ''
   await page.route('**/v1/auth/sso/discover', route => {
     const { email } = route.request().postDataJSON()
     const enforced = email === account.email
@@ -228,10 +251,12 @@ test('required SSO discovers a hidden domain provider without offering a passwor
 
 test('required SSO reports a failed provider probe without falling back to password login', async ({ page, baseURL }) => {
   await page.context().addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
-  await setup(page, 'ssoRequired')
-  await page.route('**/v1/auth/sso/providers*', route => route.abort())
+  const state = await setup(page, 'ssoRequired')
   await page.goto(url)
-  await page.getByRole('button', { name: 'Войти' }).click()
+  const login = page.getByRole('button', { name: 'Войти' })
+  await expect(login).toBeVisible()
+  state.failEntry = true
+  await login.click()
   await expect(page.getByRole('alert')).toContainText('Нет доступного способа входа')
   await expect(page.locator('#password')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Войти' })).toHaveCount(0)
@@ -241,7 +266,7 @@ test('required SSO reports a failed provider probe without falling back to passw
 test('a new invitee registers with the mailed credential and lands on review before any grant', async ({ page }) => {
   const state = await setup(page)
   state.loggedIn = false
-  await page.route('**/v1/invitations/entry', route => route.fulfill({ json: { signupAllowed: true, workspaceId, ssoRequired: false } }))
+  await page.route('**/v1/invitations/entry', route => route.fulfill({ json: { signupAllowed: true, workspaceId, ssoRequired: false, ssoEnabled: false, providers: [] } }))
   await page.route('**/v1/invitations/signup', route => {
     expect(route.request().postDataJSON()).toMatchObject({ token, email: account.email })
     state.loggedIn = true

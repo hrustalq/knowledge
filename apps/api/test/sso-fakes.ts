@@ -55,6 +55,7 @@ export function fakePrisma() {
   };
   const match = (row: Row, where: Row) =>
     Object.entries(where).every(([k, v]) => {
+      if (v === undefined) return true;
       if (k === 'kind' && v && typeof v === 'object' && 'in' in v) return (v.in as string[]).includes(row.kind);
       if (k === 'allowedDomains' && v && typeof v === 'object') return row.allowedDomains.includes(v.has);
       if (k === 'OR') return (v as Row[]).some((w) => match(row, w));
@@ -123,7 +124,11 @@ export function fakePrisma() {
         return user;
       }),
     },
+    workspace: {
+      findMany: vi.fn(async ({ where }: Row) => where.id.in.map((id: string) => ({ id }))),
+    },
     session: {
+      findFirst: vi.fn(async (): Promise<{ id: string } | null> => null),
       updateMany: vi.fn(async ({ where, data }: Row) => {
         const rows = db.sessions.filter((r) => match(r, where));
         rows.forEach((r) => Object.assign(r, data));

@@ -15,12 +15,10 @@ import * as client from 'openid-client';
 import {
   authMethodOf,
   type AuthSessionResponse,
-  IDP_KINDS,
   type IdpKind,
   type SsoDiscoverResponse,
   type SsoExchangeResponse,
   type SsoLoginError,
-  type SsoLoginProvider,
   type SsoProvidersResponse,
 } from '@knowledge/contracts';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -37,6 +35,7 @@ import { OIDC_PRESETS, presetOf } from './oidc-presets.js';
 import { OidcService } from './oidc.service.js';
 import { SsoLoginService, type SsoLoginOutcome } from './sso-login.service.js';
 import { ssoEnabled } from './sso-enabled.guard.js';
+import { loginButtons, toLoginProvider } from './login-buttons.js';
 import { liveIdpKinds } from './live-kinds.js';
 import type { ExternalIdentity } from './oidc-claims.js';
 import { SamlService, type SamlExpected } from './saml.service.js';
@@ -65,13 +64,6 @@ function loginState(back: string): string {
 function invitationState(state: string | null): boolean {
   return state !== null && /^i\.[A-Za-z0-9_-]{43}$/.test(state);
 }
-
-const toLoginProvider = (p: IdentityProvider): SsoLoginProvider => ({
-  id: p.id,
-  name: p.name,
-  kind: (IDP_KINDS as readonly string[]).includes(p.kind) ? (p.kind as IdpKind) : 'oidc',
-  preset: presetOf(p.preset),
-});
 
 /**
  * The SSO login transaction (#75): start → IdP → callback → exchange. OIDC
@@ -108,26 +100,33 @@ export class SsoFlowService {
     this.stateTtlMs = config.get('AUTH_SSO_STATE_TTL_SEC', { infer: true }) * 1000;
   }
 
-  /** The login page's buttons: this workspace's providers, and every platform-wide one. */
-  async loginProviders(workspaceId?: string): Promise<SsoProvidersResponse> {
+  /** This public probe can also serve a member reauthenticating under SSO
+   * enforcement. A workspace ID alone conveys no access, even to its name. */
+  async loginProviders(workspaceId?: string, token?: string): Promise<SsoProvidersResponse> {
     const passwordLogin = this.config.get('AUTH_PASSWORD_LOGIN_ENABLED', { infer: true });
     const options = await this.flow.signupOptions(passwordLogin);
     if (!ssoEnabled(this.config)) return { enabled: false, providers: [], passwordLogin, ...options };
-    const rows = await this.prisma.identityProvider.findMany({
+    const scope = await this.memberScope(workspaceId, token, options.emailVerificationRequired);
+    const providers = await loginButtons(this.prisma, this.config, scope);
+    return { enabled: true, providers, passwordLogin, ...options };
+  }
+
+  private async memberScope(workspaceId: string | undefined, token: string | undefined, requireVerified: boolean) {
+    if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId) || !token?.startsWith('ks_')) return;
+    const session = await this.prisma.session.findFirst({
       where: {
-        enabled: true,
-        showOnLogin: true,
-        kind: { in: liveIdpKinds(this.config) },
-        OR: [{ platformWide: true }, ...(workspaceId && UUID_RE.test(workspaceId) ? [{ workspaceId }] : [])],
+        tokenHash: hashToken(token),
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        user: {
+          disabledAt: null,
+          emailVerifiedAt: requireVerified ? { not: null } : undefined,
+          memberships: { some: { workspaceId, workspace: { deletedAt: null } } },
+        },
       },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: { id: true },
     });
-    return {
-      enabled: true,
-      providers: rows.map(toLoginProvider),
-      passwordLogin,
-      ...options,
-    };
+    if (session) return { workspaceId };
   }
 
   /**

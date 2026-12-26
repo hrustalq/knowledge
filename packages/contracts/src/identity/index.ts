@@ -736,6 +736,7 @@ export interface SsoProvidersResponse {
    * not log an error on every visit; it then shows the plain password form.
    */
   enabled: boolean;
+  /** Platform-wide buttons, plus the requested workspace for a live member session. */
   providers: SsoLoginProvider[];
   /** AUTH_PASSWORD_LOGIN_ENABLED: the password form is offered at all. */
   passwordLogin: boolean;
@@ -2423,6 +2424,10 @@ export interface InvitationEntryResponse {
   signupAllowed: boolean;
   ssoRequired: boolean;
   workspaceId: string;
+  /** Email discovery remains available even when there are no visible buttons. */
+  ssoEnabled: boolean;
+  /** Platform-wide and invitation-scoped login buttons. */
+  providers: SsoLoginProvider[];
 }
 
 export interface InvitationReviewResponse {

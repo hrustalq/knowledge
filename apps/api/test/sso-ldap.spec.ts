@@ -322,11 +322,11 @@ describe('LDAP sign-in', () => {
 
   it('appears on the login page and in discovery only while LDAP is enabled', async () => {
     const on = harness();
-    on.provider();
+    on.provider({ platformWide: true });
     expect((await on.sso.loginProviders(WS)).providers.map((p) => p.kind)).toEqual(['ldap']);
     expect((await on.sso.discover('ada@corp.example')).providers.map((p) => p.kind)).toEqual(['ldap']);
     const off = harness({ AUTH_LDAP_ENABLED: false });
-    off.provider();
+    off.provider({ platformWide: true });
     expect((await off.sso.loginProviders(WS)).providers).toEqual([]);
     expect((await off.sso.discover('ada@corp.example')).method).toBe('password');
   });

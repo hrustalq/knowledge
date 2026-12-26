@@ -2,11 +2,11 @@
 /**
  * Sign in. With SSO off this is the email + password form it always was. With
  * SSO on (#75) it is email-first: the address decides whether the next step is
- * a password or the organization's identity provider, and the workspace's
- * provider buttons sit under the form for anyone who would rather click one.
+ * a password or the organization's identity provider. Platform-wide buttons
+ * are public. Workspace buttons need a member session or a live invitation.
  *
- * The SSO probe runs in the browser only. Invitations requiring SSO wait for
- * it without rendering a password form, including during SSR.
+ * The SSO probe runs in the browser only. Invitation login waits for the
+ * current policy before rendering a password form, including during SSR.
  *
  * `?reauth=sso|session&workspaceId=` is how a workspace that enforces SSO
  * sends a password session here (#75 phase 4): the notice says why, and the
@@ -20,9 +20,9 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
-import type { SsoLoginProvider, SsoProvidersResponse } from '@knowledge/contracts'
+import type { SsoLoginProvider } from '@knowledge/contracts'
 import { useAuthStore } from '@/stores/auth'
-import { invitationToken } from '../model/invitation'
+import { invitationPath, invitationToken } from '../model/invitation'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { ownPath, reauthKindOf, ssoErrorOf, ssoStartUrl } from '@/modules/auth/model/sso'
@@ -43,8 +43,10 @@ const busy = ref(false)
 const redirect = computed(() => ownPath(route.query.redirect))
 /** Back where the sign-in started; the admin console is another app, so a full load. */
 const follow = (path: string) => (isOtherApp(path) ? window.location.assign(path) : router.push(path))
-const invitation = computed(() => redirect.value === '/auth/invitation')
-const invitationSso = computed(() => invitation.value && reauth.value === 'sso')
+const invitation = computed(() => redirect.value === invitationPath)
+// Only a successful entry check can permit password sign-in on this path.
+const invitationAllowsPassword = ref(false)
+const invitationSso = computed(() => invitation.value && (!invitationAllowsPassword.value || reauth.value === 'sso'))
 const callbackError = computed(() => ssoErrorOf(route.query.error))
 const reauth = computed(() => reauthKindOf(route.query.reauth))
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -53,7 +55,7 @@ const providersFor = computed(() =>
 )
 
 /** null until probed, and stays null when SSO is off. */
-const sso = ref<SsoProvidersResponse | null>(null)
+const buttons = ref<SsoLoginProvider[] | null>(null)
 const probing = ref(true)
 /**
  * `email`: asking for the address; `password`: the address may use one; `sso`:
@@ -71,22 +73,25 @@ function focusField(id: string) {
 
 onMounted(async () => {
   try {
-    let workspaceId = providersFor.value
-    if (invitationSso.value && callbackError.value) {
-      // Recover the current provider scope without adding the credential to the return URL.
-      const entry = await api.post('/v1/invitations/entry', { body: { token: invitationToken() } })
-      workspaceId = entry.workspaceId
+    if (invitation.value) {
+      // Recheck the credential on every visit, including callback retries.
+      const token = invitationToken()
+      if (!token) return
+      const entry = await api.post('/v1/invitations/entry', { body: { token } })
+      buttons.value = entry.ssoEnabled ? entry.providers : null
+      invitationAllowsPassword.value = entry.ssoRequired === false
+    } else {
+      buttons.value = (await auth.ssoProviders(providersFor.value))?.providers ?? null
     }
-    sso.value = await auth.ssoProviders(workspaceId)
   } catch {
-    sso.value = null // A password may still be allowed outside enforced SSO.
+    buttons.value = null // A password may still be allowed outside enforced SSO.
   } finally {
     probing.value = false
-    if (invitationSso.value && sso.value) focusField('email')
+    if (invitationSso.value && buttons.value) focusField('email')
   }
 })
 
-const emailFirst = computed(() => sso.value !== null)
+const emailFirst = computed(() => buttons.value !== null)
 const showPassword = computed(() => !invitationSso.value && (!emailFirst.value || step.value === 'password'))
 
 /**
@@ -252,7 +257,7 @@ async function submitLdap() {
         </form>
 
         <p v-else-if="invitationSso && probing" role="status">{{ t('auth.sso.checking') }}</p>
-        <p v-else-if="invitationSso && !sso" role="alert">{{ t('invitation.noProvider') }}</p>
+        <p v-else-if="invitationSso && !emailFirst" role="alert">{{ t('invitation.noProvider') }}</p>
         <form v-else class="space-y-3" @submit.prevent="submit">
           <div class="space-y-1">
             <label class="text-sm font-medium" for="email">{{ t('auth.email') }}</label>
@@ -307,12 +312,11 @@ async function submitLdap() {
         </div>
 
         <RouterLink v-if="invitationSso" to="/auth/invitation" class="inline-flex min-h-11 items-center text-sm underline">{{ t('invitation.title') }}</RouterLink>
-        <!-- The workspace's providers, for anyone who would rather click than type. -->
-        <div v-if="emailFirst && step === 'email' && sso && sso.providers.length" class="mt-4 space-y-2">
+        <div v-if="step === 'email' && buttons?.length" class="mt-4 space-y-2">
           <div class="flex items-center gap-3 text-xs text-muted-foreground">
             <span class="h-px flex-1 bg-border" />{{ t('auth.sso.or') }}<span class="h-px flex-1 bg-border" />
           </div>
-          <Button v-for="p in sso.providers" :key="p.id" v-bind="providerButton(p)" variant="outline" class="w-full">
+          <Button v-for="p in buttons" :key="p.id" v-bind="providerButton(p)" variant="outline" class="w-full">
             <KeyRound class="size-4" aria-hidden="true" />
             {{ t('auth.sso.continueWith', { name: p.name }) }}
           </Button>

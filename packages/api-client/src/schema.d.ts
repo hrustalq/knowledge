@@ -580,7 +580,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Login buttons: enabled providers of the workspace plus every platform-wide one. `enabled: false` when SSO is off */
+        /** Platform-wide login buttons plus workspace buttons for a live member session. `enabled: false` when SSO is off */
         get: operations["SsoProvidersController_providers"];
         put?: never;
         post?: never;
@@ -19421,6 +19421,8 @@ export interface components {
             signupAllowed: boolean;
             ssoRequired: boolean;
             workspaceId: string;
+            ssoEnabled: boolean;
+            providers: components["schemas"]["SsoLoginProvider"][];
         };
         InvitationReviewResponse: {
             workspace: {
@@ -25504,7 +25506,7 @@ export interface operations {
     SsoProvidersController_providers: {
         parameters: {
             query?: {
-                /** @description Workspace ID for the sign-in provider buttons */
+                /** @description Workspace ID for a signed-in member reauthenticating */
                 workspaceId?: string;
             };
             header?: {

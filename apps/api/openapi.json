@@ -3744,7 +3744,7 @@
             "name": "workspaceId",
             "required": false,
             "in": "query",
-            "description": "Workspace ID for the sign-in provider buttons",
+            "description": "Workspace ID for a signed-in member reauthenticating",
             "schema": {
               "type": "string"
             }
@@ -3795,7 +3795,7 @@
             }
           }
         },
-        "summary": "Login buttons: enabled providers of the workspace plus every platform-wide one. `enabled: false` when SSO is off",
+        "summary": "Platform-wide login buttons plus workspace buttons for a live member session. `enabled: false` when SSO is off",
         "tags": [
           "auth"
         ]
@@ -88734,12 +88734,23 @@
           },
           "workspaceId": {
             "type": "string"
+          },
+          "ssoEnabled": {
+            "type": "boolean"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SsoLoginProvider"
+            }
           }
         },
         "required": [
           "signupAllowed",
           "ssoRequired",
-          "workspaceId"
+          "workspaceId",
+          "ssoEnabled",
+          "providers"
         ]
       },
       "InvitationReviewResponse": {

@@ -49,6 +49,9 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- Workspace sign-in buttons require a valid invitation or an active member
+  session. Platform-wide buttons and sign-in by email domain remain available
+  to everyone. (#2022)
 - The API enforces stored registration, email verification and workspace
   creation policies independently. Login options report signup availability.
   When verification is required, eligible direct signups receive the selected

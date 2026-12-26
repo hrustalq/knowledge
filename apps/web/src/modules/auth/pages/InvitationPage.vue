@@ -94,8 +94,9 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
     if (reauth.value) {
       try {
         entry.value = await api.post('/v1/invitations/entry', { body: { token } })
-      } catch {
-        error.value = 'retry'
+      } catch (entryError) {
+        // The link may have been spent or revoked since the challenge.
+        error.value = isApiRequestError(entryError) && entryError.status === 410 ? failure(entryError) : 'retry'
       }
     }
   } finally {
@@ -121,7 +122,6 @@ async function resend() {
 
 function signIn() {
   const query: Record<string, string> = { redirect: invitationPath }
-  if (entry.value) query.workspaceId = entry.value.workspaceId
   if (entry.value?.ssoRequired) query.reauth = 'sso'
   else if (reauth.value) query.reauth = reauth.value
   return router.push({ path: '/login', query })

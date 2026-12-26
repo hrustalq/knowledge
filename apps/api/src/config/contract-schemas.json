@@ -18249,12 +18249,23 @@
       },
       "workspaceId": {
         "type": "string"
+      },
+      "ssoEnabled": {
+        "type": "boolean"
+      },
+      "providers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SsoLoginProvider"
+        }
       }
     },
     "required": [
       "signupAllowed",
       "ssoRequired",
-      "workspaceId"
+      "workspaceId",
+      "ssoEnabled",
+      "providers"
     ]
   },
   "InvitationReviewResponse": {

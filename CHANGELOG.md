@@ -42,6 +42,10 @@ in the pull request that introduces them — see
   questionnaires and map active answers to private profile keys with
   `@knowledge/contracts/onboarding`. Audience labels grant no sharing
   permissions. (#2031)
+- Signed-in users can read ranked setup suggestions and reasons at
+  `/v1/me/personalization/recommendations` and its workspace counterpart.
+  The API explains blocked requests and keeps deferred or rejected tools
+  out of suggestions, even when a methodology recommends them. (#2035)
 
 ### Changed
 

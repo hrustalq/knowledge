@@ -90,6 +90,8 @@ describe('independent platform access policies (#2014)', () => {
     const key = { id: 'k', scope: 'write', workspaceId: null } as const;
     const principal = { ...admin, mode: 'api-key', apiKey: key } as const;
     expect(workspaceCreationDecision(fresh, principal, true)).toBe('allow');
+    // Email verification gates sessions. An unrestricted key retains its existing authority.
+    expect(workspaceCreationDecision(fresh, { ...principal, emailVerified: false }, true)).toBe('allow');
     const restrictions: Partial<NonNullable<Principal['apiKey']>>[] = [
       { workspaceId }, { scope: 'read' }, { scope: 'capture' }, { install: true },
       { toolsets: ['core'] }, { projectIds: ['p'] },

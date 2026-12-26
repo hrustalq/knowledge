@@ -78,7 +78,7 @@ const pages = computed(() => countPages(blueprint.value?.tree ?? []))
 const styles: WorkingStyle[] = ['discovery', 'construction', 'custom', 'freeform', 'import']
 
 function label(choice: ProjectStart) {
-  if (choice.kind !== 'blueprint') return t('projectMethod.names.' + choice.kind)
+  if (choice.kind !== 'blueprint') return t(`projectMethod.names.${choice.kind}`)
   const title = blueprintText(choice.entry.blueprint.name, language.value)
   return choice.entry.builtIn ? title : t('projectMethod.custom', { title })
 }
@@ -153,13 +153,13 @@ useEventListener('focus', () => check())
           <label v-for="item in styles" :key="item" class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-accent has-checked:bg-primary/5">
             <input type="radio" :checked="style === item" name="style" class="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               :value="item" @change="changeStyle(item)" />
-            {{ t('projectMethod.styles.' + item) }}
+            {{ t(`projectMethod.styles.${item}`) }}
           </label>
         </fieldset>
         <div class="space-y-1 border-l-2 border-primary pl-3" role="status">
           <template v-if="suggested?.choice">
             <p class="font-semibold">{{ t('projectMethod.suggested', { title: label(suggested.choice) }) }}</p>
-            <p class="text-muted-foreground">{{ t('projectMethod.reason.' + suggested.reason) }}</p>
+            <p class="text-muted-foreground">{{ t(`projectMethod.reason.${suggested.reason}`) }}</p>
           </template>
         </div>
         <label class="block space-y-1.5 font-medium">
@@ -181,7 +181,7 @@ useEventListener('focus', () => check())
           <h3 class="font-medium">{{ t('scaffold.create.summaryPages', { count: pages }, pages) }}</h3>
           <BlueprintTreePreview :tree="blueprint.tree" :locale="language" wrap />
         </template>
-        <p v-else>{{ t('projectMethod.effects.' + selected.kind) }}</p>
+        <p v-else>{{ t(`projectMethod.effects.${selected.kind}`) }}</p>
         <p class="text-muted-foreground">{{ t('projectMethod.audience') }}</p>
       </section>
     </div>

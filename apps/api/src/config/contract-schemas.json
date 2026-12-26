@@ -4824,6 +4824,14 @@
       "agent"
     ]
   },
+  "AnswerAudience": {
+    "type": "string",
+    "enum": [
+      "personal",
+      "workspace",
+      "platform"
+    ]
+  },
   "AnswerCapturePayload": {
     "type": "object",
     "properties": {
@@ -25630,6 +25638,98 @@
       "profile"
     ]
   },
+  "PersonalizationAnswer": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "value": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "required": [
+      "key",
+      "value"
+    ]
+  },
+  "PersonalizationAnswersResponse": {
+    "type": "object",
+    "properties": {
+      "scope": {
+        "type": "string",
+        "enum": [
+          "person",
+          "person-in-workspace"
+        ]
+      },
+      "workspaceId": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "answers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "audience": {
+              "$ref": "#/components/schemas/AnswerAudience"
+            },
+            "decided": {
+              "type": "boolean"
+            },
+            "targetWorkspaceId": {
+              "type": "string"
+            },
+            "providerAllowed": {
+              "type": "boolean"
+            },
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "required": [
+            "audience",
+            "decided",
+            "key",
+            "providerAllowed",
+            "value"
+          ]
+        }
+      }
+    },
+    "required": [
+      "scope",
+      "revision",
+      "answers"
+    ]
+  },
   "PipelineSteeringWarningCode": {
     "type": "string",
     "enum": [
@@ -29147,6 +29247,43 @@
       "level",
       "canManage",
       "grants"
+    ]
+  },
+  "ReusableAnswersResponse": {
+    "type": "object",
+    "properties": {
+      "scope": {
+        "type": "string",
+        "enum": [
+          "person",
+          "person-in-workspace"
+        ]
+      },
+      "workspaceId": {
+        "type": "string"
+      },
+      "destination": {
+        "type": "string",
+        "enum": [
+          "workspace",
+          "platform",
+          "provider"
+        ]
+      },
+      "targetWorkspaceId": {
+        "type": "string"
+      },
+      "answers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PersonalizationAnswer"
+        }
+      }
+    },
+    "required": [
+      "scope",
+      "destination",
+      "answers"
     ]
   },
   "ReviewComment": {

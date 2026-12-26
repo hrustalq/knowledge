@@ -7,6 +7,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
+import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import { mintToken } from '../src/auth/auth-tokens.js';
 import { AuthController } from '../src/auth/auth.controller.js';
@@ -50,7 +51,7 @@ describe('private personalization over HTTP (#2029)', () => {
         { provide: ConfigService, useValue: new ConfigService({
           AUTH_MODE: 'api-key', AUTH_REQUIRE_VERIFIED_EMAIL: true, AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
         }) },
-        PersonalizationService, TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService,
+        AnswerConsentService, PersonalizationService, TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService,
         ProfilesService, UsersService, WorkspacesService, NoteSettingsService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: AclGuard },
@@ -77,6 +78,7 @@ describe('private personalization over HTTP (#2029)', () => {
     const where = { userId: { in: people } };
     await db.workspacePersonalization.deleteMany({ where });
     await db.personalProfile.deleteMany({ where });
+    const leftoverDecisions = await db.answerConsent.count({ where });
     await db.workspaceMember.deleteMany({ where });
     await db.session.deleteMany({ where });
     await db.apiKey.deleteMany({ where });
@@ -85,15 +87,27 @@ describe('private personalization over HTTP (#2029)', () => {
     await db.workspace.deleteMany({ where: { id: { in: [one, two] } } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app?.close();
+    expect(leftoverDecisions).toBe(0);
   });
 
   it('allows a verified person with no memberships to edit only the personal scope', async () => {
     await http().get(profile).set(as(waiting)).expect(200, { scope: 'person', profile: {} });
     await http().put(profile).set(as(waiting)).send({ goals: ['research'] }).expect(200);
     await http().get(profile).set(as(waiting)).expect(200, { scope: 'person', profile: { goals: ['research'] } });
+    const path = profile + '/answers';
+    const { body } = await http().get(path).set(as(waiting)).expect(200);
+    const consent = { revision: body.revision, key: 'goals', providerAllowed: true };
+    await http().put(path + '/consent').set(as(waiting)).send({ ...consent, audience: 'workspace', targetWorkspaceId: one }).expect(403);
+    await http().put(path + '/consent').set(as(waiting)).send({ ...consent, audience: 'personal' }).expect(200);
+    await http().post(path + '/reuse').set(as(waiting)).send({ destination: 'provider' })
+      .expect(200, { scope: 'person', destination: 'provider', answers: [{ key: 'goals', value: ['research'] }] });
+    await http().post(path + '/reuse').set(as(waiting)).send({ destination: 'platform' })
+      .expect(200, { scope: 'person', destination: 'platform', answers: [] });
     await http().get(local(one)).set(as(waiting)).expect(403);
     await http().put(local(one)).set(as(waiting)).send(interests('later')).expect(403);
     await db.user.update({ where: { id: waiting }, data: { emailVerifiedAt: null } });
+    await http().get(path).set(as(waiting)).expect(403);
+    await http().post(path + '/reuse').set(as(waiting)).send({ destination: 'provider' }).expect(403);
     await http().get(profile).set(as(waiting)).expect(403);
     await http().put(profile).set(as(waiting)).send({}).expect(403);
   });
@@ -158,6 +172,162 @@ describe('private personalization over HTTP (#2029)', () => {
     expect(await db.project.findUnique({ where: { id: project.id } })).toEqual(project);
   });
 
+  describe('answer consent (#2030)', () => {
+    const first = () => as(alice);
+    let second: { Authorization: string };
+    const key = 'interests.git-remote';
+    const decline = { audience: 'personal', providerAllowed: false };
+    const platform = { audience: 'platform', providerAllowed: false };
+    const share = { audience: 'workspace', targetWorkspaceId: one, providerAllowed: false };
+    const target = (targetWorkspaceId: string) => ({ destination: 'workspace', targetWorkspaceId });
+    const inspect = (path: string) => http().get(path + '/answers').set(second).expect('Cache-Control', 'no-store').expect(200);
+    const decide = (path: string, revision: string, decision: object, answer = key) =>
+      http().put(path + '/answers/consent').set(first()).send({ revision, key: answer, ...decision });
+    const reuse = (path: string, body: object) =>
+      http().post(path + '/answers/reuse').set(second).send(body).expect('Cache-Control', 'no-store').expect(200);
+    const erase = (path: string, revision: string) => http().delete(path + '/answers').set(second).send({ revision, key });
+
+    beforeAll(async () => {
+      second = { Authorization: 'Bearer ' + (await app.get(SessionsService).create(alice)).token };
+    });
+
+    it('checks the exact answer and destination on each read across two sessions', async () => {
+      const project = await db.project.create({ data: { workspaceId: two, name: 'Shared' } });
+      const membership = await db.workspaceMember.findMany({ where: { userId: alice }, orderBy: { workspaceId: 'asc' } });
+      const secret = 'private-responsibilities';
+      await http().put(profile).set(first()).send({ responsibilities: secret, ...interests('later') }).expect(200);
+      const initial = await inspect(profile);
+      expect(initial.body.answers).toEqual([
+        { key: 'responsibilities', value: secret, ...decline, decided: false },
+        { key, value: 'later', ...decline, decided: false },
+      ]);
+      const declined = await decide(profile, initial.body.revision, decline).expect(200);
+      expect((await inspect(profile)).body.answers[1]).toEqual({ key, value: 'later', ...decline, decided: true });
+      expect((await reuse(profile, target(one))).body.answers).toEqual([]);
+      const accepted = await decide(profile, declined.body.revision, share).expect(200);
+      expect((await inspect(profile)).body).toEqual(accepted.body);
+      expect((await reuse(profile, target(one))).body).toEqual({
+        scope: 'person', ...target(one), answers: [{ key, value: 'later' }],
+      });
+      expect((await reuse(profile, target(two))).body.answers).toEqual([]);
+      expect((await reuse(profile, { destination: 'provider' })).body.answers).toEqual([]);
+      expect((await reuse(profile, { destination: 'platform' })).body.answers).toEqual([]);
+      const withProvider = await decide(profile, accepted.body.revision, { ...platform, providerAllowed: true }).expect(200);
+      for (const destination of ['platform', 'provider']) {
+        expect((await reuse(profile, { destination })).body.answers).toEqual([{ key, value: 'later' }]);
+      }
+      expect((await reuse(profile, target(one))).body.answers).toEqual([]);
+      for (const reader of [bob, admin]) {
+        const other = await http().get(profile + '/answers').query({ userId: alice }).set(as(reader)).expect(200);
+        expect(other.text).not.toContain(secret);
+        await http().put(profile + '/answers/consent').set(as(reader))
+          .send({ key, revision: withProvider.body.revision, ...share }).expect(409);
+        await http().delete(profile + '/answers').set(as(reader)).send({ key, revision: withProvider.body.revision }).expect(409);
+        const projection = await http().post(profile + '/answers/reuse').set(as(reader)).send({ destination: 'platform' }).expect(200);
+        expect(projection.body.answers).toEqual([]);
+        for (const path of ['/v1/profiles/' + alice + '?workspaceId=' + one, '/v1/workspaces/' + one + '/members']) {
+          const publicView = await http().get(path).set(as(reader)).expect(200);
+          expect(publicView.text).not.toMatch(/private-responsibilities|git-remote|providerAllowed/);
+        }
+      }
+      const revoked = await decide(profile, withProvider.body.revision, decline).expect(200);
+      expect((await inspect(profile)).body).toEqual(revoked.body);
+      await decide(profile, withProvider.body.revision, share).expect(409);
+      await erase(profile, accepted.body.revision).expect(409);
+      for (const destination of ['platform', 'provider']) {
+        expect((await reuse(profile, { destination })).body.answers).toEqual([]);
+      }
+      await erase(profile, revoked.body.revision).expect(200);
+      await http().get(profile).set(first()).expect(200, { scope: 'person', profile: { responsibilities: secret } });
+      expect(await db.answerConsent.count({ where: { userId: alice, answerKey: key } })).toBe(0);
+      expect(await db.project.findUnique({ where: { id: project.id } })).toEqual(project);
+      expect(await db.workspaceMember.findMany({ where: { userId: alice }, orderBy: { workspaceId: 'asc' } })).toEqual(membership);
+    });
+
+    it('keeps decisions on unedited answers only and refuses mixed workspaces', async () => {
+      const path = local(one);
+      const choices = { interests: [...interests('essential').interests, { capabilityId: 'api-testing', interest: 'later' }] };
+      await http().put(path).set(first()).send(choices).expect(200);
+      await http().put(local(two)).set(first()).send(choices).expect(200);
+      const { revision } = (await inspect(path)).body;
+      await decide(path, revision, { ...share, targetWorkspaceId: two }).expect(400);
+      await decide(local(two), revision, platform).expect(409);
+      await http().post(path + '/answers/reuse').set(first()).send(target(two)).expect(400);
+      const a = await decide(path, revision, { ...share, providerAllowed: true }).expect(200);
+      const b = await decide(path, a.body.revision, share, 'interests.api-testing').expect(200);
+      expect((await reuse(local(two), target(two))).body.answers).toEqual([]);
+      expect((await reuse(path, target(one))).body.answers).toHaveLength(2);
+      expect((await reuse(path, { destination: 'provider' })).body.answers).toEqual([{ key, value: 'essential' }]);
+      await erase(path, b.body.revision).expect(200);
+      expect((await reuse(path, { destination: 'provider' })).body.answers).toEqual([]);
+      expect((await reuse(path, target(one))).body.answers).toEqual([{ key: 'interests.api-testing', value: 'later' }]);
+      expect((await http().get(path).set(first()).expect(200)).body.overrides.interests).toEqual(choices.interests.slice(1));
+      expect((await http().get(local(two)).set(first()).expect(200)).body.overrides).toEqual(choices);
+    });
+
+    it('invalidates even identical replacements, resets, old API writes and re-entry', async () => {
+      for (const path of [profile, local(one)]) {
+        const original = interests('essential');
+        await http().put(path).set(first()).send(original).expect(200);
+        await http().put(path).set(as(bob)).send(original).expect(200);
+        const bobProfile = await http().get(path + '/answers').set(as(bob)).expect(200);
+        const bobBefore = await http().put(path + '/answers/consent').set(as(bob))
+          .send({ ...share, revision: bobProfile.body.revision, key }).expect(200);
+        for (const replacement of [original, interests('later'), {}]) {
+          const initial = await inspect(path);
+          const granted = await decide(path, initial.body.revision, { ...platform, providerAllowed: true }).expect(200);
+          await http().put(path).set(second).send(replacement).expect(200);
+          expect((await reuse(path, { destination: 'provider' })).body.answers).toEqual([]);
+          await http().put(path).set(second).send(original).expect(200);
+          await decide(path, granted.body.revision, share).expect(409);
+          expect((await reuse(path, { destination: 'platform' })).body.answers).toEqual([]);
+          expect((await inspect(path)).body.answers[0]).toMatchObject({ ...decline, decided: false });
+        }
+        const granted = await decide(path, (await inspect(path)).body.revision, platform).expect(200);
+        // The exact pre-#2030 columns, bypassing the new service.
+        if (path === profile) {
+          await db.$executeRaw`UPDATE personal_profiles SET answers = answers WHERE user_id = ${alice}::uuid`;
+        } else {
+          await db.$executeRaw`UPDATE workspace_personalizations SET overrides = overrides
+            WHERE user_id = ${alice}::uuid AND workspace_id = ${one}::uuid`;
+        }
+        expect(await db.answerConsent.count({ where: { revision: granted.body.revision } })).toBe(0);
+        await decide(path, granted.body.revision, platform).expect(409);
+        const optedIn = await decide(path, (await inspect(path)).body.revision, share).expect(200);
+        await erase(path, optedIn.body.revision).expect(200);
+        await http().put(path).set(second).send(original).expect(200);
+        await decide(path, optedIn.body.revision, share).expect(409);
+        expect((await reuse(path, target(one))).body.answers).toEqual([]);
+        await http().get(path + '/answers').set(as(bob)).expect(200, bobBefore.body);
+      }
+    });
+
+    it('rejects forged keys, owners, scopes, defaults and missing or ambiguous opt-ins', async () => {
+      await http().put(profile).set(first()).send(interests('essential')).expect(200);
+      const initial = await inspect(profile);
+      const { revision } = initial.body;
+      for (const decision of [
+        {}, { audience: 'platform' }, { ...share, providerAllowed: 'false' }, { ...share, userId: bob },
+        { ...platform, targetWorkspaceId: one }, { ...share, targetWorkspaceId: null }, { ...share, key: '__proto__' },
+        { ...share, key: 'goals' }, { ...share, revision: null }, { ...share, workspaceId: two },
+      ]) await decide(profile, revision, decision).expect(400);
+      for (const invalid of [
+        {}, { destination: 'workspace' }, { destination: 'personal' }, { ...target(one), userId: bob },
+        { destination: 'provider', targetWorkspaceId: two }, { destination: 'provider', providerAllowed: true },
+      ]) await http().post(profile + '/answers/reuse').set(second).send(invalid).expect(400);
+      await http().delete(profile + '/answers').set(first()).send({ key, revision, userId: bob }).expect(400);
+      expect((await inspect(profile)).body).toEqual(initial.body);
+    });
+
+    it('allows only one consent decision for the inspected revision', async () => {
+      await http().put(profile).set(first()).send(interests('later')).expect(200);
+      const { revision } = (await inspect(profile)).body;
+      const results = await Promise.all([decide(profile, revision, share), decide(profile, revision, decline)]);
+      expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+      expect((await inspect(profile)).body).toEqual(results.find(r => r.status === 200)?.body);
+    });
+  });
+
   it('rejects injected identities and scope changes, including nested fields, and every key scope', async () => {
     for (const url of [profile, local(one)]) {
       await http().get(url).expect(401);
@@ -167,6 +337,10 @@ describe('private personalization over HTTP (#2029)', () => {
       for (const scope of ['read', 'capture', 'write']) {
         const { token, tokenHash } = mintToken('kn_');
         await db.apiKey.create({ data: { userId: admin, name: scope, scope, keyHash: tokenHash, prefix: token.slice(0, 11) } });
+        await http().get(url + '/answers').set('Authorization', 'Bearer ' + token).expect(403);
+        await http().put(url + '/answers/consent').set('Authorization', 'Bearer ' + token).send({}).expect(403);
+        await http().post(url + '/answers/reuse').set('Authorization', 'Bearer ' + token).send({ destination: 'provider' }).expect(403);
+        await http().delete(url + '/answers').set('Authorization', 'Bearer ' + token).send({}).expect(403);
         await http().get(url).set('Authorization', 'Bearer ' + token).expect(403);
         await http().put(url).set('Authorization', 'Bearer ' + token).send({}).expect(403);
       }
@@ -177,6 +351,8 @@ describe('private personalization over HTTP (#2029)', () => {
     await http().get('/v1/workspaces/' + one + '/members').set(as(bob)).expect(200);
     await db.workspaceSettings.create({ data: { workspaceId: one, sessionMaxAgeHours: 1 } });
     await db.session.updateMany({ where: { userId: bob }, data: { createdAt: new Date(Date.now() - 7_200_000) } });
+    await http().get(local(one) + '/answers').set(as(bob)).expect(403);
+    await http().post(profile + '/answers/reuse').set(as(bob)).send({ destination: 'workspace', targetWorkspaceId: one }).expect(403);
     await http().get(local(one)).set(as(bob)).expect(403);
     await http().put(local(one)).set(as(bob)).send({}).expect(403);
     await http().get(local(two)).set(as(bob)).expect(200);
@@ -184,11 +360,27 @@ describe('private personalization over HTTP (#2029)', () => {
 
   it('rechecks revoked access even with a warm member cache and refuses deleted workspaces', async () => {
     await http().get('/v1/workspaces/' + one + '/members').set(as(alice)).expect(200);
+    await http().put(profile).set(as(alice)).send(interests('later')).expect(200);
+    const path = profile + '/answers';
+    const target = { destination: 'workspace', targetWorkspaceId: one };
+    const { body } = await http().get(path).set(as(alice)).expect(200);
+    const decision = { key: 'interests.git-remote', revision: body.revision, providerAllowed: false, audience: 'workspace', targetWorkspaceId: one };
+    const accepted = await http().put(path + '/consent').set(as(alice)).send(decision).expect(200);
+    await http().post(path + '/reuse').set(as(alice)).send(target).expect(200);
     await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: one, userId: alice } } });
+    await http().post(path + '/reuse').set(as(alice)).send(target).expect(403);
+    await http().put(path + '/consent').set(as(alice)).send({ ...decision, revision: accepted.body.revision }).expect(403);
+    await http().put(path + '/consent').set(as(alice)).send({
+      key: decision.key, revision: accepted.body.revision, audience: 'personal', providerAllowed: false,
+    }).expect(200);
+    await http().get(local(one) + '/answers').set(as(alice)).expect(403);
+    await http().post(local(one) + '/answers/reuse').set(as(alice)).send({ destination: 'provider' }).expect(403);
     await http().get(local(one)).set(as(alice)).expect(403);
     await http().put(local(one)).set(as(alice)).send({}).expect(403);
     await http().get(local(two)).set(as(alice)).expect(200);
     await db.workspace.update({ where: { id: two }, data: { deletedAt: new Date() } });
+    await http().post(path + '/reuse').set(as(admin)).send({ ...target, targetWorkspaceId: two }).expect(404);
+    await http().get(local(two) + '/answers').set(as(admin)).expect(404);
     await http().get(local(two)).set(as(admin)).expect(404);
     await http().put(local(two)).set(as(alice)).send({}).expect(404);
     await http().get(profile).set(as(alice)).expect(200);

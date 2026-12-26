@@ -26,6 +26,11 @@ in the pull request that introduces them — see
   keep these answers private. Migration `20271226110000_private_personalization`
   adds two empty tables. [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
   to avoid leaving private overrides behind. (#2029)
+- Signed-in users can inspect or erase individual personalization answers
+  and grant or withdraw consent across devices. Workspace and platform reuse
+  require an explicit choice. Provider disclosure has a separate opt-in.
+  Replacing a profile or its workspace overrides clears sharing for that
+  scope. (#2030)
 
 ### Operations
 
@@ -36,6 +41,10 @@ in the pull request that introduces them — see
   [installation choice](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
   before API startup. Older images ignore the new table. Check the rollback
   settings before returning traffic to an older image. (#2015)
+- Apply `20271226120000_answer_consent` before upgrading the API. Keep its
+  triggers on rollback so older writers invalidate consent. [Pause workspace
+  deletion during mixed deployments and rollback](docs/architecture/06-auth-acl.md#answer-consent-migration-and-rollback).
+  (#2030)
 
 ## [0.85.0] — 2026-12-26
 

@@ -643,9 +643,71 @@ These tables have no relation on `User` or `WorkspaceMember`. Sign-in,
 Self-described responsibilities and preferences have no effect on roles,
 permissions, platform policy, workspace features or project methodology.
 
+### Answer audiences and consent (#2030)
+
+Append these paths to either personalization URL above. They have the same
+session, owner, verification, workspace access and `no-store` rules. The
+account and workspace scopes have independent revisions.
+
+| Method and suffix | Behavior |
+| --- | --- |
+| `GET /answers` | Inspect the current revision and each saved answer’s key, value, audience and provider choice. An unanswered scope has an empty list. |
+| `PUT /answers/consent` | Submit `revision`, `key`, `audience` and a boolean `providerAllowed`. Include `targetWorkspaceId` exactly when the audience is `workspace`. Returns the updated inspection. |
+| `DELETE /answers` | Send a JSON object containing `revision` and `key`. Erases that answer and its decision and returns the remaining answers. |
+| `POST /answers/reuse` | Preview just the keys and values permitted for `destination` (`workspace`, `platform` or `provider`). Supply `targetWorkspaceId` only for `workspace`. |
+
+`goals` is one ranked selection. Each experience domain and capability
+has its own key, such as `experience.git` or `interests.git-remote`.
+`responsibilities` and `preferredMethodology` are separate answers.
+Use the key and revision returned together by inspection. If another
+device edits the scope, a stale decision or erasure receives 409. Reload
+and ask the person to review the current value before submitting again.
+
+Answers start with `audience: "personal"`, `providerAllowed: false` and
+`decided: false`. Submitting those audience and provider choices explicitly
+declines sharing or withdraws prior permission. It sets `decided` to true.
+A new decision replaces the previous one. An affirmative workspace choice
+is for one workspace with current viewer access. A local override can name
+only its own workspace. A platform choice allows platform reuse within the
+source context. Neither choice implies provider disclosure. Provider consent
+is independent and limited to the source context (account or that workspace).
+The owner can withdraw an account decision after losing access to its target.
+
+Use `AnswerConsentService.reuse` at execution. It checks current workspace
+access and reads values and matching decisions in one database snapshot.
+An unapproved destination receives no values. The preview is owner-only.
+It never publishes answers to other users, calls a provider or changes
+shared resources. Any future model call also needs its own provider policy
+checks. Never use an earlier preview as authorization.
+
+A full #2029 PUT, including `{}` or an identical resubmission, clears every
+decision in the replaced scope. A single-answer edit preserves decisions
+for other answers. Each write rotates the revision. Erasing and re-entering
+a value always starts private. Workspace teardown also deletes decisions
+targeting that workspace while keeping the personal answers.
+
+### Answer consent migration and rollback
+
+Apply `20271226120000_answer_consent` before starting the new API. It adds
+a generated UUID revision to each existing profile and override and creates
+an empty `answer_consents` table. No answer values are copied. Allow for a
+table rewrite and exclusive lock while PostgreSQL assigns the UUIDs.
+
+Leave the columns, table and triggers installed on rollback. A #2029 API
+can still insert, replace and reset answers. Database triggers invalidate
+decisions on replacement or deletion even if the writer knows nothing about
+consent. Old images have no consent or reuse endpoints. Keep workspace
+deletion paused as described below during mixed deployments and rollback.
+The #2029 teardown cannot remove account decisions targeting a purged
+workspace. If it ran, also check for orphaned targets with the query below
+using `answer_consents` in place of `workspace_personalizations`. Exclude
+rows where `p.workspace_id IS NULL`. Those are account decisions. Apply
+the same audit and missing-workspace checks before removing orphaned rows.
+Resume deletion only after all API instances include the consent inventory.
+
 ### Personalization rollback
 
-Older images ignore both tables added by `20271226110000_private_personalization`.
+Images predating #2029 ignore both tables added by `20271226110000_private_personalization`.
 Leave them in place. Before starting any older API instance, block workspace
 deletion requests and let the current API finish pending deletions. Its
 sweeper retries every minute. Confirm that
@@ -967,6 +1029,9 @@ POST /v1/auth/change-password                                     authenticated
 GET  /v1/me   PATCH /v1/me                                        self
 GET|PUT /v1/me/personalization                                    @SessionOnly(), self
 GET|PUT /v1/me/personalization/workspaces/:id                     @SessionOnly(), self, @Access(viewer, 'workspace', { fresh: true })
+GET|DELETE /v1/me/personalization[/workspaces/:id]/answers        @SessionOnly(), self, fresh viewer access for workspace scope
+PUT  /v1/me/personalization[/workspaces/:id]/answers/consent       as above, fresh viewer access to any target workspace
+POST /v1/me/personalization[/workspaces/:id]/answers/reuse         same checks as consent
 GET  /v1/me/permissions?workspaceId=                              @Access(viewer, 'query', { guests: true }); workspace actions
 GET  /v1/documents/:id/permissions?branch=                        @Access(viewer, 'document'), no-store; document + branch actions
 GET  /v1/projects/:id | /v1/merge-requests/:id                    @Access(viewer, 'project'|'merge-request'); body carries permissions

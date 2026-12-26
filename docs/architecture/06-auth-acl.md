@@ -401,13 +401,25 @@ Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL
 connection**. Migration `20271226100000_platform_access_policy` adds a
 singleton table. It records whether the initial Prisma migration ran in
 this deployment session by comparing its recorded start with the current
-backend's start. A completed init from an earlier session means upgrade,
-even with zero users and workspaces. Use one uninterrupted deploy for a
-new installation. A pooled connection or a split initial replay invalidates
-that distinction. Check the marker before starting the API in those cases.
+backend's start. Existing users or workspaces indicate an upgrade. An
+uninterrupted first deploy on an empty database sets `fresh_install` to true.
+A pooled connection invalidates this check. Inspect the marker before startup.
 
 ```sql
 SELECT fresh_install, revision, policy FROM platform_access_policy WHERE id = 1;
+```
+
+If the database is empty and the initial migration ran in a previous
+session, the marker is NULL. This can mean either a resumed installation or
+an empty legacy deployment. Production startup stops until the migration
+owner confirms the installation history. Keep traffic off the new API.
+For a resumed **new** installation run the statement below. For an **existing**
+installation that must import its effective environment, use FALSE instead.
+Check that exactly one row changed, then start the API.
+
+```sql
+UPDATE platform_access_policy SET fresh_install = TRUE
+WHERE id = 1 AND revision = 0 AND fresh_install IS NULL;
 ```
 
 Revision zero awaits the first HTTP API startup. Give all replicas the
@@ -432,10 +444,15 @@ Only an API heartbeat with `accessPolicy: enforced-v1` permits changes.
 This storage release advertises `storage-v1`. A save checks its own heartbeat
 and every API peer in the shared Redis `ops:processes` hash, even if the
 product versions match. Missing capability, malformed data, Redis failure
-or silence beyond 60 seconds blocks changes. Entries expire from consideration
-after five minutes. A revision check prevents stale overwrites. Heartbeats
-cannot reveal a replica on another Redis or one that has never reported.
-Drain old replicas before admitting writes and keep Redis shared across them.
+or silence beyond 60 seconds blocks changes. Compatible peers expire after
+five minutes. An incompatible API continues to block writes even after it
+disappears from the monitoring view. A clean shutdown removes its heartbeat.
+After an unclean shutdown, confirm that the instance has stopped and is out
+of rotation before removing just its field with
+`HDEL ops:processes api:<host>:<pid>`. A revision check prevents stale
+overwrites. Heartbeats cannot reveal a replica on another Redis or one that
+has never reported. Drain old replicas before admitting writes and keep
+Redis shared across them.
 
 **Rollback** leaves the table and revision intact. Older binaries still use
 their environment. Before routing traffic to one, compare it to the stored

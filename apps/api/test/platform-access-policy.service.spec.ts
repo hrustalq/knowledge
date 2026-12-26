@@ -18,7 +18,7 @@ const api = { host: hostname(), pid: process.pid, kind: 'api', version: PRODUCT_
 const field = `api:${api.host}:${api.pid}`;
 const beat = (overrides = {}) => JSON.stringify({ ...api, startedAt: new Date(Date.now() - 600_000).toISOString(), at: Date.now(), ...overrides });
 
-function fixture(freshInstall = false) {
+function fixture(freshInstall: boolean | null = false) {
   const row = { freshInstall, revision: 0, policy: null as unknown };
   const findUniqueOrThrow = vi.fn(async () => ({ ...row }));
   const updateMany = vi.fn(async ({ where, data }) => {
@@ -95,6 +95,16 @@ describe('platform access import (#2015)', () => {
     expect(await slow.read()).toEqual({ revision: 1, policy: fresh });
   });
 
+  it('blocks ambiguous empty production upgrades until the installation type is confirmed', async () => {
+    const { service, row, updateMany } = fixture(null);
+    const policies = service({ AUTH_SIGNUP_ENABLED: 'true', AUTH_REQUIRE_VERIFIED_EMAIL: 'false' });
+    await expect(policies.initialize()).rejects.toThrow('fresh_install');
+    expect(updateMany).not.toHaveBeenCalled();
+    row.freshInstall = true;
+    await policies.initialize();
+    expect(await policies.read()).toEqual({ revision: 1, policy: fresh });
+  });
+
   it('never initializes from missing or invalid persisted state', async () => {
     const { service, row, updateMany, findUniqueOrThrow } = fixture();
     findUniqueOrThrow.mockRejectedValueOnce(new Error('missing marker'));
@@ -117,7 +127,7 @@ describe('access policy write compatibility (#2015)', () => {
     const now = Date.now();
     for (const raw of [
       peer({ accessPolicy: undefined }), peer({ accessPolicy: 'storage-v1' }), peer({ accessPolicy: 'unknown' }),
-      peer({ at: now + 60_000 }), peer({ at: now - 90_000 }), peer({ at: 'invalid' }), peer({ startedAt: undefined }), 'bad json',
+      peer({ at: now - 360_000, accessPolicy: undefined }), peer({ at: now + 60_000 }), peer({ at: now - 90_000 }), peer({ at: 'invalid' }), peer({ startedAt: undefined }), 'bad json',
     ]) {
       hgetall.mockResolvedValueOnce({ [field]: beat(), 'api:peer:1': raw });
       await expect(policies.replace(1, fresh)).rejects.toThrow(ServiceUnavailableException);
@@ -129,7 +139,7 @@ describe('access policy write compatibility (#2015)', () => {
     hgetall.mockResolvedValueOnce({
       [field]: beat(), 'api:peer:1': peer(),
       'worker:peer:1': peer({ kind: 'worker', accessPolicy: undefined }),
-      'api:gone:1': peer({ host: 'gone', at: now - 360_000, accessPolicy: undefined }),
+      'api:gone:1': peer({ host: 'gone', at: now - 360_000 }),
     });
     expect(await policies.replace(1, fresh)).toEqual({ revision: 2, policy: fresh });
   });

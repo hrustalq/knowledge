@@ -25,10 +25,13 @@ export class PlatformAccessPolicyService {
     const row = await this.prisma.platformAccessPolicy.findUniqueOrThrow({ where: singleton });
     if (row.revision === 0) {
       const production = this.config.getOrThrow('NODE_ENV', { infer: true }) === 'production';
+      if (production && row.freshInstall == null) {
+        throw new Error('Empty installation with prior migration history. Resolve platform_access_policy.fresh_install before startup (docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015).');
+      }
       const policy = row.freshInstall && production ? FRESH_PLATFORM_ACCESS_POLICY : await this.legacyPolicy();
       // Competing startups can only move the migration marker from zero to one.
       await this.prisma.platformAccessPolicy.updateMany({
-        where: { ...singleton, revision: 0 },
+        where: { ...singleton, revision: 0, freshInstall: row.freshInstall },
         data: { revision: 1, policy },
       });
     }

@@ -25,9 +25,11 @@ in the pull request that introduces them — see
 
 - Migration `20271226100000_platform_access_policy` records access settings
   once on API startup. Use a direct PostgreSQL connection for migration and
-  keep legacy auth settings in place while routes still read them. Older
-  images ignore the new table. Check the [rollback settings](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
-  before returning traffic to an older image. (#2015)
+  keep legacy auth settings in place while routes still read them. An empty
+  production database with prior migration history requires an explicit
+  [installation choice](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
+  before API startup. Older images ignore the new table. Check the rollback
+  settings before returning traffic to an older image. (#2015)
 
 ## [0.85.0] — 2026-12-26
 

@@ -4561,7 +4561,7 @@ model ApiTestRun {
 /// Singleton seeded by the migration. Only revision zero awaits API initialization.
 model PlatformAccessPolicy {
   id           Int     @id
-  freshInstall Boolean @map("fresh_install")
+  freshInstall Boolean? @map("fresh_install")
   revision     Int     @default(0)
   policy       Json?
 

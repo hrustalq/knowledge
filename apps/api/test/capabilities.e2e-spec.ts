@@ -285,6 +285,18 @@ describe('capability availability (#2028)', () => {
       scopes.mockRestore();
       definitions.mockRestore();
     }
+    // Reassigning a methodology workflow can leave both scopes populated.
+    const mixed = await db.workflowDefinition.create({ data: {
+      workspaceId, projectId: projects[0], blueprintId: randomUUID(), name: 'Mixed', graph,
+    } });
+    for (const selected of [projects[0], undefined]) {
+      expect((await preview(alice, workspaceId, selected))('workflows').reason).toBe('workflow');
+    }
+    await db.workflowDefinition.update({ where: { id: mixed.id }, data: { blueprintId } });
+    for (const selected of [projects[0], undefined]) {
+      expect((await preview(alice, workspaceId, selected))('workflows').status).toBe('enabled');
+    }
+    await db.workflowDefinition.update({ where: { id: mixed.id }, data: { enabled: false } });
     await db.workflowDefinition.createMany({ data: [
       { workspaceId, blueprintId, name: 'Review', graph },
       { workspaceId, projectId: projects[0], name: 'REVIEW', graph, enabled: false },

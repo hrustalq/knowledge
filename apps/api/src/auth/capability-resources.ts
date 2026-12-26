@@ -6,7 +6,6 @@ import { t } from '../i18n/t.js';
 import { canSeeProject, OPEN_TO_WORKSPACE, visibilitySql, visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { projectScope, scopeWhere } from '../projects/methodology-scope.js';
 
 /** Existence only. Never return titles, IDs, counts or content as prerequisite evidence. */
 @Injectable()
@@ -71,27 +70,17 @@ export class CapabilityResources {
       review: () => canEdit({ ...visible, mergeRequests: { some: { status: 'open' } } }),
       workflow: async () => {
         // The picker filters disabled definitions before resolving name clashes.
-        // Shadowing cannot remove the last enabled match, so only scopes matter.
-        if (projectId) {
-          return !!await this.prisma.workflowDefinition.findFirst({
-            where: { workspaceId, enabled: true, ...scopeWhere(await projectScope(this.prisma, projectId)) },
-            select: { id: true },
-          });
-        }
+        // As in startRun, a definition that specifies both scopes must match both.
         const definitions = await this.prisma.workflowDefinition.findMany({
-          where: { workspaceId, enabled: true }, select: { projectId: true, blueprintId: true },
+          where: { workspaceId, enabled: true, ...(projectId && { OR: [{ projectId }, { projectId: null }] }) },
+          select: { projectId: true, blueprintId: true }, distinct: ['projectId', 'blueprintId'],
         });
         if (!definitions.length) return false;
-        const projects = new Set<string>();
-        const blueprints = new Set<string>();
-        for (const row of definitions) {
-          if (row.projectId) projects.add(row.projectId);
-          else if (row.blueprintId) blueprints.add(row.blueprintId);
-          else return editablePage();
-        }
-        return canEdit({
-          ...listed, project: { OR: [{ id: { in: [...projects] } }, { blueprintId: { in: [...blueprints] } }] },
-        });
+        if (definitions.some(row => !row.projectId && !row.blueprintId)) return editablePage();
+        const eligible = definitions.map(row => ({
+          id: row.projectId ?? undefined, blueprintId: row.blueprintId ?? undefined,
+        }));
+        return canEdit({ ...listed, project: { OR: eligible } });
       },
       conflict: () => this.hasConflict(scope),
       operation: async () => !!projectId && this.hasOperation(scope, projectId),

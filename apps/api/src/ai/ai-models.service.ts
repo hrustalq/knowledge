@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { readCapabilityOverride } from '../agents/model-capabilities.js';
 import { t } from '../i18n/t.js';
 import { effortLevels } from './provider-endpoint.js';
+import { currentAccess } from '../auth/access-context.js';
 import { ttlCache } from '../common/ttl-cache.js';
 
 /** How long the model roster is reused before PG is consulted again. */
@@ -58,11 +59,12 @@ export class AiModelsService {
 
   /** Cached, because a chat turn reads it. Off providers are included: callers decide. */
   async roster(workspaceId: string): Promise<AiModelRow[]> {
-    return this.cache.get(workspaceId, () => this.prisma.aiModel.findMany({
+    const load = () => this.prisma.aiModel.findMany({
       where: { workspaceId },
       include: WITH_PROVIDER,
       orderBy: { code: 'asc' },
-    }));
+    });
+    return currentAccess()?.fresh ? load() : this.cache.get(workspaceId, load);
   }
 
   invalidate(workspaceId: string): void {

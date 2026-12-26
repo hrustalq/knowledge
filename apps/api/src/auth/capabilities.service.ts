@@ -98,12 +98,15 @@ export class CapabilitiesService {
     return recommendationsV1(availability, [...listedAnswers(profile), ...listedAnswers(overrides)]);
   }
 
-  private async snapshot(principal: Principal, workspaceId?: string, projectId?: string) {
+  private snapshot(principal: Principal, workspaceId?: string, projectId?: string) {
+    // The handler runs outside the guard's fresh memo. Include checks that run
+    // after context resolution, such as the runnable agent roster.
+    return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.readSnapshot(principal, workspaceId, projectId));
+  }
+
+  private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
     if (principal.mode === 'api-key') throw new ForbiddenException(t('error.auth.sessionRequired'));
-    // The handler runs outside the guard's fresh memo. Recompute grants and visibility together.
-    const ws = workspaceId
-      ? await runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.context(principal, workspaceId, projectId))
-      : null;
+    const ws = workspaceId ? await this.context(principal, workspaceId, projectId) : null;
     const create = !ws && workspaceCreationRefusal(principal, (await this.platform.read()).policy) === null;
     const unavailable = this.features.unavailable();
     const platform = this.platformRestrictions();

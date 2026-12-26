@@ -822,8 +822,9 @@ For example, Construction with Git remote marked Not relevant produces an
 point from Construction, such as page writing, or `null` if none is available.
 Repository import remains independent. A `dependency` conflict identifies
 a requested setup that needs an omitted tool, such as diagrams needing
-page writing. The plan withholds that setup until the owner reviews the
-choice.
+page writing. This conflict remains visible alongside any independent
+availability blocker. Preview checks read the current agent switches, AI
+settings and model roster even when a different API instance made the change.
 
 ### Answer consent migration and rollback
 

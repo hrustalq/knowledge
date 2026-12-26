@@ -120,6 +120,7 @@ describe('capability availability (#2028)', () => {
     const where = { userId: { in: people } };
     const workspaces = { workspaceId: { in: spaces } };
     await db.accessGrant.deleteMany({ where: workspaces });
+    await db.aiAgent.deleteMany({ where: workspaces });
     await db.workflowRun.deleteMany({ where: workspaces });
     await db.workflowDefinition.deleteMany({ where: workspaces });
     await db.documentBranch.deleteMany({ where: { document: workspaces } });
@@ -148,6 +149,40 @@ describe('capability availability (#2028)', () => {
     await http().get(local(one) + '/capabilities').query({ projectId: other }).set(as(admin)).expect(404);
     await http().get(local(two) + '/capabilities').query({ projectId: 'bad' }).set(as(alice)).expect(400);
     for (const path of [base, local(one)]) await http().get(path + '/capabilities').set(as(token)).expect(403);
+  });
+
+  it('explains a rejected dependency alongside a missing prerequisite only in the selected workspace', async () => {
+    const scoped = local(one) + '/recommendations';
+    const personal = base + '/recommendations';
+    for (const path of [personal, scoped]) await http().get(path).set(as(token)).expect(403);
+    await http().get(scoped).set(as(waiting)).expect(403);
+    await http().get(scoped).query({ projectId: other }).set(as(admin)).expect(404);
+    await http().put(base).set(as(admin)).send({
+      responsibilities: 'private responsibilities', interests: [{ capabilityId: 'api-reference', interest: 'interested' }],
+    }).expect(200);
+    const saved = await http().put(local(one)).set(as(admin)).send({ interests: [
+      { capabilityId: 'api-testing', interest: 'essential' }, { capabilityId: 'api-reference', interest: 'not-relevant' },
+    ] }).expect(200);
+    const read = () => http().get(scoped).query({ projectId: project }).set(as(admin)).expect(200).expect('Cache-Control', 'no-store');
+    const response = await read();
+    expect(response.text).not.toContain('private responsibilities');
+    expect(response.body).toMatchObject({
+      suggestions: [], rejected: ['api-reference'],
+      blocked: [{ capabilityId: 'api-testing', reason: 'http-operation', actions: ['learn'] }],
+      conflicts: [{ kind: 'dependency', capabilityId: 'api-testing', requires: 'api-reference' }],
+    });
+    expect((await read()).body).toEqual(response.body);
+    expect((await http().get(personal).set(as(admin)).expect(200)).body.rejected).toEqual([]);
+    expect((await http().get(scoped).set(as(bob)).expect(200)).body.rejected).toEqual([]);
+    // Simulate another API node disabling Tester while the local registry is warm.
+    expect((await app.get(AgentRegistryService).resolve(one, 'tester')).enabled).toBe(true);
+    const agent = await db.aiAgent.create({ data: { workspaceId: one, key: 'tester', builtIn: true, enabled: false } });
+    try {
+      expect((await read()).body.blocked).toMatchObject([{ capabilityId: 'api-testing', reason: 'workspace-policy' }]);
+    } finally {
+      await db.aiAgent.delete({ where: { id: agent.id } });
+    }
+    await http().get(local(one)).set(as(admin)).expect(200).expect('ETag', saved.headers.etag);
   });
 
   it('keeps a hidden setup reachable, including while missing a prerequisite, and enforces a real disablement', async () => {

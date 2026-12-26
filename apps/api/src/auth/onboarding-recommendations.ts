@@ -59,6 +59,11 @@ export function recommendationsV1(
   function offer(id: CapabilityId, reason: RecommendationReason) {
     const row = available.get(id);
     if (!row || hidden(id) || ranked.has(id)) return;
+    // A missing resource and a conflicting choice can both need attention.
+    const requires = CAPABILITY_CATALOGUE[id].dependencies.find(hidden);
+    if (requires && reason.source === 'preference') {
+      result.conflicts.push({ kind: 'dependency', capabilityId: id, requires });
+    }
     if (row.status !== 'enabled' || !row.actions.includes('setup')) {
       if (reason.source !== 'preference') return;
       // A prerequisite can itself be a setup the person chose to omit.
@@ -70,12 +75,7 @@ export function recommendationsV1(
       result.blocked.push({ ...row, actions });
       return;
     }
-    const requires = CAPABILITY_CATALOGUE[id].dependencies.find(hidden);
-    if (requires) {
-      if (reason.source === 'preference') result.conflicts.push({ kind: 'dependency', capabilityId: id, requires });
-      return;
-    }
-    ranked.set(id, reason);
+    if (!requires) ranked.set(id, reason);
   }
 
   for (const choice of ['essential', 'interested'] as const) {

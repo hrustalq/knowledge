@@ -3,21 +3,17 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@knowledge/ui/button'
 import type { Locale, OnboardingQuestion } from '@knowledge/contracts'
-import { answerLabel, projection, suggestedTools, type Attempt, type Draft } from '../model/questionnaire'
-import { useQuestionnaire } from '../model/use-questionnaire'
+import { answerLabel, projection, suggestedTools, type Draft } from '../model/questionnaire'
+import type { QuestionnaireSession } from '../model/use-questionnaire'
 import QuestionnaireConflict from './QuestionnaireConflict.vue'
 import QuestionnaireField from './QuestionnaireField.vue'
 
-const props = defineProps<{ initial: Attempt }>()
-const emit = defineEmits<{ reviewed: [id: string, revision: string]; skipped: [] }>()
+const props = defineProps<{ session: QuestionnaireSession }>()
 const { t, locale } = useI18n()
 const lang = computed(() => locale.value as Locale)
-const { local, view, latest, saving, failed, closed, finished, action, save, retry, resolve } = useQuestionnaire(props.initial, result => {
-  if (result.state === 'skipped') emit('skipped')
-  else emit('reviewed', result.id, result.revision)
-})
-
-const welcome = ref(props.initial.state === 'not-started' || props.initial.depth === 'explore')
+const { local, view, latest, saving, failed, closed, finished, action, save, retry, resolve } = props.session
+const welcome = ref((local.value.state === 'not-started' && !local.value.cursor) || local.value.depth === 'explore')
+const retryButton = ref<HTMLElement>()
 const browse = ref(false)
 const heading = ref<HTMLElement>()
 const fields = ref<HTMLElement>()
@@ -44,7 +40,24 @@ const step = computed(() => {
 function focusStep() {
   heading.value?.focus()
 }
-onMounted(focusStep)
+function focusRetry() {
+  retryButton.value?.querySelector('button')?.focus()
+}
+onMounted(() => {
+  if (failed.value && action.value !== 'save') focusRetry()
+  else focusStep()
+})
+// Leave a person typing in a field alone on an autosave failure. A failed
+// submission disables that fieldset, so move to the available recovery action.
+watch([failed, action], () => {
+  if (failed.value && action.value !== 'save') focusRetry()
+}, { flush: 'post' })
+
+function retrySave() {
+  focusStep()
+  retry()
+}
+
 watch([step, index], () => {
   browse.value = false
   error.value = undefined
@@ -109,9 +122,9 @@ async function edit(question: OnboardingQuestion) {
       </template>
     </span>
   </div>
-  <div v-if="failed" class="space-y-2">
+  <div v-if="failed" ref="retryButton" class="space-y-2">
     <p role="alert" class="text-destructive">{{ t('questionnaire.saveFailed') }}</p>
-    <Button type="button" variant="outline" @click="retry">{{ t('common.retry') }}</Button>
+    <Button type="button" variant="outline" @click="retrySave">{{ t('common.retry') }}</Button>
   </div>
   <h2 ref="heading" tabindex="-1" class="rounded-sm text-xl font-semibold focus:outline-2 focus:outline-offset-4 focus:outline-primary">
     {{ t(`questionnaire.step.${step}`) }}

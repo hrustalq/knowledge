@@ -321,3 +321,88 @@ test('text uses the contract limits, rejects invalid edits and explicitly clears
   await expect(page.getByRole('status')).toHaveText('Saved')
   expect(patches[0]?.changes).toEqual({ responsibilities: null })
 })
+
+for (const action of ['skip', 'review'] as const) {
+  test('retry recognizes a committed ' + action + ' after a lost reply', async ({ page }) => {
+    const { attempt, patches } = await mount(page, 'en', action === 'skip' ? {} : {
+      state: 'in-progress', depth: 'quick', draft: { intentions: ['personal-knowledge'] },
+    })
+    await page.route('**/attempts/one', route => {
+      const patch = route.request().postDataJSON() as Patch
+      expect(patch.action).toBe(action)
+      attempt.depth = patch.depth
+      attempt.revision = 'committed'
+      attempt.state = action === 'skip' ? 'skipped' : 'ready-for-review'
+      return route.abort()
+    }, { times: 1 })
+    await button(page, action === 'skip' ? 'Explore on my own' : 'Save for review').press('Enter')
+    await expect(button(page, 'Retry')).toBeFocused()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/attempts/one', async route => {
+      await gate
+      await route.fallback()
+    }, { times: 1 })
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading')).toBeFocused()
+    release()
+    if (action === 'skip') await expect(page.locator('body')).toHaveAttribute('data-skipped', 'true')
+    else await expect(page.locator('body')).toHaveAttribute('data-reviewed', 'one/committed')
+    await expect(page.getByRole('heading')).toBeFocused()
+    expect(patches.map(p => p.revision)).toEqual(['r0'])
+  })
+}
+
+async function changeContext(page: Page, workspaceId?: string) {
+  await page.evaluate(id => {
+    window.dispatchEvent(new CustomEvent('questionnaire-context', { detail: id ? { workspaceId: id } : null }))
+  }, workspaceId)
+  if (workspaceId) await expect(button(page, 'Quick')).toBeVisible()
+}
+
+test('switching context preserves failed edits and conflicts, subject to renewed access', async ({ page }) => {
+  const { attempt, patches, failNext } = await mount(page, 'en', {
+    state: 'in-progress', cursor: 'responsibilities', draft: { intentions: ['research'] },
+  })
+  await page.route('**/workspaces/other/attempts', route => route.fulfill({
+    json: { ...attempt, workspaceId: 'other', id: 'two', cursor: null, state: 'not-started', draft: {} },
+  }))
+  const field = page.getByRole('textbox')
+  failNext()
+  await field.fill('Private edit')
+  await expect(button(page, 'Retry')).toBeVisible()
+  await expect(field).toBeFocused()
+  await changeContext(page, 'other')
+  await expect(field).toHaveCount(0)
+  await changeContext(page)
+  await expect(field).toHaveValue('Private edit')
+  await button(page, 'Retry').press('Enter')
+  await expect(page.getByRole('status')).toHaveText('Saved')
+  expect(patches[1]).toEqual(patches[0])
+
+  attempt.revision = 'other-device'
+  attempt.draft.responsibilities = 'Remote edit'
+  await field.fill('New edit')
+  await expect(button(page, 'Continue')).toBeDisabled()
+  await changeContext(page, 'other')
+  await expect(page.getByText('New edit')).toHaveCount(0)
+  await changeContext(page)
+  await expect(page.getByText('Remote edit')).toBeVisible()
+  await expect(page.getByText('New edit')).toBeVisible()
+  await page.getByRole('radio', { name: /This device/ }).press('Space')
+  await button(page, 'Continue').press('Enter')
+  await expect(page.getByRole('status')).toHaveText('Saved')
+  expect(patches.at(-1)).toMatchObject({ revision: 'other-device', changes: { responsibilities: 'New edit' } })
+
+  await button(page, 'Next').click()
+  await expect(field).toBeVisible()
+  failNext()
+  await field.fill('No longer available')
+  await expect(button(page, 'Retry')).toBeVisible()
+  await changeContext(page, 'other')
+  await page.route('**/attempts/one', route => route.fulfill({ status: 404 }))
+  await changeContext(page)
+  await expect(page.getByRole('heading', { name: 'This draft is no longer editable' })).toBeFocused()
+  await expect(field).toHaveCount(0)
+  await expect(page.getByRole('button')).toHaveCount(0)
+})

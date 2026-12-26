@@ -34,7 +34,9 @@ function editable(attempt: Attempt) {
   return ['not-started', 'in-progress', 'needs-attention', 'ready-for-review'].includes(attempt.state)
 }
 
-export function useQuestionnaire(initial: Attempt, finish: (attempt: Attempt) => void) {
+export type QuestionnaireSession = ReturnType<typeof useQuestionnaire>
+
+export function useQuestionnaire(initial: Attempt) {
   // Immutable snapshots: a response acknowledges just the edits it sent.
   // Keystrokes and navigation during the request belong to the next revision.
   let saved = initial
@@ -43,15 +45,58 @@ export function useQuestionnaire(initial: Attempt, finish: (attempt: Attempt) =>
   const saving = ref(false)
   const failed = ref(false)
   const closed = ref(!editable(initial))
-  const finished = ref(false)
+  const finished = shallowRef<Attempt>()
+  let inFlight: Promise<void> | undefined
   const action = ref<Action>('save')
   const view = computed(() => projection(local.value))
 
-  async function compare() {
-    const remote = await request(saved)
-    if (!editable(remote)) closed.value = true
+  function close(result?: Attempt) {
+    closed.value = true
+    latest.value = undefined
+    failed.value = false
+    finished.value = result
+  }
+
+  function reconcile(remote: Attempt, sent: Action) {
+    // The server may have committed a terminal action before its reply was
+    // lost. Only acknowledge the requested result, never a different review.
+    if (sent === 'skip' && remote.state === 'skipped' && remote.depth === 'explore') {
+      close(remote)
+    } else if (sent === 'review' && remote.state === 'ready-for-review' && !remote.missing.length
+      && remote.depth === local.value.depth && !Object.keys(differences(remote, local.value)).length) {
+      close(remote)
+    } else if (!editable(remote)) close()
     else latest.value = remote
+    failed.value = false
     action.value = 'save'
+  }
+
+  // Returning to a workspace must recheck ownership and access before any
+  // suspended answers are displayed. Never recreate a deleted attempt.
+  let read = 0
+  async function resume() {
+    const current = ++read
+    await inFlight
+    let remote: Attempt
+    try {
+      remote = await request(saved)
+    } catch (error) {
+      if (current !== read) return
+      if (isApiRequestError(error) && [403, 404].includes(error.status)) return close()
+      throw error
+    }
+    if (current !== read) return
+    if (finished.value && remote.revision === finished.value.revision) return
+    finished.value = undefined
+    closed.value = !editable(remote)
+    if (remote.revision !== saved.revision || !editable(remote)) {
+      reconcile(remote, action.value)
+    } else if (!failed.value && !latest.value) {
+      saved = remote
+      local.value = remote
+    } else {
+      local.value = { ...local.value, unavailable: remote.unavailable }
+    }
   }
 
   async function flush() {
@@ -66,13 +111,11 @@ export function useQuestionnaire(initial: Attempt, finish: (attempt: Attempt) =>
         } catch (error) {
           // A policy change can also make a previously valid review incomplete.
           if (!isApiRequestError(error) || ![400, 409].includes(error.status)) throw error
-          await compare()
+          reconcile(await request(saved), sent)
           return
         }
         if (sent !== 'save') {
-          closed.value = true
-          finished.value = true
-          finish(saved)
+          close(saved)
           return
         }
         // Workspace availability can change independently of the revision.
@@ -83,7 +126,7 @@ export function useQuestionnaire(initial: Attempt, finish: (attempt: Attempt) =>
         if (!pending) return
       } while (true)
     } catch (error) {
-      if (isApiRequestError(error) && [403, 404].includes(error.status)) closed.value = true
+      if (isApiRequestError(error) && [403, 404].includes(error.status)) close()
       else failed.value = true
     } finally {
       saving.value = false
@@ -93,12 +136,12 @@ export function useQuestionnaire(initial: Attempt, finish: (attempt: Attempt) =>
   function save(patch: Partial<Pick<Attempt, 'depth' | 'draft' | 'cursor'>>, next: Action = 'save') {
     local.value = { ...local.value, ...patch }
     action.value = next
-    void flush()
+    if (!saving.value) inFlight = flush()
   }
 
   function retry() {
     failed.value = false
-    void flush()
+    if (!saving.value) inFlight = flush()
   }
 
   function resolve(draft: Draft, depth: Attempt['depth']) {
@@ -111,5 +154,5 @@ export function useQuestionnaire(initial: Attempt, finish: (attempt: Attempt) =>
     save({ cursor: view.value.sections[0]?.[0]?.id ?? null })
   }
 
-  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve }
+  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve, resume }
 }

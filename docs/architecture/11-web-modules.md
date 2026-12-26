@@ -356,8 +356,11 @@ without clearing it. A null cursor after the last section reopens review.
 Writes are serialized against acknowledged revisions. A stale write reads
 the same attempt again and pauses for a choice per difference, including
 clears and depth. Choosing the saved version throughout requires no write.
-A missing attempt ends recovery. Drafts stay out of browser storage and
-the shared query cache.
+After a lost response, Retry recognizes a committed Explore or a matching
+review. Switching context keeps unfinished writes and conflicts in memory
+until the form unmounts. Returning checks access to the original attempt
+before showing any answers. A missing attempt ends recovery. Drafts stay
+out of browser storage and the shared query cache.
 
 Run `bun run --filter @knowledge/web test:e2e questionnaire.spec.ts`.
 The Playwright worker starts a loopback Vite server, mounts the public

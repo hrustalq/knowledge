@@ -588,6 +588,50 @@ async function connect(mcp: McpService, principal: Principal, extras: McpExtras 
   return client;
 }
 
+describe('member paths and project search', () => {
+  const url = 'https://knowledge.hrustalq.dev/personal/network/documents';
+  async function scoped() {
+    const { mcp, search } = service(accessWith('viewer'));
+    vi.spyOn(mcp, 'webUrl').mockReturnValue('https://knowledge.hrustalq.dev');
+    vi.mocked(mcp.prisma.workspace.findMany).mockResolvedValue([{ id: WS_A, name: 'Personal', slug: 'personal' }] as never);
+    const projects = [
+      { projectId: MEMO_PROJECT, workspaceId: WS_A, name: 'Network Services', slug: 'network' },
+      { projectId: MEMO_ID, workspaceId: WS_A, name: 'Network Tools', slug: 'tools' },
+    ];
+    vi.mocked(mcp.projects.list).mockResolvedValue({ projects, nextCursor: null } as never);
+    const client = await connect(mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A }));
+    return { client, projects, search };
+  }
+
+  it('lists permitted project names and resolves the member URL into the same scoped search as IDs', async () => {
+    const { client, search } = await scoped();
+    const list = await client.callTool({ name: 'knowledge_list_projects', arguments: { search: 'services' } });
+    expect(list.isError).toBeFalsy();
+    expect(JSON.stringify(list.content)).toContain('/personal/network');
+    expect(JSON.stringify(list.content)).not.toContain('Network Tools');
+    for (const args of [{ path: url }, { project: 'Network Services' }, { workspaceId: 'personal', projectIds: ['network'] },
+      { workspaceId: WS_A, projectIds: [MEMO_PROJECT] }]) {
+      const result = await client.callTool({ name: 'knowledge_search', arguments: { ...args, query: 'dns' } });
+      expect(result.isError, JSON.stringify(result)).toBeFalsy();
+      expect(search.search).toHaveBeenLastCalledWith(
+        expect.objectContaining({ workspaceId: WS_A, filters: { projectIds: [MEMO_PROJECT] } }),
+        expect.objectContaining({ workspaceId: WS_A }), expect.anything());
+      if ('path' in args) expect(JSON.stringify(result.content)).toContain('/documents');
+    }
+  });
+
+  it('never widens an ambiguous, missing or foreign project to workspace search', async () => {
+    const { client, projects, search } = await scoped();
+    projects[1]!.name = projects[0]!.name;
+    for (const args of [{ project: 'Network Services' }, { path: '/personal/unknown/documents' },
+      { path: url.replace('knowledge.hrustalq.dev', 'foreign.invalid') }, { workspaceId: WS_B, path: url }, { project: 'net' }]) {
+      const result = await client.callTool({ name: 'knowledge_search', arguments: { ...args, query: 'dns' } });
+      expect(result.isError).toBe(true);
+    }
+    expect(search.search).not.toHaveBeenCalled();
+  });
+});
+
 describe('list tools that fit a tool result (#743)', () => {
   const body = (res: unknown) => readPageText((res as { content: { text: string }[] }).content[0].text);
   const reader = () => keyPrincipal({ id: 'k', scope: 'read', workspaceId: null });

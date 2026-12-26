@@ -43,7 +43,7 @@ through branches and merge requests.
 - Named agents and triggers
 - Agent memory and banks
 - Learning loop
-- MCP tools and skills
+- [MCP tools and client setup](mcp-configuration.md)
 ### [Integrations and import](features.md)
 - External system connectors
 - Document import
@@ -71,22 +71,30 @@ make dev     # infra + api :3000 + web :5173 + admin :5174 (open :5173/admin) + 
 - Admin: <http://localhost:5173/admin> (the web app proxies `/admin` to the admin app on `:5174`)
 - Full setup guide: [configuration.md](configuration.md)
 
-## Connecting an AI client
+## Connect an AI client with MCP
+
+If you already have access to a Knowledge deployment, you can connect from
+macOS, Linux or Windows with Node.js 20 or later. Run the wizard in the
+repository where you want to use Knowledge.
 
 ```bash
-npx @hrustalq/knowledge-cli init     # wizard: server, key, knowledge scope, clients and scopes, then install
-npx @hrustalq/knowledge-cli doctor   # is the connection still right? (--json for CI)
+npx @hrustalq/knowledge-cli@latest init
+npx @hrustalq/knowledge-cli@latest doctor
 ```
 
-The CLI (`@hrustalq/knowledge-cli`, binary `knowledge`) writes the same files the Connect AI page's curl
-installers render — natively on macOS, Linux and Windows — keeps a profile and an install ledger in
-`~/.config/knowledge/config.json` (0600), and can take back exactly what it wrote. Record:
-[docs/features/93-cli.md](docs/features/93-cli.md).
+Choose your deployment, sign in and select the clients to configure. Restart
+the client and ask it to run `knowledge_whoami` to verify access.
+
+The [MCP configuration guide](mcp-configuration.md) covers manual setup,
+finding a project by name or URL, and reviewing existing MCP servers across
+repositories. The wizard lists third-party servers and updates only Knowledge
+entries. See the guide for commands available in this checkout before release.
 
 ## Documentation
 
 | Document | Answers |
 | --- | --- |
+| [MCP configuration](mcp-configuration.md) | Connect an AI client, verify access, migrate older installations and undo changes. |
 | [plan.md](plan.md) | What we set out to build — design intent and the phased plan. Not retro-edited. |
 | [docs/README.md](docs/README.md) | The doc map and the feature table (01–89) with each feature's status. |
 | [docs/architecture/README.md](docs/architecture/README.md) | How it is built, one document per logic layer (01–15). |

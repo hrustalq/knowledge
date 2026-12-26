@@ -17,12 +17,13 @@ export interface McpWhoami {
   apiKey: { scope: ApiKeyScope; workspaceId: string | null; projectIds: string[] | null } | null;
   workspaces: {
     workspaceId: string;
+    slug?: string;
     name: string;
     /** Effective for this connection — a read-only key reports viewer. */
     role: WorkspaceRole;
     /** How a person's edit reaches a published page here (#958). Absent reads as `review`. */
     publishMode?: PublishMode;
-    projects: { projectId: string; name: string }[];
+    projects: { projectId: string; name: string; slug?: string }[];
   }[];
 }
 
@@ -227,7 +228,7 @@ Generated for ${cell(whoami.displayName)} (${whoami.email}). This is a snapshot 
 
 ${access}
 
-Every content tool takes a \`workspaceId\`. Never guess one; use the table or ${toolRef('knowledge_whoami')}.
+Use the project name or a full member URL with \`knowledge_search\`. For tools that need IDs, use the table or ${toolRef('knowledge_whoami')}.
 
 ## Playbooks
 

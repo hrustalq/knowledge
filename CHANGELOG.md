@@ -13,6 +13,24 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- Find projects by name or paste a member URL in the Knowledge CLI and MCP.
+  Page search resolves the workspace and project before searching. Ambiguous
+  names require a more specific path.
+- Review configured MCP servers across local projects from `knowledge init`.
+  Check releases, update managed Knowledge entries, adopt older setups and
+  restore a previous run.
+
+### Operations
+
+- Upgrade the CLI on PATH before migrating installations with memory hooks.
+  The first managed update or adoption writes config v2. Older CLIs need the
+  [pre-migration files restored](mcp-configuration.md#migrate-or-restore-an-older-setup)
+  before they can read the configuration again.
+
 ## [0.84.1] — 2026-12-26
 
 ### Fixed

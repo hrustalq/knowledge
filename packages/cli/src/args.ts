@@ -4,6 +4,13 @@ import { CliError } from './errors.js';
 type FlagKind = 'string' | 'multi' | 'boolean';
 
 const FLAGS: Record<string, FlagKind> = {
+  path: 'string',
+  root: 'multi',
+  repo: 'multi',
+  entry: 'multi',
+  adopt: 'multi',
+  'all-managed': 'boolean',
+  'profile-only': 'boolean',
   url: 'string',
   profile: 'string',
   harness: 'multi',
@@ -76,6 +83,13 @@ const FLAGS: Record<string, FlagKind> = {
 };
 
 export interface Flags {
+  path?: string;
+  root?: string[];
+  repo?: string[];
+  entry?: string[];
+  adopt?: string[];
+  allManaged?: boolean;
+  profileOnly?: boolean;
   url?: string;
   profile?: string;
   harness?: string[];
@@ -188,7 +202,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       throw new CliError(`--${name} needs a value`, 2);
     }
     if (kind === 'multi') {
-      const parts = value.split(',').map((part) => part.trim());
+      const parts = name === 'root' || name === 'repo' ? [value] : value.split(',').map((part) => part.trim());
       if (parts.includes('')) throw new CliError(`--${name} needs a value`, 2);
       const list = (values[key] ??= []) as string[];
       list.push(...parts);

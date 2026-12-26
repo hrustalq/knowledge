@@ -25,7 +25,7 @@ export interface ApplyOptions {
   now?: () => string;
 }
 
-function readIfPresent(file: string): string | null {
+export function readIfPresent(file: string): string | null {
   try {
     return fs.readFileSync(file, 'utf8');
   } catch (err) {
@@ -39,8 +39,7 @@ export function skillHash(text: string): string {
 }
 
 /** Compare one planned change with the filesystem, without writing anything. */
-export function planChange(change: PlannedChange, force: boolean, previousHash?: string, locked = false): ChangeResult {
-  const existing = readIfPresent(change.absPath);
+export function planChange(change: PlannedChange, force: boolean, previousHash?: string, locked = false, existing = readIfPresent(change.absPath)): ChangeResult {
   if (change.action === 'write') {
     if (existing === null) {
       const folder = path.dirname(change.absPath);
@@ -123,5 +122,6 @@ export function mergeLedger(existing: readonly LedgerEntry[], results: readonly 
 }
 
 export function entryKey(entry: LedgerEntry | PlannedChange): string {
-  return `${entry.harness}\u0000${entry.part}\u0000${entry.scope}\u0000${entry.path}\u0000${entry.repoRoot ?? ''}`;
+  const marker = entry.part === 'mcp' ? entry.marker ?? '' : '';
+  return `${marker}\u0000${entry.harness}\u0000${entry.part}\u0000${entry.scope}\u0000${entry.path}\u0000${entry.repoRoot ?? ''}`;
 }

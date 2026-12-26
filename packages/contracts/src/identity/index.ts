@@ -16,6 +16,11 @@ import type { ActivityEntry } from '@knowledge/contracts/documents';
 export const WORKSPACE_ROLES = ['guest', 'viewer', 'editor', 'admin'] as const;
 export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
 
+/** Independent platform settings (#2014). A default grant is always workspace-scoped. */
+export const REGISTRATION_MODES = ['open', 'approval-required', 'invitation-only'] as const;
+export const WORKSPACE_CREATION_MODES = ['self-service', 'approval-required', 'admin-only'] as const;
+export const DEFAULT_MEMBERSHIP_ROLES = ['viewer', 'editor', 'admin'] as const satisfies readonly WorkspaceRole[];
+
 /**
  * Grained permissions a member holds beside their role (#468), stored in
  * `workspace_members.capabilities`. Closed: the API guard, the agent run and

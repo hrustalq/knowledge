@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import {
   BUILT_IN_BLUEPRINT_KEYS,
+  UUID_RE,
   isBuiltInBlueprintKey,
   isMethodology,
   type Blueprint,
@@ -13,11 +14,9 @@ import { t } from '../i18n/t.js';
 import { parseBlueprint } from './blueprint.schema.js';
 import { BUILT_IN_BLUEPRINTS } from './built-in/index.js';
 import { canonical, MethodologyMaterializerService } from './methodology-materializer.service.js';
-import { UUID_RE } from '@knowledge/contracts';
-import { lockSubject, withSubjectLock } from '../common/subject-lock.js';
 
 const BLUEPRINTS_MAX_PER_WORKSPACE = 100;
-const overrideLock = (workspaceId: string, key: string) => `blueprint-override:${workspaceId.toLowerCase()}:${key}`;
+const busy = () => new ConflictException({ statusCode: 409, message: t('error.blueprint.busy'), reason: 'blueprint-busy', retryable: true });
 
 const withCurrent = { versions: { orderBy: { version: 'desc' }, take: 1 } } as const;
 type Row = Prisma.ProjectBlueprintGetPayload<{ include: typeof withCurrent }>;
@@ -82,18 +81,30 @@ export class BlueprintsService {
   }
 
   /**
-   * Hold the reviewed source through the scaffold transaction. A version append,
-   * disable or delete needs the same row. For an untouched built-in there is no
-   * row yet, so also serialize with both ways its first override can appear.
+   * In the caller's transaction, lock before resolving a reviewed source or
+   * linking a project. A built-in may have no row yet, so take its key first
+   * to exclude both ways of creating the first override.
    */
-  async lockForScaffold(workspaceId: string, key: string): Promise<void> {
+  async lockForUse(workspaceId: string, key: string): Promise<void> {
     if (isBuiltInBlueprintKey(key)) {
-      await lockSubject(this.prisma, overrideLock(workspaceId, key));
-      await this.prisma.$queryRaw`SELECT id FROM project_blueprints
-        WHERE workspace_id = ${workspaceId}::uuid AND built_in_key = ${key} FOR UPDATE`;
+      const subject = `blueprint-override:${workspaceId.toLowerCase()}:${key}`;
+      const [lock] = await this.prisma.$queryRaw<{ acquired: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${subject}, 0)) AS acquired`;
+      if (!lock?.acquired) throw busy();
+      await this.lockRow(Prisma.sql`workspace_id = ${workspaceId}::uuid AND built_in_key = ${key}`);
     } else if (UUID_RE.test(key)) {
-      await this.prisma.$queryRaw`SELECT id FROM project_blueprints
-        WHERE workspace_id = ${workspaceId}::uuid AND id = ${key}::uuid FOR UPDATE`;
+      await this.lockRow(Prisma.sql`workspace_id = ${workspaceId}::uuid AND id = ${key}::uuid`);
+    }
+  }
+
+  // A scaffold can hold its locks for 60s, past both Prisma's 5s default
+  // transaction timeout and the client's 30s deadline. Let the caller retry.
+  private async lockRow(where: Prisma.Sql): Promise<void> {
+    try {
+      await this.prisma.$queryRaw`SELECT id FROM project_blueprints WHERE ${where} FOR UPDATE NOWAIT`;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2010' && error.meta?.code === '55P03') throw busy();
+      throw error;
     }
   }
 
@@ -114,7 +125,7 @@ export class BlueprintsService {
     if (!blueprint && input.builtInKey === undefined) throw new BadRequestException(t('error.blueprint.contentRequired'));
     const row = await this.prisma.withTransaction(async () => {
       if (input.builtInKey !== undefined) {
-        await lockSubject(this.prisma, overrideLock(workspaceId, input.builtInKey));
+        await this.lockForUse(workspaceId, input.builtInKey);
         const existing = await this.prisma.projectBlueprint.findFirst({ where: { workspaceId, builtInKey: input.builtInKey }, select: { id: true } });
         if (existing) throw new ConflictException({ statusCode: 409, message: t('error.blueprint.alreadyCustomized'), blueprintId: existing.id });
       }
@@ -137,12 +148,13 @@ export class BlueprintsService {
 
   /** A changed blueprint appends a version; `enabled` does not. */
   async update(id: string, input: { blueprint?: unknown; enabled?: boolean }, userId: string): Promise<BlueprintEntry> {
-    const row = await this.requireRow(id);
     const blueprint = input.blueprint === undefined ? null : parseBlueprint(input.blueprint);
-    // jsonb stores keys in its own order, so compare a key-sorted form.
-    const changed = blueprint && canonical(blueprint) !== canonical(row.versions[0]?.blueprint ?? null);
-    const version = row.currentVersion + 1;
     const updated = await this.prisma.withTransaction(async () => {
+      await this.lockRow(Prisma.sql`id = ${id}::uuid`);
+      const row = await this.requireRow(id);
+      // jsonb stores keys in its own order, so compare a key-sorted form.
+      const changed = blueprint && canonical(blueprint) !== canonical(row.versions[0]?.blueprint ?? null);
+      const version = row.currentVersion + 1;
       const saved = await this.prisma.projectBlueprint.update({
         where: { id },
         data: {
@@ -169,10 +181,10 @@ export class BlueprintsService {
     await this.materializer.materialize(workspaceId, id, blueprint, userId);
   }
 
-  /** Wait for a concurrent scaffold to commit its link before counting projects. */
+  /** Exclude link writers from the project count through deletion. */
   async remove(id: string): Promise<void> {
     await this.prisma.withTransaction(async () => {
-      await this.prisma.$queryRaw`SELECT id FROM project_blueprints WHERE id = ${id}::uuid FOR UPDATE`;
+      await this.lockRow(Prisma.sql`id = ${id}::uuid`);
       const projects = await this.prisma.project.count({ where: { blueprintId: id } });
       if (projects) {
         throw new ConflictException({ statusCode: 409, message: t('error.blueprint.inUse', { count: projects }), reason: 'blueprint-in-use', projects });
@@ -186,12 +198,12 @@ export class BlueprintsService {
    * The row a project links for `key` (#1121), and its content: a saved
    * blueprint's own row, or a built-in's override — created, serving the code,
    * when the workspace never touched it, so the link has an id. A hidden or
-   * unknown key is a 404, as `resolve`. Under a lock per (workspace, key), so
-   * two first links of one built-in share one row.
+   * unknown key is a 404, as `resolve`. Call inside the transaction that writes
+   * projects.blueprint_id so deletion cannot slip between the read and link.
    */
   async rowFor(workspaceId: string, key: string, userId: string, reviewed?: Blueprint): Promise<{ id: string; blueprint: Blueprint }> {
-    if (!isBuiltInBlueprintKey(key)) return { id: key, blueprint: await this.resolve(workspaceId, key, reviewed) };
-    return withSubjectLock(this.prisma, overrideLock(workspaceId, key), async () => {
+    return this.prisma.withTransaction(async () => {
+      await this.lockForUse(workspaceId, key);
       const entry = await this.resolveEntry(workspaceId, key, reviewed);
       const id = entry.id ?? (await this.prisma.projectBlueprint.create({
         data: { workspaceId, builtInKey: key, currentVersion: 0, createdBy: userId },

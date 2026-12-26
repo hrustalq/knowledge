@@ -122,7 +122,7 @@ export class ProjectScaffoldService {
           // A guard or controller read may predate an edit, archive or permission change.
           // Recheck under the lock before even creating a built-in's first link row.
           if (dto.reviewedBlueprint !== undefined) {
-            await this.blueprints.lockForScaffold(workspaceId, dto.blueprintKey!);
+            await this.blueprints.lockForUse(workspaceId, dto.blueprintKey!);
             blueprint = await this.resolve(dto);
             methodologyKey = await this.methodologyFor(dto, blueprint);
           }

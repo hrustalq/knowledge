@@ -82,6 +82,7 @@ describe('BlueprintsService (#716, phase 4)', () => {
   function setup(rows: Row[]) {
     const matches = (r: Row, where: Record<string, unknown>) => Object.entries(where).every(([k, v]) => (r as never)[k] === v);
     const prisma = {
+      $queryRaw: vi.fn(),
       projectBlueprint: {
         findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => matches(r, where))),
         findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => rows.find((r) => matches(r, where)) ?? null),
@@ -124,6 +125,7 @@ describe('BlueprintsService (#716, phase 4)', () => {
       { id: SAVED_ID, workspaceId: 'ws', builtInKey: null, enabled: true, currentVersion: 1, versions: [{ version: 1, blueprint: stored }] },
     ]);
     await service.update(SAVED_ID, { blueprint: saved, enabled: false }, 'u1');
+    expect(prisma.$queryRaw).toHaveBeenCalledBefore(prisma.projectBlueprint.findUnique);
     expect(prisma.projectBlueprint.update.mock.calls[0]![0].data).toEqual({ enabled: false });
     await service.update(SAVED_ID, { blueprint: { ...saved, tree: [] } }, 'u1');
     expect(prisma.projectBlueprint.update.mock.calls[1]![0].data).toMatchObject({ currentVersion: 2, versions: { create: { version: 2 } } });

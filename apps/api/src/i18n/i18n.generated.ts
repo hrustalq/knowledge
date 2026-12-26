@@ -1501,6 +1501,7 @@ export type I18nTranslations = {
             "invalid": string;
             "oneSource": string;
             "reviewSource": string;
+            "busy": string;
             "reviewChanged": string;
             "notFound": string;
             "limitReached": string;

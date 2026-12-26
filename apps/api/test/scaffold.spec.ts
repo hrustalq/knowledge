@@ -116,8 +116,7 @@ describe('ProjectScaffoldService', () => {
     const created: Array<{ title: string; parentId?: string; template?: { ref: string }; text: string; documentId: string }> = [];
     const prisma = {
       withTransaction: vi.fn(async <T>(fn: () => Promise<T>) => fn()),
-      $queryRaw: vi.fn(),
-      $executeRaw: vi.fn(),
+      $queryRaw: vi.fn().mockResolvedValue([{ acquired: true }]),
       projectBlueprint: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn(async () => ({ id: 'link' })) },
       documentRevision: { update: vi.fn(async () => ({})) },
       document: { update: vi.fn(async () => ({})), findFirst: vi.fn() },
@@ -264,12 +263,25 @@ describe('ProjectScaffoldService', () => {
       expectNoWrites(h);
     });
 
+    it('refuses a busy built-in before any scaffold writes or access checks', async () => {
+      const h = setup();
+      const input = { ...request, blueprintKey: 'discovery', reviewedBlueprint: BUILT_IN_BLUEPRINTS.discovery };
+      h.prisma.$queryRaw.mockResolvedValueOnce([{ acquired: false }]);
+      await expect(h.service.scaffold(input, input.reviewedBlueprint, principal, 'discovery')).rejects.toMatchObject({
+        status: 409, response: { reason: 'blueprint-busy', retryable: true },
+      });
+      expect(h.prisma.projectBlueprint.findFirst).not.toHaveBeenCalled();
+      expect(h.access.requireRole).not.toHaveBeenCalled();
+      expectNoWrites(h);
+    });
+
     it('links a matching built-in and materializes the server version', async () => {
       const h = setup();
       const input = { ...request, blueprintKey: 'discovery', reviewedBlueprint: structuredClone(BUILT_IN_BLUEPRINTS.discovery) };
       const current = await h.service.resolve(input);
       await h.service.scaffold(input, current, principal, 'discovery');
-      expect(h.prisma.$executeRaw).toHaveBeenCalledBefore(h.prisma.$queryRaw);
+      expect(h.prisma.$queryRaw.mock.calls[0]![0].join('')).toContain('pg_try_advisory_xact_lock');
+      expect(h.prisma.$queryRaw.mock.calls[1]![0].join('')).toContain('FOR UPDATE NOWAIT');
       expect(h.prisma.$queryRaw).toHaveBeenCalledBefore(h.prisma.projectBlueprint.create);
       expect(h.access.requireRole).toHaveBeenCalledWith(principal, 'ws', 'editor');
       expect(h.materializer.materialize).toHaveBeenCalledWith('ws', 'link', current, 'u1');

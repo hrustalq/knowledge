@@ -23,6 +23,7 @@ import { OnboardingRequestsService } from '../src/auth/onboarding-requests.servi
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { PlatformRequestsController } from '../src/auth/platform-requests.controller.js';
 import { PlatformRequestsService } from '../src/auth/platform-requests.service.js';
+import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { UrlTicketsService } from '../src/auth/url-tickets.service.js';
@@ -157,6 +158,39 @@ describe('platform applications (#2021)', () => {
     } });
     expect(await search()).toEqual([[userId], [userId]]);
   });
+
+  it('serializes SSO expiry with approval without locking the applicant in reverse order', async () => {
+    const { id, credentials: { email } } = await apply();
+    await backdate(id);
+    const provider = await db.identityProvider.create({ data: {
+      workspaceId: randomUUID(), name: 'Directory', kind: 'oidc', enabled: true, platformWide: true, allowedDomains: ['example.test'],
+    } });
+    try {
+      const login = new SsoLoginService(db, app.get(AuditService), {} as never, platform, app.get(OnboardingRequestsService));
+      const locked = Promise.withResolvers<void>();
+      const approval = locked.promise.then(() => result(id));
+      const signIn = db.withTransaction(async () => {
+        await db.$queryRaw`SELECT id FROM onboarding_requests WHERE id = ${id}::uuid FOR UPDATE`;
+        locked.resolve();
+        await vi.waitFor(async () => {
+          const blocked = await db.$queryRaw`
+            SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          `;
+          expect(blocked).toHaveLength(1);
+        }, { timeout: 3000 });
+        return login.resolve(provider, {
+          email, subject: email, emailVerified: true, displayName: null, groups: [], notes: [], idpSessionId: null, hostedDomain: null,
+        });
+      }, { timeout: 8000 });
+      const [attempt, response] = await Promise.all([signIn, approval]);
+      expect(attempt.ok).toBe(false);
+      expect(response.status).toBe(409);
+      expect(await db.onboardingRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: 'expired' });
+      expect(await db.onboardingRequestEvent.count({ where: { requestId: id, status: 'expired' } })).toBe(1);
+    } finally {
+      await db.identityProvider.delete({ where: { id: provider.id } });
+    }
+  }, 12_000);
 
   it('commits only one account, request and session under concurrent registration', async () => {
     const credentials = signup();

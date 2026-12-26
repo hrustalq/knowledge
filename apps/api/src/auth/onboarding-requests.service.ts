@@ -118,7 +118,8 @@ export class OnboardingRequestsService {
     return this.finish(id, { status: 'expired' });
   }
 
-  private async lockRequest(id: string, mode: 'read' | 'write') {
+  /** Lock before reading account eligibility inside a decision transaction. */
+  async lockRequest(id: string, mode: 'read' | 'write') {
     const lock = mode === 'write' ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`;
     const [row] = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM onboarding_requests WHERE id = ${id}::uuid ${lock}

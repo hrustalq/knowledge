@@ -48,7 +48,13 @@ export class PlatformRequestsService {
   // dispatching to the shared lifecycle. No local request can be addressed.
   private async find(id: string, ownerId?: string) {
     const request = await this.db.onboardingRequest.findFirst({ where: { id, ownerId, workspaceId: null } });
-    if (!request || (request.kind !== 'registration' && request.kind !== 'workspace-creation')) throw new NotFoundException();
+    return this.platformRequest(request);
+  }
+
+  private platformRequest(request: OnboardingRequest | null) {
+    if (!request || request.workspaceId || (request.kind !== 'registration' && request.kind !== 'workspace-creation')) {
+      throw new NotFoundException();
+    }
     return { ...request, kind: request.kind } as const;
   }
 
@@ -68,7 +74,9 @@ export class PlatformRequestsService {
     if (!reason.trim()) throw new BadRequestException();
     return this.db.withTransaction(async () => {
       const policy = await this.platform.readForWrite();
-      const request = await this.find(id);
+      // Expiry during SSO and withdrawal both lock the request before
+      // the account. Hold that same lock through the eligibility check.
+      const request = this.platformRequest(await this.requests.lockRequest(id, 'write'));
       const reviewer = await this.account(actor.userId);
       if (!reviewer.isAdmin || (policy.requireVerifiedEmail && !reviewer.emailVerified)) throw new ForbiddenException();
       if (decision === 'rejected') {

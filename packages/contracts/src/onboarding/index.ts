@@ -1,6 +1,8 @@
 // Data only (#2031). The browser and server parse the same versioned JSON.
 // Unlike code-defined question flows, this format never accepts a predicate.
-import { CAPABILITY_GOALS, CAPABILITY_IDS, type CapabilityId } from '@knowledge/contracts/capabilities';
+import {
+  CAPABILITY_GOALS, CAPABILITY_IDS, type CapabilityAvailability, type CapabilityGoal, type CapabilityId,
+} from '@knowledge/contracts/capabilities';
 import { SUPPORTED_LOCALES, type Locale } from '@knowledge/contracts/core';
 import {
   ANSWER_AUDIENCES, CAPABILITY_INTERESTS, EXPERIENCE_DOMAINS, EXPERIENCE_LEVELS,
@@ -252,3 +254,26 @@ const builtIn = parseQuestionnaire({
 });
 if (!builtIn) throw new Error('Invalid built-in onboarding questionnaire');
 export const BUILTIN_QUESTIONNAIRE_V1 = builtIn;
+
+export type RecommendationReason =
+  | { source: 'preference'; interest: 'essential' | 'interested' }
+  | { source: 'primary-goal' | 'secondary-goal'; goal: CapabilityGoal }
+  | { source: 'methodology'; methodology: 'construction' | 'discovery' }
+  | { source: 'experience'; domain: typeof EXPERIENCE_DOMAINS[number]; level: typeof EXPERIENCE_LEVELS[number] }
+  | { source: 'usage' };
+
+export interface OnboardingRecommendationsResponse {
+  version: number;
+  workspaceId: string | null;
+  projectId: string | null;
+  /** Highest priority first. Each setup uses the ordered steps in the capability catalogue. */
+  suggestions: { capabilityId: CapabilityId; action: 'setup'; reason: RecommendationReason }[];
+  /** Explicit requests that cannot start, with only the available next steps. */
+  blocked: CapabilityAvailability[];
+  deferred: CapabilityId[];
+  rejected: CapabilityId[];
+  conflicts: (
+    | { kind: 'optional'; methodology: 'construction' | 'discovery'; omitted: CapabilityId; alternative: CapabilityId | null }
+    | { kind: 'dependency'; capabilityId: CapabilityId; requires: CapabilityId }
+  )[];
+}

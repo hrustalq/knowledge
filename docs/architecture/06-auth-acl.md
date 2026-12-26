@@ -781,6 +781,50 @@ profile replacement. The question’s `audience` defaults to `personal` and
 describes intended use before entry. [Consent checks](#answer-audiences-and-consent-2030)
 still apply to every disclosure, including provider use.
 
+### Private setup recommendations (#2035)
+
+Use `GET /v1/me/personalization/recommendations` before selecting a workspace.
+In a workspace, use `GET /v1/me/personalization/workspaces/:id/recommendations`
+and optionally supply `projectId`. Both routes require a session and return
+`Cache-Control: no-store`. They read the owner's saved profile. A workspace
+interest replaces the account choice for that capability in that workspace
+only. The server resolves [availability](../features/70-feature-toggles.md#capability-availability-2028)
+and the owner's choices once per request. No client grant, role, signal or
+questionnaire definition participates in this decision.
+
+`recommendationsV1` also accepts the active answer keys from a successful
+`evaluateQuestionnaire` for the trusted version 1 form. Supply server-resolved
+availability for the same owner and context. The returned `version` identifies
+the built-in rules. Keep the response private, including its reasons.
+
+Only enabled capabilities offering `setup` can enter `suggestions`. Read
+them in array order and use the catalogue entry for the steps. The first
+match supplies the structured `reason` and later matches cannot move it.
+
+1. Essential, then Interested, each in catalogue order. Explicit requests
+   that cannot start appear in `blocked` with their availability reason
+   and permitted next actions.
+2. The primary goal's preset, then the selected Construction or Discovery
+   preset. Each preset lists its starting tools in priority order.
+3. Secondary goals in answer order, then experience in domain order.
+   Advanced and Expert ratings can suggest a more advanced setup.
+4. Consented usage in catalogue order. This input is internal to the
+   evaluator. The routes collect and supply no usage data.
+
+Later appears in `deferred` and Not relevant in `rejected`. Neither can
+be suggested. An unanswered interest stays unanswered even when a goal
+suggests that capability. Other goals and unrecognized methodology text
+add no tools. The read changes no answers, layout, navigation, permissions
+or shared resources. Execution must check access again.
+
+For example, Construction with Git remote marked Not relevant produces an
+`optional` conflict. The plan omits Git and gives another available starting
+point from Construction, such as page writing, or `null` if none is available.
+Repository import remains independent. A `dependency` conflict identifies
+a requested setup that needs an omitted tool, such as diagrams needing
+page writing. The plan withholds that setup until the owner reviews the
+choice.
+
 ### Answer consent migration and rollback
 
 Apply `20271226120000_answer_consent` before starting the new API. It adds
@@ -1131,6 +1175,8 @@ GET|PUT /v1/me/personalization                                    @SessionOnly()
 GET|PUT /v1/me/personalization/workspaces/:id                     @SessionOnly(), self, @Access(viewer, 'workspace', { fresh: true })
 GET  /v1/me/personalization/capabilities                          @SessionOnly(), self
 GET  /v1/me/personalization/workspaces/:id/capabilities           @SessionOnly(), self, fresh viewer access, optional visible projectId
+GET  /v1/me/personalization/recommendations                       @SessionOnly(), self
+GET  /v1/me/personalization/workspaces/:id/recommendations        @SessionOnly(), self, fresh viewer access, optional visible projectId
 GET|DELETE /v1/me/personalization[/workspaces/:id]/answers        @SessionOnly(), self, fresh viewer access for workspace scope
 PUT  /v1/me/personalization[/workspaces/:id]/answers/consent       as above, fresh viewer access to any target workspace
 POST /v1/me/personalization[/workspaces/:id]/answers/reuse         same checks as consent

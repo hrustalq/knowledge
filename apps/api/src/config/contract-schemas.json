@@ -25506,6 +25506,139 @@
       "scopes"
     ]
   },
+  "OnboardingRecommendationsResponse": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "number"
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "suggestions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "capabilityId": {
+              "$ref": "#/components/schemas/CapabilityId"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "setup"
+              ]
+            },
+            "reason": {
+              "$ref": "#/components/schemas/RecommendationReason"
+            }
+          },
+          "required": [
+            "capabilityId",
+            "action",
+            "reason"
+          ]
+        }
+      },
+      "blocked": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityAvailability"
+        }
+      },
+      "deferred": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityId"
+        }
+      },
+      "rejected": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityId"
+        }
+      },
+      "conflicts": {
+        "type": "array",
+        "items": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "optional"
+                  ]
+                },
+                "methodology": {
+                  "type": "string",
+                  "enum": [
+                    "construction",
+                    "discovery"
+                  ]
+                },
+                "omitted": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "alternative": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CapabilityId"
+                    }
+                  ],
+                  "nullable": true
+                }
+              },
+              "required": [
+                "kind",
+                "methodology",
+                "omitted",
+                "alternative"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "dependency"
+                  ]
+                },
+                "capabilityId": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "requires": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                }
+              },
+              "required": [
+                "kind",
+                "capabilityId",
+                "requires"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "version",
+      "workspaceId",
+      "projectId",
+      "suggestions",
+      "blocked",
+      "deferred",
+      "rejected",
+      "conflicts"
+    ]
+  },
   "OpsProcessKind": {
     "type": "string",
     "enum": [
@@ -28751,6 +28884,125 @@
       "high",
       "xhigh",
       "max"
+    ]
+  },
+  "RecommendationReason": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "preference"
+            ]
+          },
+          "interest": {
+            "type": "string",
+            "enum": [
+              "essential",
+              "interested"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "interest"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "primary-goal",
+              "secondary-goal"
+            ]
+          },
+          "goal": {
+            "$ref": "#/components/schemas/CapabilityGoal"
+          }
+        },
+        "required": [
+          "source",
+          "goal"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "methodology"
+            ]
+          },
+          "methodology": {
+            "type": "string",
+            "enum": [
+              "construction",
+              "discovery"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "methodology"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "experience"
+            ]
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "writing",
+              "development",
+              "git",
+              "ai",
+              "apis",
+              "publishing",
+              "collaboration"
+            ]
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "new",
+              "familiar",
+              "comfortable",
+              "advanced",
+              "expert"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "domain",
+          "level"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "usage"
+            ]
+          }
+        },
+        "required": [
+          "source"
+        ]
+      }
     ]
   },
   "RegenerateWikiResponse": {

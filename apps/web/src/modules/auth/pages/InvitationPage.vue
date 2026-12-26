@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { InvitationEntryResponse, InvitationReviewResponse } from '@knowledge/contracts'
@@ -20,6 +20,7 @@ const error = ref('')
 const busy = ref(false)
 const reauth = ref('')
 const verificationSent = ref(false)
+const hasSession = computed(() => auth.authenticated || !!auth.registration)
 let token = ''
 
 function failure(e: unknown) {
@@ -29,6 +30,7 @@ function failure(e: unknown) {
     reauth.value = reason === 'ssoRequired' ? 'sso' : 'session'
     return reauth.value
   }
+  if (reason === 'registrationRequired') return reason
   if (reason === 'wrongAccount' || reason === 'emailUnverified' || reason === 'membershipChanged') return reason
   if (e.status === 410 || e.status === 400) {
     clearInvitation()
@@ -52,8 +54,10 @@ function continueTo(result: InvitationReviewResponse) {
 }
 
 async function checkRecipient(accept: boolean, rechecking: boolean, reviewId?: string) {
-  if (!accept && !auth.me?.emailVerified) await auth.reload()
-  if (!accept && !auth.me?.emailVerified && !rechecking) {
+  // A restricted /me cannot tell us whether the address is verified.
+  // Let review check it unless login already told us it needs proof.
+  if (!accept && auth.me && !auth.me.emailVerified && !auth.registration) await auth.reload()
+  if (!accept && auth.me && !auth.me.emailVerified && !rechecking) {
     await api.post('/v1/invitations/prepare-verification', { body: { token } })
     error.value = 'emailUnverified'
     return
@@ -68,7 +72,7 @@ async function checkRecipient(accept: boolean, rechecking: boolean, reviewId?: s
 async function check(action: 'review' | 'accept' | 'switch' = 'review') {
   if (busy.value) return
   const accept = action === 'accept'
-  if (accept && (!review.value || !auth.authenticated)) return
+  if (accept && (!review.value || !hasSession.value)) return
   busy.value = true
   // A restricted applicant cannot refresh /me. After preparation the
   // review endpoint can check the current verification state directly.
@@ -89,13 +93,20 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
       error.value = 'unavailable'
       return
     }
-    if (!auth.authenticated) {
+    if (!hasSession.value) {
       entry.value = await api.post('/v1/invitations/entry', { body: { token } })
       return
     }
     await checkRecipient(accept, rechecking, reviewId)
   } catch (e) {
     error.value = failure(e)
+    if (error.value === 'emailUnverified' && !auth.me && !rechecking) {
+      try {
+        await api.post('/v1/invitations/prepare-verification', { body: { token } })
+      } catch (prepareError) {
+        error.value = failure(prepareError)
+      }
+    }
     if (reauth.value) {
       try {
         entry.value = await api.post('/v1/invitations/entry', { body: { token } })
@@ -171,7 +182,7 @@ onMounted(() => check())
         <template v-else-if="entry && (!error || error === 'sso' || error === 'session')">
           <p v-if="!error">{{ t(entry.ssoRequired ? 'invitation.sso' : 'invitation.signIn') }}</p>
           <Button class="min-h-11 w-full" :disabled="busy" @click="signIn">{{ t('auth.logIn') }}</Button>
-          <Button v-if="entry.signupAllowed && !auth.authenticated" class="min-h-11 w-full" variant="outline" as-child>
+          <Button v-if="entry.signupAllowed && !hasSession" class="min-h-11 w-full" variant="outline" as-child>
             <RouterLink to="/signup?invited=1">{{ t('auth.createAccount') }}</RouterLink>
           </Button>
         </template>
@@ -180,11 +191,14 @@ onMounted(() => check())
           <Button v-else class="min-h-11 w-full" :disabled="busy" @click="resend">{{ t('auth.verifyResend') }}</Button>
           <Button class="min-h-11 w-full" :disabled="busy" variant="outline" @click="check()">{{ t('common.retry') }}</Button>
         </template>
+        <Button v-else-if="error === 'registrationRequired'" class="min-h-11 w-full" variant="outline" as-child>
+          <RouterLink to="/auth/registration">{{ t('auth.registration.title') }}</RouterLink>
+        </Button>
         <Button v-else-if="error === 'retry'" class="min-h-11 w-full" :disabled="busy" @click="check()">{{ t('common.retry') }}</Button>
         <Button v-else-if="error && !['wrongAccount', 'session'].includes(error)" class="min-h-11 w-full" variant="outline" as-child>
-          <RouterLink :to="auth.authenticated ? '/' : '/login'">{{ t(auth.authenticated ? 'common.continue' : 'auth.backToLogin') }}</RouterLink>
+          <RouterLink :to="hasSession ? '/' : '/login'">{{ t(hasSession ? 'common.continue' : 'auth.backToLogin') }}</RouterLink>
         </Button>
-        <Button v-if="auth.authenticated && (review || ['wrongAccount', 'emailUnverified', 'session', 'sso'].includes(error))" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="check('switch')">
+        <Button v-if="hasSession && (review || ['registrationRequired', 'wrongAccount', 'emailUnverified', 'session', 'sso'].includes(error))" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="check('switch')">
           {{ t('invitation.switch') }}
         </Button>
       </CardContent>

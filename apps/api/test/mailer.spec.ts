@@ -96,6 +96,51 @@ describe('notificationPath', () => {
   });
 });
 
+describe('MailProcessor — password recovery', () => {
+  const email = 'ada@example.com';
+  const recovery = 'registration:closed-request:' + hashToken(email);
+
+  async function deliver(purpose: string | null, template = 'password-reset') {
+    const send = vi.fn();
+    const findUnique = vi.fn(async () => purpose ? { purpose } : null);
+    const prisma = {
+      user: { findUnique: async () => ({ id: 'u1', email, displayName: 'Ada', locale: 'en' }) },
+      passwordResetToken: { findUnique },
+    };
+    const processor = new MailProcessor(prisma as never, { send } as never, config() as never);
+    await processor.process({ data: { template, token: 'kr_proof', userId: 'u1' } } as never);
+    return { send, findUnique };
+  }
+
+  it.each([
+    ['reset', 'password-reset', ''],
+    [recovery, 'password-reset', '&registration=1'],
+    ['invite', 'invite', '&invite=1'],
+  ] as const)('mails only the appropriate choice for %s', async (purpose, template, suffix) => {
+    const { send, findUnique } = await deliver(purpose, template);
+    if (template === 'password-reset') {
+      expect(findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: hashToken('kr_proof'), userId: 'u1', usedAt: null, expiresAt: { gt: expect.any(Date) } },
+        select: { purpose: true },
+      });
+    }
+    const [address, mail] = send.mock.calls[0]!;
+    expect(address).toBe(email);
+    const url = 'https://kb.example/reset-password?token=kr_proof' + suffix;
+    expect(mail.text.match(/https:\/\/kb\.example\/reset-password\?\S+/)?.[0]).toBe(url);
+    expect(mail.html).toContain('href="' + url.replace('&', '&amp;') + '"');
+    expect(mail.html).not.toContain('closed-request');
+    expect(mail.html).not.toContain(hashToken(email));
+  });
+
+  it.each([null, 'registration:closed-request:' + hashToken('old@example.com')])(
+    'skips a stale recovery job (%s)', async (purpose) => {
+      const { send } = await deliver(purpose);
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('MailProcessor — one email per inbox row', () => {
   function setup(opts: { row?: Record<string, unknown>; user?: Record<string, unknown>; pref?: unknown; send?: () => Promise<void> } = {}) {
     const row = {

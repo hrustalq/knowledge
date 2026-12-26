@@ -4,6 +4,7 @@ export const routes: RouteRecordRaw[] = [
   // Auth flow (public). `authCard`: one card in one unchanging shell, so a
   // move between any two of them animates the card and not the page — see
   // the cardSwap branch in installViewTransitions().
+  { path: '/auth/registration', component: () => import('./pages/RegistrationPage.vue'), meta: { public: true, authCard: true } },
   { path: '/auth/invitation', component: () => import('./pages/InvitationPage.vue'), meta: { public: true, authCard: true } },
   { path: '/login', component: () => import('./pages/LoginPage.vue'), meta: { public: true, authCard: true } },
   { path: '/signup', component: () => import('./pages/SignupPage.vue'), meta: { public: true, authCard: true } },

@@ -46,6 +46,8 @@ async function adoptLegacySession(): Promise<void> {
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     me: null as MeResponse | null,
+    /** Login names the request. On a fresh load /me only confirms a restricted session. */
+    registration: null as { id?: string } | null,
     /** /v1/me has been attempted (success or 401). */
     loaded: false,
   }),
@@ -81,7 +83,9 @@ export const useAuthStore = defineStore('auth', {
       try {
         this.adopt(await fetchApi(this.queryClient, '/v1/me', undefined, { fresh: true }))
       } catch (e) {
-        if (!(isApiRequestError(e) && e.status === 401)) console.error('auth: /v1/me failed', e)
+        if (isApiRequestError(e) && e.status === 403 && e.details?.reason === 'registrationRequired') {
+          this.registration = {}
+        } else if (!(isApiRequestError(e) && e.status === 401)) console.error('auth: /v1/me failed', e)
         this.me = null
       }
       this.loaded = true
@@ -141,6 +145,7 @@ export const useAuthStore = defineStore('auth', {
         /* revoking a dead session is fine */
       }
       this.me = null
+      this.registration = null
       // Nothing the signed-out session read may answer for the next one.
       this.queryClient.clear()
       // Nor what it left in this browser: a half-done connector setup, unpublished edits (#1101),
@@ -151,6 +156,7 @@ export const useAuthStore = defineStore('auth', {
     /** The response set the session cookie; only the identity is left to take. */
     adoptSession(res: AuthSessionResponse) {
       this.adopt(res.me)
+      if (res.registrationRequestId) this.registration = { id: res.registrationRequestId }
       this.loaded = true
     },
     /**
@@ -173,6 +179,7 @@ export const useAuthStore = defineStore('auth', {
 
     /** A provisional workspace for independent routes before the router selects one. */
     adopt(me: MeResponse) {
+      this.registration = null
       this.me = me
       const seesAll = me.mode === 'dev' || me.isAdmin
       const current = getWorkspaceId()

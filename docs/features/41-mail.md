@@ -15,6 +15,7 @@ looking at the app.
 | ------------------------- | -------------------------------------------------------------- | ---------------------------------------- |
 | Confirm your email        | signup; `POST /v1/auth/resend-verification`                    | `/verify-email?token=kv_…`               |
 | Reset your password       | `POST /v1/auth/forgot-password`                                | `/reset-password?token=kr_…`             |
+| Reset after a closed registration | Same endpoint after rejection, expiry or withdrawal | `/reset-password?token=kr_…&registration=1` |
 | You have been invited     | an admin creates a user with no password                       | `/reset-password?token=kr_…&invite=1`    |
 | Workspace invitation      | a workspace admin chooses an address and fixed role             | `/auth/invitation#ki_…`                  |
 | Your password was changed | reset, change-password, an admin's password override           | `/forgot-password` ("if this wasn't you") |
@@ -116,6 +117,34 @@ The web holds a gated account on `/verify-email` (router guard on
 `auth.verificationPending`) and opens no SSE or socket. Without strict mode, an
 unverified registered account works normally and sees a dismissable banner with a Resend
 button.
+
+## Recovering a closed registration
+
+Choose **Forgot password?** on the login screen and enter the address used
+for registration. The public response is the same for every address. Pending
+applicants receive no reset link. For a closed application the worker checks
+the live reset row and the address bound to its purpose before mailing the
+link. Only the `registration=1` display hint is added. The address, request
+ID and stored purpose stay out of the link.
+
+The link works once. Before submitting a new password, choose one of two paths.
+
+- **Apply again** takes the matching email, display name, new password and
+  optional justification. The form sends the link token as `resetToken` to
+  `POST /v1/auth/registration-requests`. This opens a new pending request.
+  The status screen lets the applicant check the result, withdraw or sign out.
+  If the response was lost, try signing in with the new password to check
+  status. Request a fresh link if the old one expired.
+- **Only reset my password** uses the ordinary password reset endpoint.
+  Open the workspace invitation and sign in to review the grant. Accepting
+  it requires explicit confirmation. A pending application blocks this
+  path until it closes.
+
+The API checks the proof and current policy for each submission. Editing the
+link hint confers no rights. The web keeps the request ID in memory from the
+session response. After a reload a restricted `/v1/me` response carries no ID,
+so sign in again to check status. The invitation can still be reviewed by an
+eligible recipient with that session.
 
 ## Password setup invitations
 

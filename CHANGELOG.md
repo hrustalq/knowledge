@@ -20,6 +20,9 @@ in the pull request that introduces them — see
 - Onboarding integrations can identify tools across twelve families through
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
+- Signed-in users can check which tools they can set up and what they need
+  next through `/v1/me/personalization/capabilities` and its workspace
+  counterpart. A private choice to hide a tool leaves access unchanged. (#2028)
 - Signed-in users can save private experience, goals and tool preferences
   through `/v1/me/personalization` before joining a workspace. They can also
   set their own interests per workspace. Member profiles and admin lists
@@ -31,6 +34,10 @@ in the pull request that introduces them — see
   `{}`, clears sharing for that scope. Send the scope’s latest `ETag` in
   `If-Match` on replacement. If missing (428) or stale (412), reload and
   review edits before retrying to avoid restoring erased answers. (#2030)
+- Onboarding integrations can validate versioned English and Russian
+  questionnaires and map active answers to private profile keys with
+  `@knowledge/contracts/onboarding`. Audience labels grant no sharing
+  permissions. (#2031)
 
 ### Changed
 

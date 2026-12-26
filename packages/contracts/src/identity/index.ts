@@ -64,6 +64,13 @@ export const EXPERIENCE_DOMAINS = ['writing', 'development', 'git', 'ai', 'apis'
 export const EXPERIENCE_LEVELS = ['new', 'familiar', 'comfortable', 'advanced', 'expert'] as const;
 export const CAPABILITY_INTERESTS = ['essential', 'interested', 'later', 'not-relevant'] as const;
 
+export const PROFILE_TEXT_LIMITS = { responsibilities: 500, preferredMethodology: 120 } as const;
+
+/** Check trimmed text before storage. PostgreSQL JSONB rejects NUL and unpaired surrogates. */
+export function isProfileText(value: string): boolean {
+  return value.length > 0 && !value.includes('\0') && !/\p{Surrogate}/u.test(value);
+}
+
 export interface PersonalPreferences {
   /** A missing capability is unanswered. */
   interests?: { capabilityId: CapabilityId; interest: (typeof CAPABILITY_INTERESTS)[number] }[];

@@ -60,6 +60,7 @@ import type {
   BlueprintEntry,
   BranchAccessResponse,
   BulkRejectCapturesResponse,
+  CapabilityAvailabilityResponse,
   CaptureInfo,
   CaptureKitResponse,
   CaptureResult,
@@ -539,6 +540,7 @@ export interface ContractResponses {
   BlueprintEntry: BlueprintEntry;
   BranchAccessResponse: BranchAccessResponse;
   BulkRejectCapturesResponse: BulkRejectCapturesResponse;
+  CapabilityAvailabilityResponse: CapabilityAvailabilityResponse;
   CaptureInfo: CaptureInfo;
   CaptureKitResponse: CaptureKitResponse;
   CaptureResult: CaptureResult;

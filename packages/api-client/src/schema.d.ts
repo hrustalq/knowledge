@@ -573,6 +573,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/personalization/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check my capability setup options before selecting a workspace */
+        get: operations["CapabilitiesController_personal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check my capability setup options in a workspace and optional project */
+        get: operations["CapabilitiesController_workspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sso/providers": {
         parameters: {
             query?: never;
@@ -16998,9 +17032,27 @@ export interface components {
             skippedNoAccess: number;
         };
         /** @enum {string} */
+        CapabilityAction: "learn" | "setup" | "restore" | "create-workspace" | "select-project" | "create-project" | "request-project-edit" | "enable-notes" | "write-page" | "add-api-specification" | "configure-ai" | "create-workflow";
+        CapabilityAvailability: {
+            capabilityId: components["schemas"]["CapabilityId"];
+            /** @enum {string} */
+            status: "enabled" | "denied" | "unavailable" | "missing-prerequisite";
+            reason: ("platform" | "workspace-policy" | "permission" | "project-edit" | "dependency" | "workspace" | "project" | components["schemas"]["CapabilityPrerequisite"]) | null;
+            blockedBy: components["schemas"]["CapabilityId"] | null;
+            hidden: boolean;
+            actions: components["schemas"]["CapabilityAction"][];
+        };
+        CapabilityAvailabilityResponse: {
+            workspaceId: string | null;
+            projectId: string | null;
+            capabilities: components["schemas"]["CapabilityAvailability"][];
+        };
+        /** @enum {string} */
         CapabilityGoal: "personal-knowledge" | "team-knowledge" | "research" | "software-development" | "system-documentation" | "api-contracts" | "meetings" | "publication" | "ai-agents" | "exploration";
         /** @enum {string} */
         CapabilityId: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
+        /** @enum {string} */
+        CapabilityPrerequisite: "page" | "ai-provider" | "http-operation" | "merge-request" | "open-conflict" | "workflow" | "git-service" | "transcription" | "notes-enabled" | "public-sharing" | "site-publishing";
         CaptureApiKey: {
             id: string;
             name: string;
@@ -25206,6 +25258,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReusableAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    CapabilitiesController_personal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityAvailabilityResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    CapabilitiesController_workspace: {
+        parameters: {
+            query?: {
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityAvailabilityResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

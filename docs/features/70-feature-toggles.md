@@ -83,6 +83,51 @@ project access and the workspace's `memos` switch. Cloning requires the Git
 service even when the workspace has enabled `git`. Sharing links and publishing
 sites each require their own publishing policy.
 
+## Capability availability (#2028)
+
+Use a verified session when account policy requires verification. Both reads
+are private to the signed-in person and return `Cache-Control: no-store`.
+API keys receive 403. A platform administrator sees their own choices only.
+
+| GET path | Context |
+| --- | --- |
+| `/v1/me/personalization/capabilities` | Before selecting a workspace. Personal tools keep their own rules. Creation is offered only when the platform permits it. |
+| `/v1/me/personalization/workspaces/:id/capabilities?projectId=…` | Requires fresh viewer access. Omit the query to check the workspace alone. A hidden or foreign project returns 404. |
+
+The response contains `workspaceId`, `projectId` (null when absent) and
+`capabilities` in catalogue order. Match each `capabilityId` to the catalogue
+for the learning link and ordered setup steps. Each row describes the
+**setup** in this context. For example, a viewer can read workflows even
+though starting a run requires edit access to the root page.
+
+| Status | How to interpret the actions |
+| --- | --- |
+| `enabled` | `setup` can begin. A hidden entry also offers `restore`. |
+| `denied` | A permission is missing. An editor without an editable project root or parent page may request project edit access unless a request is already pending. |
+| `unavailable` | The deployment or workspace has switched the capability off. A personal choice cannot turn it on. |
+| `missing-prerequisite` | Check `reason` for the first missing requirement. For example, an editor without a project can create one before importing a file. |
+
+Every row includes `learn`. When `reason` is `dependency`, look up the row
+named by `blockedBy`. Testing an existing API requires both QA grants, a
+visible HTTP operation at the current default-branch head and a usable
+Tester. The person can test an existing reference without permission to
+author one. Page checks use the caller's visibility and, where needed,
+edit level. A workflow needs an editable page in a project where the
+definition applies. The preview considers enabled definitions before resolving name clashes, as
+the workflow picker does. Git requires history access and permission to use
+API keys, even when the current browser session meets SSO requirements.
+The preview returns no resource names or content.
+
+`CapabilitiesService` resolves the switches, grants and prerequisites before
+applying the owner's [private interests](../architecture/06-auth-acl.md#private-personalization-2029).
+A workspace choice overrides the account choice for that tool only.
+`later` and `not-relevant` set `hidden`. To restore a link, update the interest
+in that scope with the existing versioned personalization PUT. Removing
+a local override restores the account choice. The preview writes nothing,
+calls no model and shares no answers. Neither `hidden` nor a setup decision
+participates in REST, MCP or route guards. Execution still checks the
+specific target, current access, budgets and any operation-specific limits.
+
 ## Storage
 
 `workspace_settings.disabled_features text[] NOT NULL DEFAULT '{}'`
@@ -130,7 +175,7 @@ where it is off is the 404 above.
 **Web.** `stores/features.ts` holds the list. The router guard loads it before
 the first route resolves, on the server too, so the nav, the routes and the
 first frame agree. A route record carries `meta.feature`, and a match on any
-matched record sends the reader to `/documents`. Lists built in script filter
+matched record sends the reader to `/`. Lists built in script filter
 with `features.isOn(…)`. A single element takes `v-feature="'<key>'"`, which
 renders it `hidden` (SSR-safe; Tailwind's preflight makes `[hidden]` win). A
 component that fetches gets `v-if` instead: hidden would still mount it, and

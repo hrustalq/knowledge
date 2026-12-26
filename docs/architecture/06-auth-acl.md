@@ -562,6 +562,22 @@ pause workspace deletion on older instances until the
 new teardown code is active again. It deletes workspace-scoped applications
 and their events together. Platform applications stay with the applicant.
 
+#### OIDC logout migration and rollback
+
+Apply `20271226150000_oidc_logout_subject` with `prisma migrate deploy`
+before starting the new API. It adds nullable `idp_subject_hash` columns
+and provider-scoped indexes to `sso_auth_requests` and `sessions`. Allow
+for writes to pause during index creation. Existing rows stay null. A
+current account link cannot prove which subject opened a previous session.
+
+Drain older callback, exchange and logout handlers before enabling
+registration requests. Allow outstanding 60-second codes to expire.
+Leave the columns and indexes on rollback. Older APIs ignore the binding
+and can miss subject-only logout after identity removal. Before restoring
+older handlers, pause OIDC sign-in, drain exchanges and revoke affected
+unlinked sessions or wait for them to expire. The restrictions above for
+unapproved accounts still apply.
+
 ### Access policy migration and rollback (#2015)
 
 Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL
@@ -704,7 +720,7 @@ discovery and enforcement all read it.
 
 **Sessions say how they were opened.** `sessions.auth_method` (`password`,
 `oidc`, `saml`, `ldap`; the column default made every older row `password`),
-`provider_id`, `idp_session_id` (OIDC `sid`, matched by back-channel logout),
+`provider_id`, `idp_session_id` (OIDC `sid`), `idp_subject_hash` (OIDC logout),
 `ip`, `user_agent` and `last_seen_at`. `TokenAuthService` touches the last one
 at most once a minute and puts `authMethod`, `providerId` and
 `sessionCreatedAt` on the principal. Every kind ends in
@@ -735,6 +751,21 @@ are spent by inserting a consumed row whose `state_hash` is unique
 second session. The SP's own outbound fetches
 (discovery, JWKS, token, userinfo) go through `common/safe-url.ts`, and
 `AUTH_SSO_ALLOW_PRIVATE_URLS` is the one opening for an on-prem IdP.
+
+**OIDC back-channel logout.** The callback hashes the verified subject
+with the provider UUID using SHA-256. The exchange copies this value to
+the session. Only logout matches it. It grants no sign-in rights and stays
+private even when invitation acceptance removes all identity links. Logout
+matches the provider and every supplied claim (`sid`, `sub` or both).
+For legacy null hashes it falls back to the linked user for `sub`, or to
+`sid` alone when the link is missing. An unlinked legacy session requires
+a `sid` to match.
+
+Callbacks and exchanges hold a shared provider lock through commit.
+Logout takes a conflicting lock and atomically spends the `jti`, revokes
+matching sessions and clears the code and owner of matching grants. An
+exchange that already spent its code must still recheck the owner under
+the lock. This closes the gap between spending a code and opening a session.
 
 **Roles from groups.** `RoleSyncService` is the only writer of a membership
 whose `source` is not `manual`. It runs after every SSO sign-in (`apply`,

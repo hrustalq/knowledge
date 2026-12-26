@@ -988,28 +988,31 @@ model OAuthToken {
 
 // Auth flow: opaque `ks_` login session tokens (only the SHA-256 is stored).
 model Session {
-  id           String    @id @default(uuid()) @db.Uuid
-  userId       String    @map("user_id") @db.Uuid
-  tokenHash    String    @unique @map("token_hash")
-  expiresAt    DateTime  @map("expires_at") @db.Timestamptz
-  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
   // #75: how this session was opened (AUTH_METHODS in contracts). The default
   // is true of every row that predates SSO, so the column needed no backfill.
-  authMethod   String    @default("password") @map("auth_method")
+  authMethod     String    @default("password") @map("auth_method")
   // identity_providers.id for an SSO login; null for a password session.
-  providerId   String?   @map("provider_id") @db.Uuid
+  providerId     String?   @map("provider_id") @db.Uuid
   // The IdP's own session id (OIDC `sid`), matched by back-channel logout.
-  idpSessionId String?   @map("idp_session_id")
-  ip           String?
-  userAgent    String?   @map("user_agent")
+  idpSessionId   String?   @map("idp_session_id")
+  /// Provider-scoped digest of the validated OIDC subject. For logout only.
+  idpSubjectHash String?   @map("idp_subject_hash")
+  ip             String?
+  userAgent      String?   @map("user_agent")
   // Touched at most once a minute by TokenAuthService, like api_keys.last_used_at.
-  lastSeenAt   DateTime? @map("last_seen_at") @db.Timestamptz
+  lastSeenAt     DateTime? @map("last_seen_at") @db.Timestamptz
 
   user User @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([providerId, idpSessionId])
+  @@index([providerId, idpSubjectHash])
   @@map("sessions")
 }
 
@@ -4918,6 +4921,8 @@ model SsoAuthRequest {
   userId           String?   @map("user_id") @db.Uuid
   /// The IdP's session id (OIDC `sid`), carried from the callback to the session the exchange opens.
   idpSessionId     String?   @map("idp_session_id")
+  /// Provider-scoped digest of the validated OIDC subject. For logout only.
+  idpSubjectHash   String?   @map("idp_subject_hash")
   /// SHA-256 of the flow cookie set on the browser that started the sign-in (#1095); the exchange
   /// requires it. Null only on the row an unsolicited SAML response creates, which no browser started.
   browserHash      String?   @map("browser_hash")
@@ -4928,6 +4933,7 @@ model SsoAuthRequest {
   provider IdentityProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
+  @@index([providerId, idpSubjectHash])
   @@map("sso_auth_requests")
 }
 

@@ -57,6 +57,7 @@ export function fakePrisma() {
     Object.entries(where).every(([k, v]) => {
       if (k === 'kind' && v && typeof v === 'object' && 'in' in v) return (v.in as string[]).includes(row.kind);
       if (k === 'allowedDomains' && v && typeof v === 'object') return row.allowedDomains.includes(v.has);
+      if (k === 'userId' && v && typeof v === 'object' && 'not' in v) return row.userId !== v.not;
       if (k === 'OR') return (v as Row[]).some((w) => match(row, w));
       return row[k] === v;
     });
@@ -80,7 +81,7 @@ export function fakePrisma() {
         if (db.requests.some((r) => r.stateHash === data.stateHash)) {
           throw new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' });
         }
-        const row = { id: randomUUID(), consumedAt: null, exchangeCodeHash: null, userId: null, idpSessionId: null, createdAt: new Date(), ...data };
+        const row = { id: randomUUID(), consumedAt: null, exchangeCodeHash: null, userId: null, idpSessionId: null, idpSubjectHash: null, createdAt: new Date(), ...data };
         db.requests.push(row);
         return row;
       }),

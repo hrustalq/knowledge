@@ -57,16 +57,21 @@ async function fixture(kind: 'oidc' | 'ldap' = 'oidc', groups: string[] = []) {
   const config = fakeConfig({ AUTH_LDAP_ENABLED: true }) as never;
   const sessions = new SessionsService(db, config);
   const flow = new AuthFlowService(db, config, sessions, {} as never, audit, noAuthPolicy, platform);
-  const oidc = { redirectUri: () => 'https://example.test/callback', complete, forget: vi.fn() } as never;
+  const oidc = {
+    redirectUri: () => 'https://example.test/callback', complete, forget: vi.fn(),
+    logoutClaims: async () => ({ sub: 'person', sid: null, jti: randomUUID() }),
+  } as never;
   const ldap = { authenticate: async () => ({ ok: true, entry: { entryUUID: 'person', mail: email } }) } as never;
   const sso = new SsoFlowService(db, config, oidc, login, flow, audit, noAuthPolicy, {} as never, ldap);
   const providers = new IdentityProvidersService(db, config, oidc, audit, noAuthPolicy, {} as never, ldap);
   const meta = { ip: '127.0.0.1', userAgent: null };
   const callback = () => sso.callback(id, new URLSearchParams({ state }), meta);
+  const code = async () => new URLSearchParams(new URL(await callback()).hash.slice(1)).get('code')!;
+  const exchange = (value: string) => sso.exchange(value, meta, undefined);
+  const logout = () => sso.backchannelLogout(id, 'token', meta);
   const signIn = async () => {
     if (kind === 'ldap') return sso.ldapLogin(id, 'person', 'password', meta);
-    const code = new URLSearchParams(new URL(await callback()).hash.slice(1)).get('code')!;
-    return sso.exchange(code, meta, undefined);
+    return exchange(await code());
   };
   const cleanup = async () => {
     await db.session.deleteMany({ where: { providerId: id } });
@@ -76,7 +81,7 @@ async function fixture(kind: 'oidc' | 'ldap' = 'oidc', groups: string[] = []) {
     await db.user.deleteMany({ where: { email } });
     await db.workspace.delete({ where: { id: workspaceId } });
   };
-  return { id, workspaceId, email, login, platform, complete, callback, publish, flow, providers, signIn, sessions, cleanup };
+  return { id, workspaceId, email, login, platform, complete, callback, publish, flow, providers, signIn, code, exchange, logout, sessions, cleanup };
 }
 
 describe('SSO provisioning (#2017)', () => {
@@ -193,6 +198,72 @@ describe('SSO provisioning (#2017)', () => {
       });
     } finally {
       if (deletion) await Promise.allSettled([deletion]);
+      await cleanup();
+    }
+  });
+
+  it.each(['bound', 'legacy'])('logout invalidates an outstanding %s code before exchange', async variant => {
+    const { id, code, exchange, logout, cleanup } = await fixture();
+    try {
+      const value = await code();
+      const where = { exchangeCodeHash: hashToken(value) };
+      if (variant === 'legacy') {
+        await db.ssoAuthRequest.update({ where, data: { idpSubjectHash: null } });
+      } else {
+        await db.userIdentity.deleteMany({ where: { providerId: id } });
+      }
+      expect(await logout()).toBe(true);
+      expect(await db.ssoAuthRequest.findUnique({ where })).toBeNull();
+      await expect(exchange(value)).rejects.toMatchObject({ status: 400 });
+      expect(await db.session.count({ where: { providerId: id } })).toBe(0);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('logout wins after single-use spend but before the exchange locks its provider', async () => {
+    const { id, code, exchange, logout, cleanup } = await fixture();
+    let attempt: Promise<unknown> | undefined;
+    try {
+      const value = await code();
+      await db.userIdentity.deleteMany({ where: { providerId: id } });
+      const start = AsyncLocalStorage.bind(() => exchange(value));
+      await db.withTransaction(async () => {
+        await db.$queryRaw`SELECT id FROM identity_providers WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+        attempt = expect(start()).rejects.toMatchObject({ status: 400 });
+        await waitForBlocked(db, 1);
+        expect(await peer.ssoAuthRequest.findFirst({ where: { providerId: id } }))
+          .toMatchObject({ exchangeCodeHash: null, userId: expect.any(String) });
+        expect(await logout()).toBe(true);
+      });
+      await attempt;
+      expect(await db.session.count({ where: { providerId: id } })).toBe(0);
+    } finally {
+      if (attempt) await Promise.allSettled([attempt]);
+      await cleanup();
+    }
+  });
+
+  it('logout waits for an in-flight exchange and revokes its committed session without a link', async () => {
+    const { id, code, exchange, logout, flow, sessions, cleanup } = await fixture();
+    const start = AsyncLocalStorage.bind(logout);
+    let pending: Promise<boolean> | undefined;
+    const issue = flow.issueSession.bind(flow);
+    vi.spyOn(flow, 'issueSession').mockImplementationOnce(async (...args) => {
+      const result = await issue(...args);
+      expect(await peer.session.count({ where: { providerId: id } })).toBe(0);
+      pending = start();
+      await waitForBlocked(db, 1);
+      return result;
+    });
+    try {
+      const value = await code();
+      await db.userIdentity.deleteMany({ where: { providerId: id } });
+      const { token } = await exchange(value);
+      expect(await pending).toBe(true);
+      expect(await sessions.resolve(token)).toBeNull();
+    } finally {
+      if (pending) await Promise.allSettled([pending]);
       await cleanup();
     }
   });

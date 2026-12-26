@@ -169,9 +169,12 @@ squatter who registered the address first gets no membership. A confirmed
 account still links.
 
 **Deleting a provider signs out the sessions it opened.** So does an OIDC
-back-channel logout: a `logout_token` with a `sid` ends the sessions that IdP
-session opened, and one with only a `sub` ends every session that person opened
-through that provider.
+back-channel logout. A `logout_token` with a `sid` ends that IdP session,
+and one with only a `sub` ends the subject’s sessions through that provider.
+When both claims are present, both must match on new sessions. Logout also
+invalidates outstanding exchange codes and covers the session kept after
+invitation acceptance, even without an account link. See the
+[rollout notes for older sessions](../architecture/06-auth-acl.md#oidc-logout-migration-and-rollback).
 
 ## Where people meet it
 

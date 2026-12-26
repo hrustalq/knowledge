@@ -60,7 +60,7 @@ function directSignup(policy: PlatformAccessPolicy, eligible: boolean, apply = f
 type DefaultGrant = NonNullable<PlatformAccessPolicy['defaultMembership']>;
 
 /** How a session is being opened, beyond who for: what the session and its audit row record. */
-export interface IssueSessionOptions extends Pick<SessionMeta, 'providerId' | 'idpSessionId' | 'ttlHours'> {
+export interface IssueSessionOptions extends Pick<SessionMeta, 'providerId' | 'idpSessionId' | 'idpSubjectHash' | 'ttlHours'> {
   authMethod: AuthMethod;
   /** The workspace the sign-in belongs to — an SSO provider's. Null for a password sign-in. */
   workspaceId: string | null;
@@ -528,12 +528,13 @@ export class AuthFlowService {
     const { policy } = await this.platform.read();
     const sessionMeta: SessionMeta = {
       authMethod: opts.authMethod,
-      ...(opts.providerId ? { providerId: opts.providerId } : {}),
-      ...(opts.idpSessionId ? { idpSessionId: opts.idpSessionId } : {}),
-      ...(opts.ttlHours ? { ttlHours: opts.ttlHours } : {}),
       ip: meta?.ip,
       userAgent: meta?.userAgent,
     };
+    if (opts.providerId) sessionMeta.providerId = opts.providerId;
+    if (opts.idpSessionId) sessionMeta.idpSessionId = opts.idpSessionId;
+    if (opts.idpSubjectHash) sessionMeta.idpSubjectHash = opts.idpSubjectHash;
+    if (opts.ttlHours) sessionMeta.ttlHours = opts.ttlHours;
     const create = async (user: User) => {
       const { token, session } = await this.sessions.create(user.id, sessionMeta);
       // Observe restrictions while the password lock still protects this

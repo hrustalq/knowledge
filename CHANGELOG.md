@@ -62,6 +62,12 @@ in the pull request that introduces them — see
   When verification is required, eligible direct signups receive the selected
   default membership only after proving their email. (#2017)
 
+### Fixed
+
+- OIDC back-channel logout now ends the session kept after invitation
+  acceptance even when the provider sends only a subject. It also cancels
+  matching sign-ins waiting for code exchange. (#2021)
+
 ### Operations
 
 - Apply `20271226140000_workspace_invitations` and upgrade mail workers before
@@ -96,6 +102,10 @@ in the pull request that introduces them — see
   authentication path. [Keep them out of service while unapproved accounts exist](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
   Older versions would admit these accounts, including those with rejected,
   expired or withdrawn applications. (#2021)
+- Apply `20271226150000_oidc_logout_subject` before the API upgrade. Leave
+  its nullable columns and indexes in place on rollback. [Drain older OIDC
+  handlers and account for unlinked sessions](docs/architecture/06-auth-acl.md#oidc-logout-migration-and-rollback).
+  (#2021)
 
 ## [0.85.0] — 2026-12-26
 

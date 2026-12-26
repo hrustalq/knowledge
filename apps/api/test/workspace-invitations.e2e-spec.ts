@@ -4,6 +4,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../src/auth/access.service.js';
@@ -18,11 +19,13 @@ import { FeaturesService } from '../src/auth/features.service.js';
 import { OnboardingRequestsService } from '../src/auth/onboarding-requests.service.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
+import { OidcService } from '../src/auth/sso/oidc.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
 import { SsoFlowService } from '../src/auth/sso/sso-flow.service.js';
 import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { UrlTicketsService } from '../src/auth/url-tickets.service.js';
+import * as http from '../src/common/safe-fetch.js';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
 import { MailProducer } from '../src/mail/mail.producer.js';
 import { AccessCacheService } from '../src/permissions/access-cache.service.js';
@@ -48,6 +51,7 @@ const changed = vi.fn();
 const record = vi.fn();
 const config = new ConfigService({
   AUTH_MODE: 'api-key', AUTH_INVITE_TTL_HOURS: 1, AUTH_SESSION_TTL_HOURS: 12, AUTH_RESET_TTL_MIN: 30, AUTH_VERIFY_TTL_HOURS: 1,
+  API_PUBLIC_URL: 'https://api.example.test', SETTINGS_ENCRYPTION_KEY: '',
   AUTH_SSO_ENABLED: true, AUTH_LDAP_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: true, WEB_BASE_URL: 'http://localhost',
 });
 
@@ -144,21 +148,25 @@ async function applicant(withdraw = true) {
 // Stub only the external assertion/bind. Use real callback state, browser
 // binding, grant consumption, account locks and session issuance.
 async function managedSignIn(email: string, kind: 'oidc' | 'saml' | 'ldap') {
+  const issuer = 'https://issuer.example.test';
+  const clientId = 'knowledge';
   const provider = await db.identityProvider.create({ data: {
-    workspaceId, name: 'Managed', kind, enabled: true, platformWide: true, config: { allowIdpInitiated: true },
+    workspaceId, name: 'Managed', kind, enabled: true, platformWide: true,
+    config: kind === 'oidc' ? { issuer, clientId } : { allowIdpInitiated: true },
     jitEnabled: true, defaultRole: 'admin', allowedDomains: [suffix.slice(1)],
   } });
   const login = server.app.get(SsoLoginService);
   const identity = {
     subject: randomUUID(), email, emailVerified: true, displayName: null, groups: [], notes: [], idpSessionId: null, hostedDomain: null,
   };
-  const oidc = { redirectUri: () => 'https://example.test/callback', complete: async () => ({ ok: true, identity }) };
+  const oidc = new OidcService(config as never);
+  vi.spyOn(oidc, 'complete').mockResolvedValue({ ok: true, identity });
   const saml = {
     assertionLifetimeMs: 60_000,
     validate: async () => ({ assertionId: randomUUID(), profile: { nameID: identity.subject, attributes: { email } } }),
   };
   const ldap = { authenticate: async () => ({ ok: true, entry: { entryUUID: identity.subject, mail: email } }) };
-  const sso = new SsoFlowService(db, config as never, oidc as never, login, server.app.get(AuthFlowService),
+  const sso = new SsoFlowService(db, config as never, oidc, login, server.app.get(AuthFlowService),
     server.app.get(AuditService), server.app.get(AuthPolicyService), saml as never, ldap as never);
   const meta = { ip: '127.0.0.1', userAgent: null };
   const browser = randomUUID();
@@ -179,7 +187,24 @@ async function managedSignIn(email: string, kind: 'oidc' | 'saml' | 'ldap') {
   };
   const exchange = (value: string) => sso.exchange(value, meta, browser);
   const bind = () => sso.ldapLogin(provider.id, 'person', 'password', meta);
-  return { provider, login, identity, callback, code, exchange, bind };
+  const logout = async (sub: string) => {
+    // Real signature, issuer, audience, event and replay checks. Serve the
+    // discovery document and signing key locally without contacting an IdP.
+    const { publicKey, privateKey } = await generateKeyPair('ES256');
+    const events = { 'http://schemas.openid.net/event/backchannel-logout': {} };
+    const token = await new SignJWT({ events, sub }).setProtectedHeader({ alg: 'ES256' })
+      .setIssuer(issuer).setAudience(clientId).setIssuedAt().setJti(randomUUID()).sign(privateKey);
+    const keys = [await exportJWK(publicKey)];
+    const fetch = vi.spyOn(http, 'safeFetch').mockImplementation(async url =>
+      Response.json(String(url) === issuer + '/jwks' ? { keys } : { issuer, jwks_uri: issuer + '/jwks' }));
+    try {
+      expect(await sso.backchannelLogout(provider.id, token, meta)).toBe(true);
+      expect(await sso.backchannelLogout(provider.id, token, meta)).toBe(false);
+    } finally {
+      fetch.mockRestore();
+    }
+  };
+  return { provider, login, identity, callback, code, exchange, bind, logout };
 }
 
 async function recoveryLink(flow: AuthFlowService, userId: string, email: string) {
@@ -450,7 +475,7 @@ describe('workspace invitations (#2023)', () => {
   it.each(['withdrawn', 'expired'])('lets a domain-proven SSO invitee reclaim a %s application without pre-granting JIT', async status => {
     const { userId, email, auth, initial, policy, id } = await applicant(status === 'withdrawn');
     policy.registration = 'invitation-only';
-    const { provider, login, identity, callback, code, exchange } = await managedSignIn(email, 'oidc');
+    const { provider, login, identity, callback, code, exchange, logout } = await managedSignIn(email, 'oidc');
     expect(await callback()).toContain('error=account-disabled');
     const { token } = await invite(email);
     await db.workspaceSettings.create({ data: { workspaceId, ssoEnforced: true } });
@@ -464,6 +489,7 @@ describe('workspace invitations (#2023)', () => {
       identity.emailVerified = false;
       expect(await callback()).toContain('error=email-not-verified');
       identity.emailVerified = true;
+      const confirmingSubject = identity.subject;
       const session = await exchange(await code());
       expect(session.me.userId).toBe(userId);
       expect((await db.onboardingRequest.findUniqueOrThrow({ where: { id } })).status).toBe(status);
@@ -499,6 +525,14 @@ describe('workspace invitations (#2023)', () => {
       expect(await callback()).toContain('error=email-not-verified');
       expect(await db.session.count({ where: { userId, revokedAt: null } })).toBe(1);
       await expect(auth.resolve(session.token)).resolves.toMatchObject({ userId });
+      const kept = await db.session.findUniqueOrThrow({ where: { tokenHash: hashToken(session.token) } });
+      expect(kept.idpSessionId).toBeNull();
+      expect(kept.idpSubjectHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(JSON.stringify(kept)).not.toContain(confirmingSubject);
+      expect(JSON.stringify([session, await server.sessions.listForUser(userId), record.mock.calls])).not.toContain(kept.idpSubjectHash!);
+      await logout(confirmingSubject);
+      await expect(auth.resolve(session.token)).rejects.toMatchObject({ status: 401 });
+      expect(await db.userIdentity.count({ where: { userId } })).toBe(0);
       // A fresh, verified assertion can now create a normal identity link.
       identity.emailVerified = true;
       const admitted = await exchange(await code());

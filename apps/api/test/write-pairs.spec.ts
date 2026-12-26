@@ -502,14 +502,16 @@ describe('#656 revoke and offboard commit with the change', () => {
         _,
         _,
       );
-    const provider = { id: P, workspaceId: WS, kind: 'oidc', enabled: true };
+    const provider = { id: P, workspaceId: WS, kind: 'oidc', enabled: true, updatedAt: new Date() };
 
-    it('no spent jti without the revoke, so the IdP can retry', async () => {
+    it.each(['session.updateMany', 'ssoAuthRequest.updateMany'])('no spent jti if %s fails, so the IdP can retry', async failing => {
       const { prisma, committed } = fakePrisma({
+        $queryRaw: [{ id: P }],
         'identityProvider.findFirst': provider,
         'ssoAuthRequest.create': {},
         'userIdentity.findUnique': { userId: U },
-        'session.updateMany': boom,
+        'session.updateMany': { count: 1 },
+        [failing]: boom,
       });
       const a = audit(prisma);
       await expect(flow(prisma, a).backchannelLogout(P, 'tok', { ip: null } as never)).rejects.toThrow('boom');
@@ -519,6 +521,7 @@ describe('#656 revoke and offboard commit with the change', () => {
 
     it('a replayed token is still refused, with the same reason', async () => {
       const { prisma, committed } = fakePrisma({
+        $queryRaw: [{ id: P }],
         'identityProvider.findFirst': provider,
         'ssoAuthRequest.create': () => {
           throw new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: 'x' });

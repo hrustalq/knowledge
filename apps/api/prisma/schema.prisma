@@ -6226,3 +6226,23 @@ model SkillScriptInvocation {
   @@index([workspaceId, reservedAt])
   @@map("skill_script_invocations")
 }
+
+/// A mailed grant. Bind existing accounts at issue, new accounts on registration or acceptance.
+model WorkspaceInvitation {
+  id          String    @id @default(uuid()) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  inviterId   String    @map("inviter_id") @db.Uuid
+  email       String
+  recipientId String?   @map("recipient_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  role        String
+  projectId   String?   @map("project_id") @db.Uuid
+  documentId  String?   @map("document_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz
+  acceptedAt  DateTime? @map("accepted_at") @db.Timestamptz
+
+  @@index([workspaceId, email])
+  @@map("workspace_invitations")
+}

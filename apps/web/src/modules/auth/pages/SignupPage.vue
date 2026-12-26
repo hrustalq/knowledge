@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
-import { toast } from 'vue-sonner'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { api } from '@/shared/api/queries'
+import { invitationPath, invitationToken } from '../model/invitation'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
@@ -13,6 +14,8 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
 
+const invited = useRoute().query.invited === '1'
+const error = ref('')
 const email = ref('')
 const displayName = ref('')
 const password = ref('')
@@ -21,15 +24,22 @@ const busy = ref(false)
 
 async function submit() {
   if (password.value !== confirm.value) {
-    toast.error(t('auth.passwordsDoNotMatch'))
+    error.value = t('auth.passwordsDoNotMatch')
     return
   }
   busy.value = true
+  error.value = ''
   try {
+    if (invited) {
+      const body = { token: invitationToken(), email: email.value, displayName: displayName.value, password: password.value }
+      auth.adoptSession(await api.post('/v1/invitations/signup', { body }))
+      await router.replace(invitationPath)
+      return
+    }
     await auth.signup(email.value, displayName.value, password.value)
     await router.push('/documents')
   } catch (e) {
-    toast.error((e as Error).message)
+    error.value = (e as Error).message
   } finally {
     busy.value = false
   }
@@ -68,11 +78,12 @@ async function submit() {
             <label class="text-sm font-medium" for="confirm">{{ t('auth.confirmPassword') }}</label>
             <Input id="confirm" v-model="confirm" type="password" required autocomplete="new-password" />
           </div>
+          <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
           <Button class="w-full" type="submit" :disabled="busy">{{ busy ? t('auth.creating') : t('auth.signUp') }}</Button>
         </form>
         <p class="mt-3 text-center text-sm text-muted-foreground">
           {{ t('auth.alreadyHaveAccount') }}
-          <RouterLink class="inline-block py-1 hover:text-foreground hover:underline" to="/login">{{ t('auth.logIn') }}</RouterLink>
+          <RouterLink class="inline-block py-1 hover:text-foreground hover:underline" :to="invited ? invitationPath : '/login'">{{ t('auth.logIn') }}</RouterLink>
         </p>
       </CardContent>
     </Card>

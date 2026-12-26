@@ -12,6 +12,12 @@
     "action": "Choose a new password",
     "footer": "If you did not ask for this, ignore this message — your password stays as it is."
   },
+  "workspaceInvite": {
+    "subject": "Workspace invitation",
+    "greeting": "You’re invited to join a workspace in Knowledge.",
+    "body": "Open the link within {hours} hours to review your access. Keep this link private. It can verify your email address when you create an account.",
+    "action": "Review invitation"
+  },
   "invite": {
     "subject": "You have been invited to Knowledge",
     "body": "An account has been created for you.",

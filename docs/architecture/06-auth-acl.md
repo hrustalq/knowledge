@@ -555,6 +555,55 @@ creation and signup choices. Keep the old API out of rotation if it would
 widen access. Verify signup, workspace creation and verification on the
 rollback target before reopening traffic.
 
+## Workspace invitations (#2023)
+
+A signed-in workspace admin creates, lists or revokes pending invitations at
+`/v1/workspaces/:id/invitations`. Creation checks any project or page in that
+tenant, fixes the role and address, binds an existing user ID and replaces
+previous pending links for that address in that workspace. Only the mail job
+receives the random `ki_` credential. PostgreSQL keeps its SHA-256 digest.
+The link expires after `AUTH_INVITE_TTL_HOURS`. The web reads its fragment
+after hydration and retains the credential in the current tab through login
+and SSO. It posts the credential in the body and removes it on completion.
+
+The public `POST /v1/invitations/entry` returns sign-in hints only. When
+password registration is permitted for this invitation, `/signup` under
+the same prefix requires the exact address and mailed credential. It can
+create a verified account once. Existing accounts must sign in independently.
+Neither signup nor review creates membership. A signed-in recipient who
+opens the link before proving their address calls
+`POST /v1/invitations/prepare-verification`. It checks the credential and
+session under the same account lock as email verification, then clears
+the pending direct-signup default. It reveals no workspace details and
+neither verifies the address nor spends the invitation. Merely receiving
+mail leaves an unrelated signup alone.
+
+SSO retains identity linking and domain proof. For a live invitation from
+a current admin to that same person and workspace, sign-in skips a new
+JIT fallback so the recipient can confirm the offered role. Explicit group
+mappings, SCIM and existing memberships keep their usual authority.
+
+`POST /v1/invitations/review` and `/accept` require a live session for the
+verified recipient. Both check policy and workspace eligibility against
+current data. The workspace membership lock serializes replacement and
+acceptance. A conditional spend and any new manual membership commit together.
+The grant carries no operator or platform flag. A matching independent grant
+stays intact. A conflicting role or an inactive SCIM record blocks acceptance.
+A retry after success checks current access and cannot restore a removed grant.
+The destination uses the project's current visibility and the page ACL under
+the proposed role. A moved, deleted, archived or hidden page resolves to the
+workspace home without disclosing its title. The initial landing skips the
+optional workspace purpose interview.
+
+**Rollout and rollback.** Apply `20271226140000_workspace_invitations` before
+the worker, API and web upgrades. Upgrade all mail workers before allowing
+creation so every consumer understands the new job. To roll back, stop new
+invitations and drain invitation jobs on a compatible worker. Leave the table
+and index installed. Older APIs ignore the table and cannot review or redeem
+links. Accounts and granted memberships persist. Keep workspace deletion
+paused while any older teardown worker could leave invitation rows behind.
+After redeploy, expired links need a new invitation.
+
 ## Single sign-on (#75)
 
 The product view, with the routes and every variable, is
@@ -920,6 +969,51 @@ can leave orphaned workspace drafts. If an old worker ran, use the
 [personalization rollback checks](#personalization-rollback) with
 `questionnaire_attempts` and exclude rows with a null `workspace_id`.
 
+### Private setup recommendations (#2035)
+
+Use `GET /v1/me/personalization/recommendations` before selecting a workspace.
+In a workspace, use `GET /v1/me/personalization/workspaces/:id/recommendations`
+and optionally supply `projectId`. Both routes require a session and return
+`Cache-Control: no-store`. They read the owner's saved profile. A workspace
+interest replaces the account choice for that capability in that workspace
+only. The server resolves [availability](../features/70-feature-toggles.md#capability-availability-2028)
+and the owner's choices once per request. No client grant, role, signal or
+questionnaire definition participates in this decision.
+
+`recommendationsV1` also accepts the active answer keys from a successful
+`evaluateQuestionnaire` for the trusted version 1 form. Supply server-resolved
+availability for the same owner and context. The returned `version` identifies
+the built-in rules. Keep the response private, including its reasons.
+
+Only enabled capabilities offering `setup` can enter `suggestions`. Read
+them in array order and use the catalogue entry for the steps. The first
+match supplies the structured `reason` and later matches cannot move it.
+
+1. Essential, then Interested, each in catalogue order. Explicit requests
+   that cannot start appear in `blocked` with their availability reason
+   and permitted next actions.
+2. The primary goal's preset, then the selected Construction or Discovery
+   preset. Each preset lists its starting tools in priority order.
+3. Secondary goals in answer order, then experience in domain order.
+   Advanced and Expert ratings can suggest a more advanced setup.
+4. Consented usage in catalogue order. This input is internal to the
+   evaluator. The routes collect and supply no usage data.
+
+Later appears in `deferred` and Not relevant in `rejected`. Neither can
+be suggested. An unanswered interest stays unanswered even when a goal
+suggests that capability. Other goals and unrecognized methodology text
+add no tools. The read changes no answers, layout, navigation, permissions
+or shared resources. Execution must check access again.
+
+For example, Construction with Git remote marked Not relevant produces an
+`optional` conflict. The plan omits Git and gives another available starting
+point from Construction, such as page writing, or `null` if none is available.
+Repository import remains independent. A `dependency` conflict identifies
+a requested setup that needs an omitted tool, such as diagrams needing
+page writing. This conflict remains visible alongside any independent
+availability blocker. Preview checks read the current agent switches, AI
+settings and model roster even when a different API instance made the change.
+
 ### Answer consent migration and rollback
 
 Apply `20271226120000_answer_consent` before starting the new API. It adds
@@ -1272,6 +1366,8 @@ GET|POST /v1/me/personalization[/workspaces/:id]/attempts         session owner,
 GET|PATCH|DELETE .../attempts/:attemptId                           same context, revision required for edits and deletion
 GET  /v1/me/personalization/capabilities                          @SessionOnly(), self
 GET  /v1/me/personalization/workspaces/:id/capabilities           @SessionOnly(), self, fresh viewer access, optional visible projectId
+GET  /v1/me/personalization/recommendations                       @SessionOnly(), self
+GET  /v1/me/personalization/workspaces/:id/recommendations        @SessionOnly(), self, fresh viewer access, optional visible projectId
 GET|DELETE /v1/me/personalization[/workspaces/:id]/answers        @SessionOnly(), self, fresh viewer access for workspace scope
 PUT  /v1/me/personalization[/workspaces/:id]/answers/consent       as above, fresh viewer access to any target workspace
 POST /v1/me/personalization[/workspaces/:id]/answers/reuse         same checks as consent

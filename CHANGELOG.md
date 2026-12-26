@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Workspace admins can invite someone by email as Viewer, Editor or Admin
+  and choose a project or page to open after acceptance. The recipient can
+  switch accounts, complete SSO and review the fixed grant before joining.
+  Invitation signup skips default membership. (#2023)
 - Onboarding integrations can identify tools across twelve families through
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
@@ -42,6 +46,10 @@ in the pull request that introduces them — see
   devices through the API. Attempts retain the original questions and
   hidden edits, recheck access and reject stale saves. Erasing a profile
   answer clears its draft copies in that scope. (#2032)
+- Signed-in users can read ranked setup suggestions and reasons at
+  `/v1/me/personalization/recommendations` and its workspace counterpart.
+  The API explains blocked requests and keeps deferred or rejected tools
+  out of suggestions, even when a methodology recommends them. (#2035)
 
 ### Changed
 
@@ -52,6 +60,9 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply `20271226140000_workspace_invitations` and upgrade mail workers before
+  enabling invitation creation. On rollback keep the table, drain new mail jobs
+  and pause workspace deletion. See [invitation rollout](docs/architecture/06-auth-acl.md#workspace-invitations-2023).
 - Migration `20271226100000_platform_access_policy` records access settings
   once on API startup. Use a direct PostgreSQL connection for migration and
   keep legacy auth settings for import and rollback. Drain older APIs before

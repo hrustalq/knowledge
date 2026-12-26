@@ -31,6 +31,22 @@ workspace ACLs entirely and gates the account-management routes.
 Membership is per workspace, so the same person can be an admin in one and a viewer in
 another. Creating a workspace makes you its admin and its operator.
 
+## Invite a teammate
+
+In **Settings → Access → Invitations**, enter the recipient’s email address
+and choose Viewer, Editor or Admin. You can also select a project and a page.
+The destination opens only if the recipient can read it. Sending another
+invitation to the same address in this workspace replaces the old link.
+Use **Revoke** to cancel a pending invitation. Manage accepted grants in **Members**.
+
+Open the email in a private tab you control and keep the link private. If
+another account is signed in, choose **Switch account**. Sign in with the
+invited address or create an account when offered. Complete any required
+verification or organization sign-in, then review the workspace, role and
+destination. Choose **Accept and continue**. If the destination is unavailable,
+you can still join and open the workspace home page. Ask the sender for a new
+link if the invitation expired or was revoked.
+
 ## Project — the folder
 
 A project groups pages for people. It has no members, no roles and no permissions of its

@@ -190,6 +190,18 @@ describe('SAML sign-in, SP-initiated', () => {
     expect(h.db.users).toHaveLength(0);
   });
 
+  it('keeps a swept invitation on the SSO retry path even if unsolicited SAML is enabled', async () => {
+    const h = harness({ allowIdpInitiated: true });
+    const p = h.provider();
+    const { requestId, relayState } = await start(h, p.id, '/auth/invitation');
+    h.db.requests.length = 0;
+    const result = await h.sso.samlAcs(p.id, {
+      SAMLResponse: signedResponse({ providerId: p.id, inResponseTo: requestId }), RelayState: relayState,
+    }, meta);
+    expect(new URL(result).search).toBe('?error=invalid-state&redirect=%2Fauth%2Finvitation&reauth=sso');
+    expect(h.db.users).toHaveLength(0);
+  });
+
   it('a disabled provider starts nothing and accepts nothing', async () => {
     const h = harness();
     const p = h.provider({ enabled: false });

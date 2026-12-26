@@ -5,11 +5,13 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { lockMembership, removeMemberGuarded, setRoleGuarded } from '../../workspaces/membership-guards.js';
 import { AclEventsService } from '../../permissions/acl-events.service.js';
 import { AuditService } from '../audit.service.js';
+import { hasPendingInvitation } from '../pending-invitation.js';
 import { ROLE_ORDER } from '../principal.js';
 
 export interface RoleSyncInput {
   provider: IdentityProvider;
   userId: string;
+  email: string;
   /** The groups the IdP asserted at this sign-in. */
   groups: string[];
   /**
@@ -120,6 +122,9 @@ export class RoleSyncService {
     for (const workspaceId of workspaceIds) {
       const current = members.find((m) => m.workspaceId === workspaceId) ?? null;
       const target = this.signInTarget(provider, workspaceId, usable, groups);
+      // Keep explicit group mappings and all existing memberships authoritative.
+      // A new fallback role here would preempt the invitation confirmation.
+      if (!current && target?.source === 'jit' && await hasPendingInvitation(this.prisma, userId, input.email, workspaceId)) continue;
       const change = await this.reconcile(ctx, userId, workspaceId, current, target);
       if (change) changes.push(change);
       else if (!groupsKnown && workspaceId === provider.workspaceId) {

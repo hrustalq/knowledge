@@ -87,6 +87,7 @@ function fakeDb(members: Row[], mappings: Row[] = []) {
       throw new Error(`unexpected SQL: ${sql}`);
     }),
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+    $queryRaw: vi.fn(async () => []),
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
     onCommit: (fn: () => Promise<unknown>) => void fn(),
     userGroupMember: { deleteMany: vi.fn(async () => ({ count: 0 })) },
@@ -120,7 +121,7 @@ function sync(members: Row[], mappings: Row[] = []) {
   const events = { permissionsChanged: vi.fn() };
   const service = new RoleSyncService(prisma as never, audit as never, events as never);
   const run = (p: Row, groups: string[], groupsKnown = true) =>
-    service.apply({ provider: p as never, userId: ADA, groups, groupsKnown });
+    service.apply({ provider: p as never, userId: ADA, email: 'ada@example.test', groups, groupsKnown });
   const entries = (action: string) => (audit.record.mock.calls as unknown as Row[][]).map((c) => c[0]).filter((e) => e.action === action);
   const ada = (ws = HOME) => db.members.find((m) => m.userId === ADA && m.workspaceId === ws);
   /** Every `permissionsChanged` call, as `[workspaceId, userIds]` (#1297). */

@@ -10,6 +10,7 @@ import { SessionsService } from './sessions.service.js';
 import { UrlTicketsService } from './url-tickets.service.js';
 import { asLocale } from '../i18n/locale.js';
 import { t } from '../i18n/t.js';
+import { expireRequestIfDue } from './onboarding-requests.service.js';
 import { closedRegistration, latestRegistration, unapprovedRegistration } from './registration.js';
 import { hashToken } from './auth-tokens.js';
 import { oauthEnabled, oauthUrls } from './oauth-urls.js';
@@ -119,8 +120,15 @@ export class TokenAuthService {
 
   private async requireRegistered(userId: string, credential: { sessionId?: string; keyId?: string; allowClosed?: boolean }) {
     const { sessionId, keyId, allowClosed } = credential;
-    const registration = await latestRegistration(this.prisma, userId);
-    if (!registration || (allowClosed && closedRegistration(registration))) return;
+    let registration = await latestRegistration(this.prisma, userId);
+    if (allowClosed && registration?.status === 'pending' && registration.expiresAt <= new Date()) {
+      // An existing session may open an invitation without logging in again.
+      // Resolve the deadline and any intervening reapplication before access.
+      await expireRequestIfDue(this.prisma, registration);
+      registration = await latestRegistration(this.prisma, userId);
+    }
+    if (!registration) return;
+    if (allowClosed && closedRegistration(registration)) return;
     if (registration.status !== 'approved') {
       throw new ForbiddenException({ statusCode: 403, message: t('error.auth.registrationRequired'), reason: 'registrationRequired' });
     }

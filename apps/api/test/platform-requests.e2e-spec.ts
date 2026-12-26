@@ -159,6 +159,19 @@ describe('platform applications (#2021)', () => {
     expect(await search()).toEqual([[userId], [userId]]);
   });
 
+  it('settles expiry when an existing session crosses the deadline and opens an invitation', async () => {
+    const { token, id, userId } = await apply();
+    const auth = app.get(TokenAuthService);
+    const forInvitation = () => auth.resolve(token, { applicant: 'closed' });
+    await expect(forInvitation()).rejects.toMatchObject({ status: 403 });
+    await backdate(id);
+    const attempts = await Promise.all([forInvitation(), forInvitation()]);
+    expect(attempts.map(actor => actor.userId)).toEqual([userId, userId]);
+    expect(await db.onboardingRequestEvent.count({ where: { requestId: id, status: 'expired' } })).toBe(1);
+    await expect(auth.resolve(token)).rejects.toMatchObject({ status: 403 });
+    expect(await db.workspaceMember.count({ where: { userId } })).toBe(0);
+  });
+
   it('serializes SSO expiry with approval without locking the applicant in reverse order', async () => {
     const { id, credentials: { email } } = await apply();
     await backdate(id);

@@ -948,6 +948,96 @@ profile replacement. The question’s `audience` defaults to `personal` and
 describes intended use before entry. [Consent checks](#answer-audiences-and-consent-2030)
 still apply to every disclosure, including provider use.
 
+### Private questionnaire attempts (#2032)
+
+Append `/attempts` to either personalization URL above. For a project,
+include `?projectId=<uuid>` on **every** request to the workspace path.
+The session determines the owner. The API checks current workspace viewer
+access, sign-in policy, project ownership by that workspace and project
+visibility. Personal attempts work before joining a workspace. An attempt ID
+from a different owner or context cannot retrieve, update or erase a draft.
+
+| Method and suffix | Behavior |
+| --- | --- |
+| `GET /attempts` | List this context’s attempt IDs, revisions, states and update times, newest created first. |
+| `POST /attempts` | Send `{}` to resume the open attempt or start a private `not-started` one. Concurrent starts return the same attempt. |
+| `GET /attempts/:attemptId` | Recover the pinned form, depth, cursor, owner’s edits, current active and missing question IDs and revision. |
+| `PATCH /attempts/:attemptId` | Send `revision` and `action` (`save`, `review` or `skip`). Optionally include `changes`, `depth` or `cursor`. Returns the saved attempt. |
+| `DELETE /attempts/:attemptId` | Send `{"revision":"<uuid>"}` to erase that attempt, including hidden edits. Returns 204. |
+
+Each new attempt stores a server-selected publication. The database protects
+the owner, context and publication from updates. The initial release uses
+the [built-in form](#onboarding-questionnaires-2031) for personal attempts
+and its interest question for workspace and project attempts. The snapshot
+contains the Quick question IDs and empty rules and presets until those
+features ship. Keep the reader for every deployed publication compatible
+with existing drafts. A new release affects only new attempts.
+
+For an autosave, send the following body with the last acknowledged revision.
+
+```json
+{
+  "revision": "b2ad772f-7bbd-440d-927b-1b495ea06f76",
+  "action": "save",
+  "changes": { "intentions": ["research"], "responsibilities": null },
+  "depth": "quick",
+  "cursor": "intentions"
+}
+```
+
+An omitted question keeps its edit. A null value clears it. The cursor is
+an active question ID or null. When its branch closes, the cursor clears.
+`guided` is the initial depth. `quick` narrows the questions and `explore`
+has none. Pass `evaluateQuestionnaire(attempt.form, attempt.draft, attempt)`
+to the renderer’s validation logic. Only the resulting active answers can
+satisfy requirements or affect later branches. The private `draft` also
+contains inactive edits so switching back restores them. The API recomputes
+workspace feature exclusions on each read and save. No draft action grants
+access, changes a profile, creates shared resources or permits disclosure.
+
+Show saved status only after receiving the new revision. On a transport
+failure keep local changes and retry with the same revision. A 409 with
+`details.reason = "stale"` means the revision changed, including when a
+successful response was lost. Fetch the same attempt by ID and compare
+the local and saved edits side by side, including removed answers. If they
+differ, let the owner resolve them before sending a new patch with the
+latest revision. Never replay local edits automatically against a fresh
+revision. A 404 after erasure ends recovery for that ID.
+
+A save moves an editable attempt to `in-progress`. Review requires all
+active required answers and moves it to `ready-for-review`. Skip closes it
+as `skipped`, including an Explore exit with no answers. Only server callers
+can record an approval wait (`awaiting-approval`), resume after approval,
+begin confirmed execution (`applying`) or record success (`completed`) or
+failure (`needs-attention`). A failed attempt can be edited and reviewed
+again. A 409 with reason `state` rejects an invalid transition. Completed
+and skipped attempts stay closed. Starting again creates a fresh draft.
+
+Drafts are outside answer reuse and consent. Erasing a profile answer also
+removes the mapped edit across the owner's attempts in that scope, including
+closed attempts. A replacement removes keys dropped from the profile. A
+reset to an empty profile also clears unsaved profile choices held in drafts.
+Workspace erasure includes its project drafts. These changes invalidate
+outstanding draft revisions in the same transaction. Project deletion
+cascades to its attempts. Workspace teardown sweeps its own attempts only.
+
+### Questionnaire migration and rollback
+
+Apply `20271227100000_questionnaire_attempts` with `make db-migrate-deploy`
+before upgrading. It adds an empty table, indexes, a project deletion
+cascade and a revision trigger. Existing profiles and consents require
+no backfill. Check concurrent starts and stale writes with
+`test/questionnaire-attempt.e2e-spec.ts` on isolated PostgreSQL.
+
+Leave the migration in place during rollback. Earlier images ignore the
+table and cannot resume drafts. As long as drafts exist, route profile and
+override replacements, answer erasure and workspace teardown only to
+upgraded instances. Pause those operations if none remain. Older writers
+cannot scrub drafts or invalidate pending saves, and older teardown workers
+can leave orphaned workspace drafts. If an old worker ran, use the
+[personalization rollback checks](#personalization-rollback) with
+`questionnaire_attempts` and exclude rows with a null `workspace_id`.
+
 ### Private setup recommendations (#2035)
 
 Use `GET /v1/me/personalization/recommendations` before selecting a workspace.
@@ -1341,6 +1431,8 @@ POST /v1/auth/change-password                                     authenticated
 GET  /v1/me   PATCH /v1/me                                        self
 GET|PUT /v1/me/personalization                                    @SessionOnly(), self
 GET|PUT /v1/me/personalization/workspaces/:id                     @SessionOnly(), self, @Access(viewer, 'workspace', { fresh: true })
+GET|POST /v1/me/personalization[/workspaces/:id]/attempts         session owner, fresh workspace and optional project access
+GET|PATCH|DELETE .../attempts/:attemptId                           same context, revision required for edits and deletion
 GET  /v1/me/personalization/capabilities                          @SessionOnly(), self
 GET  /v1/me/personalization/workspaces/:id/capabilities           @SessionOnly(), self, fresh viewer access, optional visible projectId
 GET  /v1/me/personalization/recommendations                       @SessionOnly(), self

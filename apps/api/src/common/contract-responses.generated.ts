@@ -384,6 +384,8 @@ import type {
   QaOverviewResponse,
   QualityListResponse,
   QualitySummaryResponse,
+  QuestionnaireAttemptResponse,
+  QuestionnaireAttemptsResponse,
   RankApiTestFixturesResponse,
   RegenerateWikiResponse,
   ReindexResponse,
@@ -870,6 +872,8 @@ export interface ContractResponses {
   QaOverviewResponse: QaOverviewResponse;
   QualityListResponse: QualityListResponse;
   QualitySummaryResponse: QualitySummaryResponse;
+  QuestionnaireAttemptResponse: QuestionnaireAttemptResponse;
+  QuestionnaireAttemptsResponse: QuestionnaireAttemptsResponse;
   RankApiTestFixturesResponse: RankApiTestFixturesResponse;
   RegenerateWikiResponse: RegenerateWikiResponse;
   ReindexResponse: ReindexResponse;

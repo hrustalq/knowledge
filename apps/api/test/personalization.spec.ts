@@ -13,6 +13,7 @@ const rating = { domain: 'git', level: 'new' };
 describe('private answers (#2029)', () => {
   const createManyAndReturn = vi.fn().mockResolvedValue([{ revision: 'new' }]);
   const service = new PersonalizationService({
+    $transaction(fn: (tx: unknown) => unknown) { return fn(this); },
     personalProfile: { createManyAndReturn },
     workspacePersonalization: { createManyAndReturn },
   } as never);

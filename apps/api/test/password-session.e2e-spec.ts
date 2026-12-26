@@ -68,6 +68,9 @@ describe('password session issuance (#2017)', () => {
         // A foreign-key check alone would still allow a password update.
         const unlocked = await observer.$queryRaw`SELECT id FROM users WHERE id = ${id}::uuid FOR NO KEY UPDATE SKIP LOCKED`;
         expect(unlocked).toEqual([]);
+        // Another issuer may already hold expired sessions during cleanup.
+        // It must still be able to check the foreign key on its new session.
+        expect(await observer.$queryRaw`SELECT id FROM users WHERE id = ${id}::uuid FOR KEY SHARE NOWAIT`).toEqual([{ id }]);
         expect(await observer.session.findUnique({ where: { id: issued.session.id } })).toBeNull();
         return issued;
       });

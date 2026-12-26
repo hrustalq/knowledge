@@ -143,9 +143,10 @@ export class WorkspacesService {
       const tombstoned = await tx.workspace.updateMany({ where: { id: workspaceId, deletedAt: null }, data: { deletedAt: now } });
       if (tombstoned.count === 0) return false;
       await tx.publishingSettings.deleteMany({ where });
+      // Match SSO provisioning, which locks the provider before an account claim revokes keys.
+      await tx.identityProvider.updateMany({ where, data: { enabled: false } });
       await tx.apiKey.updateMany({ where: { ...where, revokedAt: null }, data: { revokedAt: now } });
       await tx.scimToken.updateMany({ where: { ...where, revokedAt: null }, data: { revokedAt: now } });
-      await tx.identityProvider.updateMany({ where, data: { enabled: false } });
       await tx.connector.updateMany({ where, data: { enabled: false } });
       await tx.chatIntegration.updateMany({ where, data: { enabled: false } });
       await tx.agentTrigger.updateMany({ where, data: { enabled: false } });

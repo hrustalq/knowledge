@@ -465,8 +465,10 @@ export class AuthFlowService {
     const issuePassword = async () => {
       // A reset or ownership claim changes this row before revoking sessions.
       // Hold it through insertion so either we see the change or they revoke us.
+      // Leave foreign-key checks free for other session issuers that already
+      // hold rows from expired-session cleanup.
       const [locked] = await this.prisma.$queryRaw<{ id: string }[]>`
-        SELECT id FROM users WHERE id = ${verified.id}::uuid FOR UPDATE`;
+        SELECT id FROM users WHERE id = ${verified.id}::uuid FOR NO KEY UPDATE`;
       if (!locked) return null;
       const current = await this.prisma.user.findUnique({ where: { id: locked.id } });
       if (!current?.passwordHash || current.passwordHash !== verified.passwordHash) return null;

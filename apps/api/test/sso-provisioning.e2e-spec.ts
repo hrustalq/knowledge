@@ -5,6 +5,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../src/auth/audit.service.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
+import { DEV_PRINCIPAL } from '../src/auth/principal.js';
+import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { IdentityProvidersService } from '../src/auth/sso/identity-providers.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
@@ -138,6 +140,30 @@ describe('SSO provisioning (#2017)', () => {
       await Promise.allSettled(attempts);
       await db.workspaceMember.deleteMany({ where: { workspaceId: { in: workspaceIds } } });
       await Promise.all([a.cleanup(), b.cleanup()]);
+    }
+  });
+
+  it('workspace deletion waits for the provider before locking keys needed by a claim', async () => {
+    const { id, workspaceId, email, platform, cleanup } = await fixture();
+    const workspaces = new WorkspacesService(db, { record: vi.fn() } as never, { preview: async () => ({}) } as never,
+      { sweep: vi.fn() } as never, platform, {} as never, {} as never);
+    let deletion: Promise<unknown> | undefined;
+    try {
+      const user = await db.user.create({ data: { email, displayName: 'Unverified' } });
+      const key = await db.apiKey.create({ data: { userId: user.id, workspaceId, name: 'Pinned', prefix: 'fixture' } });
+      await peer.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM identity_providers WHERE id = ${id}::uuid FOR SHARE`;
+        deletion = workspaces.remove(DEV_PRINCIPAL, workspaceId, 'SSO provisioning');
+        await waitForBlocked(tx, 1);
+        expect(await tx.$queryRaw`SELECT id FROM api_keys WHERE id = ${key.id}::uuid FOR NO KEY UPDATE NOWAIT`).toEqual([{ id: key.id }]);
+      });
+      await deletion;
+      expect(await db.apiKey.findUniqueOrThrow({ where: { id: key.id } })).toMatchObject({ revokedAt: expect.any(Date) });
+      expect(await db.identityProvider.findUniqueOrThrow({ where: { id } })).toMatchObject({ enabled: false });
+    } finally {
+      if (deletion) await Promise.allSettled([deletion]);
+      await db.apiKey.deleteMany({ where: { workspaceId } });
+      await cleanup();
     }
   });
 

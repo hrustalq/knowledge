@@ -40,6 +40,32 @@ one transaction.
 The vocabulary (blueprint, collection, scaffold stub) is in
 [`GLOSSARY.md`](../../GLOSSARY.md#starting-a-project).
 
+## Choosing a methodology (#2036)
+
+Open **New project → Help me choose a methodology** to compare starting
+points at `/projects/new/methodology`. Your working style applies only to this
+preview. It never updates your profile or the workspace purpose.
+
+- If you are still deciding on a design, Discovery helps compare options and
+  record findings. Construction breaks an agreed plan into implementation steps.
+- The team option suggests the newest permitted custom blueprint. Select
+  any available alternative to see its localized page tree and whether its
+  conventions will stay linked. Workspace members can see the new project
+  and starter pages immediately after creation.
+- Freeform and Import create an empty project on confirmation and open the
+  editor or file importer in it. Saving a page or submitting a file is a
+  separate decision. Blank creates only the empty project and opens its
+  overview. Skip returns to Pages and creates nothing.
+
+`ProjectMethodPage.vue` reads private preferences, workspace recommendations,
+capability actions, permissions and enabled blueprints. `project-method.ts`
+matches a saved preference by key and keeps hidden capabilities out of
+suggestions. It requires the blueprint setup action or the relevant tool’s
+create-project action. The page rechecks on window focus and confirmation.
+A changed preview needs another review. The confirmed request sends only
+the selected blueprint key, name, workspace and language to the scaffold
+endpoint. Empty starts use plain project creation.
+
 ## Decisions
 
 Taken with the user before building (2026-11-02):

@@ -4558,6 +4558,16 @@ model ApiTestRun {
   @@map("api_test_runs")
 }
 
+/// Singleton seeded by the migration. Only revision zero awaits API initialization.
+model PlatformAccessPolicy {
+  id           Int     @id
+  freshInstall Boolean? @map("fresh_install")
+  revision     Int     @default(0)
+  policy       Json?
+
+  @@map("platform_access_policy")
+}
+
 /// Workspace settings outside AI and publishing (#78), one sparse row per
 /// workspace: `null` inherits the deployment default or ceiling, so an empty
 /// table reproduces the env exactly. Other milestones add their columns here

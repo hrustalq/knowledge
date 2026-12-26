@@ -69,6 +69,8 @@ describe('readBeacons', () => {
     const { redis, deleted } = fakeRedis({
       [OPS_PROCESSES_KEY]: {
         'api:a:1': proc('api', 'a', 5_000),
+        // Neither monitoring nor time alone can confirm that an older API stopped serving.
+        'api:old:1': proc('api', 'old', 10 * 60_000),
         'worker:b:1': proc('worker', 'b', 90_000),
         'worker:c:1': proc('worker', 'c', 10 * 60_000),
         'git:d:1': proc('git', 'd', 1_000),

@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Env } from './config/env.js';
 import { SwaggerModule } from '@nestjs/swagger';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { PlatformAccessPolicyService } from './auth/platform-access-policy.service.js';
 import { AppModule } from './app.module.js';
 import { ApiExceptionFilter } from './common/api-exception.filter.js';
 import { HttpCacheInterceptor } from './common/http-cache.js';
@@ -84,6 +85,8 @@ async function bootstrap() {
   // client disconnected, no in-flight request drained.
   app.enableShutdownHooks();
 
+  // AppModule also runs in read-only scripts. Only the HTTP process imports legacy settings.
+  await app.get(PlatformAccessPolicyService).initialize();
   await app.listen(process.env.PORT ?? 3000);
   logger.info(
     { port: Number(process.env.PORT ?? 3000), docs: '/docs' },

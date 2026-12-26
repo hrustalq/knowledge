@@ -240,6 +240,7 @@ export const WORKSPACE_TEARDOWN = {
   SkillPackageVersion: 'parent',
 
   Workspace: 'platform',
+  PlatformAccessPolicy: 'platform',
   User: 'platform',
   Session: 'platform',
   // OAuth for MCP (#1352): clients are global; a request is a minutes-long

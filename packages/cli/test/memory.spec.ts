@@ -207,6 +207,8 @@ function harness(responder: (call: Call) => unknown = defaultAnswer): {
         memory: { workspaceId: 'w-1', scope: 'write', access: 'write', reason: null, mcpOnly: false, auto: true },
       });
     }
+    if (u.pathname === '/v1/workspaces') return Response.json({ workspaces: [{ workspaceId: 'w-1', name: 'Work', slug: 'work' }] });
+    if (u.pathname === '/v1/projects') return Response.json({ projects: [{ projectId: 'p-2', name: 'Network', slug: 'network' }] });
     if (u.pathname === '/v1/memory/session') {
       const projectId = u.searchParams.get('projectId');
       const project = projectId ? { id: null, projectId, bankId: 'project:' + projectId } : null;

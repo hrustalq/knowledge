@@ -10,7 +10,7 @@ import { canonicalDirectory, configPath } from './paths.js';
  * and the ledger of what the CLI wrote where. The ledger is what makes
  * `uninstall` trustworthy and `doctor` able to name what drifted.
  */
-export const CONFIG_VERSION = 1;
+export const CONFIG_VERSION = 2;
 export const DEFAULT_PROFILE = 'default';
 
 export type KnowledgeScope = 'all' | 'workspace' | 'project';
@@ -25,7 +25,13 @@ export function memoryModeOf(profile: Profile): MemoryHookMode {
   return mode && (MEMORY_HOOK_MODES as readonly string[]).includes(mode) ? mode : 'nudge';
 }
 
+export interface ClientScopes {
+  mcp?: HarnessScope | null;
+  skills?: HarnessScope | null;
+}
+
 export interface InstallDefaults {
+  clients?: Record<string, ClientScopes>;
   os?: Os;
   knowledge?: KnowledgeScope;
   mcp?: HarnessScope;
@@ -74,6 +80,14 @@ export interface LedgerEntry {
   kitVersion: number | null;
   cliVersion: string;
   writtenAt: string;
+  /** A managed server can be restored to its pre-adoption state on uninstall. */
+  mcp?: {
+    hash: string;
+    signIn: 'key' | 'oauth';
+    origin: string;
+    adopted?: { fields: string[]; previous: Record<string, unknown> };
+    originalTable?: string;
+  };
 }
 
 export interface DirectoryBinding {
@@ -142,10 +156,11 @@ export interface ConfigFile {
   profiles: Record<string, Profile>;
   installs: LedgerEntry[];
   bindings: DirectoryBinding[];
+  scanRoots?: string[];
 }
 
 export function emptyConfig(): ConfigFile {
-  return { version: CONFIG_VERSION, activeProfile: DEFAULT_PROFILE, profiles: {}, installs: [], bindings: [] };
+  return { version: 1, activeProfile: DEFAULT_PROFILE, profiles: {}, installs: [], bindings: [] };
 }
 
 /** Reject invalid children before they can expose a parent. Never re-resolve a stored root on save. */
@@ -194,8 +209,13 @@ export function readConfig(file: string = configPath()): ConfigFile {
   }
   const { bindings = [] } = raw;
   checkBindings(bindings, file);
+  if (raw.scanRoots !== undefined && (!Array.isArray(raw.scanRoots) || raw.scanRoots.some(root =>
+    typeof root !== 'string' || !path.isAbsolute(root) || root !== path.normalize(root)))) {
+    throw new CliError('Invalid saved scan folders');
+  }
   return {
-    version: CONFIG_VERSION,
+    ...raw,
+    version: raw.version ?? 1,
     activeProfile: typeof raw.activeProfile === 'string' && raw.activeProfile ? raw.activeProfile : DEFAULT_PROFILE,
     profiles: typeof raw.profiles === 'object' && raw.profiles !== null ? raw.profiles : {},
     installs: Array.isArray(raw.installs) ? raw.installs : [],
@@ -209,7 +229,7 @@ export function writeConfig(cfg: ConfigFile, file: string = configPath()): void 
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ ...cfg, version: CONFIG_VERSION }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  fs.writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   fs.chmodSync(tmp, 0o600);
   fs.renameSync(tmp, file);
 }

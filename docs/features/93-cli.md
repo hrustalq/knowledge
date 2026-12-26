@@ -22,10 +22,29 @@ all beyond hand-editing configs.
 ## What
 
 **`packages/cli`** — ESM, Node ≥ 20, bundled to one file by tsup (`dist/index.js`,
-run by `bin.knowledge`). Runtime deps: `smol-toml` (reading a TOML config back
-for detection and drift) and `@clack/prompts` (the interactive wizard);
+run by `bin.knowledge`). Runtime dependencies include `smol-toml`, `yaml` and `jsonc-parser` for client files,
+`semver` for release comparisons and `@clack/prompts` for the wizard.
 `@knowledge/setup` and `@knowledge/contracts` are bundled from source. Installable
 with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
+
+### Project discovery and MCP upgrades
+
+[Command examples and recovery](../../packages/cli/README.md#find-a-project-or-paste-a-link)
+cover the interactive wizard and scripts. The CLI and MCP use the same
+[member path parser](../../packages/contracts/src/member-path/index.ts) and
+reserved workspace and project names as the web router. `knowledge projects`
+and `knowledge_list_projects` accept partial names. `knowledge resolve`,
+`knowledge search`, and `knowledge_search` require a unique match for each
+project. A pasted URL supplies a scope and remaining route. Only accessible
+projects from the configured deployment can match.
+
+`mcp list` walks known locations offline. `mcp check` verifies the configured
+origin and expected generated fields. `mcp update` and `migrate` share one
+review and apply path. Migration preserves older v1 profiles and directory
+bindings. On the first managed change, v2 records the server fingerprint,
+sign-in mode and origin, plus the original changed fields for adopted entries.
+`migrate restore` can restore the original config and files if no intervening
+edits exist. Newer schemas are refused. Unrelated MCPs stay outside the ledger.
 
 ### Commands
 
@@ -80,8 +99,7 @@ alone. The lock applies to one invocation and leaves profile defaults intact.
 
 ### Config, profiles and the ledger
 
-`~/.config/knowledge/config.json`, mode 0600, in a 0700 directory, schema
-version 1:
+`~/.config/knowledge/config.json`, mode 0600, in a 0700 directory. This example shows the original v1 format. Managed updates and adoptions add v2 ownership data.
 
 ```jsonc
 {
@@ -344,7 +362,7 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | `connection` | `GET /v1/mcp/connection`: server name, MCP URL, auth mode, server version, skill stamp, kit version |
 | `key` | scope, pin and MCP-only status from the authenticated connection (warn when unpinned or unknown) |
 | `memory` | effective MCP access and eligibility for automatic REST hooks, including selected bank verification for an automatic profile |
-| `mcp:<harness>:<scope>` | the installed config has our entry and it points at the server's MCP URL (fail on missing/other URL) |
+| `mcp:<harness>:<scope>` | the expected server map has our entry and the verified MCP URL. With known sign-in mode, compare the generated fields too |
 | `skills:<harness>:<scope>` | checks platform playbooks against the recorded hash and current server stamp |
 | `learned-skills` | checks for both live MCP tools, warns if unavailable and skips if the connection cannot be verified |
 | `kit:<harness>:<scope>` | the installed hook script's kit version equals `connection.skill.kitVersion` (fail on drift) |

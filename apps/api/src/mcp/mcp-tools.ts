@@ -23,7 +23,8 @@ export function mcpInstructions(has: (tool: string) => boolean, authoring: Autho
   const direct = 'knowledge_create_revision (or knowledge_patch_document) with no `branch`: it is live at once';
   return [
     'Knowledge platform: a versioned documentation store with semantic search and a relation graph.',
-    'Workspace > Project > Document. Every content tool takes a workspaceId — call knowledge_whoami first to get yours.',
+    'Workspace > Project > Document. Use knowledge_whoami for workspace IDs.',
+    has('knowledge_list_projects') && 'Find projects by name with knowledge_list_projects. Pass a member URL as path to scope knowledge_search. Ask for a workspace only if the project is ambiguous.',
     'Answer from the knowledge base with knowledge_search, and cite the document ids and titles it returns.',
     has('knowledge_search_sessions') &&
       'On request, knowledge_list_sessions and knowledge_search_sessions return bounded private chat excerpts. ' +

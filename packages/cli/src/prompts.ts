@@ -53,6 +53,10 @@ export async function askSelect<T extends string>(message: string, choices: Choi
   return unwrap(answer as T | symbol);
 }
 
+export async function askSearch(message: string, options: Choice<string>[]): Promise<string> {
+  return unwrap<string>(await p.autocomplete<string>({ message, options }));
+}
+
 export async function askMulti<T extends string>(message: string, choices: Choice<T>[], initialValues?: T[]): Promise<T[]> {
   const answer = await p.multiselect<T>({
     message,

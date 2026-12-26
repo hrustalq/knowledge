@@ -1,4 +1,6 @@
 import * as fs from 'node:fs';
+import { normalizeUrl } from './api.js';
+import { editServer, endpoint, fingerprint, readServer } from './mcp-file.js';
 import { skillHash } from './apply.js';
 import type { ConfigFile, LedgerEntry } from './config.js';
 import { removeConfigFile, writeConfig } from './config.js';
@@ -36,12 +38,13 @@ export function uninstall(opts: UninstallOptions): UninstallOutcome {
   );
   const removed: string[] = [];
   const skipped: { path: string; reason: string }[] = [];
+  const removedEntries = new Set<LedgerEntry>();
   for (const entry of [...selected].reverse()) {
-    const outcome = removeEntry(entry, opts.env);
+    const outcome = removeEntry(entry, opts.env, opts.cfg.profiles[entry.profile]?.url);
+    if (outcome.removed || entry.part !== 'mcp' || outcome.reason === 'missing') removedEntries.add(entry);
     if (outcome.removed) removed.push(entry.path);
     else skipped.push({ path: entry.path, reason: outcome.reason });
   }
-  const removedEntries = new Set(selected);
   opts.cfg.installs = opts.cfg.installs.filter(e => !removedEntries.has(e));
   if (opts.cfg.installs.length === 0 && opts.cfg.bindings.length === 0 && !opts.keepConfig) {
     removeConfigFile(file);
@@ -51,8 +54,9 @@ export function uninstall(opts: UninstallOptions): UninstallOutcome {
   return { removed, skipped, config: opts.cfg.installs.length > 0 ? 'updated' : 'kept' };
 }
 
-function removeEntry(entry: LedgerEntry, env: NodeJS.ProcessEnv): { removed: boolean; reason: string } {
+function removeEntry(entry: LedgerEntry, env: NodeJS.ProcessEnv, url?: string): { removed: boolean; reason: string } {
   const abs = absolutePlannedPath(entry.path, { env, repoRoot: entry.repoRoot });
+  if (entry.part === 'mcp' && !safeFile(entry.repoRoot ?? homeDir(env), abs)) return { removed: false, reason: 'unsafe-path' };
   if (entry.part === 'skills' && !safeFile(entry.repoRoot ?? homeDir(env), abs)) {
     return { removed: false, reason: 'unsafe-skill-path' };
   }
@@ -74,6 +78,28 @@ function removeEntry(entry: LedgerEntry, env: NodeJS.ProcessEnv): { removed: boo
     return { removed: true, reason: '' };
   }
   if (!entry.marker) return { removed: false, reason: 'no-marker' };
+  if (entry.part === 'mcp') {
+    try {
+      const current = readServer(text, entry.harness, entry.marker);
+      if (!current) return { removed: false, reason: 'no-entry' };
+      if (!entry.mcp && (!url || endpoint(current) !== normalizeUrl(url) + '/v1/mcp'))
+        return { removed: false, reason: 'endpoint-changed' };
+      if (entry.mcp && fingerprint(current) !== entry.mcp.hash) return { removed: false, reason: 'locally-edited' };
+      const adopted = entry.mcp?.adopted;
+      const original = adopted && { ...current };
+      if (adopted && original) {
+        for (const field of adopted.fields) delete original[field];
+        Object.assign(original, adopted.previous);
+      }
+      if (!original || fingerprint(original) !== fingerprint(current)) {
+        const next = editServer(text, entry.harness, entry.marker, original, entry.mcp?.originalTable);
+        fs.writeFileSync(abs, next);
+      }
+      return { removed: true, reason: '' };
+    } catch {
+      return { removed: false, reason: 'unsafe-edit' };
+    }
+  }
   if (entry.action === 'merge-json') {
     const result = unmergeJsonText(text, entry.marker);
     if (!result.changed) return { removed: false, reason: 'no-entry' };

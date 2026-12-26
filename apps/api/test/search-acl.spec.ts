@@ -179,7 +179,7 @@ describe('tool searches by exact title', () => {
     } else {
       const registerTool = vi.fn();
       registerSearchTools({
-        server: { registerTool }, guard: { pages: async () => scope },
+        server: { registerTool }, guard: { searchScope: async (workspaceId: string) => ({ workspaceId, scope }) },
         svc: { search: svc, documents, provenance: { decorateResults: (_ws: string, hits: unknown[]) => hits } },
       } as never);
       const handler = registerTool.mock.calls.find(([name]) => name === 'knowledge_search')![2];

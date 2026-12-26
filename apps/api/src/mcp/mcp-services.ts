@@ -1,3 +1,5 @@
+import { memberProjects, memberQuery, uniqueProject } from '@knowledge/contracts/member-path';
+import { UUID_RE } from '@knowledge/contracts/ids';
 import { TokenAuthService } from '../auth/token-auth.service.js';
 import { AssistantHistoryService } from '../assistant/assistant-history.service.js';
 import { isOffered } from './mcp-tools.js';
@@ -168,6 +170,27 @@ export class McpServices {
     readonly sessions: AssistantHistoryService,
   ) {}
 
+  /**
+   * The workspaces `principal` reaches, oldest first, and its role in each.
+   * WorkspacesService.list's rule (dev and platform admins see every
+   * workspace), read directly: WorkspacesModule carries a controller and so
+   * cannot load in the stdio process.
+   */
+  protected async reachable(principal: Principal) {
+    const pinned = principal.apiKey?.workspaceId ?? null;
+    const seesAll = principal.mode === 'dev' || principal.isAdmin;
+    const memberships = await this.prisma.workspaceMember.findMany({ where: { userId: principal.userId } });
+    const roleOf = new Map(memberships.map((m) => [m.workspaceId, m.role as WorkspaceRole]));
+    let ids = seesAll ? undefined : [...roleOf.keys()];
+    if (pinned) ids = [pinned];
+    const found = await this.prisma.workspace.findMany({
+      where: { deletedAt: null, ...(ids && { id: { in: ids } }) },
+      orderBy: { createdAt: 'asc' },
+    });
+    // A key pinned to a workspace its owner has since left reaches nothing.
+    return { workspaces: found.filter((w) => seesAll || roleOf.has(w.id)), roleOf };
+  }
+
   webUrl(): string {
     return this.config.get('WEB_BASE_URL', { infer: true }).replace(/\/+$/, '');
   }
@@ -181,6 +204,70 @@ export class McpServices {
     const check = async (resolve: () => Promise<string>, role: WorkspaceRole, operator = false, capture = false) => {
       if (principal.mode === 'dev') return;
       await this.access.requireRole(principal, await resolve(), role, operator, { capture });
+    };
+    /**
+     * A viewer tool whose answer is filtered to what the caller may open, so
+     * a guest passes it too and sees only their grants — the twin of
+     * `@Access('viewer', …, { guests: true })` (#76). Returns that scope.
+     */
+    const pages = async (workspaceId: string) => {
+      if (principal.mode !== 'dev') {
+        await this.access.requireRole(principal, await this.access.workspaceExists(workspaceId), 'viewer', false, {
+          allowGuest: true,
+        });
+      }
+      return this.permissions.scopeFor(principal, workspaceId);
+    };
+    // Cache roster reads only within this call. A subsequent tool invocation rechecks access.
+    const catalog = async () => {
+      const { workspaces } = await this.reachable(principal);
+      const visible = workspaces.map(w => ({ workspaceId: w.id, name: w.name, slug: w.slug }));
+      const rows = new Map<string, Awaited<ReturnType<ProjectsService['list']>>['projects']>();
+      return async (workspace?: string, project?: string, path?: string, partial = false) => {
+        const query = memberQuery(workspace, project, path);
+        const origin = query.path?.origin;
+        if (origin && origin !== new URL(this.webUrl()).origin &&
+            origin !== new URL(this.config.get('API_PUBLIC_URL', { infer: true })).origin) {
+          throw new Error('The link belongs to another Knowledge deployment.');
+        }
+        const result = await memberProjects(visible, async ({ workspaceId }) => {
+          const saved = rows.get(workspaceId);
+          if (saved) return saved;
+          const scope = await pages(workspaceId);
+          const { projects } = await this.projects.list({ workspaceId }, scope);
+          rows.set(workspaceId, projects);
+          return projects;
+        }, { ...query, partial });
+        return { query, result };
+      };
+    };
+    const projectList = async (workspace?: string, project?: string, path?: string) => {
+      const find = await catalog();
+      const { result } = await find(workspace, project, path, true);
+      return { ...result, nextCursor: null };
+    };
+    const searchScope = async (workspace?: string, projectIds?: string[], path?: string, project?: string) => {
+      if (project && projectIds) throw new Error('Choose project or projectIds.');
+      const refs = project ? [project] : projectIds;
+      if (!path && workspace && UUID_RE.test(workspace) && (!refs || refs.every(id => UUID_RE.test(id)))) {
+        return { workspaceId: workspace, scope: await pages(workspace), projectIds: refs };
+      }
+      if (!workspace && !refs?.length && !path) throw new Error('Choose a workspace, project or member URL.');
+      const find = await catalog();
+      const ids = new Set<string>();
+      let workspaceId: string | undefined;
+      let localPath = '/';
+      for (const ref of refs?.length ? refs : [undefined]) {
+        const { query, result } = await find(workspace, ref, path);
+        const project = query.project || query.path?.project ? uniqueProject(result.projects) : undefined;
+        const next = project?.workspaceId ?? result.workspaces[0]?.workspaceId;
+        if (!next || (workspaceId && workspaceId !== next)) throw new Error('Select projects in one workspace.');
+        if (project) ids.add(project.projectId);
+        workspaceId = next;
+        localPath = result.path;
+      }
+      if (!workspaceId) throw new Error('Choose a workspace.');
+      return { workspaceId, scope: await pages(workspaceId), projectIds: [...ids], path: localPath };
     };
     return {
       sessions: async (workspaceId: string) => {
@@ -242,19 +329,9 @@ export class McpServices {
         this.permissions.requireHistoryAs(principal, workspaceId, documentId, revisionIds),
       /** The caller's page visibility over a workspace, for tools that list pages. */
       scope: (workspaceId: string) => this.permissions.scopeFor(principal, workspaceId),
-      /**
-       * A viewer tool whose answer is filtered to what the caller may open, so
-       * a guest passes it too and sees only their grants — the twin of
-       * `@Access('viewer', …, { guests: true })` (#76). Returns that scope.
-       */
-      pages: async (workspaceId: string) => {
-        if (principal.mode !== 'dev') {
-          await this.access.requireRole(principal, await this.access.workspaceExists(workspaceId), 'viewer', false, {
-            allowGuest: true,
-          });
-        }
-        return this.permissions.scopeFor(principal, workspaceId);
-      },
+      pages,
+      projectList,
+      searchScope,
       // Then the connector's project visibility, as AclGuard does (#555).
       connector: async (id: string, role: WorkspaceRole) => {
         await check(() => this.access.workspaceOf('connector', id), role);

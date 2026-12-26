@@ -78,8 +78,10 @@ workspace or to a specific project.
 
 This inventory collects no events and makes no access decisions. A null
 `feature` means no workspace section switch applies. Personal notes still
-depend on the person's settings, and access to a project's recordings still
-depends on project permissions and the workspace's `memos` switch.
+depend on the person's settings. Recording uploads require transcription,
+project access and the workspace's `memos` switch. Cloning requires the Git
+service even when the workspace has enabled `git`. Sharing links and publishing
+sites each require their own publishing policy.
 
 ## Storage
 

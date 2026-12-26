@@ -84,8 +84,17 @@ describe('onboarding capability catalogue (#2027)', () => {
     expect(catalogue['repository-import']).toMatchObject({ feature: null, evidence: 'repository-sync-succeeded' });
     expect(catalogue['web-sources'].feature).toBe('sources');
     expect(catalogue['file-import']).toMatchObject({ scope: 'project', feature: null, evidence: 'submitted-import-with-document' });
-    expect(catalogue['personal-notes']).toMatchObject({ scope: 'person', feature: null, prerequisites: [], dependencies: [] });
+    expect(catalogue['personal-notes']).toMatchObject({ scope: 'person', feature: null, prerequisites: ['notes-enabled'], dependencies: [] });
     expect(catalogue['workspace-recordings']).toMatchObject({ scope: 'project', feature: 'memos' });
+  });
+
+  it('names service and publishing requirements separately from workspace section switches', () => {
+    expect(catalogue['git-remote'].prerequisites).toContain('git-service');
+    expect(catalogue['repository-import'].prerequisites).not.toContain('git-service');
+    expect(catalogue['workspace-recordings'].prerequisites).toContain('transcription');
+    expect(catalogue['personal-notes'].prerequisites).not.toContain('transcription');
+    expect(catalogue['share-links'].prerequisites).toEqual(['public-sharing', 'page']);
+    expect(catalogue['published-sites'].prerequisites).toEqual(['site-publishing', 'page']);
   });
 
   it('keeps reference outside QA and gives fixtures and testing distinct work under the same switch', () => {

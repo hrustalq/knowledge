@@ -69,7 +69,7 @@ const catalogue = {
   },
   'git-remote': {
     families: ['software-engineering', 'integrations'], goals: ['software-development', 'system-documentation'],
-    scope: 'project', feature: 'git', prerequisites: [], dependencies: [], related: ['repository-import', 'merge-review'],
+    scope: 'project', feature: 'git', prerequisites: ['git-service'], dependencies: [], related: ['repository-import', 'merge-review'],
     learn: `${features}/71-git-remote.md`, setup: ['copy-clone-url', 'clone-project'], evidence: 'git-fetch-succeeded',
   },
   'repository-import': {
@@ -144,22 +144,22 @@ const catalogue = {
   },
   'personal-notes': {
     families: ['personal-productivity', 'writing-and-organization'], goals: ['personal-knowledge', 'meetings'],
-    scope: 'person', feature: null, prerequisites: [], dependencies: [], related: ['workspace-recordings'],
+    scope: 'person', feature: null, prerequisites: ['notes-enabled'], dependencies: [], related: ['workspace-recordings'],
     learn: `${features}/88-notes.md`, setup: ['capture-personal-note', 'save-note'], evidence: 'personal-note-saved',
   },
   'workspace-recordings': {
     families: ['collaboration', 'ai-and-automation'], goals: ['meetings', 'team-knowledge'],
-    scope: 'project', feature: 'memos', prerequisites: [], dependencies: [], related: ['personal-notes', 'decision-capture'],
+    scope: 'project', feature: 'memos', prerequisites: ['transcription'], dependencies: [], related: ['personal-notes', 'decision-capture'],
     learn: `${features}/68-memos.md`, setup: ['choose-project', 'upload-recording'], evidence: 'project-memo-saved',
   },
   'share-links': {
     families: ['publishing-and-distribution', 'collaboration'], goals: ['publication', 'team-knowledge'],
-    scope: 'project', feature: null, prerequisites: ['page'], dependencies: [], related: ['published-sites', 'export'],
+    scope: 'project', feature: null, prerequisites: ['public-sharing', 'page'], dependencies: [], related: ['published-sites', 'export'],
     learn: `${features}/43-share-links.md`, setup: ['review-link-access', 'create-share-link'], evidence: 'share-link-created',
   },
   'published-sites': {
     families: ['publishing-and-distribution'], goals: ['publication', 'system-documentation'],
-    scope: 'project', feature: null, prerequisites: ['page'], dependencies: [], related: ['share-links', 'export'],
+    scope: 'project', feature: null, prerequisites: ['site-publishing', 'page'], dependencies: [], related: ['share-links', 'export'],
     learn: `${features}/44-docs-portal.md`, setup: ['choose-site-content', 'review-audience', 'publish-site'], evidence: 'live-site-with-content',
   },
   export: {
@@ -200,7 +200,10 @@ export interface CapabilityDefinition {
   readonly scope: 'person' | 'workspace' | 'project';
   /** Only the workspace switch. Null makes no assertion about access. */
   readonly feature: WorkspaceFeature | null;
-  readonly prerequisites: readonly ('page' | 'ai-provider' | 'http-operation' | 'merge-request' | 'open-conflict' | 'workflow')[];
+  readonly prerequisites: readonly (
+    | 'page' | 'ai-provider' | 'http-operation' | 'merge-request' | 'open-conflict' | 'workflow'
+    | 'git-service' | 'transcription' | 'notes-enabled' | 'public-sharing' | 'site-publishing'
+  )[];
   /** Required capabilities, independent of whether the person has used them. */
   readonly dependencies: readonly CapabilityId[];
   readonly related: readonly CapabilityId[];

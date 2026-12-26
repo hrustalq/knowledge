@@ -133,6 +133,31 @@ afterAll(async () => {
 });
 
 describe('platform applications (#2021)', () => {
+  it('filters both candidate searches by the latest registration before applying the limit', async () => {
+    const { userId, credentials, id } = await apply();
+    const workspaceId = randomUUID();
+    const picker = app.get(WorkspacesService);
+    const platformAdmin = await app.get(TokenAuthService).resolve(admin);
+    const localAdmin = await app.get(TokenAuthService).resolve(registered);
+    const search = async () => {
+      const exact = await picker.listCandidates(localAdmin, workspaceId, credentials.email.toUpperCase(), 1);
+      const partial = await picker.listCandidates(platformAdmin, workspaceId, credentials.email.split('@')[0], 1);
+      return [exact, partial].map(r => r.candidates.map(c => c.userId));
+    };
+    expect(await search()).toEqual([[], []]);
+    await result(id, admin, 'rejected').expect(200);
+    expect(await search()).toEqual([[], []]);
+    const other = await db.user.create({ data: {
+      email: 'second-' + credentials.email, displayName: 'Zoe',
+    } });
+    users.push(other.id);
+    expect(await search()).toEqual([[], [other.id]]);
+    await db.onboardingRequest.create({ data: {
+      ownerId: userId, kind: 'registration', status: 'approved', expiresAt: new Date(Date.now() + 60_000),
+    } });
+    expect(await search()).toEqual([[userId], [userId]]);
+  });
+
   it('commits only one account, request and session under concurrent registration', async () => {
     const credentials = signup();
     const submit = () => http.post('/v1/auth/registration-requests').send(credentials);

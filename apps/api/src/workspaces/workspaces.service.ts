@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { unapprovedRegistration } from '../auth/registration.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PlatformAccessPolicyService } from '../auth/platform-access-policy.service.js';
@@ -201,32 +202,28 @@ export class WorkspacesService {
     query: string | undefined,
     limit: number,
   ): Promise<ListWorkspaceCandidatesResponse> {
-    const needle = query?.trim();
-    const memberIds = async () =>
-      (await this.prisma.workspaceMember.findMany({ where: { workspaceId }, select: { userId: true } })).map((m) => m.userId);
-
-    let users: Array<{ id: string; email: string; displayName: string; disabledAt: Date | null }>;
-    if (principal.isAdmin || principal.mode === 'dev') {
-      users = await this.prisma.user.findMany({
-        where: {
-          id: { notIn: await memberIds() },
-          ...(needle
-            ? {
-                OR: [
-                  { email: { contains: needle, mode: 'insensitive' as const } },
-                  { displayName: { contains: needle, mode: 'insensitive' as const } },
-                ],
-              }
-            : {}),
-        },
-        orderBy: { displayName: 'asc' },
-        take: limit,
-      });
-    } else {
-      const email = needle?.toLowerCase();
-      const user = email && EXACT_EMAIL.test(email) ? await this.prisma.user.findUnique({ where: { email } }) : null;
-      users = user && !(await memberIds()).includes(user.id) ? [user] : [];
-    }
+    const needle = query?.trim().toLowerCase() ?? '';
+    const broad = principal.isAdmin || principal.mode === 'dev';
+    if (!broad && !EXACT_EMAIL.test(needle)) return { workspaceId, candidates: [] };
+    const match = broad
+      ? Prisma.sql`strpos(lower(u.email), ${needle}) > 0 OR strpos(lower(u.display_name), ${needle}) > 0`
+      : Prisma.sql`u.email = ${needle}`;
+    // Match latestRegistration before LIMIT. Older refusals must not hide
+    // an admitted person, and pending accounts must not crowd out results.
+    const users = await this.prisma.$queryRaw<{ id: string; email: string; displayName: string; disabledAt: Date | null }[]>`
+      SELECT u.id, u.email, u.display_name AS "displayName", u.disabled_at AS "disabledAt"
+      FROM users u
+      WHERE (${match})
+        AND NOT EXISTS (
+          SELECT 1 FROM workspace_members m WHERE m.workspace_id = ${workspaceId}::uuid AND m.user_id = u.id
+        )
+        AND COALESCE((
+          SELECT r.status FROM onboarding_requests r
+          WHERE r.owner_id = u.id AND r.kind = 'registration'
+          ORDER BY r.created_at DESC, r.id DESC LIMIT 1
+        ), 'approved') = 'approved'
+      ORDER BY u.display_name, u.id LIMIT ${limit}
+    `;
     return {
       workspaceId,
       candidates: users.map((u) => ({

@@ -96,7 +96,7 @@ function workspaces(selfService = true) {
       findUnique: vi.fn(async ({ where }: { where: { email?: string } }) => (where.email === 'subject@other.test' ? subjectRow : null)),
     },
     workspace: { create: vi.fn(async () => ({ id: WS, name: 'w' })) },
-    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+    withTransaction: vi.fn(async (fn: () => unknown) => fn()),
   };
   const platform = platformPolicy({ workspaceCreation: selfService ? 'self-service' : 'admin-only' });
   const svc = new WorkspacesService(prisma as never, { record: async () => {} } as never, {} as never, {} as never, platform, { permissionsChanged: () => {} } as never, { removeForMember: async () => false } as never);

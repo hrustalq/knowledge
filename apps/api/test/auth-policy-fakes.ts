@@ -70,5 +70,5 @@ export function platformPolicy(overrides: Partial<PlatformAccessPolicy> = {}) {
   const policy: PlatformAccessPolicy = {
     registration: 'open', workspaceCreation: 'self-service', requireVerifiedEmail: false, defaultMembership: null, ...overrides,
   };
-  return { read: async () => ({ revision: 1, policy }) } as PlatformAccessPolicyService;
+  return { read: async () => ({ revision: 1, policy }), readForWrite: async () => policy } as PlatformAccessPolicyService;
 }

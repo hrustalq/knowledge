@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
@@ -46,19 +47,23 @@ async function fixture() {
   const links = new Map<string, string>();
   const mail = { enqueue: async ({ userId, token }: { userId: string; token: string }) => links.set(userId, token) };
   const sessions = new SessionsService(db, config as never);
-  const flow = new AuthFlowService(db, config as never, sessions, mail as never, { record: vi.fn() } as never, noAuthPolicy, platform);
+  const permissionsChanged = vi.fn();
+  const flow = new AuthFlowService(
+    db, config as never, sessions, mail as never, { record: vi.fn() } as never, noAuthPolicy, platform,
+    undefined, undefined, { permissionsChanged } as never,
+  );
   const signup = async () => {
     const email = `${randomUUID()}@example.test`;
     const { me } = await flow.signup(email, 'Person', 'correct horse');
     return { me, email, userId: me.userId, link: links.get(me.userId)! };
   };
   const grants = (userId: string) => db.workspaceMember.findMany({ where: { userId } });
-  return { flow, save, signup, grants, workspaceId };
+  return { flow, save, signup, grants, workspaceId, permissionsChanged };
 }
 
 describe('direct signup enrollment (#2017)', () => {
   it('waits for proof, preserves an edited grant on replay and grants no trusted operator or platform authority', () =>
-    probe(async ({ signup, flow, grants, workspaceId, save }) => {
+    probe(async ({ signup, flow, grants, workspaceId, save, permissionsChanged }) => {
       await save({ defaultMembership: { workspaceId, role: 'admin' } });
       const { me, userId, link } = await signup();
       expect(me).toMatchObject({ emailVerified: false, emailVerificationRequired: true, memberships: [], canCreateWorkspace: false });
@@ -69,6 +74,7 @@ describe('direct signup enrollment (#2017)', () => {
       await db.workspaceMember.updateMany({ where: { userId }, data: { role: 'viewer' } });
       await flow.verifyEmail(link);
       expect(await grants(userId)).toMatchObject([{ workspaceId, role: 'viewer' }]);
+      expect(permissionsChanged).toHaveBeenCalledExactlyOnceWith(workspaceId, [userId]);
     }));
 
   it('accepts a fresh verification link or a password reset as proof only for the original signup', () =>
@@ -83,6 +89,46 @@ describe('direct signup enrollment (#2017)', () => {
       await flow.resetPassword(reset.debugToken!, 'new correct horse');
       expect(await grants(second.userId)).toMatchObject([{ workspaceId, role: 'editor' }]);
     }));
+
+  it.each(['original', 'resend', 'reset'])('cannot restore a removed grant on proof by %s', proof =>
+    probe(async ({ flow, save, signup, grants, workspaceId, permissionsChanged }) => {
+      await save({ defaultMembership: { workspaceId, role: 'admin' } });
+      const { userId, email, link, me } = await signup();
+      await db.workspaceMember.create({ data: { workspaceId, userId, role: 'viewer' } });
+      await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId, userId } } });
+      if (proof === 'reset') {
+        const reset = await flow.forgotPassword(email);
+        await flow.resetPassword(reset.debugToken!, 'another correct horse');
+      } else if (proof === 'resend') {
+        await db.emailVerificationToken.updateMany({ where: { userId }, data: { createdAt: new Date(0) } });
+        const resend = await flow.resendVerification({ ...me, mode: 'session' } as never);
+        await flow.verifyEmail(resend.debugToken!);
+      } else {
+        await flow.verifyEmail(link);
+      }
+      expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).emailVerifiedAt).not.toBeNull();
+      expect(await grants(userId)).toEqual([]);
+      expect(permissionsChanged).not.toHaveBeenCalled();
+    }));
+
+  it('blocks concurrent policy replacement until the protected write commits', async () => {
+    // A separate client avoids joining the request transaction. Never mutate the
+    // installed policy, including when a fresh test DB awaits initialization.
+    const peer = new PrismaClient();
+    const platform = new PlatformAccessPolicyService(db, new ConfigService() as never, {} as never);
+    const lock = () => peer.$queryRaw`SELECT id FROM platform_access_policy WHERE id = 1 FOR NO KEY UPDATE NOWAIT`;
+    try {
+      await db.withTransaction(async () => {
+        const row = await db.platformAccessPolicy.findUniqueOrThrow({ where: { id: 1 } });
+        if (row.revision === 0) await expect(platform.readForWrite()).rejects.toThrow();
+        else expect(await platform.readForWrite()).toEqual(row.policy);
+        await expect(lock()).rejects.toMatchObject({ code: 'P2010', meta: { code: '55P03' } });
+      });
+      expect(await lock()).toEqual([{ id: 1 }]);
+    } finally {
+      await peer.$disconnect();
+    }
+  });
 
   it('never enrolls a legacy or invited user, a managed account or an existing member', () =>
     probe(async ({ flow, grants, signup, workspaceId }) => {

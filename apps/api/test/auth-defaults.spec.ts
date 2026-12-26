@@ -48,6 +48,7 @@ function world(values: Record<string, unknown>) {
   const byWhere = (rows: Row[], where: Row) => rows.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)) ?? null;
   const prisma = {
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
+    $queryRaw: async (_sql: TemplateStringsArray, id: string) => db.users.filter(user => user.id === id),
     onCommit: (fn: () => Promise<unknown>) => void fn(),
     user: {
       findUnique: vi.fn(async ({ where }: Row) => byWhere(db.users, where)),
@@ -69,7 +70,7 @@ function world(values: Record<string, unknown>) {
       }),
       findMany: vi.fn(async ({ where }: Row) => db.members.filter((m) => m.userId === where.userId)),
     },
-    emailVerificationToken: { create: vi.fn(async () => ({})), findFirst: vi.fn(async () => null) },
+    emailVerificationToken: { create: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 0 })) },
     passwordResetToken: {
       create: vi.fn(async ({ data }: Row) => {
         const row = { id: randomUUID(), usedAt: null, ...data };
@@ -197,6 +198,23 @@ describe.each([
     await expect(policy.enforce(session, WS)).resolves.toBeUndefined();
     await expect(policy.enforce(key, WS)).resolves.toBeUndefined();
     expect(prisma.ssoDomain.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('account changes during password verification', () => {
+  it.each([
+    { email: 'changed@example.com' },
+    { disabledAt: new Date() },
+    { passwordHash: null },
+    { passwordHash: 'replacement' },
+  ])('refuses the original credentials after %o', async change => {
+    const { db, prisma, flow } = world(env());
+    await flow.signup(EMAIL, 'Ada', PASSWORD);
+    // The password check starts on the original row. The locked read sees the change.
+    prisma.user.findUnique.mockResolvedValueOnce({ ...db.users[0] });
+    Object.assign(db.users[0], change);
+    await expect(flow.login(EMAIL, PASSWORD)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(db.sessions).toHaveLength(1);
   });
 });
 

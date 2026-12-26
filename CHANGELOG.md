@@ -23,9 +23,7 @@ in the pull request that introduces them — see
 - Signed-in users can save private experience, goals and tool preferences
   through `/v1/me/personalization` before joining a workspace. They can also
   set their own interests per workspace. Member profiles and admin lists
-  keep these answers private. Migration `20271226110000_private_personalization`
-  adds two empty tables. [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
-  to avoid leaving private overrides behind. (#2029)
+  keep these answers private. (#2029)
 
 ### Changed
 
@@ -44,6 +42,13 @@ in the pull request that introduces them — see
   [installation choice](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
   before API startup. Older images ignore the new table. Check the rollback
   settings before returning traffic to an older image. (#2015)
+- Migration `20271226110000_private_personalization` adds two empty tables.
+  [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
+  to avoid leaving private overrides behind. (#2029)
+- Migration `20271226130000_pending_signup_enrollment` adds two nullable
+  verification fields and a trigger to cancel pending grants. Leave them in
+  place on rollback. Older APIs cannot complete deferred grants. Review
+  affected accounts before assigning access manually. (#2017)
 
 ## [0.85.0] — 2026-12-26
 

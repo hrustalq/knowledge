@@ -317,7 +317,10 @@ async function loginWorld(opts: { admin?: boolean; allowPasswordForAdmins?: bool
     emailVerifiedAt: new Date(), avatarKey: null, avatarUpdatedAt: null, passwordHash: await hashPassword('correct horse'),
   };
   const prisma = {
-    user: { findUnique: vi.fn(async ({ where }: { where: { email: string } }) => (where.email === user.email ? user : null)) },
+    withTransaction: async (fn: () => Promise<unknown>) => fn(),
+    $queryRaw: async () => [{ id: user.id }],
+    user: { findUnique: vi.fn(async ({ where }: { where: { email?: string; id?: string } }) =>
+      where.email === user.email || where.id === user.id ? user : null) },
     workspaceMember: { findMany: vi.fn(async () => []) },
     ssoDomain: {
       findUnique: vi.fn(async () => ({ domain: 'corp.example', workspaceId: WS, providerId: ENFORCING_PROVIDER.id, enforced: opts.enforced ?? true, verifiedAt: new Date() })),
@@ -335,7 +338,7 @@ async function loginWorld(opts: { admin?: boolean; allowPasswordForAdmins?: bool
   const mail = { enqueue: vi.fn(async () => undefined) };
   const policy = new AuthPolicyService(prisma as never, config as never, audit as never);
   const flow = new AuthFlowService(prisma as never, config as never, sessions as never, mail as never, audit as never, policy, platformPolicy());
-  return { flow, audit, sessions, mail, prisma };
+  return { flow, audit, sessions, mail, prisma, user };
 }
 
 const refusalOf = async (p: Promise<unknown>) => {
@@ -382,6 +385,14 @@ describe('a verified, enforced domain refuses passwords', () => {
     });
     const on = await loginWorld({ admin: true, allowPasswordForAdmins: true });
     await expect(on.flow.login('ada@corp.example', 'correct horse')).resolves.toMatchObject({ token: 'ks_t' });
+  });
+
+  it('rechecks the admin exception if the account was demoted during verification', async () => {
+    const { flow, prisma, sessions, user } = await loginWorld({ admin: true, allowPasswordForAdmins: true });
+    prisma.user.findUnique.mockResolvedValueOnce({ ...user });
+    user.isAdmin = false;
+    expect(await refusalOf(flow.login(user.email, 'correct horse'))).toMatchObject({ reason: 'ssoRequiredForDomain' });
+    expect(sessions.create).not.toHaveBeenCalled();
   });
 
   it('answers a wrong admin password, an unknown address and a non-admin alike — nobody learns who is an admin', async () => {

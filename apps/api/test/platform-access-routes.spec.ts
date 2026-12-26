@@ -44,10 +44,15 @@ async function routes() {
     AUTH_SIGNUP_ENABLED: true, AUTH_REQUIRE_VERIFIED_EMAIL: false, AUTH_SESSION_TTL_HOURS: 1,
     WEB_BASE_URL: 'http://localhost', AUTH_VERIFY_TTL_HOURS: 1,
   });
-  const user = { id: 'u', emailVerifiedAt: null, isAdmin: false, ...credentials };
+  const user = { id: 'u', disabledAt: null, emailVerifiedAt: null, isAdmin: false, ...credentials };
   const prisma = {
     platformAccessPolicy: { findUniqueOrThrow: async () => ({ revision: 1, policy }) },
-    user: { findUnique: vi.fn(async () => null), create: vi.fn(async () => user), update: vi.fn() },
+    $queryRaw: async () => [{ id: user.id, policy }],
+    user: {
+      findUnique: vi.fn(async ({ where }: { where: { id?: string } }) => where.id === user.id ? user : null),
+      create: vi.fn(async ({ data }: { data: { passwordHash: string } }) => Object.assign(user, data)),
+      update: vi.fn(),
+    },
     workspace: { create: vi.fn(async () => ({ id: 'w', name: 'Team' })) },
     workspaceMember: { findMany: async () => [], create: vi.fn() },
     emailVerificationToken: { create: vi.fn() },

@@ -35,7 +35,7 @@ import { passwordAllowedFor } from '../password-policy.js';
 import { AuthPolicyService } from '../auth-policy.service.js';
 import { OIDC_PRESETS, presetOf } from './oidc-presets.js';
 import { OidcService } from './oidc.service.js';
-import { SsoLoginService } from './sso-login.service.js';
+import { SsoLoginService, type SsoLoginOutcome } from './sso-login.service.js';
 import { ssoEnabled } from './sso-enabled.guard.js';
 import { liveIdpKinds } from './live-kinds.js';
 import type { ExternalIdentity } from './oidc-claims.js';
@@ -360,7 +360,7 @@ export class SsoFlowService {
       this.fail(provider, claims.error, `${claims.reason} (${who})`, DEFAULT_RETURN, meta);
       throw this.ldapRefusal(claims.error);
     }
-    const outcome = await this.login.resolve(provider, claims.identity);
+    const outcome = await this.resolveIdentity(provider, claims.identity);
     if (!outcome.ok) {
       this.fail(provider, outcome.error, `${outcome.reason} (${who})`, DEFAULT_RETURN, meta, outcome.userId);
       if (outcome.error === 'account-disabled') throw new UnauthorizedException(t('error.sso.ldapInvalidCredentials'));
@@ -473,6 +473,19 @@ export class SsoFlowService {
     return UUID_RE.test(providerId) ? this.prisma.identityProvider.findFirst({ where: { id: providerId, kind: 'saml' } }) : Promise.resolve(null);
   }
 
+  /** External authentication can outlast an admin edit. Only the same live provider version may act on these claims. */
+  private async resolveIdentity(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
+    const kind = provider.kind as IdpKind;
+    const current = await this.liveProvider(provider.id, kind);
+    if (!current || !liveIdpKinds(this.config).includes(kind)) {
+      return { ok: false, error: 'failed', reason: 'provider disabled during sign-in' };
+    }
+    if (current.updatedAt.getTime() !== provider.updatedAt.getTime() || current.jitEnabled !== provider.jitEnabled) {
+      return { ok: false, error: 'failed', reason: 'provider changed during sign-in' };
+    }
+    return this.login.resolve(current, identity);
+  }
+
   /**
    * Who the provider said signed in → an account, and the fragment code the
    * web trades for its session. The code goes on the transaction row, or on a
@@ -488,7 +501,7 @@ export class SsoFlowService {
     if (identity.notes.length) {
       this.logger.warn({ msg: 'sso sign-in notes', providerId: provider.id, notes: identity.notes });
     }
-    const outcome = await this.login.resolve(provider, identity);
+    const outcome = await this.resolveIdentity(provider, identity);
     if (!outcome.ok) return this.fail(provider, outcome.error, outcome.reason, back, meta, outcome.userId);
 
     const code = randomBytes(32).toString('base64url');

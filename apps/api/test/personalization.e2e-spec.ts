@@ -13,6 +13,7 @@ import { AuthController } from '../src/auth/auth.controller.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
 import { PersonalizationController } from '../src/auth/personalization.controller.js';
 import { PersonalizationService } from '../src/auth/personalization.service.js';
+import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { HttpCacheInterceptor } from '../src/common/http-cache.js';
@@ -26,6 +27,7 @@ import { UsersController } from '../src/users/users.controller.js';
 import { UsersService } from '../src/users/users.service.js';
 import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
 import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
+import { platformPolicy } from './auth-policy-fakes.js';
 
 // Only PostgreSQL. Exercise the real identity, policy, directory and private routes
 // without booting queues, graph or object storage.
@@ -48,8 +50,9 @@ describe('private personalization over HTTP (#2029)', () => {
       providers: [
         { provide: PrismaService, useValue: db },
         { provide: ConfigService, useValue: new ConfigService({
-          AUTH_MODE: 'api-key', AUTH_REQUIRE_VERIFIED_EMAIL: true, AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
+          AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
         }) },
+        { provide: PlatformAccessPolicyService, useValue: platformPolicy({ requireVerifiedEmail: true }) },
         PersonalizationService, TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService,
         ProfilesService, UsersService, WorkspacesService, NoteSettingsService,
         { provide: APP_GUARD, useClass: AuthGuard },

@@ -151,6 +151,8 @@ describe('sign-in audit', () => {
     const audit = { record: vi.fn(async () => undefined) };
     const sessions = { create: vi.fn(async () => ({ token: 'ks_t', session: { id: 's1', expiresAt: new Date() } })) };
     const prisma = {
+      withTransaction: async (fn: () => Promise<unknown>) => fn(),
+      $queryRaw: async () => [user],
       user: { findUnique: vi.fn(async () => user) },
       workspaceMember: { findMany: vi.fn(async () => []) },
     };

@@ -31,7 +31,8 @@ import type { RequestMeta } from '../common/client-ip.js';
 import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { registrationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
-import { fingerprint, hashToken, mintToken } from './auth-tokens.js';
+import { AclEventsService } from '../permissions/acl-events.service.js';
+import { hashToken, mintToken } from './auth-tokens.js';
 import { LoginBackoff } from './login-backoff.js';
 import { RateLimitedException } from '../public/public-rate-limit.js';
 import { toMeResponse } from './me-response.js';
@@ -52,17 +53,6 @@ function directSignup(policy: PlatformAccessPolicy, eligible: boolean) {
 }
 
 type DefaultGrant = NonNullable<PlatformAccessPolicy['defaultMembership']>;
-
-/**
- * Only the initial link for a direct signup awaiting enrollment gets this
- * deterministic UUID. A resend or password reset can prove the address later
- * without making a legacy, invited or managed account eligible. Binding the
- * grant prevents substitution while the link is in flight. The credential
- * itself is still random and only its hash can redeem the link.
- */
-function enrollmentId(userId: string, email: string, grant: DefaultGrant): string {
-  return fingerprint(JSON.stringify(['signup', userId, email, grant.workspaceId, grant.role]));
-}
 
 /** How a session is being opened, beyond who for: what the session and its audit row record. */
 export interface IssueSessionOptions extends Pick<SessionMeta, 'providerId' | 'idpSessionId' | 'ttlHours'> {
@@ -95,6 +85,7 @@ export class AuthFlowService {
     @Optional() private readonly backoff?: LoginBackoff,
     // Optional for the same reason; the module provides it (docs/features/88 § Auth).
     @Optional() private readonly noteSettings?: NoteSettingsService,
+    @Optional() private readonly aclEvents?: AclEventsService,
   ) {}
 
   /**
@@ -132,7 +123,7 @@ export class AuthFlowService {
     // Recheck after the slow hash. The account, link and any immediate
     // grant commit together, and mail is queued only after commit (#658).
     const user = await this.prisma.withTransaction(async () => {
-      const { policy } = await this.platform.read();
+      const policy = await this.platform.readForWrite();
       const decision = directSignup(policy, true);
       if (!decision) throw new ForbiddenException(t('error.auth.signupDisabled'));
       const blocked = await this.passwordBlockedBy(normalized);
@@ -164,26 +155,29 @@ export class AuthFlowService {
       update: {},
       create: { workspaceId, userId, role },
     });
+    this.aclEvents?.permissionsChanged(workspaceId, [userId]);
   }
 
   /** Only the transaction that first proves the address may finish a signup. */
   private async finishEnrollment(userId: string, email: string): Promise<void> {
-    const { policy } = await this.platform.read();
+    const policy = await this.platform.readForWrite();
     const decision = registrationDecision(policy, { via: 'direct', eligible: true, emailVerified: true });
     if (decision.outcome !== 'allow' || !decision.defaultMembership) return;
-    const id = enrollmentId(userId, email, decision.defaultMembership);
-    const pending = await this.prisma.emailVerificationToken.findFirst({
+    if (!passwordAllowedFor(email, this.config) || await this.passwordBlockedBy(email)) return;
+    // Claim the original grant once, even when proof came from a resend or
+    // password reset. A concurrent manual or managed grant cancels it in SQL.
+    const { workspaceId, role } = decision.defaultMembership;
+    const claimed = await this.prisma.emailVerificationToken.updateMany({
       where: {
-        id, userId, email,
+        userId, email, pendingWorkspaceId: workspaceId, pendingRole: role,
         user: {
           disabledAt: null, email, isAdmin: false, identities: { none: {} }, scimRecords: { none: {} },
           memberships: { none: {} }, passwordResets: { none: { purpose: 'invite' } },
         },
       },
-      select: { id: true },
+      data: { pendingWorkspaceId: null, pendingRole: null },
     });
-    if (!pending || !passwordAllowedFor(email, this.config) || await this.passwordBlockedBy(email)) return;
-    await this.enroll(userId, decision.defaultMembership);
+    if (claimed.count) await this.enroll(userId, decision.defaultMembership);
   }
 
   async login(email: string, password: string, meta?: RequestMeta): Promise<Issued<AuthSessionResponse>> {
@@ -428,7 +422,7 @@ export class AuthFlowService {
     const hours = this.config.get('AUTH_VERIFY_TTL_HOURS', { infer: true });
     await this.prisma.emailVerificationToken.create({
       data: {
-        id: pending ? enrollmentId(user.id, user.email, pending) : undefined,
+        pendingWorkspaceId: pending?.workspaceId, pendingRole: pending?.role,
         userId: user.id, email: user.email, tokenHash, expiresAt: new Date(Date.now() + hours * 3_600_000),
       },
     });
@@ -443,16 +437,42 @@ export class AuthFlowService {
    * (#75). A signup is its first sign-in, and audited as one. An SSO sign-in
    * is audited under its provider's workspace, so that workspace's admins see it.
    */
-  async issueSession(user: User, meta: RequestMeta | undefined, opts: IssueSessionOptions): Promise<Issued<AuthSessionResponse>> {
+  async issueSession(verified: User, meta: RequestMeta | undefined, opts: IssueSessionOptions): Promise<Issued<AuthSessionResponse>> {
     const { policy } = await this.platform.read();
-    const { token, session } = await this.sessions.create(user.id, {
+    const sessionMeta: SessionMeta = {
       authMethod: opts.authMethod,
       ...(opts.providerId ? { providerId: opts.providerId } : {}),
       ...(opts.idpSessionId ? { idpSessionId: opts.idpSessionId } : {}),
       ...(opts.ttlHours ? { ttlHours: opts.ttlHours } : {}),
       ip: meta?.ip,
       userAgent: meta?.userAgent,
-    });
+    };
+    const create = async (user: User) => {
+      const { token, session } = await this.sessions.create(user.id, sessionMeta);
+      return { user, token, session };
+    };
+    const issuePassword = async () => {
+      // A reset or ownership claim changes this row before revoking sessions.
+      // Hold it through insertion so either we see the change or they revoke us.
+      const [locked] = await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users WHERE id = ${verified.id}::uuid FOR UPDATE`;
+      if (!locked) return null;
+      const current = await this.prisma.user.findUnique({ where: { id: locked.id } });
+      if (!current?.passwordHash || current.passwordHash !== verified.passwordHash) return null;
+      if (current.disabledAt || current.email !== verified.email) return null;
+      if (!passwordAllowedFor(current.email, this.config)) throw new ForbiddenException(t('error.auth.passwordLoginDisabled'));
+      const enforced = await this.passwordBlockedBy(current.email);
+      if (enforced && !(opts.via === 'login' && enforced.allowPasswordForAdmins && current.isAdmin)) {
+        throw this.domainRefusal(enforced);
+      }
+      return create(current);
+    };
+    const issued = opts.authMethod === 'password' ? await this.prisma.withTransaction(issuePassword) : await create(verified);
+    if (!issued) {
+      this.recordFailure(verified.email, 'stale-credentials', meta, verified.id);
+      throw new UnauthorizedException(t('error.auth.invalidCredentials'));
+    }
+    const { user, token, session } = issued;
     void this.audit.record({
       workspaceId: opts.workspaceId,
       actor: user.id,

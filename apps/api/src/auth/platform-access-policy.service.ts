@@ -63,6 +63,14 @@ export class PlatformAccessPolicyService {
     return { revision, policy: platformAccessPolicySchema.parse(policy) };
   }
 
+  /** Hold the policy stable until the caller's signup, grant or creation transaction commits. */
+  async readForWrite(): Promise<PlatformAccessPolicy> {
+    const [row] = await this.prisma.$queryRaw<{ policy: unknown }[]>`
+      SELECT policy FROM platform_access_policy WHERE id = 1 FOR SHARE
+    `;
+    return platformAccessPolicySchema.parse(row?.policy);
+  }
+
   /** Internal persistence boundary. The console will authorize and audit in its transaction. */
   async replace(revision: number, next: PlatformAccessPolicy) {
     const policy = platformAccessPolicySchema.parse(next);

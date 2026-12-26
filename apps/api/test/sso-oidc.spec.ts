@@ -208,6 +208,28 @@ describe('OIDC sign-in', () => {
     });
   });
 
+  it.each([
+    ['disables the provider', { enabled: false }],
+    ['revokes JIT', { jitEnabled: false }],
+    ['changes the groups claim', { groupsClaim: 'roles' }],
+  ] as const)('refuses sign-in if an admin %s during OIDC completion', async (_action, change) => {
+    const h = harness();
+    const p = h.provider();
+    const complete = h.oidc.complete.bind(h.oidc);
+    vi.spyOn(h.oidc, 'complete').mockImplementationOnce((...args) => {
+      const pending = complete(...args);
+      h.db.providers[0] = { ...p, ...change, updatedAt: new Date(p.updatedAt.getTime() + 1) };
+      return pending;
+    });
+
+    expect(await signIn(h, p.id, person())).toBe(`${WEB}/login?error=failed`);
+    expect(h.db.requests[0]).toMatchObject({ userId: null, exchangeCodeHash: null });
+    expect(h.db.users).toHaveLength(0);
+    expect(h.db.identities).toHaveLength(0);
+    expect(h.db.members).toHaveLength(0);
+    expect(h.sessions.create).not.toHaveBeenCalled();
+  });
+
   it('refuses an exchange if the provider was disabled after the callback', async () => {
     const h = harness();
     const p = h.provider();

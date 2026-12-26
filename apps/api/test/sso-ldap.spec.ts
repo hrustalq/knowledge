@@ -154,6 +154,27 @@ describe('LDAP sign-in', () => {
     expect(h.db.members).toEqual([expect.objectContaining({ workspaceId: WS, role: 'editor', source: 'jit' })]);
   });
 
+  it.each([
+    ['disables the provider', { enabled: false }],
+    ['revokes JIT', { jitEnabled: false }],
+  ] as const)('refuses sign-in if an admin %s during the LDAP bind', async (_action, change) => {
+    const h = harness();
+    const p = h.provider();
+    const authenticate = h.ldap.authenticate.bind(h.ldap);
+    vi.spyOn(h.ldap, 'authenticate').mockImplementationOnce((...args) => {
+      const pending = authenticate(...args);
+      h.db.providers[0] = { ...p, ...change, updatedAt: new Date(p.updatedAt.getTime() + 1) };
+      return pending;
+    });
+
+    await expect(h.sso.ldapLogin(p.id, 'ada', 'correct horse', meta)).rejects.toThrow(ForbiddenException);
+    expect(dir.calls).toContain(`bind:${ADA}`);
+    expect(h.db.users).toHaveLength(0);
+    expect(h.db.identities).toHaveLength(0);
+    expect(h.db.members).toHaveLength(0);
+    expect(h.sessions.create).not.toHaveBeenCalled();
+  });
+
   it('returns a verified session immediately after claiming a SCIM account and preserves its managed grant', async () => {
     const platform = platformPolicy({
       registration: 'invitation-only', requireVerifiedEmail: true,

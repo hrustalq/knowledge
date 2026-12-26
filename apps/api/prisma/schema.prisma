@@ -853,6 +853,7 @@ model User {
 model PersonalProfile {
   userId    String   @id @map("user_id") @db.Uuid
   answers   Json
+  revision  String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("personal_profiles")
@@ -862,11 +863,28 @@ model WorkspacePersonalization {
   userId      String   @map("user_id") @db.Uuid
   workspaceId String   @map("workspace_id") @db.Uuid
   overrides   Json
+  revision    String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@id([userId, workspaceId])
   @@index([workspaceId])
   @@map("workspace_personalizations")
+}
+
+// #2030. A revision belongs to one personal profile or one workspace override.
+// No copies of answer values. workspaceId is the local scope or, for an account
+// answer shared with a workspace, the one permitted destination.
+model AnswerConsent {
+  userId          String  @map("user_id") @db.Uuid
+  revision        String  @db.Uuid
+  answerKey       String  @map("answer_key")
+  workspaceId     String? @map("workspace_id") @db.Uuid
+  audience        String
+  providerAllowed Boolean @map("provider_allowed")
+
+  @@id([userId, revision, answerKey])
+  @@index([workspaceId])
+  @@map("answer_consents")
 }
 
 // Named `kn_` API keys, many per person (docs/features/33). Replaces the single

@@ -12,6 +12,7 @@ import { PlatformAccessPolicyService } from './platform-access-policy.service.js
 import { AuthFlowService } from './auth-flow.service.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
+import { AnswerConsentService } from './answer-consent.service.js';
 import { PersonalizationController } from './personalization.controller.js';
 import { PersonalizationService } from './personalization.service.js';
 import { MeController } from './me.controller.js';
@@ -36,6 +37,7 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
   controllers: [AuthController, AuthFlowController, MeController, PersonalizationController],
   providers: [
     PersonalizationService,
+    AnswerConsentService,
     ApiKeysService,
     AuthFlowService,
     PlatformAccessPolicyService,

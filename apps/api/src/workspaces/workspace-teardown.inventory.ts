@@ -48,8 +48,9 @@ export const WORKSPACE_TEARDOWN = {
   ApiTestSuite: 'workspace',
   ApiTestEnvironment: 'workspace',
   DocumentQualityScore: 'workspace',
-  // Workspace teardown removes only the local choices, leaving the person's profile intact.
+  // Remove local choices and decisions targeting this workspace. Keep the account answers.
   PersonalProfile: 'platform',
+  AnswerConsent: 'workspace',
   WorkspacePersonalization: 'workspace',
   // Messages first (explicitly, by thread), then the threads.
   AssistantRecallPreference: 'workspace',

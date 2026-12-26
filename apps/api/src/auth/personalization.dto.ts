@@ -3,6 +3,7 @@ import { ApiBody } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { z } from 'zod';
 import {
+  ANSWER_AUDIENCES,
   CAPABILITY_GOALS,
   CAPABILITY_IDS,
   CAPABILITY_INTERESTS,
@@ -30,6 +31,22 @@ export const personalProfile = workspaceOverrides.extend({
   responsibilities: text.max(500).optional(),
   preferredMethodology: text.max(120).optional(),
 });
+
+export const eraseAnswer = z.strictObject({
+  revision: z.uuid(),
+  key: z.string().min(1).max(128),
+});
+
+export const answerConsent = eraseAnswer.extend({
+  audience: z.enum(ANSWER_AUDIENCES),
+  targetWorkspaceId: z.uuid().optional(),
+  providerAllowed: z.boolean(),
+}).refine(input => (input.audience === 'workspace') === !!input.targetWorkspaceId);
+
+export const answerReuse = z.strictObject({
+  destination: z.enum(['workspace', 'platform', 'provider']),
+  targetWorkspaceId: z.uuid().optional(),
+}).refine(input => (input.destination === 'workspace') === !!input.targetWorkspaceId);
 
 // Express turns empty and BOM-only JSON into {}. Require an actual object
 // delimiter in the original bytes so only an explicit object can reset answers.

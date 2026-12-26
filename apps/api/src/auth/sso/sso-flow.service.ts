@@ -52,8 +52,19 @@ import { speaksFor } from './domain-proof.js';
 const EXCHANGE_TTL_MS = 60_000;
 /** Where a sign-in lands when it did not say, and where a bad `returnTo` collapses to. */
 const DEFAULT_RETURN = '/documents';
+const INVITATION_RETURN = '/auth/invitation';
 
+// Hash the entire state, including the prefix. After cleanup the
+// untrusted prefix can only select a fixed retry screen on failure. It
+// carries no invitation credential, workspace or user-supplied destination.
+function loginState(back: string): string {
+  const state = client.randomState();
+  return back === INVITATION_RETURN ? `i.${state}` : state;
+}
 
+function invitationState(state: string | null): boolean {
+  return state !== null && /^i\.[A-Za-z0-9_-]{43}$/.test(state);
+}
 
 const toLoginProvider = (p: IdentityProvider): SsoLoginProvider => ({
   id: p.id,
@@ -177,7 +188,7 @@ export class SsoFlowService {
 
     const oauth2 = OIDC_PRESETS[presetOf(provider.preset)].oauth2;
     const checks = {
-      state: client.randomState(),
+      state: loginState(back),
       nonce: oauth2 ? null : client.randomNonce(),
       codeVerifier: client.randomPKCECodeVerifier(),
     };
@@ -210,7 +221,7 @@ export class SsoFlowService {
       ? await this.prisma.ssoAuthRequest.findUnique({ where: { stateHash: hashToken(state) }, include: { provider: true } })
       : null;
     const provider = row?.provider ?? null;
-    const back = row?.returnTo ?? DEFAULT_RETURN;
+    const back = row?.returnTo ?? (invitationState(state) ? INVITATION_RETURN : DEFAULT_RETURN);
 
     if (!state || !row || row.providerId !== providerId || row.consumedAt || row.expiresAt < new Date()) {
       return this.fail(provider, 'invalid-state', !row ? 'unknown state' : row.consumedAt ? 'state replayed' : 'state expired or foreign', back, meta);
@@ -254,7 +265,7 @@ export class SsoFlowService {
     const provider = await this.liveProvider(providerId, 'saml');
     if (!provider) return this.loginUrl('failed', back);
 
-    const relayState = randomBytes(32).toString('base64url');
+    const relayState = loginState(back);
     try {
       const { url, requestId } = await this.saml.authorizationUrl(provider, relayState);
       await this.prisma.ssoAuthRequest.create({
@@ -289,6 +300,10 @@ export class SsoFlowService {
       ? await this.prisma.ssoAuthRequest.findUnique({ where: { stateHash: hashToken(relayState) } })
       : null;
     const solicited = row !== null && row.providerId === providerId && row.samlRequestId !== null;
+    if (!solicited && invitationState(relayState)) {
+      // A missing SP transaction must never fall through to IdP-initiated sign-in.
+      return this.fail(provider, 'invalid-state', 'unknown invitation state', INVITATION_RETURN, meta);
+    }
     const back = solicited ? row.returnTo : DEFAULT_RETURN;
 
     if (!provider || !provider.enabled) return this.fail(provider, 'failed', 'provider disabled', back, meta);
@@ -547,7 +562,7 @@ export class SsoFlowService {
     }
     // An exchange failure cannot recover returnTo from a spent code. Pass
     // only the retry context, never the invitation credential or destination.
-    const retry = back === '/auth/invitation' ? '&invitation=1' : '';
+    const retry = back === INVITATION_RETURN ? '&invitation=1' : '';
     return `${this.web}/auth/sso/complete#code=${encodeURIComponent(code)}${retry}`;
   }
 
@@ -658,7 +673,7 @@ export class SsoFlowService {
   private loginUrl(error: SsoLoginError, back: string): string {
     const params = new URLSearchParams({ error });
     if (back !== DEFAULT_RETURN) params.set('redirect', back);
-    if (back === '/auth/invitation') params.set('reauth', 'sso');
+    if (back === INVITATION_RETURN) params.set('reauth', 'sso');
     return `${this.web}/login?${params.toString()}`;
   }
 }

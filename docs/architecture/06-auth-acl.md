@@ -366,6 +366,35 @@ The creator can add a first project before switching workspace. The switch
 reloads the session and lets the [purpose wizard](../features/77-workspace-purpose.md)
 run with the new workspace's permissions.
 
+### Independent platform access policy (#2014)
+
+`auth/platform-access-policy.ts` defines the decisions for a complete platform
+policy. It has no storage or route bindings yet. The live API still reads the
+environment settings above, including `AUTH_SIGNUP_ENABLED` for both signup
+and workspace creation. Persistence and enforcement follow in #2015 and #2017.
+
+| Setting | Fresh production value | Other choices |
+| --- | --- | --- |
+| Direct registration | Invitation only | Open or approval required |
+| Workspace creation | Platform admin only | Self-service or approval required |
+| Email verification | Required | Optional |
+| Default membership | None | One workspace and a Viewer, Editor or workspace Admin role |
+
+Fresh values apply only to a new installation. An incomplete or unknown
+policy denies both decisions. Only `allow` authorizes the action. Verification
+and approval outcomes confer no access. A registered person can create under
+self-service even when direct signup is closed. Opening signup leaves the
+creation rule unchanged. Pending registration blocks creation, and a key
+cannot exceed its scope or workspace pin.
+
+The caller establishes eligibility from current identity and provider checks
+and validates any invitation or managed grant. A refused grant cannot fall
+back to open signup. Eligible invitations, SSO and SCIM keep their own grants
+and skip public registration approval and default enrollment. Only an
+eligible direct signup can receive a default membership after the required
+checks. Even an Admin default grants no platform authority. The decision
+does not write a membership or check that the target workspace still exists.
+
 ## Single sign-on (#75)
 
 The product view, with the routes and every variable, is

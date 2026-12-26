@@ -9,6 +9,7 @@ import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.
 import { platformPolicy } from './auth-policy-fakes.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
+import { OnboardingRequestsService } from '../src/auth/onboarding-requests.service.js';
 import { AuthRateLimitGuard } from '../src/auth/auth-rate-limit.guard.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { SsoModule } from '../src/auth/sso/sso.module.js';
@@ -70,8 +71,9 @@ async function boot(values: Record<string, unknown>) {
       { provide: PublicRateLimiter, useValue: { hit: vi.fn(async () => ({ allowed: true })) } },
       AuthRateLimitGuard,
       AuthPolicyService,
+      OnboardingRequestsService,
     ],
-    exports: [ConfigService, PlatformAccessPolicyService, AuditService, SessionsService, AuthFlowService, AclEventsService, PublicRateLimiter, AuthRateLimitGuard, AuthPolicyService],
+    exports: [ConfigService, PlatformAccessPolicyService, AuditService, SessionsService, AuthFlowService, AclEventsService, PublicRateLimiter, AuthRateLimitGuard, AuthPolicyService, OnboardingRequestsService],
   };
   const moduleRef = await Test.createTestingModule({ imports: [authStandIn, SsoModule, ScimModule] })
     .overrideProvider(PrismaService)

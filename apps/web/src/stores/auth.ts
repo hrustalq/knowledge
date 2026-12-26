@@ -138,11 +138,14 @@ export const useAuthStore = defineStore('auth', {
       const res = await api.post('/v1/auth/signup', { body: { email, displayName, password } })
       this.adoptSession(res)
     },
-    async logout() {
+    async logout({ requireConfirmation = false } = {}) {
       try {
-        await api.post('/v1/auth/logout')
-      } catch {
-        /* revoking a dead session is fine */
+        const result = await api.post('/v1/auth/logout')
+        if (requireConfirmation && result?.ok !== true) return false
+      } catch (e) {
+        // A lost reply can leave a live HttpOnly cookie. A 401 on retry
+        // confirms the session is gone, even if the original reply was lost.
+        if (requireConfirmation && !(isApiRequestError(e) && e.status === 401)) return false
       }
       this.me = null
       this.registration = null
@@ -152,6 +155,7 @@ export const useAuthStore = defineStore('auth', {
       // wizard drafts and try-it credentials (#1142).
       forgetSignedInStorage()
       await clearPwaCaches().catch(() => undefined)
+      return true
     },
     /** The response set the session cookie; only the identity is left to take. */
     adoptSession(res: AuthSessionResponse) {

@@ -15,7 +15,7 @@ looking at the app.
 | ------------------------- | -------------------------------------------------------------- | ---------------------------------------- |
 | Confirm your email        | signup; `POST /v1/auth/resend-verification`                    | `/verify-email?token=kv_…`               |
 | Reset your password       | `POST /v1/auth/forgot-password`                                | `/reset-password?token=kr_…`             |
-| Reset after a closed registration | Same endpoint after rejection, expiry or withdrawal | `/reset-password?token=kr_…&registration=1` |
+| Reset after a closed registration | Same endpoint after rejection, expiry or withdrawal | `/reset-password?registration=1#kr_…` |
 | You have been invited     | an admin creates a user with no password                       | `/reset-password?token=kr_…&invite=1`    |
 | Workspace invitation      | a workspace admin chooses an address and fixed role             | `/auth/invitation#ki_…`                  |
 | Your password was changed | reset, change-password, an admin's password override           | `/forgot-password` ("if this wasn't you") |
@@ -124,8 +124,14 @@ Choose **Forgot password?** on the login screen and enter the address used
 for registration. The public response is the same for every address. Pending
 applicants receive no reset link. For a closed application the worker checks
 the live reset row and the address bound to its purpose before mailing the
-link. Only the `registration=1` display hint is added. The address, request
-ID and stored purpose stay out of the link.
+link. Only the `registration=1` display hint goes in the query. The address,
+request ID and stored purpose stay out of the link. The proof travels in
+the fragment, keeping it out of page requests, referrers and navigation
+tracking. The web removes it before routing and keeps a copy in the tab’s
+session storage for reloads.
+A new visit without the fragment cannot reuse it. Redemption or leaving the
+form clears the copy. If storage is blocked, reopen the email link after a
+reload.
 
 The link works once. Before submitting a new password, choose one of two paths.
 

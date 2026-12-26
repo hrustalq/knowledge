@@ -93,7 +93,8 @@ export class MailProcessor extends WorkerHost implements OnModuleInit, OnModuleD
           // before doing so, without putting request or address data in the URL.
           const recovery = reset.purpose.startsWith('registration:');
           if (recovery && !reset.purpose.endsWith(':' + hashToken(user.email))) return;
-          const url = this.link(`/reset-password?token=${data.token}${recovery ? '&registration=1' : ''}`);
+          // A recovery proof must never reach SSR, access logs or same-origin referrers.
+          const url = this.link(recovery ? `/reset-password?registration=1#${data.token}` : `/reset-password?token=${data.token}`);
           const minutes = this.config.get('AUTH_RESET_TTL_MIN', { infer: true });
           return this.transport.send(user.email, passwordResetMail(to, url, minutes));
         }

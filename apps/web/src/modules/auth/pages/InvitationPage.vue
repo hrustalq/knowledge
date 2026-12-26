@@ -14,6 +14,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const { t } = useI18n()
 const heading = ref<HTMLElement>()
+const signOutError = ref<HTMLElement>()
 const entry = ref<InvitationEntryResponse>()
 const review = ref<InvitationReviewResponse>()
 const error = ref('')
@@ -69,6 +70,24 @@ async function checkRecipient(accept: boolean, rechecking: boolean, reviewId?: s
   else review.value = result
 }
 
+async function handleFailure(e: unknown, rechecking: boolean) {
+  error.value = failure(e)
+  if (error.value === 'emailUnverified' && !auth.me && !rechecking) {
+    try {
+      await api.post('/v1/invitations/prepare-verification', { body: { token } })
+    } catch (prepareError) {
+      error.value = failure(prepareError)
+    }
+  }
+  if (reauth.value) {
+    try {
+      entry.value = await api.post('/v1/invitations/entry', { body: { token } })
+    } catch {
+      error.value = 'retry'
+    }
+  }
+}
+
 async function check(action: 'review' | 'accept' | 'switch' = 'review') {
   if (busy.value) return
   const accept = action === 'accept'
@@ -86,7 +105,11 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
   try {
     if (action === 'switch') {
       verificationSent.value = false
-      await auth.logout()
+      const signedOut = await auth.logout({ requireConfirmation: true })
+      if (!signedOut) {
+        error.value = 'signOutFailed'
+        return
+      }
     }
     if (!token) token = takeInvitation()
     if (!token) {
@@ -99,25 +122,12 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
     }
     await checkRecipient(accept, rechecking, reviewId)
   } catch (e) {
-    error.value = failure(e)
-    if (error.value === 'emailUnverified' && !auth.me && !rechecking) {
-      try {
-        await api.post('/v1/invitations/prepare-verification', { body: { token } })
-      } catch (prepareError) {
-        error.value = failure(prepareError)
-      }
-    }
-    if (reauth.value) {
-      try {
-        entry.value = await api.post('/v1/invitations/entry', { body: { token } })
-      } catch {
-        error.value = 'retry'
-      }
-    }
+    await handleFailure(e, rechecking)
   } finally {
     busy.value = false
     await nextTick()
-    heading.value?.focus()
+    if (signOutError.value) signOutError.value.focus()
+    else heading.value?.focus()
   }
 }
 
@@ -157,7 +167,10 @@ onMounted(() => check())
       </CardHeader>
       <CardContent class="space-y-4 text-sm">
         <p v-if="busy" role="status">{{ t('invitation.checking') }}</p>
-        <p v-if="error" role="alert" class="text-destructive">{{ t(`invitation.${error}`) }}</p>
+        <p v-if="error === 'signOutFailed'" ref="signOutError" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2 focus-visible:outline-offset-4">
+          {{ t('auth.signOutFailed') }}
+        </p>
+        <p v-else-if="error" role="alert" class="text-destructive">{{ t(`invitation.${error}`) }}</p>
         <template v-if="review">
           <dl class="space-y-3 rounded-lg border bg-muted/30 p-4 [overflow-wrap:anywhere]">
             <div>
@@ -195,10 +208,10 @@ onMounted(() => check())
           <RouterLink to="/auth/registration">{{ t('auth.registration.title') }}</RouterLink>
         </Button>
         <Button v-else-if="error === 'retry'" class="min-h-11 w-full" :disabled="busy" @click="check()">{{ t('common.retry') }}</Button>
-        <Button v-else-if="error && !['wrongAccount', 'session'].includes(error)" class="min-h-11 w-full" variant="outline" as-child>
+        <Button v-else-if="error && !['wrongAccount', 'session', 'signOutFailed'].includes(error)" class="min-h-11 w-full" variant="outline" as-child>
           <RouterLink :to="hasSession ? '/' : '/login'">{{ t(hasSession ? 'common.continue' : 'auth.backToLogin') }}</RouterLink>
         </Button>
-        <Button v-if="hasSession && (review || ['registrationRequired', 'wrongAccount', 'emailUnverified', 'session', 'sso'].includes(error))" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="check('switch')">
+        <Button v-if="hasSession && (review || ['registrationRequired', 'wrongAccount', 'emailUnverified', 'session', 'sso', 'signOutFailed'].includes(error))" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="check('switch')">
           {{ t('invitation.switch') }}
         </Button>
       </CardContent>

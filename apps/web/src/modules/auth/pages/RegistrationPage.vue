@@ -13,6 +13,7 @@ const auth = useAuthStore()
 const router = useRouter()
 const { t } = useI18n()
 const heading = ref<HTMLElement>()
+const alert = ref<HTMLElement>()
 const status = ref<OnboardingRequestStatus>()
 const busy = ref(false)
 const confirming = ref(false)
@@ -37,7 +38,8 @@ async function check(withdraw = false) {
   } finally {
     busy.value = false
     await nextTick()
-    heading.value?.focus()
+    if (alert.value) alert.value.focus()
+    else heading.value?.focus()
   }
 }
 
@@ -49,15 +51,26 @@ async function resend() {
     verification.value = result.alreadyVerified ? t('auth.verifyAlready') : t('auth.verifyResent')
   } catch (e) {
     error.value = errorMessage(e, t)
+    await nextTick()
+    alert.value?.focus()
   } finally {
     busy.value = false
   }
 }
 
 async function signOut() {
+  if (busy.value) return
   busy.value = true
-  await auth.logout()
-  await router.replace('/login')
+  confirming.value = false
+  error.value = ''
+  if (await auth.logout({ requireConfirmation: true })) {
+    await router.replace('/login')
+    return
+  }
+  busy.value = false
+  error.value = t('auth.signOutFailed')
+  await nextTick()
+  alert.value?.focus()
 }
 
 onMounted(() => check())
@@ -73,7 +86,7 @@ onMounted(() => check())
         <CardDescription v-if="auth.me" class="break-all">{{ auth.me.email }}</CardDescription>
       </CardHeader>
       <CardContent class="space-y-3 text-sm">
-        <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
+        <p v-if="error" ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2 focus-visible:outline-offset-4">{{ error }}</p>
         <template v-if="!auth.registration?.id">
           <p>{{ t('auth.registration.login') }}</p>
           <Button class="min-h-11 w-full" as-child>

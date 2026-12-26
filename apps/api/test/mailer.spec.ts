@@ -113,9 +113,9 @@ describe('MailProcessor — password recovery', () => {
   }
 
   it.each([
-    ['reset', 'password-reset', ''],
-    [recovery, 'password-reset', '&registration=1'],
-    ['invite', 'invite', '&invite=1'],
+    ['reset', 'password-reset', '?token=kr_proof'],
+    [recovery, 'password-reset', '?registration=1#kr_proof'],
+    ['invite', 'invite', '?token=kr_proof&invite=1'],
   ] as const)('mails only the appropriate choice for %s', async (purpose, template, suffix) => {
     const { send, findUnique } = await deliver(purpose, template);
     if (template === 'password-reset') {
@@ -126,7 +126,7 @@ describe('MailProcessor — password recovery', () => {
     }
     const [address, mail] = send.mock.calls[0]!;
     expect(address).toBe(email);
-    const url = 'https://kb.example/reset-password?token=kr_proof' + suffix;
+    const url = 'https://kb.example/reset-password' + suffix;
     expect(mail.text.match(/https:\/\/kb\.example\/reset-password\?\S+/)?.[0]).toBe(url);
     expect(mail.html).toContain('href="' + url.replace('&', '&amp;') + '"');
     expect(mail.html).not.toContain('closed-request');

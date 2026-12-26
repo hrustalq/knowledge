@@ -3,7 +3,8 @@ import { hydrated } from './fixtures/editor-ai-panel'
 
 const proof = 'kr_' + 'a'.repeat(64)
 const reset = '/reset-password?token=' + proof
-const recovery = reset + '&registration=1'
+const cleanRecovery = '/reset-password?registration=1'
+const recovery = cleanRecovery + '#' + proof
 const id = '76072aa6-beef-4aea-9117-5d49de0c8f04'
 const me = {
   userId: 'ada', email: 'ada@example.test', displayName: 'Ada', mode: 'session', isAdmin: false,
@@ -74,7 +75,17 @@ for (const locale of ['en', 'ru']) {
     await expect(page).toHaveURL(/\/auth\/registration$/)
     await expect(page.getByRole('heading')).toBeFocused()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
-    await page.getByRole('button', { name: locale === 'en' ? 'Sign out' : 'Выйти' }).press('Enter')
+    const signOut = page.getByRole('button', { name: locale === 'en' ? 'Sign out' : 'Выйти' })
+    await page.route('**/v1/auth/logout', route => route.abort(), { times: 1 })
+    await signOut.press('Enter')
+    const failure = page.getByRole('alert')
+    await expect(failure).toContainText(locale === 'en' ? 'Try signing out again' : 'Попробуйте выйти ещё раз')
+    await expect(failure).toBeFocused()
+    await expect(page).toHaveURL(/\/auth\/registration$/)
+    await expect(page.getByText(me.email)).toBeVisible()
+    await expect(page.getByRole('status')).toContainText(locale === 'en' ? 'pending approval' : 'на рассмотрении')
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+    await signOut.press('Enter')
     await expect(page).toHaveURL(/\/login$/)
     expect(calls).toEqual(['auth/registration-requests', 'platform-requests/' + id, 'auth/logout'])
   })
@@ -99,10 +110,12 @@ test('a mismatch keeps the proof and an expired link offers a fresh one without 
   await page.locator('#confirm').fill(password)
   await page.locator('#confirm').press('Enter')
   await expect(page.getByRole('alert')).toContainText('expired')
+  await expect(page.getByRole('alert')).toBeFocused()
   await expect(page.getByRole('button', { name: 'Apply again' })).toBeDisabled()
   await page.getByRole('link', { name: 'Request a new reset link' }).press('Enter')
   await expect(page).toHaveURL(/\/forgot-password$/)
   await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(proof)
   await page.locator('#email').fill(me.email)
   await page.locator('#email').press('Enter')
   await expect(page.getByText(/check your email/)).toBeVisible()
@@ -110,22 +123,113 @@ test('a mismatch keeps the proof and an expired link offers a fresh one without 
   expect(submissions).toBe(1)
 })
 
-for (const suffix of ['', '&invite=1', '&registration=1']) {
-  test(`password-only redemption preserves the ordinary reset endpoint ${suffix}`, async ({ page }) => {
+test('the proof stays out of requests, referrers and history and survives a reload only in this tab', async ({ page }) => {
+  const calls = await setup(page)
+  const leaks: string[] = []
+  page.on('request', req => {
+    if (req.url().includes(proof) || req.headers().referer?.includes(proof)) leaks.push(req.url())
+  })
+  await page.route('**/v1/me', route => {
+    expect(page.url()).not.toContain(proof)
+    return route.fallback()
+  })
+  await page.goto(recovery)
+  await expect(page.getByRole('radio')).toHaveCount(2)
+  await expect(page).toHaveURL(cleanRecovery)
+  expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain(proof)
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(proof)
+  await page.getByRole('radio', { name: /Apply again/ }).check()
+  await fillApplication(page)
+  await page.reload()
+  await expect(page.getByRole('radio')).toHaveCount(2)
+  await expect(page.locator('#password')).toHaveCount(0)
+  expect(calls).toEqual([])
+  await page.getByRole('radio', { name: /Apply again/ }).check()
+  await fillApplication(page)
+  await page.locator('#confirm').press('Enter')
+  await expect(page).toHaveURL(/\/auth\/registration$/)
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(proof)
+  expect(leaks).toEqual([])
+})
+
+test('a fresh or damaged recovery link cannot use a proof left by an earlier visit', async ({ page }) => {
+  const calls = await setup(page)
+  for (const suffix of ['', '#invalid']) {
+    await page.goto(recovery)
+    await expect(page.getByRole('radio')).toHaveCount(2)
+    await page.goto('/login')
+    await page.goto(cleanRecovery + suffix)
+    await expect(page.getByRole('alert')).toContainText('Missing reset token')
+    await expect(page).toHaveURL(cleanRecovery)
+    await expect(page.getByRole('radio')).toHaveCount(0)
+    await expect(page.locator('#password')).toHaveCount(0)
+  }
+  expect(calls).toEqual([])
+})
+
+test('blocked tab storage permits redemption and a reload asks for the original email', async ({ page }) => {
+  const calls = await setup(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Blocked', 'SecurityError') } })
+  })
+  await page.goto(recovery)
+  await expect(page.getByRole('radio')).toHaveCount(2)
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('Missing reset token')
+  await page.goto(recovery)
+  await page.getByRole('radio', { name: /Only reset my password/ }).check()
+  await expect(page).toHaveURL(cleanRecovery)
+  await page.locator('#password').fill(password)
+  await page.locator('#confirm').fill(password)
+  await page.locator('#confirm').press('Enter')
+  await expect(page).toHaveURL(/\/login$/)
+  expect(calls).toEqual(['auth/reset-password'])
+})
+
+for (const [kind, url] of [['ordinary', reset], ['invite', reset + '&invite=1'], ['registration', recovery]] as const) {
+  test(`password-only redemption preserves the ordinary reset endpoint for ${kind}`, async ({ page }) => {
     const calls = await setup(page)
-    await page.goto(reset + suffix)
+    await page.goto(url)
     await hydrated(page)
-    if (suffix === '&registration=1') await page.getByRole('radio', { name: /Only reset my password/ }).check()
+    if (kind === 'registration') await page.getByRole('radio', { name: /Only reset my password/ }).check()
     else await expect(page.getByRole('radio')).toHaveCount(0)
-    if (suffix === '&invite=1') await expect(page.getByRole('heading')).toHaveText('Set your password')
+    if (kind === 'invite') await expect(page.getByRole('heading')).toHaveText('Set your password')
     await expect(page.locator('#email')).toHaveCount(0)
     await page.locator('#password').fill(password)
     await page.locator('#confirm').fill(password)
     await page.locator('#confirm').press('Enter')
     await expect(page).toHaveURL(/\/login$/)
     expect(calls).toEqual(['auth/reset-password'])
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(proof)
   })
 }
+
+test('pending applicants can verify, check status, withdraw or sign out and recover a lost logout reply', async ({ page }) => {
+  const calls = await setup(page)
+  await page.route('**/v1/auth/login', route => route.fulfill({ json: { ...session, me: { ...me, emailVerified: false } } }))
+  let attempts = 0
+  await page.route('**/v1/auth/logout', route => {
+    attempts++
+    if (attempts === 1) return route.abort()
+    return route.fulfill({ status: 401, json: {} })
+  })
+  await page.goto('/login')
+  await hydrated(page)
+  await page.locator('#email').fill(me.email)
+  await page.locator('#password').fill(password)
+  await page.locator('#password').press('Enter')
+  await expect(page.getByRole('button')).toHaveText(['Send a new link', 'Check status', 'Withdraw application', 'Sign out'])
+  await expect(page.getByRole('link')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Send a new link' }).press('Enter')
+  await expect(page.getByText('A new confirmation link is on its way')).toBeVisible()
+  const signOut = page.getByRole('button', { name: 'Sign out' })
+  await signOut.press('Enter')
+  await expect(page.getByRole('alert')).toBeFocused()
+  await signOut.press('Enter')
+  await expect(page).toHaveURL(/\/login$/)
+  expect(attempts).toBe(2)
+  expect(calls).toEqual(['platform-requests/' + id, 'auth/resend-verification'])
+})
 
 test('applicant login bypasses workspace setup and a lost withdrawal reply is checked before retrying', async ({ page }) => {
   const calls = await setup(page)

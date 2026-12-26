@@ -761,6 +761,7 @@
     "verifyAlready": "Your email is already confirmed",
     "verifyContinue": "Continue",
     "verifySignOut": "Sign out",
+    "signOutFailed": "We couldn’t confirm you signed out. Try signing out again.",
     "verifyBanner": "Confirm your email address — we sent a link to {email}.",
     "verifyBannerDismiss": "Dismiss",
     "sso": {

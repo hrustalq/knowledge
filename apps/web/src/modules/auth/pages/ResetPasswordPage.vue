@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { api, isApiRequestError } from '@/shared/api/queries'
@@ -11,15 +11,22 @@ import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/ca
 import { Input } from '@knowledge/ui/input'
 import { Textarea } from '@knowledge/ui/textarea'
 import { invitationPath, invitationToken } from '../model/invitation'
+import { clearRegistrationRecovery, onRegistrationFragment, takeRegistrationRecovery } from '../model/registration-recovery'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 
-const token = computed(() => (typeof route.query.token === 'string' ? route.query.token : ''))
 const invite = computed(() => route.query.invite === '1')
 const recovery = computed(() => !invite.value && route.query.registration === '1')
+const recoveryProof = ref<string>()
+const alert = ref<HTMLElement>()
+const token = computed(() => {
+  if (recovery.value) return recoveryProof.value
+  return typeof route.query.token === 'string' ? route.query.token : ''
+})
+
 const choice = ref<'apply' | 'reset'>()
 const reapply = computed(() => recovery.value && choice.value === 'apply')
 const email = ref('')
@@ -31,6 +38,21 @@ const busy = ref(false)
 const error = ref('')
 const invalidLink = ref(false)
 const uncertain = ref(false)
+
+let stopListening: (() => void) | undefined
+onMounted(() => {
+  if (!recovery.value) return
+  recoveryProof.value = takeRegistrationRecovery()
+  stopListening = onRegistrationFragment((proof) => {
+    recoveryProof.value = proof
+    choice.value = undefined
+    email.value = name.value = justification.value = password.value = confirm.value = ''
+  })
+})
+onUnmounted(() => {
+  stopListening?.()
+  if (recoveryProof.value) clearRegistrationRecovery()
+})
 
 watch([choice, email], () => {
   error.value = ''
@@ -70,6 +92,7 @@ async function submit() {
           password: password.value, justification: justification.value.trim() || undefined,
         },
       })
+      clearRegistrationRecovery()
       auth.adoptSession(session)
       await router.replace('/auth/registration')
       return
@@ -77,6 +100,7 @@ async function submit() {
     await api.post('/v1/auth/reset-password', {
       body: { token: token.value, password: password.value },
     })
+    if (recovery.value) clearRegistrationRecovery()
     toast.success(invite.value ? t('auth.passwordSet') : t('auth.passwordUpdated'))
     // The cookie may belong to a session the reset just revoked.
     if (auth.registration) await auth.logout()
@@ -84,6 +108,8 @@ async function submit() {
     await router.replace({ path: '/login', query: { redirect } })
   } catch (e) {
     showFailure(e)
+    await nextTick()
+    alert.value?.focus()
   } finally {
     busy.value = false
   }
@@ -101,7 +127,8 @@ async function submit() {
         <CardDescription v-else>{{ invite ? t('auth.inviteSubtitle') : t('auth.resetSignsOutEverywhere') }}</CardDescription>
       </CardHeader>
       <CardContent>
-        <p v-if="!token" class="text-sm text-muted-foreground" role="alert">
+        <p v-if="recovery && recoveryProof === undefined" role="status">{{ t('common.loading') }}</p>
+        <p v-else-if="!token" class="text-sm text-muted-foreground" role="alert">
           <i18n-t keypath="auth.missingResetToken" tag="span" scope="global">
             <template #link>
               <RouterLink class="underline" to="/forgot-password">{{ t('auth.requestNewOne') }}</RouterLink>
@@ -145,7 +172,7 @@ async function submit() {
               <label class="text-sm font-medium" for="confirm">{{ t('auth.confirmPassword') }}</label>
               <Input id="confirm" v-model="confirm" type="password" required autocomplete="new-password" />
             </div>
-            <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+            <p v-if="error" ref="alert" role="alert" tabindex="-1" class="text-sm text-destructive focus-visible:outline-2 focus-visible:outline-offset-4">{{ error }}</p>
             <Button class="min-h-11 w-full" type="submit" :disabled="busy || invalidLink">{{ submitLabel }}</Button>
             <template v-if="invalidLink || uncertain">
               <Button class="h-auto min-h-11 w-full whitespace-normal" variant="outline" as-child>

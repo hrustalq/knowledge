@@ -4,7 +4,12 @@ export const invitationPath = '/auth/invitation'
 const key = 'kn:invitation'
 
 export function invitationToken() {
-  return sessionStorage.getItem(key) ?? ''
+  try {
+    return sessionStorage.getItem(key) ?? ''
+  } catch {
+    // A blocked tab store means there is no invitation to resume after reset.
+    return ''
+  }
 }
 
 export function takeInvitation() {

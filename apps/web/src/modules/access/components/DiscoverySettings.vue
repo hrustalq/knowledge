@@ -20,7 +20,7 @@ function lostAccess(e: unknown) {
 
 // The selected radio can change before a manual reload. Compare with the
 // actual write, never with the new selection.
-let unconfirmed: WorkspaceDiscoveryMode | undefined
+const unconfirmed = new Set<WorkspaceDiscoveryMode>()
 
 async function load() {
   // A lost PUT response can leave discovery enabled. Until a read succeeds,
@@ -31,19 +31,19 @@ async function load() {
   saved.value = false
   try {
     const settings = await api.get('/v1/workspaces/{id}/discovery', { path: { id: props.workspaceId } })
-    // A read may overtake a disconnected write. On mismatch keep the
-    // server state unknown so an explicit corrective save stays possible.
-    if (unconfirmed && unconfirmed !== settings.mode) {
+    // Restore the controls after temporary loss of access. A read can
+    // overtake any lost PUT. With conflicting writes only Save confirms.
+    mode.value ??= settings.mode
+    if (unconfirmed.size > 1 || (unconfirmed.size === 1 && !unconfirmed.has(settings.mode))) {
       error.value = t('discovery.unconfirmed')
       return
     }
     current.value = settings.mode
-    if (!mode.value) mode.value = settings.mode
-    saved.value = !!unconfirmed
-    unconfirmed = undefined
+    saved.value = unconfirmed.size > 0
+    unconfirmed.clear()
   } catch (e) {
     // An implicit platform admin may manage other settings without local authority.
-    if (!mode.value && isApiRequestError(e) && e.status === 404) hidden.value = true
+    if (!mode.value && !unconfirmed.size && isApiRequestError(e) && e.status === 404) hidden.value = true
     if (lostAccess(e)) mode.value = undefined
     error.value = t(mode.value ? 'discovery.unconfirmed' : 'discovery.loadFailed')
   } finally {
@@ -60,7 +60,7 @@ async function save() {
     const settings = await api.put('/v1/workspaces/{id}/discovery', {
       path: { id: props.workspaceId }, body: { mode: mode.value },
     })
-    unconfirmed = undefined
+    unconfirmed.clear()
     current.value = settings.mode
     mode.value = settings.mode
     saved.value = true
@@ -70,7 +70,7 @@ async function save() {
       mode.value = undefined
       error.value = t('discovery.saveFailed')
     } else {
-      unconfirmed = mode.value
+      unconfirmed.add(mode.value)
       await load()
     }
   } finally {

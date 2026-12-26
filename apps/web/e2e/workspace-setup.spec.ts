@@ -471,18 +471,18 @@ for (const locale of ['en', 'ru'] as const) {
     await setup(page, { ...account, memberships: [member] })
     await page.route('**/v1/workspaces/*/features', route => route.fulfill({ json: { workspaceId, disabled: [], unavailable: [], purposeAsked: true } }))
     let mode = 'private'
-    let failRead = false
+    let readFailure = 0
     let reads = 0
     const writes: string[] = []
     await page.route('**/v1/workspaces/*/discovery', route => {
       if (route.request().method() === 'GET') {
         reads++
-        if (failRead) return route.fulfill({ status: 503, json: {} })
+        if (readFailure) return route.fulfill({ status: readFailure, json: {} })
         return route.fulfill({ json: { mode } })
       }
       const requested = route.request().postDataJSON().mode
       writes.push(requested)
-      if (writes.length === 1) return route.fulfill({ status: 503, json: {} })
+      if (writes.length <= 2) return route.fulfill({ status: 503, json: {} })
       mode = requested
       // Commit the opt-in before dropping its response.
       if (mode === 'verified') return route.abort('connectionreset')
@@ -508,13 +508,25 @@ for (const locale of ['en', 'ru'] as const) {
     await expect.poll(() => reads).toBe(3)
     await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
     await expect(privateMode).toBeChecked()
+    // A failed corrective write also reads back Private. The original
+    // opt-in could still commit, so this is not a confirmation.
+    await save.press('Enter')
+    await expect.poll(() => reads).toBe(4)
+    await expect(save).toBeEnabled()
+    readFailure = 403
+    await reload.press('Enter')
+    await expect(privateMode).toHaveCount(0)
     mode = 'verified'
+    readFailure = 0
+    await page.getByRole('button', { name: ru ? 'Повторить' : 'Retry', exact: true }).press('Enter')
+    await expect(verified).toBeChecked()
+    await verified.press('ArrowLeft')
     await expect(save).toBeEnabled()
     await save.press('Enter')
     await expect(save).toBeDisabled()
     expect(mode).toBe('private')
     for (const offline of [false, true]) {
-      failRead = offline
+      readFailure = offline ? 503 : 0
       await privateMode.press('ArrowRight')
       await save.press('Enter')
       if (offline) {
@@ -525,7 +537,7 @@ for (const locale of ['en', 'ru'] as const) {
         await expect(form.getByRole('status')).toContainText(ru ? 'Настройки видимости сохранены' : 'Discovery settings saved')
         await expect(save).toBeDisabled()
       }
-      expect(reads).toBe(offline ? 5 : 4)
+      expect(reads).toBe(offline ? 8 : 7)
       expect(mode).toBe('verified')
       await verified.press('ArrowLeft')
       await expect(privateMode).toBeChecked()
@@ -536,7 +548,7 @@ for (const locale of ['en', 'ru'] as const) {
       await expect(save).toBeDisabled()
       expect(mode).toBe('private')
     }
-    expect(writes).toEqual(['verified', 'private', 'verified', 'private', 'verified', 'private'])
+    expect(writes).toEqual(['verified', 'private', 'private', 'verified', 'private', 'verified', 'private'])
   })
 }
 

@@ -2,9 +2,8 @@ import { GoneException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { AdminSetupPreview } from '@knowledge/contracts';
 import type { Prisma } from '@prisma/client';
-import { isEmail } from 'class-validator';
 import { t } from '../i18n/t.js';
-import { adminPasswordAllowed, lockAdminLogins } from './admin-login.js';
+import { adminPasswordAllowed, browserLoginEmail, lockAdminLogins } from './admin-login.js';
 import { writeRequiredAudit } from './audit.service.js';
 import { hashToken, mintToken } from './auth-tokens.js';
 
@@ -32,7 +31,7 @@ async function target(tx: Db, config: ConfigService, email: string) {
 /** Server CLI only. The operator vouches for this one address. Never log the returned URL. */
 export async function issueAdminLink(tx: Db, config: ConfigService, raw: string): Promise<string> {
   const email = raw.trim().toLowerCase();
-  if (!isEmail(email)) throw new Error('Expected --email <administrator email>');
+  if (!browserLoginEmail(email)) throw new Error('Expected --email <administrator email> accepted by the browser login form');
   const url = new URL('/admin/setup', config.getOrThrow<string>('WEB_BASE_URL'));
   if (url.username || url.password || (url.protocol !== 'https:' &&
     !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))) {

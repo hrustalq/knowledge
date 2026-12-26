@@ -33,7 +33,7 @@ function fixture() {
     $queryRaw: vi.fn(async () => [user]),
     platformAccessPolicy: { findUniqueOrThrow: async () => ({ revision: 1, policy }) },
     user: { findUnique: vi.fn(async () => user), findMany: vi.fn(async () => [user]) },
-    ssoDomain: { findUnique: async () => domain },
+    ssoDomain: { findUnique: async () => domain, findMany: vi.fn() },
     workspaceSettings: { findUnique: async () => settings },
     adminSetupLink: { updateMany: vi.fn(), create: vi.fn(), findUnique: vi.fn() },
     auditLog: { create: vi.fn() },
@@ -73,6 +73,16 @@ describe('operator links (#2016)', () => {
     await expect(issueAdminLink(tx, config(), email)).rejects.toThrow();
     expect(db.adminSetupLink.create).not.toHaveBeenCalled();
   });
+
+  it.each(['админ@example.org', '"first last"@example.org', 'a..b@example.org'])(
+    'rejects %s when the browser or API cannot use that password login', async address => {
+      const { tx, db, user } = fixture();
+      user.email = address;
+      await expect(issueAdminLink(tx, config(), address)).rejects.toThrow('administrator email');
+      expect(db.adminSetupLink.create).not.toHaveBeenCalled();
+      expect(await workingAdminIds(tx, config(), 1)).toEqual([]);
+    },
+  );
 
   it('needs no session to inspect, requires explicit confirmation and sets only an HttpOnly cookie', async () => {
     const token = 'ka_' + '1'.repeat(64);
@@ -128,7 +138,8 @@ describe('last console sign-in (#2016)', () => {
       where: { isAdmin: true, disabledAt: null },
       select: expect.objectContaining({ identities: {
         where: { provider: { enabled: true, kind: { in: ['oidc', 'saml'] } } },
-        select: { provider: { select: { id: true, workspaceId: true, kind: true, config: true, secretCipher: true } } },
+        select: { provider: { select: { id: true, workspaceId: true, kind: true, config: true, secretCipher: true,
+          showOnLogin: true, platformWide: true, allowedDomains: true } } },
       } }),
     }));
     await expect(guard(() => { user.identities = []; })).rejects.toMatchObject({ status: 409 });
@@ -165,15 +176,42 @@ describe('last console sign-in (#2016)', () => {
     const { tx, user } = fixture();
     user.passwordHash = '';
     const directory = { url: 'ldap://directory.example.org', startTls: false };
-    user.identities = [{ provider: { kind: 'ldap', config: directory } }];
+    user.identities = [{ provider: { kind: 'ldap', showOnLogin: true, config: directory } }];
     const secure = config({ AUTH_LDAP_ENABLED: true, AUTH_LDAP_ALLOW_INSECURE: false });
     expect(await workingAdminIds(tx, secure, 1)).toEqual([]);
     expect(await workingAdminIds(tx, config({ AUTH_LDAP_ENABLED: true, AUTH_LDAP_ALLOW_INSECURE: true }), 1)).toEqual(['one']);
     const second = { ...directory, startTls: true };
-    user.identities.push({ provider: { kind: 'ldap', config: second } });
+    user.identities.push({ provider: { kind: 'ldap', showOnLogin: true, config: second } });
     expect(await workingAdminIds(tx, secure, 1)).toEqual(['one']);
     await expect(preserveAdminLogin(tx, secure, async () => { second.startTls = false; }))
       .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+  });
+
+  it('requires a login button or proven discovery path to the linked LDAP directory', async () => {
+    const { tx, db, user, domain } = fixture();
+    const ldap = config({ AUTH_LDAP_ENABLED: true });
+    const provider = {
+      id: 'directory', kind: 'ldap', config: { url: 'ldaps://directory.example.org' },
+      showOnLogin: true, workspaceId: 'ws', platformWide: false, allowedDomains: [] as string[],
+    };
+    user.passwordHash = '';
+    user.identities = [{ provider }];
+    const ids = () => workingAdminIds(tx, ldap, 1);
+    await expect(preserveAdminLogin(tx, ldap, async () => { provider.showOnLogin = false; }))
+      .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+    expect(await ids()).toEqual([]);
+    provider.allowedDomains = ['example.org'];
+    db.ssoDomain.findMany.mockResolvedValueOnce([]);
+    expect(await ids()).toEqual([]);
+    db.ssoDomain.findMany.mockResolvedValueOnce([{ domain: 'example.org' }]);
+    expect(await ids()).toEqual(['one']);
+    provider.allowedDomains = [];
+    domain.enforced = true;
+    expect(await ids()).toEqual(['one']);
+    Object.assign(domain, { providerId: 'elsewhere' });
+    expect(await ids()).toEqual([]);
+    Object.assign(domain, { providerId: provider.id });
+    expect(await ids()).toEqual(['one']);
   });
 
   it('blocks required verification if it would strand the only administrator', async () => {

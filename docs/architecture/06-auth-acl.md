@@ -473,6 +473,8 @@ browser session are unnecessary. The API still needs its normal PostgreSQL
 and Redis connections.
 
 1. Confirm the intended administrator's identity and address out of band.
+   Use an address accepted by both the browser email field and the API.
+   Quoted or non-ASCII local parts cannot be used for operator links.
    Run this command in a trusted terminal in the API container, with the
    API's environment. In a built checkout at the repository root use
    `node --env-file=apps/api/.env apps/api/dist/scripts/admin-setup.main.js --email operator@example.org`.
@@ -515,7 +517,10 @@ The API serializes changes that could remove a console login on the
 means the change would leave no usable administrator. Set up and test a
 second sign-in first. The check counts enabled accounts that meet verification
 policy and have a permitted password or a linked, enabled provider supported
-by the deployment. It cannot test availability of an external identity
+by the deployment. A linked LDAP directory must have a login button or be
+discoverable by the administrator's email. Removing the only domain proof
+that offers a hidden directory can therefore be blocked. The guard cannot
+test availability of an external identity
 provider or protect direct SQL and environment changes. Test a break-glass
 login before changing deployment settings.
 

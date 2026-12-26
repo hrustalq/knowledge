@@ -1,10 +1,11 @@
 import { ConflictException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { IdentityProvider, Prisma } from '@prisma/client';
 import { isEmail } from 'class-validator';
 import { parseKey } from '../ai/secret-box.js';
 import { t } from '../i18n/t.js';
 import { platformAccessPolicySchema } from './platform-access-policy.js';
 import { breakGlassEmails, enforcedDomainFor, passwordAllowedFor, type ConfigReader } from './password-policy.js';
+import { offeredForDomain } from './sso/domain-proof.js';
 import { ldapConfigOf, ldapUrlProblem } from './sso/ldap-profile.js';
 import { liveIdpKinds } from './sso/live-kinds.js';
 import { readSpKey } from './sso/saml-cert.js';
@@ -20,12 +21,34 @@ export async function lockAdminLogins(tx: Db): Promise<void> {
   await tx.$executeRaw`SELECT id FROM platform_access_policy WHERE id = 1 FOR UPDATE`;
 }
 
+// The login form uses a native email field before LoginDto validates the submission.
+export function browserLoginEmail(email: string): boolean {
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+$/i.test(email) && isEmail(email);
+}
+
 /** Same instance ceiling, verified domain and admin exception as password sign-in. */
 export async function adminPasswordAllowed(tx: Db, config: ConfigReader, email: string): Promise<boolean> {
-  if (!passwordAllowedFor(email, config)) return false;
+  if (!browserLoginEmail(email) || !passwordAllowedFor(email, config)) return false;
   if (!config.get<boolean>('AUTH_SSO_ENABLED') || breakGlassEmails(config).has(email)) return true;
   const enforced = await enforcedDomainFor(tx, email);
   return !enforced || enforced.allowPasswordForAdmins;
+}
+
+const loginProvider = {
+  id: true, workspaceId: true, kind: true, config: true, secretCipher: true,
+  showOnLogin: true, platformWide: true, allowedDomains: true,
+} as const;
+
+// A linked redirect provider can be opened directly. LDAP needs the credentials
+// form behind a workspace login button or a provider found by email discovery.
+async function usableProvider(tx: Db, config: ConfigReader, email: string, provider: Pick<IdentityProvider, keyof typeof loginProvider>) {
+  if (provider.kind === 'saml') return !!readSpKey(provider, parseKey(config.get<string>('SETTINGS_ENCRYPTION_KEY')));
+  if (provider.kind !== 'ldap') return provider.kind === 'oidc';
+  if (ldapUrlProblem(ldapConfigOf(provider), config.get<boolean>('AUTH_LDAP_ALLOW_INSECURE') === true)) return false;
+  if (provider.showOnLogin) return true;
+  if (!browserLoginEmail(email)) return false;
+  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
+  return offeredForDomain(tx, provider, domain, await enforcedDomainFor(tx, email));
 }
 
 /** Sessions, API keys, unclaimed invitations and unlinked providers cannot sign into the console. */
@@ -37,7 +60,7 @@ export async function workingAdminIds(tx: Db, config: ConfigReader, limit: numbe
       id: true, email: true, emailVerifiedAt: true, passwordHash: true,
       identities: {
         where: { provider: { enabled: true, kind: { in: liveIdpKinds(config) } } },
-        select: { provider: { select: { id: true, workspaceId: true, kind: true, config: true, secretCipher: true } } },
+        select: { provider: { select: loginProvider } },
       },
     },
   });
@@ -50,14 +73,17 @@ export async function workingAdminIds(tx: Db, config: ConfigReader, limit: numbe
   const ids: string[] = [];
   for (const admin of admins) {
     if (verifiedOnly && !admin.emailVerifiedAt) continue;
-    // Check local sign-in requirements only. Never contact an IdP while holding the admin lock.
-    const sso = config.get<boolean>('AUTH_SSO_ENABLED') && admin.identities.some(({ provider }) => {
-      if (provider.kind === 'saml') return !!readSpKey(provider, parseKey(config.get<string>('SETTINGS_ENCRYPTION_KEY')));
-      if (provider.kind === 'ldap') return !ldapUrlProblem(ldapConfigOf(provider), config.get<boolean>('AUTH_LDAP_ALLOW_INSECURE') === true);
-      return provider.kind === 'oidc';
-    });
-    const password = !!admin.passwordHash && admin.email === admin.email.trim().toLowerCase() && isEmail(admin.email);
-    if (sso || (password && await adminPasswordAllowed(tx, config, admin.email))) ids.push(admin.id);
+    const password = !!admin.passwordHash && admin.email === admin.email.trim().toLowerCase();
+    if (password && await adminPasswordAllowed(tx, config, admin.email)) {
+      ids.push(admin.id);
+    } else if (config.get<boolean>('AUTH_SSO_ENABLED')) {
+      for (const { provider } of admin.identities) {
+        if (await usableProvider(tx, config, admin.email, provider)) {
+          ids.push(admin.id);
+          break;
+        }
+      }
+    }
     if (ids.length === limit) break;
   }
   return ids;

@@ -141,7 +141,8 @@ export class SsoDomainsService {
 
   async remove(workspaceId: string, raw: string, principal: Principal): Promise<void> {
     const row = await this.find(workspaceId, raw);
-    await this.prisma.ssoDomain.delete({ where: { domain: row.domain } });
+    // A hidden LDAP directory may be reachable only through this domain.
+    await this.policy.protectAdminLogin(() => this.prisma.ssoDomain.delete({ where: { domain: row.domain, workspaceId } }));
     void this.audit.record({
       workspaceId,
       actor: principal.userId,

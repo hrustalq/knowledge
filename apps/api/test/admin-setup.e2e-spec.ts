@@ -2,6 +2,8 @@ import { ConfigService } from '@nestjs/config';
 import { afterAll, expect, it, vi } from 'vitest';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
+import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
+import { SsoDomainsService } from '../src/auth/sso/sso-domains.service.js';
 import { ScimService } from '../src/scim/scim.service.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
 import { issueAdminLink } from '../src/auth/admin-setup.js';
@@ -124,6 +126,26 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
     .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
   expect(await db.user.findUniqueOrThrow({ where: { id: admin.userId } })).toMatchObject({ email });
   expect(await db.scimUser.findFirstOrThrow({ where: { workspaceId } })).toMatchObject({ userName: email });
+
+  // On an SSO-only deployment a hidden LDAP directory can depend entirely
+  // on the domain proof. Its deletion must roll back before the audit fires.
+  const ldapOnly = new ConfigService({
+    AUTH_MODE: 'api-key', AUTH_SSO_ENABLED: true, AUTH_LDAP_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: false,
+  });
+  const audit = { record: vi.fn() };
+  const policy = new AuthPolicyService(db, ldapOnly as never, audit as never);
+  const domains = new SsoDomainsService(db, audit as never, policy, vi.fn());
+  const directory = await db.identityProvider.create({ data: {
+    workspaceId, kind: 'ldap', name: 'Directory', enabled: true, showOnLogin: false,
+    allowedDomains: ['example.org'], config: { url: 'ldaps://directory.example.org' },
+  } });
+  await db.userIdentity.create({ data: { userId: admin.userId, providerId: directory.id, subject: 'operator' } });
+  await expect(domains.remove(workspaceId, 'example.org', admin)).rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+  expect(await db.ssoDomain.count({ where: { workspaceId } })).toBe(1);
+  expect(audit.record).not.toHaveBeenCalled();
+  await db.identityProvider.update({ where: { id: directory.id }, data: { showOnLogin: true } });
+  await domains.remove(workspaceId, 'example.org', admin);
+  expect(await db.ssoDomain.count({ where: { workspaceId } })).toBe(0);
 
   const users = new UsersService(db, sessions, {} as never, config as never, { record: vi.fn() } as never, {} as never);
   const disable = (id: string) => users.update(DEV_PRINCIPAL, id, { disabled: true });

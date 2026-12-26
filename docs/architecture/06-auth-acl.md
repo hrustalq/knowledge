@@ -555,7 +555,9 @@ synthetic developer account shared by all requests.
 | `/v1/me/personalization` | `person`, keyed by user in `personal_profiles`. Available before joining a workspace. | Optional `goals` (primary first), `responsibilities`, `experience` (one level per domain), `preferredMethodology` and `interests`. |
 | `/v1/me/personalization/workspaces/:id` | `person-in-workspace`, keyed by user and workspace in `workspace_personalizations`. Requires viewer access. | Optional `interests`, one per [capability](../features/70-feature-toggles.md#onboarding-capabilities-2027). |
 
-Each PUT replaces that scope alone. For example, send
+Each PUT replaces that scope alone. Send an explicit JSON object `{}` to
+clear the answers in that scope. Missing or empty bodies receive 400 and
+leave the saved answers unchanged. For example, send
 `{"interests":[{"capabilityId":"git-remote","interest":"later"}]}` to the
 workspace path to defer Git there. GET returns the saved fields under
 `profile` or `overrides`, with `{}` for an unanswered scope. Local reads
@@ -572,6 +574,25 @@ These tables have no relation on `User` or `WorkspaceMember`. Sign-in,
 `/v1/me`, member profiles, rosters and admin user lists omit the answers.
 Self-described responsibilities and preferences have no effect on roles,
 permissions, platform policy, workspace features or project methodology.
+
+### Personalization rollback
+
+Older images ignore both tables added by `20271226110000_private_personalization`.
+Leave them in place. Pause workspace deletion and teardown jobs before rolling
+back because older workers lack the cleanup step for private overrides. Resume
+them after upgrading. If an older worker already purged a workspace, identify
+orphaned workspace IDs without reading any answers:
+
+```sql
+SELECT DISTINCT p.workspace_id FROM workspace_personalizations p
+WHERE NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = p.workspace_id);
+```
+
+Check each ID against the teardown log. For each confirmed permanent purge,
+remove only its rows from `workspace_personalizations` in a transaction,
+filtering by the confirmed `workspace_id` and repeating the missing-workspace
+check above. Verify the row count before committing. Never remove rows for
+soft-deleted workspaces or the account's `personal_profiles` record.
 
 ## The trusted-operator escape hatch
 

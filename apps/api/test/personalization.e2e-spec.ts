@@ -57,7 +57,7 @@ describe('private personalization over HTTP (#2029)', () => {
         { provide: APP_INTERCEPTOR, useClass: HttpCacheInterceptor },
       ],
     }).useMocker(() => ({})).compile();
-    app = mod.createNestApplication();
+    app = mod.createNestApplication({ rawBody: true });
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
     await app.init();
     for (const id of people) {
@@ -96,6 +96,18 @@ describe('private personalization over HTTP (#2029)', () => {
     await db.user.update({ where: { id: waiting }, data: { emailVerifiedAt: null } });
     await http().get(profile).set(as(waiting)).expect(403);
     await http().put(profile).set(as(waiting)).send({}).expect(403);
+  });
+
+  it('requires a JSON body to replace answers and accepts an explicit empty object to reset', async () => {
+    for (const url of [profile, local(one)]) {
+      const saved = await http().put(url).set(as(alice)).send(interests('later')).expect(200);
+      await http().put(url).set(as(alice)).type('json').send('').expect(400);
+      await http().put(url).set(as(alice)).type('form').send(' ').expect(400);
+      await http().get(url).set(as(alice)).expect(200, saved.body);
+      await http().put(url).set(as(alice)).send({}).expect(200);
+      const reset = await http().get(url).set(as(alice)).expect(200);
+      expect(reset.body[url === profile ? 'profile' : 'overrides']).toEqual({});
+    }
   });
 
   it('isolates people, workspaces and shared responses across edits', async () => {

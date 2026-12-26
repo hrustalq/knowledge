@@ -24,7 +24,8 @@ in the pull request that introduces them — see
   through `/v1/me/personalization` before joining a workspace. They can also
   set their own interests per workspace. Member profiles and admin lists
   keep these answers private. Migration `20271226110000_private_personalization`
-  adds two empty tables that older API versions can ignore on rollback. (#2029)
+  adds two empty tables. [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
+  to avoid leaving private overrides behind. (#2029)
 
 ## [0.85.0] — 2026-12-26
 

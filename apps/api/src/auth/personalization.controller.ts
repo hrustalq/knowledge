@@ -1,11 +1,11 @@
-import { Body, Controller, Get, Param, Put } from '@nestjs/common';
+import { Controller, Get, Param, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { PersonalProfileResponse, WorkspacePersonalizationResponse } from '@knowledge/contracts';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
 import { Access, CurrentPrincipal, SessionOnly } from './access.decorator.js';
-import { AnswersBody, personalProfile, workspaceOverrides } from './personalization.dto.js';
+import { AnswersBody, AnswersInput, personalProfile, workspaceOverrides } from './personalization.dto.js';
 import { PersonalizationService } from './personalization.service.js';
 import type { Principal } from './principal.js';
 
@@ -28,7 +28,7 @@ export class PersonalizationController {
   @Returns('PersonalProfileResponse')
   @AnswersBody(personalProfile)
   @ApiOperation({ summary: 'Replace my private profile without changing workspace overrides or granting access' })
-  setProfile(@CurrentPrincipal() principal: Principal, @Body() body: unknown): Promise<PersonalProfileResponse> {
+  setProfile(@CurrentPrincipal() principal: Principal, @AnswersInput() body: unknown): Promise<PersonalProfileResponse> {
     return this.personalization.setProfile(principal, body);
   }
 
@@ -51,7 +51,7 @@ export class PersonalizationController {
   setWorkspace(
     @CurrentPrincipal() principal: Principal,
     @Param('id', ParseUuidPipe) workspaceId: string,
-    @Body() body: unknown,
+    @AnswersInput() body: unknown,
   ): Promise<WorkspacePersonalizationResponse> {
     return this.personalization.setWorkspace(principal, workspaceId, body);
   }

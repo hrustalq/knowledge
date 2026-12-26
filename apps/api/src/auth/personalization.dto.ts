@@ -1,5 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, createParamDecorator, type ExecutionContext, type RawBodyRequest } from '@nestjs/common';
 import { ApiBody } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { z } from 'zod';
 import {
   CAPABILITY_GOALS,
@@ -28,6 +29,14 @@ export const personalProfile = workspaceOverrides.extend({
     .refine(items => new Set(items.map(item => item.domain)).size === items.length).optional(),
   responsibilities: text.max(500).optional(),
   preferredMethodology: text.max(120).optional(),
+});
+
+// Express parses a zero-byte JSON request as {}, which would reset the scope.
+// The API bootstrap preserves the raw bytes before parsing.
+export const AnswersInput = createParamDecorator((_data: unknown, ctx: ExecutionContext): unknown => {
+  const req = ctx.switchToHttp().getRequest<RawBodyRequest<Request>>();
+  if (!req.rawBody?.length || !req.is('application/json')) throw new BadRequestException(t('error.validationFailed'));
+  return req.body;
 });
 
 // Strict at every depth: the global whitelist would silently strip a supplied

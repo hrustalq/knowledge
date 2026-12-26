@@ -793,6 +793,7 @@ model Project {
   blueprintId     String?   @map("blueprint_id") @db.Uuid
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
+  questionnaireAttempts QuestionnaireAttempt[]
   documents     Document[]
   glossaryTerms GlossaryTerm[]
   connectors    Connector[]
@@ -885,6 +886,29 @@ model AnswerConsent {
   @@id([userId, revision, answerKey])
   @@index([workspaceId])
   @@map("answer_consents")
+}
+
+// #2032. There is at most one open attempt per owner and exact context
+// (partial unique index in SQL). A project deletion erases its drafts.
+model QuestionnaireAttempt {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  workspaceId String?  @map("workspace_id") @db.Uuid
+  projectId   String?  @map("project_id") @db.Uuid
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  publication Json
+  state       String   @default("not-started")
+  depth       String   @default("guided")
+  cursor      String?
+  draft       Json     @default("{}")
+  revision    String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([userId, workspaceId, projectId, createdAt])
+  @@index([workspaceId])
+  @@index([projectId])
+  @@map("questionnaire_attempts")
 }
 
 // Named `kn_` API keys, many per person (docs/features/33). Replaces the single

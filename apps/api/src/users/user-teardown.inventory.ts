@@ -41,6 +41,7 @@ export const USER_TEARDOWN = {
   NotificationSubscription: 'delete',
   NotificationPreference: 'delete',
   PersonalProfile: 'delete',
+  QuestionnaireAttempt: 'delete',
   AnswerConsent: 'delete',
   WorkspacePersonalization: 'delete',
   AssistantRecallPreference: 'delete',

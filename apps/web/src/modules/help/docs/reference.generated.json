@@ -2092,6 +2092,56 @@
     },
     {
       "method": "GET",
+      "path": "/v1/me/personalization/attempts",
+      "tag": "auth",
+      "summary": "List my attempts, newest first",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/personalization/attempts",
+      "tag": "auth",
+      "summary": "Start or resume my open attempt",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/me/personalization/attempts/{attemptId}",
+      "tag": "auth",
+      "summary": "Erase my attempt at the supplied revision",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/personalization/attempts/{attemptId}",
+      "tag": "auth",
+      "summary": "Read my pinned questionnaire and private edits",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/me/personalization/attempts/{attemptId}",
+      "tag": "auth",
+      "summary": "Save, review or skip my attempt at the supplied revision",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/me/personalization/workspaces/{id}",
       "tag": "auth",
       "summary": "Read only my private overrides for this workspace",
@@ -2145,6 +2195,56 @@
       "path": "/v1/me/personalization/workspaces/{id}/answers/reuse",
       "tag": "auth",
       "summary": "Preview only my answers permitted for this destination in this workspace",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/personalization/workspaces/{id}/attempts",
+      "tag": "auth",
+      "summary": "List my attempts, newest first in this workspace or project",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/personalization/workspaces/{id}/attempts",
+      "tag": "auth",
+      "summary": "Start or resume my open attempt in this workspace or project",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/me/personalization/workspaces/{id}/attempts/{attemptId}",
+      "tag": "auth",
+      "summary": "Erase my attempt at the supplied revision in this workspace or project",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/personalization/workspaces/{id}/attempts/{attemptId}",
+      "tag": "auth",
+      "summary": "Read my pinned questionnaire and private edits in this workspace or project",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/me/personalization/workspaces/{id}/attempts/{attemptId}",
+      "tag": "auth",
+      "summary": "Save, review or skip my attempt at the supplied revision in this workspace or project",
       "role": "viewer",
       "source": "workspace",
       "public": false,

@@ -35,6 +35,10 @@ in the pull request that introduces them — see
   questionnaires and map active answers to private profile keys with
   `@knowledge/contracts/onboarding`. Audience labels grant no sharing
   permissions. (#2031)
+- Signed-in users can save and resume private questionnaire attempts across
+  devices through the API. Attempts retain the original questions and
+  hidden edits, recheck access and reject stale saves. Erasing a profile
+  answer clears its draft copies in that scope. (#2032)
 
 ### Changed
 
@@ -65,6 +69,9 @@ in the pull request that introduces them — see
   verification fields and a trigger to cancel pending grants. Leave them in
   place on rollback. Older APIs cannot complete deferred grants. Review
   affected accounts before assigning access manually. (#2017)
+- Apply `20271227100000_questionnaire_attempts` before the API upgrade.
+  [Keep erasure and workspace teardown on upgraded instances](docs/architecture/06-auth-acl.md#questionnaire-migration-and-rollback)
+  during mixed deployments and rollback. (#2032)
 
 ## [0.85.0] — 2026-12-26
 

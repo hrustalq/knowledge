@@ -305,6 +305,7 @@ describe('AuthFlowService — forgot-password queues the link', () => {
     const created: unknown[] = [];
     const mail = { enqueue: vi.fn(async () => undefined) };
     const prisma = {
+      onboardingRequest: { findFirst: async () => null },
       withTransaction: async (fn: () => Promise<unknown>) => fn(),
       onCommit: (fn: () => Promise<unknown>) => void fn(),
       user: {

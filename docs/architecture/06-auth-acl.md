@@ -402,11 +402,12 @@ public password signup. `POST /v1/auth/sso/discover` checks the password ceiling
 break-glass exceptions and enforced domains for the address, without an account
 lookup. An exception for existing admins permits a password prompt without
 opening signup. Both endpoints omit the default workspace and role. Treat a
-missing flag from a legacy API as unavailable. Until #2021, approval-required
-registration answers 403 even if verification is also required. Creation in
-approval mode still permits platform admins, with no direct path for applicants.
+missing flag from a legacy API as unavailable. Under approval-required
+registration, direct `POST /v1/auth/signup` stays closed and applicants use
+the separate request endpoint below. In creation approval mode only
+platform admins can create directly.
 
-Only an eligible uninvited signup can receive a configured default. With
+Only an eligible uninvited open signup can currently receive a configured default. With
 optional verification the grant commits with signup. When proof is required,
 the initial verification row records the selected workspace and role along
 with the account and address. Existing links have no pending grant. A resend
@@ -431,7 +432,7 @@ account claim either prevents that session or revokes it.
 ### Onboarding request history (#2020)
 
 `OnboardingRequestsService` in the API's auth module owns the internal
-application lifecycle. It adds no routes and enables no approval mode.
+application lifecycle. Each workflow scopes its routes to its own request kinds.
 Page and project requests still use `AccessRequestsService` and the existing
 node managers.
 
@@ -468,12 +469,61 @@ The registration, creation and membership workflows supply eligibility
 checks and deadlines. They must recheck policy and the applicant's current
 eligibility inside the grant.
 
+### Registration and workspace creation requests (#2021)
+
+The API supports applications when the corresponding stored policy is
+`approval-required`. The controls for enabling these modes remain staged
+for #2026. All authenticated actions below require a real login session.
+
+| Method and path | Caller and effect |
+| --- | --- |
+| `POST /v1/auth/registration-requests` | Public. Send the signup fields and optional `justification`. Uses the signup rate limits and password restrictions. Returns a cookie and `AuthSessionResponse` with `registrationRequestId`. |
+| `POST /v1/platform-requests/workspace-creation` | Registered person. Send `name` and optional `justification`. No existing membership needed. |
+| `GET /v1/platform-requests/:id` | Applicant. Read status, justification, decision reason and any created workspace ID. |
+| `POST /v1/platform-requests/:id/withdraw` | Applicant. End a pending request. |
+| `GET /v1/platform-requests/:id/review` | Platform admin. Read the request by ID. |
+| `POST /v1/platform-requests/:id/decision` | Platform admin, excluding the applicant. Send `decision` (`approved` or `rejected`) and a nonblank `reason`. |
+
+`PlatformRequestResponse` covers only registration and creation. Keep
+membership and elevation (#2022) under workspace authority, including on
+rejection. Queue listings and notifications belong to #2025. A justification
+or reason can contain up to 2,000 characters. Applications last 30 days.
+Status reads settle overdue requests through the shared expiry operation.
+The database clock decides the outcome of late actions. A duplicate pending
+application or repeat decision returns 409. Read status after a lost response.
+
+The applicant account, verification link, first session, request and opening
+event commit together. An unapproved registration row restricts the person
+even after rejection, withdrawal, expiry or a change to open signup.
+Verification proves the address only. The applicant can sign in again to
+check status, withdraw, request another verification email or sign out.
+Only those session handlers carry `@ApplicantOk()`. Ordinary protected routes
+return 403 with `reason: registrationRequired`, including `/v1/me` and
+preference writes. Login suppresses notes, memberships and admin or creation
+rights. The same registration check covers keys, OAuth, tickets, sockets,
+background principals, account linking and password recovery. Accounts with
+no registration request retain their own access rules. A workspace request
+leaves personal tools and preferences available.
+
+Approval rechecks the current policy and active accounts within the decision
+transaction. Registration also checks password eligibility, enforced domains
+and required verification. Approval admits the existing session on its next
+request. Default enrollment for approved applicants is separate work (#2024).
+Creation uses the server-generated request UUID as the new workspace ID.
+The founding admin and trusted operator grant goes to the applicant. The
+workspace, grant, audit record and decision all commit together. The request
+stays platform-scoped even after creation.
+
 #### Onboarding request migration and rollback
 
 Apply `20271226140000_onboarding_requests` with `prisma migrate deploy`.
 It creates two empty tables, with no changes to existing accounts or grants.
-Leave both tables in place on rollback. Older APIs ignore them. If requests
-have been written, pause workspace deletion on older instances until the
+Leave both tables in place on rollback. Older APIs ignore them. Before
+accepting registration applications, drain older instances on all credential
+paths. Keep those versions out of service while any unapproved registrations
+exist, including rejected, expired or withdrawn applications. They would
+treat applicants as ordinary accounts. If requests have been written,
+pause workspace deletion on older instances until the
 new teardown code is active again. It deletes workspace-scoped applications
 and their events together. Platform applications stay with the applicant.
 

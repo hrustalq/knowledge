@@ -20,6 +20,8 @@ import { CapabilityResources } from './capability-resources.js';
 import { AnswerConsentService } from './answer-consent.service.js';
 import { PersonalizationController } from './personalization.controller.js';
 import { PersonalizationService } from './personalization.service.js';
+import { PlatformRequestsController } from './platform-requests.controller.js';
+import { PlatformRequestsService } from './platform-requests.service.js';
 import { OnboardingRequestsService } from './onboarding-requests.service.js';
 import { MeController } from './me.controller.js';
 import { AuthTokensModule } from './auth-tokens.module.js';
@@ -42,11 +44,12 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
     PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule,
     NotesCoreModule, AgentCoreModule, AiCoreModule, PublishingCoreModule,
   ],
-  controllers: [AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController],
+  controllers: [PlatformRequestsController, AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController],
   providers: [
     CapabilitiesService,
     CapabilityResources,
     PersonalizationService,
+    PlatformRequestsService,
     OnboardingRequestsService,
     AnswerConsentService,
     ApiKeysService,

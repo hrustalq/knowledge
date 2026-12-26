@@ -203,6 +203,7 @@ function fakeDb() {
   const find = (ws: string, user: string) => members().find((m) => m.workspaceId === ws && m.userId === user);
   const otherAdmin = (ws: string, user: string) => members().some((m) => m.workspaceId === ws && m.role === 'admin' && m.userId !== user);
   const prisma = {
+    onboardingRequest: { findFirst: async (): Promise<{ id: string } | null> => null },
     ...Object.fromEntries(Object.keys(tables).map((t) => [t, model(t)])),
     userGroupMember: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     accessGrant: { deleteMany: vi.fn(async () => ({ count: 0 })) },
@@ -701,6 +702,15 @@ describe('SCIM and accounts it does not own (#1094, #1096)', () => {
     db.tables.chatIdentity.push({ id: randomUUID(), userId: user.id });
     return user;
   }
+
+  it('cannot provision a verified applicant whose registration has not been approved', async () => {
+    db.tables.ssoDomain.push({ domain: 'corp.example', workspaceId: WS_A, verifiedAt: new Date() });
+    const user = squatter(new Date());
+    vi.spyOn(db.prisma.onboardingRequest, 'findFirst').mockResolvedValue({ id: randomUUID() });
+    expectScimError(await entra.post('/Users', ENTRA_CREATE), 409, 'uniqueness');
+    expect(db.tables.scimUser).toHaveLength(0);
+    expect(member(WS_A, user.id)).toBeUndefined();
+  });
 
   it('claims an unverified account it links under a verified domain: the squatter is out', async () => {
     db.tables.ssoDomain.push({ domain: 'corp.example', workspaceId: WS_A, verifiedAt: new Date() });

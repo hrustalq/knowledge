@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { vmsg } from '../common/validation.js';
 
 export class SignupDto {
@@ -18,6 +18,14 @@ export class SignupDto {
   @MinLength(8, { message: vmsg('minLength') })
   @MaxLength(200, { message: vmsg('maxLength') })
   password!: string;
+}
+
+export class RegistrationRequestDto extends SignupDto {
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000, { message: vmsg('maxLength') })
+  justification?: string;
 }
 
 export class LoginDto {

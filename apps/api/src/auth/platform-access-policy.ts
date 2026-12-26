@@ -61,7 +61,7 @@ export function registrationDecision(snapshot: unknown, attempt: RegistrationAtt
 /** A registered person needs no existing membership. A pending applicant cannot create. */
 export function workspaceCreationDecision(
   snapshot: unknown,
-  principal: Principal,
+  principal: Pick<Principal, 'mode' | 'isAdmin' | 'emailVerified' | 'apiKey'>,
   registered: boolean,
 ): 'allow' | 'deny' | 'verify' | 'approval-required' {
   const parsed = platformAccessPolicySchema.safeParse(snapshot);

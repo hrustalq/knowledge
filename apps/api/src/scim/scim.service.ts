@@ -1,3 +1,4 @@
+import { unapprovedRegistration } from '../auth/registration.js';
 import { claimUnverifiedAccount } from '../auth/account-claim.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -132,7 +133,7 @@ export class ScimService {
         // to take. Nothing is written; the IdP sees the conflict it sees for a
         // provisioned address, and the person proves the address (or the
         // workspace its domain) before the directory can link it.
-        if (!authority && !user.emailVerifiedAt) throw conflict(t('error.scim.emailProvisioned', { email: f.email }));
+        if ((!authority && !user.emailVerifiedAt) || await unapprovedRegistration(this.prisma, user.id)) throw conflict(t('error.scim.emailProvisioned', { email: f.email }));
         if (authority && user.displayName !== f.displayName) {
           user = await this.prisma.user.update({ where: { id: user.id }, data: { displayName: f.displayName } });
         }

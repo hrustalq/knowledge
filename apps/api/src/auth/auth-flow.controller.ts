@@ -12,12 +12,13 @@ import type {
   UrlTicketResponse,
   VerifyEmailResponse,
 } from '@knowledge/contracts';
-import { CurrentPrincipal, Public, ReadKeyOk, SessionOnly, UnverifiedOk } from './access.decorator.js';
+import { ApplicantOk, CurrentPrincipal, Public, ReadKeyOk, SessionOnly, UnverifiedOk } from './access.decorator.js';
 import { AuthFlowService } from './auth-flow.service.js';
 import {
   ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
+  RegistrationRequestDto,
   ResetPasswordDto,
   SignupDto,
   VerifyEmailDto,
@@ -69,6 +70,21 @@ export class AuthFlowController {
   }
 
   @Public()
+  @Post('registration-requests')
+  @Returns('AuthSessionResponse')
+  @UseGuards(AuthRateLimitGuard)
+  @AuthRateLimit('signup')
+  @ApiOperation({ summary: 'Apply under approval-required registration and open a restricted session' })
+  async register(
+    @Body() dto: RegistrationRequestDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthSessionResponse> {
+    const issued = await this.flow.signup(dto.email, dto.displayName, dto.password, requestMeta(req), { justification: dto.justification });
+    return setSessionCookie(res, issued, this.webBaseUrl());
+  }
+
+  @Public()
   @HttpCode(200)
   @Post('login')
   @Returns('AuthSessionResponse')
@@ -89,6 +105,7 @@ export class AuthFlowController {
   @HttpCode(200)
   @Post('logout')
   @Returns('LogoutResponse')
+  @ApplicantOk()
   @UnverifiedOk()
   @ApiOperation({ summary: 'Revoke the current session and clear its cookie (no-op for API keys / dev mode)' })
   async logout(
@@ -162,6 +179,7 @@ export class AuthFlowController {
   @HttpCode(200)
   @Post('resend-verification')
   @Returns('ResendVerificationResponse')
+  @ApplicantOk()
   @UnverifiedOk()
   @UseGuards(AuthRateLimitGuard)
   @AuthRateLimit('resend')

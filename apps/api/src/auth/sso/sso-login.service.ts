@@ -1,3 +1,4 @@
+import { unapprovedRegistration } from '../registration.js';
 import { claimUnverifiedAccount } from '../account-claim.js';
 import { Injectable } from '@nestjs/common';
 import type { IdentityProvider, User } from '@prisma/client';
@@ -71,7 +72,10 @@ export class SsoLoginService {
       where: { providerId_subject: { providerId: provider.id, subject: identity.subject } },
       include: { user: true },
     });
-    if (linked) return { ok: true, user: linked.user, created: false };
+    if (linked) {
+      if (await unapprovedRegistration(this.prisma, linked.userId)) return { ok: false, error: 'account-disabled', reason: 'registration required' };
+      return { ok: true, user: linked.user, created: false };
+    }
 
     if (!identity.email) return { ok: false, error: 'email-missing', reason: 'no email claim' };
     const email = identity.email;
@@ -80,7 +84,7 @@ export class SsoLoginService {
 
     if (existing) {
       if (refusal) return { ...refusal, userId: existing.id };
-      if (existing.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
+      if (existing.disabledAt || await unapprovedRegistration(this.prisma, existing.id)) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
       // A platform admin passes enforced SSO as break-glass, so a provider
       // that could claim their address would hold every workspace. Never
       // linked by address; they sign in with their password

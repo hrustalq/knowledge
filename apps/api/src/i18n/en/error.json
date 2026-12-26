@@ -20,6 +20,7 @@
     "currentPasswordIncorrect": "Current password is incorrect",
     "signupDisabled": "Self-service signup is disabled",
     "emailTaken": "An account with this email already exists",
+    "registrationRequired": "Registration must be approved first.",
     "emailUnverified": "Confirm your email address first — follow the link we sent, or ask for a new one",
     "invalidVerifyToken": "Invalid or expired confirmation link",
     "verifyTooSoon": "A confirmation link was just sent — wait a minute before asking for another",

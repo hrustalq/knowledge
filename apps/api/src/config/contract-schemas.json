@@ -7924,6 +7924,9 @@
   "AuthSessionResponse": {
     "type": "object",
     "properties": {
+      "registrationRequestId": {
+        "type": "string"
+      },
       "expiresAt": {
         "type": "string"
       },
@@ -25506,6 +25509,16 @@
       "scopes"
     ]
   },
+  "OnboardingRequestStatus": {
+    "type": "string",
+    "enum": [
+      "pending",
+      "approved",
+      "rejected",
+      "withdrawn",
+      "expired"
+    ]
+  },
   "OpsProcessKind": {
     "type": "string",
     "enum": [
@@ -25889,6 +25902,61 @@
       "plugin-version",
       "plugin-version-locked",
       "duplicate"
+    ]
+  },
+  "PlatformRequestResponse": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "registration",
+          "workspace-creation"
+        ]
+      },
+      "ownerId": {
+        "type": "string"
+      },
+      "workspaceName": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdWorkspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/OnboardingRequestStatus"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "justification": {
+        "type": "string",
+        "nullable": true
+      },
+      "reason": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "ownerId",
+      "workspaceName",
+      "createdWorkspaceId",
+      "status",
+      "createdAt",
+      "expiresAt",
+      "justification",
+      "reason"
     ]
   },
   "PlaudAuthorizeResponse": {
@@ -33427,6 +33495,9 @@
   "SsoExchangeResponse": {
     "type": "object",
     "properties": {
+      "registrationRequestId": {
+        "type": "string"
+      },
       "expiresAt": {
         "type": "string"
       },

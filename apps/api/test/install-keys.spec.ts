@@ -43,7 +43,7 @@ const keyRow = (over: Record<string, unknown> = {}) => ({
 });
 
 function resolver(row = keyRow()) {
-  const prisma = { apiKey: { findUnique: vi.fn(async () => row), updateMany: vi.fn(async () => ({ count: 0 })) } };
+  const prisma = { onboardingRequest: { findFirst: async () => null }, apiKey: { findUnique: vi.fn(async () => row), updateMany: vi.fn(async () => ({ count: 0 })) } };
   return new TokenAuthService(config, prisma as never, {} as never, {} as never);
 }
 

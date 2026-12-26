@@ -193,7 +193,7 @@ describe('MCP connection verification', () => {
   function connection(patch: object | null) {
     const findUnique = vi.fn(async () => patch ? { ...key, ...patch } : null);
     const config = { get: (name: string) => name === 'AUTH_MODE' ? 'api-key' : true };
-    const tokens = new TokenAuthService(config as never, { apiKey: { findUnique } } as never, null as never, null as never);
+    const tokens = new TokenAuthService(config as never, { onboardingRequest: { findFirst: async () => null }, apiKey: { findUnique } } as never, null as never, null as never);
     const result = tokens.mcpConnection(actor, id);
     expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id, userId: actor.userId } }));
     return result;

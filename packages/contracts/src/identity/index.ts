@@ -28,6 +28,20 @@ export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
 export const ONBOARDING_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'expired'] as const;
 export type OnboardingRequestStatus = (typeof ONBOARDING_REQUEST_STATUSES)[number];
 
+/** Platform admission only. Workspace-local requests have a different reviewer. */
+export interface PlatformRequestResponse {
+  id: string;
+  kind: 'registration' | 'workspace-creation';
+  ownerId: string;
+  workspaceName: string | null;
+  createdWorkspaceId: string | null;
+  status: OnboardingRequestStatus;
+  createdAt: string;
+  expiresAt: string;
+  justification: string | null;
+  reason: string | null;
+}
+
 /**
  * Grained permissions a member holds beside their role (#468), stored in
  * `workspace_members.capabilities`. Closed: the API guard, the agent run and
@@ -993,6 +1007,8 @@ export const CSRF_HEADER = { 'X-Requested-With': 'knowledge' } as const;
  * `kn_token` cookie set on the same response (#650); the body never carries it.
  */
 export interface AuthSessionResponse {
+  /** Present while the caller has only an applicant session. */
+  registrationRequestId?: string;
   expiresAt: string;
   me: MeResponse;
 }

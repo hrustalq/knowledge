@@ -12,6 +12,7 @@ export const SESSION_ONLY_META = 'knowledge:session-only';
 export const MCP_KEY_OK_META = 'knowledge:mcp-key-ok';
 export const INSTALL_KEY_OK_META = 'knowledge:install-key-ok';
 export const QUERY_TOKEN_OK_META = 'knowledge:query-token-ok';
+export const APPLICANT_OK_META = 'knowledge:applicant-ok';
 export const UNVERIFIED_OK_META = 'knowledge:unverified-ok';
 export const FEATURE_META = 'knowledge:feature';
 export const HISTORY_META = 'knowledge:history';
@@ -155,6 +156,9 @@ export const QueryTokenOk = () => SetMetadata(QUERY_TOKEN_OK_META, true);
  * Everything else answers 403 `emailUnverified` until the link is followed.
  */
 export const UnverifiedOk = () => SetMetadata(UNVERIFIED_OK_META, true);
+
+/** Only verification, own application status, withdrawal and sign-out. */
+export const ApplicantOk = () => SetMetadata(APPLICANT_OK_META, true);
 
 /** Injects the Principal that AuthGuard attached to the request. */
 export const CurrentPrincipal = createParamDecorator(

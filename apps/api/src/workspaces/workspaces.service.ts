@@ -1,3 +1,4 @@
+import { unapprovedRegistration } from '../auth/registration.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PlatformAccessPolicyService } from '../auth/platform-access-policy.service.js';
 import {
@@ -16,7 +17,7 @@ import {
 import { AuditService } from '../auth/audit.service.js';
 import { AclEventsService } from '../permissions/acl-events.service.js';
 import type { Principal } from '../auth/principal.js';
-import { workspaceCreationRefusal } from '../auth/workspace-creation.js';
+import { createWorkspace, workspaceCreationRefusal } from '../auth/workspace-creation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { userAvatarUrl } from '../common/avatar-url.js';
 import type { AddMemberDto, UpdateMemberDto } from './workspaces.dto.js';
@@ -78,14 +79,7 @@ export class WorkspacesService {
     const workspace = await this.prisma.withTransaction(async () => {
       const refusal = workspaceCreationRefusal(principal, await this.platform.readForWrite());
       if (refusal) throw new ForbiddenException(t('error.workspace.creationClosed'));
-      const created = await this.prisma.workspace.create({ data: { name: name.trim() } });
-      // The dev principal has no users row — membership would violate the FK.
-      if (principal.mode !== 'dev') {
-        await this.prisma.workspaceMember.create({
-          data: { workspaceId: created.id, userId: principal.userId, role: 'admin', trustedOperator: true },
-        });
-      }
-      return created;
+      return createWorkspace(this.prisma, name, principal.mode === 'dev' ? null : principal.userId);
     });
     void this.audit.record({
       workspaceId: workspace.id,
@@ -246,7 +240,7 @@ export class WorkspacesService {
 
   async addMember(workspaceId: string, dto: AddMemberDto, actorId: string): Promise<ListWorkspaceMembersResponse> {
     const user = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
-    if (!user) throw new NotFoundException(t('error.workspace.noUserWithEmail'));
+    if (!user || await unapprovedRegistration(this.prisma, user.id)) throw new NotFoundException(t('error.workspace.noUserWithEmail'));
     const existing = await this.prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId: user.id } },
     });

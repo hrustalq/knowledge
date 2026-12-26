@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The API accepts registration and workspace creation applications under
+  approval-required policy. Applicants can check status and withdraw.
+  Platform admins must give a reason for each decision. Registration
+  approval unlocks the existing session. Workspace approval creates one
+  workspace and makes the applicant its founding admin. (#2021)
 - Onboarding integrations can identify tools across twelve families through
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
@@ -69,10 +74,14 @@ in the pull request that introduces them — see
   place on rollback. Older APIs cannot complete deferred grants. Review
   affected accounts before assigning access manually. (#2017)
 - Migration `20271226140000_onboarding_requests` adds two empty tables for
-  applications and their decision history. Approval modes remain disabled.
+  applications and their decision history. Approval controls remain staged.
   Leave both tables in place on rollback. If they contain requests,
   [pause workspace deletion on older APIs](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
   (#2020)
+- Before accepting registration applications, drain older versions on every
+  authentication path. [Keep them out of service while unapproved accounts exist](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
+  Older versions would admit these accounts, including those with rejected,
+  expired or withdrawn applications. (#2021)
 
 ## [0.85.0] — 2026-12-26
 

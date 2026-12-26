@@ -61,6 +61,7 @@ export function fakePrisma() {
       return row[k] === v;
     });
   const prisma = {
+    onboardingRequest: { findFirst: async (): Promise<{ id: string } | null> => null },
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
     onCommit: (fn: () => Promise<unknown>) => void fn(),
     $queryRaw: vi.fn(async (_sql: TemplateStringsArray, id: string) => db.providers.filter((p) => p.id === id).map((p) => ({ id: p.id }))),

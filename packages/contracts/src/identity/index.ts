@@ -89,6 +89,39 @@ export interface WorkspacePersonalizationResponse {
   overrides: PersonalPreferences;
 }
 
+/** An audience never implies permission to disclose an answer to a provider. */
+export const ANSWER_AUDIENCES = ['personal', 'workspace', 'platform'] as const;
+export type AnswerAudience = (typeof ANSWER_AUDIENCES)[number];
+
+export interface PersonalizationAnswer {
+  /** One ranked goals selection, one text field, or one experience domain or capability. */
+  key: string;
+  value: string | string[];
+}
+
+export interface PersonalizationAnswersResponse {
+  scope: 'person' | 'person-in-workspace';
+  workspaceId?: string;
+  /** Changes on every replacement, consent decision or erasure. */
+  revision: string | null;
+  answers: (PersonalizationAnswer & {
+    audience: AnswerAudience;
+    /** False until the owner explicitly accepts or declines sharing. */
+    decided: boolean;
+    targetWorkspaceId?: string;
+    providerAllowed: boolean;
+  })[];
+}
+
+/** Only values permitted for the requested use. No other consent metadata. */
+export interface ReusableAnswersResponse {
+  scope: 'person' | 'person-in-workspace';
+  workspaceId?: string;
+  destination: 'workspace' | 'platform' | 'provider';
+  targetWorkspaceId?: string;
+  answers: PersonalizationAnswer[];
+}
+
 export interface WorkspaceMembership {
   workspaceId: string;
   role: WorkspaceRole;

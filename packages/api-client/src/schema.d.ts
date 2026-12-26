@@ -442,7 +442,7 @@ export interface paths {
         };
         /** Read my private profile, even before joining a workspace */
         get: operations["PersonalizationController_profile"];
-        /** Replace my private profile without changing workspace overrides or granting access */
+        /** Replace my profile and clear its consent decisions, leaving workspace overrides intact */
         put: operations["PersonalizationController_setProfile"];
         post?: never;
         delete?: never;
@@ -460,9 +460,113 @@ export interface paths {
         };
         /** Read only my private overrides for this workspace */
         get: operations["PersonalizationController_workspace"];
-        /** Replace only my private overrides for this workspace */
+        /** Replace my overrides and clear their consent decisions in this workspace */
         put: operations["PersonalizationController_setWorkspace"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect my answers and sharing decisions in my profile */
+        get: operations["PersonalizationController_answers"];
+        put?: never;
+        post?: never;
+        /** Erase one answer and its sharing decision in my profile */
+        delete: operations["PersonalizationController_eraseAnswer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/answers/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Allow or withdraw reuse and provider disclosure for one answer in my profile */
+        put: operations["PersonalizationController_setConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/answers/reuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview only my answers permitted for this destination in my profile */
+        post: operations["PersonalizationController_reuseAnswers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect my answers and sharing decisions in this workspace */
+        get: operations["PersonalizationController_workspaceAnswers"];
+        put?: never;
+        post?: never;
+        /** Erase one answer and its sharing decision in this workspace */
+        delete: operations["PersonalizationController_workspaceEraseAnswer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/answers/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Allow or withdraw reuse and provider disclosure for one answer in this workspace */
+        put: operations["PersonalizationController_workspaceSetConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/workspaces/{id}/answers/reuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview only my answers permitted for this destination in this workspace */
+        post: operations["PersonalizationController_workspaceReuseAnswers"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16062,6 +16166,8 @@ export interface components {
         };
         /** @enum {string} */
         AnalyticsTrafficFilter: "all" | "human" | "assisted" | "agent";
+        /** @enum {string} */
+        AnswerAudience: "personal" | "workspace" | "platform";
         AnswerCapturePayload: {
             question: string;
             answer: string;
@@ -20815,6 +20921,24 @@ export interface components {
             scope: "person";
             profile: components["schemas"]["PersonalProfile"];
         };
+        PersonalizationAnswer: {
+            key: string;
+            value: string | string[];
+        };
+        PersonalizationAnswersResponse: {
+            /** @enum {string} */
+            scope: "person" | "person-in-workspace";
+            workspaceId?: string;
+            revision: string | null;
+            answers: {
+                audience: components["schemas"]["AnswerAudience"];
+                decided: boolean;
+                targetWorkspaceId?: string;
+                providerAllowed: boolean;
+                key: string;
+                value: string | string[];
+            }[];
+        };
         /** @enum {string} */
         PipelineSteeringWarningCode: "unknown-id" | "not-selected" | "plugin-not-allowed" | "built-in-version" | "plugin-version" | "plugin-version-locked" | "duplicate";
         PlaudAuthorizeResponse: {
@@ -21644,6 +21768,15 @@ export interface components {
             level: components["schemas"]["EffectiveAccessLevel"];
             canManage: boolean;
             grants: components["schemas"]["AccessGrantEntry"][];
+        };
+        ReusableAnswersResponse: {
+            /** @enum {string} */
+            scope: "person" | "person-in-workspace";
+            workspaceId?: string;
+            /** @enum {string} */
+            destination: "workspace" | "platform" | "provider";
+            targetWorkspaceId?: string;
+            answers: components["schemas"]["PersonalizationAnswer"][];
         };
         ReviewComment: {
             commentId: string;
@@ -24510,6 +24643,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -24540,6 +24675,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Send the exact ETag from GET or PUT. Omit only on creation. Missing on replacement returns 428, stale returns 412. */
+                "If-Match"?: string;
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";
             };
@@ -24570,6 +24707,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -24612,6 +24751,8 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -24642,6 +24783,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Send the exact ETag from GET or PUT. Omit only on creation. Missing on replacement returns 428, stale returns 412. */
+                "If-Match"?: string;
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";
             };
@@ -24665,10 +24808,400 @@ export interface operations {
         responses: {
             200: {
                 headers: {
+                    /** @description Strong revision tag for the next PUT to this scope. */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspacePersonalizationResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_answers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalizationAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_eraseAnswer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalizationAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_setConsent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    key: string;
+                    /** @enum {string} */
+                    audience: "personal" | "workspace" | "platform";
+                    /** Format: uuid */
+                    targetWorkspaceId?: string;
+                    providerAllowed: boolean;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalizationAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_reuseAnswers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    destination: "workspace" | "platform" | "provider";
+                    /** Format: uuid */
+                    targetWorkspaceId?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReusableAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_workspaceAnswers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalizationAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_workspaceEraseAnswer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalizationAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_workspaceSetConsent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    key: string;
+                    /** @enum {string} */
+                    audience: "personal" | "workspace" | "platform";
+                    /** Format: uuid */
+                    targetWorkspaceId?: string;
+                    providerAllowed: boolean;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalizationAnswersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    PersonalizationController_workspaceReuseAnswers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    destination: "workspace" | "platform" | "provider";
+                    /** Format: uuid */
+                    targetWorkspaceId?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReusableAnswersResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

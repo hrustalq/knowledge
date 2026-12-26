@@ -342,6 +342,7 @@ import type {
   OAuthRequestView,
   PageInsightsResponse,
   PersonalProfileResponse,
+  PersonalizationAnswersResponse,
   PlaudAuthorizeResponse,
   PlaudImportsResponse,
   PlaudLinkResponse,
@@ -392,6 +393,7 @@ import type {
   ReserveManualSkillImportResponse,
   ResetPasswordResponse,
   ResourceAccessResponse,
+  ReusableAnswersResponse,
   RevisionInfo,
   RevokeSessionsResponse,
   RotateAgentTriggerSecretResponse,
@@ -819,6 +821,7 @@ export interface ContractResponses {
   OAuthRequestView: OAuthRequestView;
   PageInsightsResponse: PageInsightsResponse;
   PersonalProfileResponse: PersonalProfileResponse;
+  PersonalizationAnswersResponse: PersonalizationAnswersResponse;
   PlaudAuthorizeResponse: PlaudAuthorizeResponse;
   PlaudImportsResponse: PlaudImportsResponse;
   PlaudLinkResponse: PlaudLinkResponse;
@@ -869,6 +872,7 @@ export interface ContractResponses {
   ReserveManualSkillImportResponse: ReserveManualSkillImportResponse;
   ResetPasswordResponse: ResetPasswordResponse;
   ResourceAccessResponse: ResourceAccessResponse;
+  ReusableAnswersResponse: ReusableAnswersResponse;
   RevisionInfo: RevisionInfo;
   RevokeSessionsResponse: RevokeSessionsResponse;
   RotateAgentTriggerSecretResponse: RotateAgentTriggerSecretResponse;

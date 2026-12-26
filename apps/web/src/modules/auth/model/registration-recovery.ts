@@ -40,8 +40,19 @@ export function onRegistrationFragment(receive: (token: string) => void) {
     captureRegistrationRecovery()
     receive(takeRegistrationRecovery())
   }
+  // A cached page keeps its mounted component. Drop both copies before
+  // it freezes. A normal reload has persisted=false and may resume.
+  function leaving(event: PageTransitionEvent) {
+    if (!event.persisted) return
+    clearRegistrationRecovery()
+    receive('')
+  }
+  window.addEventListener('pagehide', leaving)
   window.addEventListener('popstate', changed, true)
-  return () => window.removeEventListener('popstate', changed, true)
+  return () => {
+    window.removeEventListener('pagehide', leaving)
+    window.removeEventListener('popstate', changed, true)
+  }
 }
 
 export function clearRegistrationRecovery() {

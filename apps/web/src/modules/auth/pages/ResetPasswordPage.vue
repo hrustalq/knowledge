@@ -20,6 +20,7 @@ const router = useRouter()
 
 const invite = computed(() => route.query.invite === '1')
 const recovery = computed(() => !invite.value && route.query.registration === '1')
+const needsSignOut = computed(() => !!auth.registration || (recovery.value && auth.authenticated && !auth.isDev))
 const recoveryProof = ref<string>()
 const alert = ref<HTMLElement>()
 const token = computed(() => {
@@ -74,8 +75,22 @@ function showFailure(e: unknown) {
   else error.value = errorMessage(e, t)
 }
 
+// Separate accounts before spending a one-time link. A failed sign-out
+// can then be retried without repeating either password operation.
+async function signOut() {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  const confirmed = await auth.logout({ requireConfirmation: true })
+  busy.value = false
+  if (!confirmed) error.value = t('auth.signOutFailed')
+  await nextTick()
+  if (!confirmed) alert.value?.focus()
+  else document.querySelector<HTMLElement>('input[name="action"], #password')?.focus()
+}
+
 async function submit() {
-  if (busy.value || invalidLink.value || !token.value || (recovery.value && !choice.value)) return
+  if (busy.value || needsSignOut.value || invalidLink.value || !token.value || (recovery.value && !choice.value)) return
   error.value = ''
   uncertain.value = false
   if (password.value !== confirm.value) {
@@ -102,8 +117,6 @@ async function submit() {
     })
     if (recovery.value) clearRegistrationRecovery()
     toast.success(invite.value ? t('auth.passwordSet') : t('auth.passwordUpdated'))
-    // The cookie may belong to a session the reset just revoked.
-    if (auth.registration) await auth.logout()
     const redirect = recovery.value && invitationToken() ? invitationPath : undefined
     await router.replace({ path: '/login', query: { redirect } })
   } catch (e) {
@@ -135,6 +148,11 @@ async function submit() {
             </template>
           </i18n-t>
         </p>
+        <div v-else-if="needsSignOut" class="space-y-3 text-sm">
+          <p>{{ t('auth.registration.signOutFirst') }}</p>
+          <p v-if="error" ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2 focus-visible:outline-offset-4">{{ error }}</p>
+          <Button class="min-h-11 w-full" :disabled="busy" @click="signOut">{{ t('auth.verifySignOut') }}</Button>
+        </div>
         <form v-else class="space-y-3" @submit.prevent="submit">
           <fieldset v-if="recovery" class="space-y-2 text-sm" :disabled="busy">
             <legend class="font-medium">{{ t('auth.registration.choice') }}</legend>

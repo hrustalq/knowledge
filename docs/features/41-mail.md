@@ -130,8 +130,10 @@ the fragment, keeping it out of page requests, referrers and navigation
 tracking. The web removes it before routing and keeps a copy in the tab’s
 session storage for reloads.
 A new visit without the fragment cannot reuse it. Redemption or leaving the
-form clears the copy. If storage is blocked, reopen the email link after a
-reload.
+form clears the copy, including when the browser caches the page for Back
+navigation. If storage is blocked, reopen the email link after a reload.
+If a session is active, sign out before using the link. You can retry a failed
+sign-out without spending the link or changing the password.
 
 The link works once. Before submitting a new password, choose one of two paths.
 

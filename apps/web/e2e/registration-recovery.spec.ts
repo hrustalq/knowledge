@@ -283,3 +283,52 @@ test('a lost application reply offers sign-in to check the outcome without repla
   expect(submissions).toBe(1)
   expect(calls).toEqual(['auth/login', 'platform-requests/' + id])
 })
+
+test('Back cannot restore a recovery form or its tab copy', async ({ page }) => {
+  const calls = await setup(page)
+  await page.goto(recovery)
+  await page.getByRole('radio', { name: /Apply again/ }).check()
+  await fillApplication(page)
+  // Playwright normally disables Chromium's back-forward cache. Exercise
+  // the freeze event explicitly as well as a real history traversal.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+  await expect(page.getByRole('alert')).toContainText('Missing reset token')
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(proof)
+  await page.goto('about:blank')
+  await page.goBack()
+  await expect(page.getByRole('alert')).toContainText('Missing reset token')
+  await expect(page.locator('#password')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('radio')).toHaveCount(0)
+  expect(calls).toEqual([])
+})
+
+for (const restricted of [false, true]) {
+  test(`recovery confirms sign-out before spending the proof, restricted: ${restricted}`, async ({ page, baseURL }) => {
+    const calls = await setup(page)
+    const locale = restricted ? 'ru' : 'en'
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.route('**/v1/me', route => route.fulfill(restricted ? {
+      status: 403, json: {
+        path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN',
+        details: { reason: 'registrationRequired' },
+      },
+    } : { json: { ...me, userId: 'other', email: 'other@example.test' } }))
+    await page.route('**/v1/auth/logout', route => route.abort(), { times: 1 })
+    await page.goto(recovery)
+    const signOut = page.getByRole('button', { name: restricted ? 'Выйти' : 'Sign out' })
+    await signOut.press('Enter')
+    await expect(page.getByRole('alert')).toBeFocused()
+    await expect(page.getByRole('radio')).toHaveCount(0)
+    expect(calls).toEqual([])
+    await signOut.press('Enter')
+    await expect(page.getByRole('radio').first()).toBeFocused()
+    await page.getByRole('radio', { name: /Only reset my password|Только сменить пароль/ }).check()
+    await page.locator('#password').fill(password)
+    await page.locator('#confirm').fill(password)
+    await page.locator('#confirm').press('Enter')
+    await expect(page).toHaveURL(/\/login$/)
+    expect(calls).toEqual(['auth/logout', 'auth/reset-password'])
+  })
+}

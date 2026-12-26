@@ -1,3 +1,4 @@
+import { UUID_RE } from '@knowledge/contracts/ids';
 import { DEFAULT_MEMBERSHIP_ROLES, REGISTRATION_MODES, WORKSPACE_CREATION_MODES } from '@knowledge/contracts/identity';
 import { z } from 'zod';
 import { isPlatformAdmin, type Principal } from './principal.js';
@@ -8,7 +9,7 @@ export const platformAccessPolicySchema = z.strictObject({
   workspaceCreation: z.enum(WORKSPACE_CREATION_MODES),
   requireVerifiedEmail: z.boolean(),
   defaultMembership: z.strictObject({
-    workspaceId: z.uuid(),
+    workspaceId: z.string().regex(UUID_RE),
     role: z.enum(DEFAULT_MEMBERSHIP_ROLES),
   }).nullable(),
 });

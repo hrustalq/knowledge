@@ -72,7 +72,8 @@ describe('platform access import (#2015)', () => {
   });
 
   it('imports one selected workspace grant and never substitutes the demo for missing or disabled targets', async () => {
-    const id = '22222222-2222-4222-8222-222222222222';
+    // The legacy bootstrap accepts UUIDs without RFC version or variant bits.
+    const id = '11111111-1111-1111-1111-111111111111';
     const { service, findFirst } = fixture();
     findFirst.mockResolvedValueOnce({ id });
     const policies = service({ AUTH_DEFAULT_WORKSPACE_ID: id, AUTH_DEFAULT_ROLE: 'admin' });

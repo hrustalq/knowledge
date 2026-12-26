@@ -84,6 +84,16 @@ export function passwordResetMail(to: Recipient, url: string, minutes: number): 
   });
 }
 
+export function workspaceInviteMail(locale: Locale, url: string, hours: number): RenderedMail {
+  return layout({
+    subject: t('mail.workspaceInvite.subject', undefined, locale),
+    greeting: t('mail.workspaceInvite.greeting', undefined, locale),
+    paragraphs: [t('mail.workspaceInvite.body', { hours }, locale)],
+    action: { label: t('mail.workspaceInvite.action', undefined, locale), url },
+    footer: t('mail.invite.footer', undefined, locale),
+  });
+}
+
 export function inviteMail(to: Recipient, url: string, hours: number, inviter: string | null): RenderedMail {
   const l = to.locale;
   return layout({

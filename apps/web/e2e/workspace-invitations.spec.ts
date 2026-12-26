@@ -1,0 +1,216 @@
+import { expect, test, type Page } from '@playwright/test'
+import { hydrated } from './fixtures/editor-ai-panel'
+
+const token = 'ki_' + 'a'.repeat(64)
+const url = '/auth/invitation#' + token
+const workspaceId = 'b1d94408-8d1f-42c6-9283-8da73d826b4f'
+const account = {
+  userId: 'ada', email: 'ada@example.test', displayName: 'Ada', mode: 'session', isAdmin: false,
+  emailVerified: true, emailVerificationRequired: true, memberships: [],
+}
+const review = {
+  workspace: { id: workspaceId, slug: 'acme', name: 'Acme' }, role: 'admin', accepted: false,
+  destination: { title: 'Handbook', projectSlug: 'manuals', documentSlug: 'handbook' }, destinationUnavailable: false,
+}
+
+async function setup(page: Page, reason = '') {
+  const state = { reason, loggedIn: true, accepts: 0, lost: false, scopedReads: 0 }
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      document.querySelector('#app')?.replaceChildren()
+      delete (window as Window & { __PINIA__?: unknown }).__PINIA__
+    }, { once: true })
+  })
+  await page.route('**/v1/**', route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname.split('/v1/')[1]!
+    expect(req.url()).not.toContain(token)
+    if (path === 'me') return state.loggedIn ? route.fulfill({ json: account }) : route.fulfill({ status: 401, json: {} })
+    if (path === 'auth/logout') {
+      state.loggedIn = false
+      state.reason = ''
+      return route.fulfill({ json: { ok: true } })
+    }
+    if (path === 'auth/login') {
+      state.loggedIn = true
+      return route.fulfill({ json: { me: account } })
+    }
+    if (path === 'auth/sso/providers') return route.fulfill({ json: {
+      enabled: state.reason === 'ssoRequired', providers: [{ name: 'Company', id: workspaceId, kind: 'oidc' }],
+    } })
+    if (!path.startsWith('invitations/')) {
+      if (path.startsWith('workspaces') || path === 'projects') state.scopedReads++
+      return route.fulfill({ json: {} })
+    }
+    expect(req.postDataJSON()).toEqual({ token })
+    if (path === 'invitations/entry') return route.fulfill({ json: { signupAllowed: false, workspaceId, ssoRequired: state.reason === 'ssoRequired' } })
+    if (state.reason) {
+      const status = ['expired', 'revoked'].includes(state.reason) ? 410 : 403
+      return route.fulfill({ status, json: {
+        path, requestId: 'test', timestamp: '', statusCode: status, message: 'refused', code: 'FORBIDDEN',
+        details: { reason: state.reason, workspaceId },
+      } })
+    }
+    if (path === 'invitations/accept') {
+      state.accepts++
+      if (state.lost && state.accepts === 1) return route.abort()
+      return route.fulfill({ json: { ...review, accepted: true, destination: { ...review.destination, documentSlug: 'current' } } })
+    }
+    return route.fulfill({ json: { ...review, accepted: state.accepts > 0 } })
+  })
+  await page.route('**/acme/**', route => route.fulfill({ contentType: 'text/html', body: '<main>Acme</main>' }))
+  return state
+}
+
+for (const locale of ['en', 'ru']) {
+  for (const width of [360, 1280]) {
+    test(`fixed Admin grant and current page by keyboard, ${locale} at ${width}`, async ({ page, baseURL }) => {
+      await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+      await page.setViewportSize({ width, height: 760 })
+      const state = await setup(page)
+      await page.goto(url)
+      await hydrated(page)
+      const accept = page.getByRole('button', { name: locale === 'en' ? 'Accept and continue' : 'Принять и продолжить' })
+      await expect(accept).toBeVisible()
+      expect(page.url()).not.toContain(token)
+      await expect(page.getByText(locale === 'en' ? 'Admin' : 'Администратор', { exact: true })).toBeVisible()
+      await expect(page.getByText('Acme')).toBeVisible()
+      await expect(page.getByText('Handbook')).toBeVisible()
+      await expect(page.getByRole('combobox')).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      expect(state.scopedReads).toBe(0)
+      await page.keyboard.press('Tab')
+      await expect(accept).toBeFocused()
+      expect(await accept.evaluate(el => el.matches(':focus-visible'))).toBe(true)
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(/\/acme\/manuals\/documents\/current\?invited=1$/)
+      expect(state.accepts).toBe(1)
+    })
+  }
+}
+
+test('switching accounts preserves the link and a lost reply can be checked without another grant', async ({ page }) => {
+  const state = await setup(page, 'wrongAccount')
+  await page.goto(url)
+  await expect(page.getByRole('alert')).toContainText('another account')
+  await page.getByRole('button', { name: 'Switch account' }).click()
+  await expect(page.getByText('Create account')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await page.locator('#email').fill(account.email)
+  await page.locator('#password').fill('test-password')
+  await page.locator('#password').press('Enter')
+  await expect(page.getByText('Handbook')).toBeVisible()
+  expect(state.accepts).toBe(0)
+  state.lost = true
+  await page.getByRole('button', { name: 'Accept and continue' }).click()
+  await expect(page.getByRole('alert')).toContainText('Try again')
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
+  expect(state.accepts).toBe(1)
+})
+
+for (const reason of ['expired', 'revoked', 'ssoRequired']) {
+  test(reason + ' never exposes the grant or a clickable acceptance', async ({ page }) => {
+    const state = await setup(page, reason)
+    await page.goto(url)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByText('Handbook')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Accept and continue' })).toHaveCount(0)
+    if (reason === 'ssoRequired') {
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+      await expect(page.locator('#password')).toHaveCount(0)
+      expect(page.url()).not.toContain(token)
+    } else {
+      await expect(page.getByRole('alert')).toContainText(reason)
+    }
+    expect(state.accepts).toBe(0)
+  })
+}
+
+test('a new invitee registers with the mailed credential and lands on review before any grant', async ({ page }) => {
+  const state = await setup(page)
+  state.loggedIn = false
+  await page.route('**/v1/invitations/entry', route => route.fulfill({ json: { signupAllowed: true, workspaceId, ssoRequired: false } }))
+  await page.route('**/v1/invitations/signup', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ token, email: account.email })
+    state.loggedIn = true
+    return route.fulfill({ json: { me: account } })
+  })
+  await page.goto(url)
+  await page.getByRole('link', { name: 'Create account' }).click()
+  await page.locator('#name').fill('Ada')
+  await page.locator('#email').fill(account.email)
+  await page.locator('#password').fill('test-password')
+  await page.locator('#confirm').fill('test-password')
+  await page.locator('#confirm').press('Enter')
+  await expect(page.getByRole('button', { name: 'Accept and continue' })).toBeVisible()
+  expect(state.accepts).toBe(0)
+  expect(state.scopedReads).toBe(0)
+})
+
+test('a workspace admin sends a fixed grant and revokes its pending link', async ({ page }) => {
+  await setup(page)
+  await page.routeWebSocket('**/v1/events/ws*', () => {})
+  const projectId = '0ef7832f-85b6-4bfc-8182-c35ae2cc14f4'
+  const documentId = '953a59fd-b668-4118-a5bb-1fbdaec0549a'
+  const ws = { workspaceId, name: 'Acme', slug: 'acme', myRole: 'admin', memberCount: 1 }
+  const invite = { id: 'link', email: 'friend@example.test', role: 'admin', expiresAt: '2030-01-01' }
+  const pending = 'workspaces/' + workspaceId + '/invitations'
+  await page.route('**/v1/**', route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname.split('/v1/')[1]!
+    if (req.method() === 'POST' && path === pending) {
+      expect(req.postDataJSON()).toEqual({ email: invite.email, role: 'admin', projectId, documentId })
+      return route.fulfill({ json: { invitations: [invite] } })
+    }
+    if (path === pending + '/link') expect(req.method()).toBe('DELETE')
+    const data: Record<string, unknown> = {
+      me: { ...account, memberships: [{ workspaceId, role: 'admin' }] },
+      workspaces: { workspaces: [ws] },
+      'me/permissions': { 'workspace:admin': true, 'workspace:view': true },
+      [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: true },
+      [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
+      [`workspaces/${workspaceId}/members`]: { members: [] },
+      projects: { projects: [{ projectId, slug: 'manuals', name: 'Manuals' }] },
+      'documents/tree': { roots: [{ projectId, documentId, title: 'Handbook', children: [] }] },
+      'auth/url-ticket': { ticket: 'kt_fixture' },
+      [pending]: { invitations: [] },
+      [pending + '/link']: { invitations: [] },
+    }
+    return route.fulfill({ json: data[path] ?? { items: [], counts: {}, documents: [], threads: [], entries: [], unread: 0 } })
+  })
+  await page.goto('/settings/access')
+  await page.getByRole('tab', { name: 'Invitations' }).click()
+  await page.locator('input[type=email]').fill(invite.email)
+  await page.getByLabel('Workspace role').selectOption('admin')
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption(projectId)
+  await page.getByRole('combobox', { name: 'Page', exact: true }).selectOption(documentId)
+  await page.getByRole('button', { name: 'Send invitation' }).click()
+  await page.getByRole('button', { name: 'Revoke invitation for ' + invite.email }).click()
+  await expect(page.getByText('Invitation revoked.')).toBeVisible()
+})
+
+test('an unverified account can resend and recheck before review', async ({ page }) => {
+  const state = await setup(page)
+  let verified = false
+  await page.route('**/v1/me', route => route.fulfill({ json: { ...account, emailVerified: verified } }))
+  await page.route('**/v1/auth/resend-verification', route => route.fulfill({ json: { alreadyVerified: false } }))
+  await page.goto(url)
+  await expect(page.getByRole('alert')).toContainText('Verify your email')
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Send a new link' }).click()
+  await expect(page.getByRole('status')).toContainText('confirmation link')
+  verified = true
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText('Handbook')).toBeVisible()
+  expect(state.accepts).toBe(0)
+})
+
+test('an altered invitation URL cannot reuse even a valid fragment', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto('/auth/invitation?role=admin#' + token)
+  await expect(page.getByRole('alert')).toContainText('unavailable')
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  expect(state.accepts).toBe(0)
+})

@@ -506,6 +506,45 @@ creation and signup choices. Keep the old API out of rotation if it would
 widen access. Verify signup, workspace creation and verification on the
 rollback target before reopening traffic.
 
+## Workspace invitations (#2023)
+
+A signed-in workspace admin creates, lists or revokes pending invitations at
+`/v1/workspaces/:id/invitations`. Creation checks any project or page in that
+tenant, fixes the role and address, binds an existing user ID and replaces
+previous pending links for that address in that workspace. Only the mail job
+receives the random `ki_` credential. PostgreSQL keeps its SHA-256 digest.
+The link expires after `AUTH_INVITE_TTL_HOURS`. The web reads its fragment
+after hydration and retains the credential in the current tab through login
+and SSO. It posts the credential in the body and removes it on completion.
+
+The public `POST /v1/invitations/entry` returns sign-in hints only. When
+password registration is permitted for this invitation, `/signup` under
+the same prefix requires the exact address and mailed credential. It can
+create a verified account once. Existing accounts must sign in independently.
+Neither signup nor review creates membership. SSO linking, domain proof,
+JIT and group synchronization retain their normal rules.
+
+`POST /v1/invitations/review` and `/accept` require a live session for the
+verified recipient. Both check policy and workspace eligibility against
+current data. The workspace membership lock serializes replacement and
+acceptance. A conditional spend and any new manual membership commit together.
+The grant carries no operator or platform flag. A matching independent grant
+stays intact. A conflicting role or an inactive SCIM record blocks acceptance.
+A retry after success checks current access and cannot restore a removed grant.
+The destination uses the project's current visibility and the page ACL under
+the proposed role. A moved, deleted, archived or hidden page resolves to the
+workspace home without disclosing its title. The initial landing skips the
+optional workspace purpose interview.
+
+**Rollout and rollback.** Apply `20271226140000_workspace_invitations` before
+the worker, API and web upgrades. Upgrade all mail workers before allowing
+creation so every consumer understands the new job. To roll back, stop new
+invitations and drain invitation jobs on a compatible worker. Leave the table
+and index installed. Older APIs ignore the table and cannot review or redeem
+links. Accounts and granted memberships persist. Keep workspace deletion
+paused while any older teardown worker could leave invitation rows behind.
+After redeploy, expired links need a new invitation.
+
 ## Single sign-on (#75)
 
 The product view, with the routes and every variable, is

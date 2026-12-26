@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Access — who is in this workspace, what a role grants, which groups they
- * form and who is asking for what. One surface, four tabs. The Roles tab
+ * form and who is asking for what. One surface. The Roles tab
  * answers the question under the roster: what *is* an editor.
  *
  * Who has an account at all is the platform's question, not the workspace's:
@@ -65,6 +65,8 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@knowledge/ui/table'
 import { PageTabs, panelId, tabId, usePageTabs, type PageTab } from '@knowledge/ui/layout'
+import { useAuthStore } from '@/stores/auth'
+import WorkspaceInvitations from '../components/WorkspaceInvitations.vue'
 import AccessRoles from '@/modules/access/components/AccessRoles.vue'
 import AccessGroups from '@/modules/access/components/AccessGroups.vue'
 import AccessRequests from '@/modules/access/components/AccessRequests.vue'
@@ -347,13 +349,19 @@ async function removeMember(member: WorkspaceMemberEntry) {
 /** A platform admin (or the dev principal) searches every account in the picker and gets the console link. */
 const isPlatformAdmin = usePermission('platform:admin')
 
-const tabs = computed<PageTab[]>(() => [
-  { key: 'members', label: t('access.tabMembers'), count: members.value.length },
-  { key: 'roles', label: t('access.tabRoles') },
-  { key: 'groups', label: t('access.tabGroups') },
-  // Every member: managers decide here, and anyone reads their own (#76).
-  { key: 'requests', label: t('access.tabRequests') },
-])
+const auth = useAuthStore()
+const canInvite = computed(() => canManage.value && auth.me?.mode === 'session')
+const tabs = computed<PageTab[]>(() => {
+  const items: PageTab[] = [{ key: 'members', label: t('access.tabMembers'), count: members.value.length }]
+  if (canInvite.value) items.push({ key: 'invitations', label: t('invitation.tab') })
+  return [
+    ...items,
+    { key: 'roles', label: t('access.tabRoles') },
+    { key: 'groups', label: t('access.tabGroups') },
+    // Every member: managers decide here, and anyone reads their own (#76).
+    { key: 'requests', label: t('access.tabRequests') },
+  ]
+})
 
 const tab = usePageTabs(tabs, 'members')
 </script>
@@ -484,6 +492,13 @@ const tab = usePageTabs(tabs, 'members')
           @assign="assignRole"
         />
       </div>
+
+      <WorkspaceInvitations
+        v-else-if="tab === 'invitations' && canInvite"
+        :key="selected"
+        :workspace-id="selected"
+        :name="workspaces.find(w => w.workspaceId === selected)?.name ?? ''"
+      />
 
       <!-- Groups: what page and project restrictions grant to. -->
       <AccessGroups

@@ -7771,6 +7771,46 @@
       "platformAdmin": false
     },
     {
+      "method": "POST",
+      "path": "/v1/invitations/accept",
+      "tag": "workspaces",
+      "summary": "Accept the stored role once and resolve the currently permitted destination",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/invitations/entry",
+      "tag": "workspaces",
+      "summary": "Sign-in options for a mailed invitation",
+      "role": null,
+      "source": null,
+      "public": true,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/invitations/review",
+      "tag": "workspaces",
+      "summary": "Check identity and sign-in policy before previewing a workspace grant",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/invitations/signup",
+      "tag": "workspaces",
+      "summary": "Register the invited address, without accepting the grant",
+      "role": null,
+      "source": null,
+      "public": true,
+      "platformAdmin": false
+    },
+    {
       "method": "GET",
       "path": "/v1/workspaces",
       "tag": "workspaces",
@@ -7885,6 +7925,36 @@
       "path": "/v1/workspaces/{id}/home/layout",
       "tag": "workspaces",
       "summary": "Set which home widgets show and in what order (workspace admin)",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/{id}/invitations",
+      "tag": "workspaces",
+      "summary": "List pending invitations without credentials",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/{id}/invitations",
+      "tag": "workspaces",
+      "summary": "Mail a fixed workspace invitation, replacing any pending link for this address",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/{id}/invitations/{invitationId}",
+      "tag": "workspaces",
+      "summary": "Revoke an outstanding workspace invitation",
       "role": "admin",
       "source": "workspace",
       "public": false,

@@ -191,6 +191,8 @@ import type {
   ImportContentResponse,
   ImportJobResponse,
   IngestionJobInfo,
+  InvitationEntryResponse,
+  InvitationReviewResponse,
   KnowledgeConflictDto,
   KnowledgeHealthBulkResponse,
   KnowledgeHealthListResponse,
@@ -471,6 +473,7 @@ import type {
   WorkspaceDeletionPreviewResponse,
   WorkspaceFeaturesResponse,
   WorkspaceGraphResponse,
+  WorkspaceInvitationsResponse,
   WorkspacePersonalizationResponse,
   WorkspacePurposeResponse,
   WorkspaceShareLinksResponse,
@@ -669,6 +672,8 @@ export interface ContractResponses {
   ImportContentResponse: ImportContentResponse;
   ImportJobResponse: ImportJobResponse;
   IngestionJobInfo: IngestionJobInfo;
+  InvitationEntryResponse: InvitationEntryResponse;
+  InvitationReviewResponse: InvitationReviewResponse;
   KnowledgeConflictDto: KnowledgeConflictDto;
   KnowledgeHealthBulkResponse: KnowledgeHealthBulkResponse;
   KnowledgeHealthListResponse: KnowledgeHealthListResponse;
@@ -949,6 +954,7 @@ export interface ContractResponses {
   WorkspaceDeletionPreviewResponse: WorkspaceDeletionPreviewResponse;
   WorkspaceFeaturesResponse: WorkspaceFeaturesResponse;
   WorkspaceGraphResponse: WorkspaceGraphResponse;
+  WorkspaceInvitationsResponse: WorkspaceInvitationsResponse;
   WorkspacePersonalizationResponse: WorkspacePersonalizationResponse;
   WorkspacePurposeResponse: WorkspacePurposeResponse;
   WorkspaceShareLinksResponse: WorkspaceShareLinksResponse;

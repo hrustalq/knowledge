@@ -198,6 +198,7 @@ export const WORKSPACE_TEARDOWN = {
   // in either direction, so it goes with the workspace like every table that
   // carries `workspace_id`. Above WorkspaceMember, which stays last.
   ConnectorPlugin: 'workspace',
+  WorkspaceInvitation: 'workspace',
   // RESTRICTs the workspaces row, which goes last of all.
   WorkspaceMember: 'workspace',
 

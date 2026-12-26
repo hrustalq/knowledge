@@ -42,6 +42,8 @@ const busy = ref(false)
 const redirect = computed(() => ownPath(route.query.redirect))
 /** Back where the sign-in started; the admin console is another app, so a full load. */
 const follow = (path: string) => (isOtherApp(path) ? window.location.assign(path) : router.push(path))
+const invitation = computed(() => redirect.value === '/auth/invitation')
+const invitationSso = computed(() => invitation.value && reauth.value === 'sso')
 const callbackError = computed(() => ssoErrorOf(route.query.error))
 const reauth = computed(() => reauthKindOf(route.query.reauth))
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -51,6 +53,7 @@ const providersFor = computed(() =>
 
 /** null until probed, and stays null when SSO is off. */
 const sso = ref<SsoProvidersResponse | null>(null)
+const probing = ref(true)
 /**
  * `email`: asking for the address; `password`: the address may use one; `sso`:
  * its domain belongs to a provider; `ldap`: directory credentials for `ldapProvider`.
@@ -65,7 +68,9 @@ onMounted(async () => {
   try {
     sso.value = await auth.ssoProviders(providersFor.value)
   } catch {
-    sso.value = null // a failed probe leaves the password form, which still works
+    sso.value = null // A password may still be allowed outside enforced SSO.
+  } finally {
+    probing.value = false
   }
 })
 
@@ -222,7 +227,9 @@ async function submitLdap() {
           </div>
         </form>
 
-        <form v-else class="space-y-3" @submit.prevent="submit">
+        <p v-else-if="invitationSso && probing" role="status">{{ t('auth.sso.checking') }}</p>
+        <p v-else-if="invitationSso && !sso?.providers.length" role="alert">{{ t('invitation.noProvider') }}</p>
+        <form v-else-if="!invitationSso" class="space-y-3" @submit.prevent="submit">
           <div class="space-y-1">
             <label class="text-sm font-medium" for="email">{{ t('auth.email') }}</label>
             <Input
@@ -261,7 +268,7 @@ async function submitLdap() {
 
         <!-- `min-h-11` is the touch target, and the negative inline margin
              keeps it from pushing the two links away from the form's edges. -->
-        <div v-if="step === 'email' || step === 'password'" class="mt-1 flex items-center justify-between text-sm text-muted-foreground">
+        <div v-if="!invitationSso && (step === 'email' || step === 'password')" class="mt-1 flex items-center justify-between text-sm text-muted-foreground">
           <button
             v-if="emailFirst && step === 'password'"
             type="button"
@@ -271,9 +278,10 @@ async function submitLdap() {
             {{ t('auth.sso.changeEmail') }}
           </button>
           <RouterLink v-else class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" to="/forgot-password">{{ t('auth.forgotPassword') }}</RouterLink>
-          <RouterLink class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" to="/signup">{{ t('auth.createAccount') }}</RouterLink>
+          <RouterLink class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" :to="invitation ? '/auth/invitation' : '/signup'">{{ t(invitation ? 'invitation.title' : 'auth.createAccount') }}</RouterLink>
         </div>
 
+        <RouterLink v-if="invitationSso" to="/auth/invitation" class="inline-flex min-h-11 items-center text-sm underline">{{ t('invitation.title') }}</RouterLink>
         <!-- The workspace's providers, for anyone who would rather click than type. -->
         <div v-if="emailFirst && step === 'email' && sso && sso.providers.length" class="mt-4 space-y-2">
           <div class="flex items-center gap-3 text-xs text-muted-foreground">

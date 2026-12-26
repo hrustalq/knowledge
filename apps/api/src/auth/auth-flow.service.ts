@@ -424,6 +424,10 @@ export class AuthFlowService {
   async revokeApplicantCredentials(userId: string, keepSessionId?: string) {
     const now = new Date();
     await this.sessions.revokeAllForUser(userId, keepSessionId);
+    // An earlier applicant may have linked a subject. Also withdraw grants
+    // already spent by an exchange that is still waiting on the account lock.
+    await this.prisma.userIdentity.deleteMany({ where: { userId } });
+    await this.prisma.ssoAuthRequest.updateMany({ where: { userId }, data: { userId: null, exchangeCodeHash: null } });
     await this.prisma.apiKey.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
     await this.prisma.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
     await this.prisma.emailVerificationToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });

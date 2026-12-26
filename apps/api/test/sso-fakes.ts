@@ -85,7 +85,7 @@ export function fakePrisma() {
         return row;
       }),
       findUnique: vi.fn(async ({ where }: Row) => {
-        const row = db.requests.find((r) => (where.stateHash ? r.stateHash === where.stateHash : r.exchangeCodeHash === where.exchangeCodeHash));
+        const row = db.requests.find((r) => match(r, where));
         return row ? { ...row, provider: db.providers.find((p) => p.id === row.providerId) } : null;
       }),
       updateMany: vi.fn(async ({ where, data }: Row) => {

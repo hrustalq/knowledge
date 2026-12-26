@@ -10,7 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, type IdentityProvider } from '@prisma/client';
+import { Prisma, type IdentityProvider, type User } from '@prisma/client';
 import * as client from 'openid-client';
 import {
   authMethodOf,
@@ -375,18 +375,13 @@ export class SsoFlowService {
       this.fail(provider, claims.error, `${claims.reason} (${who})`, DEFAULT_RETURN, meta);
       throw this.ldapRefusal(claims.error);
     }
-    const outcome = await this.resolveIdentity(provider, claims.identity);
+    const outcome = await this.withIdentity(provider, claims.identity, (current, user) => this.issueSession(current, user, meta));
     if (!outcome.ok) {
       this.fail(provider, outcome.error, `${outcome.reason} (${who})`, DEFAULT_RETURN, meta, outcome.userId);
       if (outcome.error === 'account-disabled') throw new UnauthorizedException(t('error.sso.ldapInvalidCredentials'));
       throw this.ldapRefusal(outcome.error);
     }
-    const issued = await this.issueSession(provider, outcome.user.id, meta);
-    if (!issued.ok) {
-      this.fail(provider, issued.error, `${issued.reason} (${who})`, DEFAULT_RETURN, meta, outcome.user.id);
-      throw this.ldapRefusal(issued.error);
-    }
-    return issued.session;
+    return outcome.value;
   }
 
   /** The person is who they said, but may not sign in here: the same categories /login?error= shows. */
@@ -508,9 +503,18 @@ export class SsoFlowService {
     });
   }
 
-  /** External authentication can outlast an admin edit. Only the same live provider version may act on these claims. */
-  private async resolveIdentity(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
-    const provision = () => this.withLiveProvider(provider, (current) => this.login.resolve(current, identity));
+  /** Resolve and write the grant under the same provider and account locks.
+   * Recovery must either see and revoke the grant or win before resolution. */
+  private async withIdentity<T>(
+    provider: IdentityProvider,
+    identity: ExternalIdentity,
+    finish: (current: IdentityProvider, user: User) => Promise<T>,
+  ): Promise<{ ok: true; value: T } | Extract<SsoLoginOutcome, { ok: false }>> {
+    const provision = () => this.withLiveProvider(provider, async (current) => {
+      const outcome = await this.login.resolve(current, identity);
+      if (!outcome.ok) return outcome;
+      return { ok: true, value: await finish(current, outcome.user) } as const;
+    });
     try {
       return await provision();
     } catch (e) {
@@ -538,32 +542,33 @@ export class SsoFlowService {
     if (identity.notes.length) {
       this.logger.warn({ msg: 'sso sign-in notes', providerId: provider.id, notes: identity.notes });
     }
-    const outcome = await this.resolveIdentity(provider, identity);
+    const outcome = await this.withIdentity(provider, identity, async (current, user) => {
+      const code = randomBytes(32).toString('base64url');
+      const exchange = {
+        exchangeCodeHash: hashToken(code),
+        userId: user.id,
+        idpSessionId: identity.idpSessionId,
+        expiresAt: new Date(Date.now() + EXCHANGE_TTL_MS),
+      };
+      if (rowId) await this.prisma.ssoAuthRequest.update({ where: { id: rowId }, data: exchange });
+      else {
+        await this.prisma.ssoAuthRequest.create({
+          data: {
+            providerId: current.id,
+            stateHash: hashToken(randomBytes(32).toString('base64url')),
+            returnTo: back,
+            consumedAt: new Date(),
+            ...exchange,
+          },
+        });
+      }
+      return code;
+    });
     if (!outcome.ok) return this.fail(provider, outcome.error, outcome.reason, back, meta, outcome.userId);
-
-    const code = randomBytes(32).toString('base64url');
-    const exchange = {
-      exchangeCodeHash: hashToken(code),
-      userId: outcome.user.id,
-      idpSessionId: identity.idpSessionId,
-      expiresAt: new Date(Date.now() + EXCHANGE_TTL_MS),
-    };
-    if (rowId) await this.prisma.ssoAuthRequest.update({ where: { id: rowId }, data: exchange });
-    else {
-      await this.prisma.ssoAuthRequest.create({
-        data: {
-          providerId: provider.id,
-          stateHash: hashToken(randomBytes(32).toString('base64url')),
-          returnTo: back,
-          consumedAt: new Date(),
-          ...exchange,
-        },
-      });
-    }
     // An exchange failure cannot recover returnTo from a spent code. Pass
     // only the retry context, never the invitation credential or destination.
     const retry = back === INVITATION_RETURN ? '&invitation=1' : '';
-    return `${this.web}/auth/sso/complete#code=${encodeURIComponent(code)}${retry}`;
+    return `${this.web}/auth/sso/complete#code=${encodeURIComponent(outcome.value)}${retry}`;
   }
 
   /**
@@ -598,27 +603,33 @@ export class SsoFlowService {
     });
     if (spent.count === 0) throw this.exchangeRefused(row.provider, 'exchange code replayed', meta, row.userId);
 
-    const issued = await this.issueSession(row.provider, row.userId, meta, row.idpSessionId);
-    if (!issued.ok) throw this.exchangeRefused(row.provider, issued.reason, meta, row.userId);
+    // Spend outside the session transaction so a failed issuance cannot
+    // restore a code. Recovery clears the owner even on a spent row.
+    const userId = row.userId;
+    const issued = await this.withLiveProvider(row.provider, async (current) => {
+      const user = await this.login.lockAccount(userId);
+      if (!user || user.disabledAt) throw new UnauthorizedException(t('error.auth.accountDisabled'));
+      const grant = await this.prisma.ssoAuthRequest.findUnique({ where: { id: row.id } });
+      if (grant?.userId !== userId || grant.expiresAt <= new Date()) {
+        return { ok: false, reason: 'exchange grant revoked or expired' } as const;
+      }
+      if (!await this.login.canExchange(user, current)) {
+        return { ok: false, reason: 'registration required' } as const;
+      }
+      return { ok: true, session: await this.issueSession(current, user, meta, row.idpSessionId) } as const;
+    });
+    if (!issued.ok) throw this.exchangeRefused(row.provider, issued.reason, meta, userId);
     return { ...issued.session, returnTo: row.returnTo };
   }
 
-  /** Re-lock after provisioning or spending the code. Session.providerId has no foreign key. */
-  private issueSession(provider: IdentityProvider, userId: string, meta: RequestMeta, idpSessionId: string | null = null) {
-    return this.withLiveProvider(provider, async (current) => {
-      const user = await this.prisma.user.findUnique({ where: { id: userId } });
-      if (!user || user.disabledAt) {
-        throw new UnauthorizedException(t(current.kind === 'ldap' ? 'error.sso.ldapInvalidCredentials' : 'error.auth.accountDisabled'));
-      }
-      const session = await this.flow.issueSession(user, meta, {
-        authMethod: authMethodOf(current.kind),
-        providerId: current.id,
-        idpSessionId,
-        ttlHours: current.sessionTtlHours,
-        workspaceId: current.workspaceId,
-        via: 'sso',
-      });
-      return { ok: true, session } as const;
+  private issueSession(provider: IdentityProvider, user: User, meta: RequestMeta, idpSessionId: string | null = null) {
+    return this.flow.issueSession(user, meta, {
+      authMethod: authMethodOf(provider.kind),
+      providerId: provider.id,
+      idpSessionId,
+      ttlHours: provider.sessionTtlHours,
+      workspaceId: provider.workspaceId,
+      via: 'sso',
     });
   }
 

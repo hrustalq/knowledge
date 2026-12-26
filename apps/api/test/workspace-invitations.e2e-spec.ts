@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -18,6 +19,7 @@ import { OnboardingRequestsService } from '../src/auth/onboarding-requests.servi
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
+import { SsoFlowService } from '../src/auth/sso/sso-flow.service.js';
 import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { UrlTicketsService } from '../src/auth/url-tickets.service.js';
@@ -46,7 +48,7 @@ const changed = vi.fn();
 const record = vi.fn();
 const config = new ConfigService({
   AUTH_MODE: 'api-key', AUTH_INVITE_TTL_HOURS: 1, AUTH_SESSION_TTL_HOURS: 12, AUTH_RESET_TTL_MIN: 30, AUTH_VERIFY_TTL_HOURS: 1,
-  AUTH_SSO_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: true, WEB_BASE_URL: 'http://localhost',
+  AUTH_SSO_ENABLED: true, AUTH_LDAP_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: true, WEB_BASE_URL: 'http://localhost',
 });
 
 async function start() {
@@ -137,6 +139,53 @@ async function applicant(withdraw = true) {
   const actor = await auth.resolve(initial.token, { applicant: true });
   if (withdraw) await server.app.get(OnboardingRequestsService).withdraw(actor, id);
   return { email, flow, id, userId, initial, auth, policy };
+}
+
+// Stub only the external assertion/bind. Use real callback state, browser
+// binding, grant consumption, account locks and session issuance.
+async function managedSignIn(email: string, kind: 'oidc' | 'saml' | 'ldap') {
+  const provider = await db.identityProvider.create({ data: {
+    workspaceId, name: 'Managed', kind, enabled: true, platformWide: true, config: { allowIdpInitiated: true },
+    jitEnabled: true, defaultRole: 'admin', allowedDomains: [suffix.slice(1)],
+  } });
+  const login = server.app.get(SsoLoginService);
+  const identity = {
+    subject: randomUUID(), email, emailVerified: true, displayName: null, groups: [], notes: [], idpSessionId: null, hostedDomain: null,
+  };
+  const oidc = { redirectUri: () => 'https://example.test/callback', complete: async () => ({ ok: true, identity }) };
+  const saml = {
+    assertionLifetimeMs: 60_000,
+    validate: async () => ({ assertionId: randomUUID(), profile: { nameID: identity.subject, attributes: { email } } }),
+  };
+  const ldap = { authenticate: async () => ({ ok: true, entry: { entryUUID: identity.subject, mail: email } }) };
+  const sso = new SsoFlowService(db, config as never, oidc as never, login, server.app.get(AuthFlowService),
+    server.app.get(AuditService), server.app.get(AuthPolicyService), saml as never, ldap as never);
+  const meta = { ip: '127.0.0.1', userAgent: null };
+  const browser = randomUUID();
+  const callback = async () => {
+    if (kind === 'saml') return sso.samlAcs(provider.id, { SAMLResponse: 'assertion' }, meta);
+    const state = randomUUID();
+    await db.ssoAuthRequest.create({ data: {
+      providerId: provider.id, stateHash: hashToken(state), returnTo: '/auth/invitation',
+      browserHash: hashToken(browser), expiresAt: new Date(Date.now() + 60_000),
+    } });
+    return sso.callback(provider.id, new URLSearchParams({ state }), meta);
+  };
+  const code = async () => {
+    const fragment = new URL(await callback()).hash;
+    const value = new URLSearchParams(fragment.slice(1)).get('code');
+    if (!value) throw new Error('Expected an SSO exchange code');
+    return value;
+  };
+  const exchange = (value: string) => sso.exchange(value, meta, browser);
+  const bind = () => sso.ldapLogin(provider.id, 'person', 'password', meta);
+  return { provider, login, identity, callback, code, exchange, bind };
+}
+
+async function recoveryLink(flow: AuthFlowService, userId: string, email: string) {
+  await flow.forgotPassword(email);
+  const row = await db.passwordResetToken.findFirstOrThrow({ where: { userId, usedAt: null } });
+  return links.get(row.tokenHash)!;
 }
 
 const acceptReviewed = (auth: string, token: string, reviewId: string) =>
@@ -376,11 +425,7 @@ describe('workspace invitations (#2023)', () => {
   it('serializes reapplication against acceptance without spending the losing grant', async () => {
     const { userId, email, flow, auth } = await applicant();
     const { token, id } = await invite(email);
-    const link = async () => {
-      await flow.forgotPassword(email);
-      const row = await db.passwordResetToken.findFirstOrThrow({ where: { userId, usedAt: null } });
-      return links.get(row.tokenHash)!;
-    };
+    const link = () => recoveryLink(flow, userId, email);
     await flow.resetPassword(await link(), 'recovered password');
     const session = await flow.login(email, 'recovered password');
     const recipient = 'Bearer ' + session.token;
@@ -403,44 +448,143 @@ describe('workspace invitations (#2023)', () => {
   });
 
   it.each(['withdrawn', 'expired'])('lets a domain-proven SSO invitee reclaim a %s application without pre-granting JIT', async status => {
-    const { userId, email, flow, auth, initial, policy, id } = await applicant(status === 'withdrawn');
+    const { userId, email, auth, initial, policy, id } = await applicant(status === 'withdrawn');
     policy.registration = 'invitation-only';
-    const provider = await db.identityProvider.create({ data: {
-      workspaceId, name: 'Managed', kind: 'oidc', enabled: true, platformWide: true,
-      jitEnabled: true, defaultRole: 'admin', allowedDomains: [suffix.slice(1)],
-    } });
-    const login = (emailVerified = true) => db.withTransaction(() => server.app.get(SsoLoginService).resolve(provider, {
-      email, emailVerified, subject: email, displayName: null, groups: [], notes: [], idpSessionId: null, hostedDomain: null,
-    }));
-    expect((await login()).ok).toBe(false);
+    const { provider, login, identity, callback, code, exchange } = await managedSignIn(email, 'oidc');
+    expect(await callback()).toContain('error=account-disabled');
     const { token } = await invite(email);
     await db.workspaceSettings.create({ data: { workspaceId, ssoEnforced: true } });
     try {
       if (status === 'expired') {
         // A live invitation still cannot open a pending account. Once
         // overdue, the original claimant need not be around to withdraw.
-        expect((await login()).ok).toBe(false);
+        expect(await callback()).toContain('error=account-disabled');
         await db.onboardingRequest.update({ where: { id }, data: { createdAt: new Date(0), expiresAt: new Date(1000) } });
       }
-      expect((await login(false)).ok).toBe(false);
-      const result = await login();
-      if (!result.ok) throw new Error(result.reason);
-      expect(result.user.id).toBe(userId);
+      identity.emailVerified = false;
+      expect(await callback()).toContain('error=email-not-verified');
+      identity.emailVerified = true;
+      const session = await exchange(await code());
+      expect(session.me.userId).toBe(userId);
       expect((await db.onboardingRequest.findUniqueOrThrow({ where: { id } })).status).toBe(status);
       await expect(auth.resolve(initial.token)).rejects.toMatchObject({ status: 401 });
-      const session = await flow.issueSession(result.user, undefined, { authMethod: 'oidc', via: 'sso', providerId: provider.id, workspaceId });
       expect(session.registrationRequestId).toBe(initial.registrationRequestId);
       const recipient = 'Bearer ' + session.token;
       await expect(auth.resolve(session.token)).rejects.toMatchObject({ status: 403 });
       const { body } = await post(recipient, token, 'review').expect(200);
-      expect((await login(false)).ok).toBe(false);
+      expect(await db.userIdentity.count({ where: { userId } })).toBe(0);
       expect(await grants(userId)).toEqual([]);
-      await acceptReviewed(recipient, token, body.reviewId).expect(200);
+      // Simulate an older restricted link and two other outstanding grants.
+      identity.subject = randomUUID();
+      await db.userIdentity.create({ data: { userId, providerId: provider.id, subject: identity.subject } });
+      const outstanding = await code();
+      const inFlight = await code();
+      const accept = AsyncLocalStorage.bind(async () => {
+        await acceptReviewed(recipient, token, body.reviewId).expect(200);
+      });
+      const lock = login.lockAccount.bind(login);
+      const probe = vi.spyOn(login, 'lockAccount').mockImplementationOnce(async owner => {
+        // Acceptance commits after single-use spend but before issuance.
+        await accept();
+        return lock(owner);
+      });
+      try {
+        await expect(exchange(inFlight)).rejects.toMatchObject({ status: 400 });
+      } finally {
+        probe.mockRestore();
+      }
+      await expect(exchange(outstanding)).rejects.toMatchObject({ status: 400 });
+      expect(await db.userIdentity.count({ where: { userId } })).toBe(0);
+      identity.emailVerified = false;
+      expect(await callback()).toContain('error=email-not-verified');
+      expect(await db.session.count({ where: { userId, revokedAt: null } })).toBe(1);
       await expect(auth.resolve(session.token)).resolves.toMatchObject({ userId });
+      // A fresh, verified assertion can now create a normal identity link.
+      identity.emailVerified = true;
+      const admitted = await exchange(await code());
+      expect(admitted.registrationRequestId).toBeUndefined();
+      expect(await db.userIdentity.findMany({ where: { userId } })).toMatchObject([{ subject: identity.subject }]);
       expect(await grants(userId)).toMatchObject([{ workspaceId, role: 'viewer', source: 'manual' }]);
     } finally {
       await db.workspaceSettings.delete({ where: { workspaceId } });
     }
+  });
+
+  it.each(['oidc', 'saml'] as const)('revokes %s grants and old subjects on mailbox recovery and reapplication', async kind => {
+    const { userId, email, flow, auth } = await applicant();
+    const { provider, identity, code, exchange, callback } = await managedSignIn(email, kind);
+    const { id } = await invite(email);
+    const session = await exchange(await code());
+    const stale = await code();
+    await db.userIdentity.create({ data: { userId, providerId: provider.id, subject: identity.subject } });
+    await flow.resetPassword(await recoveryLink(flow, userId, email), 'recovered password');
+    await expect(auth.resolve(session.token)).rejects.toMatchObject({ status: 401 });
+    await expect(exchange(stale)).rejects.toMatchObject({ status: 400 });
+    expect(await db.userIdentity.count({ where: { userId } })).toBe(0);
+
+    const beforeReapply = await code();
+    const resetToken = await recoveryLink(flow, userId, email);
+    await flow.signup(email, 'Mailbox owner', 'replacement password', undefined, { resetToken });
+    await expect(exchange(beforeReapply)).rejects.toMatchObject({ status: 400 });
+    expect(await callback()).toContain('error=account-disabled');
+    expect(await grants(userId)).toEqual([]);
+    expect(await db.workspaceInvitation.findUnique({ where: { id } })).toMatchObject({ acceptedAt: null });
+  });
+
+  it('refuses exchange if the invitation was revoked after the callback', async () => {
+    const { email, userId } = await applicant();
+    const { code, exchange } = await managedSignIn(email, 'oidc');
+    const { id } = await invite(email);
+    const grant = await code();
+    await server.http.delete(adminPath + '/' + id).set('Authorization', admin).expect(200);
+    await expect(exchange(grant)).rejects.toMatchObject({ status: 400 });
+    expect(await db.session.count({ where: { userId, revokedAt: null } })).toBe(0);
+  });
+
+  it.each(['oidc', 'ldap'] as const)('holds the applicant lock through %s session insertion', async kind => {
+    const { email, userId, flow } = await applicant();
+    const { code, exchange, bind } = await managedSignIn(email, kind);
+    await invite(email);
+    const compete = AsyncLocalStorage.bind(async () =>
+      db.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE NOWAIT`);
+    const issue = flow.issueSession.bind(flow);
+    const probe = vi.spyOn(flow, 'issueSession').mockImplementationOnce(async (...args) => {
+      const issued = await issue(...args);
+      await expect(compete()).rejects.toMatchObject({ code: 'P2010', meta: { code: '55P03' } });
+      return issued;
+    });
+    try {
+      if (kind === 'ldap') await bind();
+      else await exchange(await code());
+      expect(probe).toHaveBeenCalledOnce();
+      expect(await compete()).toEqual([{ id: userId }]);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  it('refuses LDAP if reapplication wins while the verified subject waits for the account lock', async () => {
+    const { userId, email, flow, auth } = await applicant();
+    const { login, bind } = await managedSignIn(email, 'ldap');
+    await invite(email);
+    const session = await bind();
+    expect(session.registrationRequestId).toBeDefined();
+    expect(await db.userIdentity.count({ where: { userId } })).toBe(0);
+    const resetToken = await recoveryLink(flow, userId, email);
+    const reapply = AsyncLocalStorage.bind(() => flow.signup(email, 'Owner', 'replacement password', undefined, { resetToken }));
+    const lock = login.lockAccount.bind(login);
+    const probe = vi.spyOn(login, 'lockAccount').mockImplementationOnce(async owner => {
+      await reapply();
+      return lock(owner);
+    });
+    try {
+      await expect(bind()).rejects.toMatchObject({ status: 401 });
+    } finally {
+      probe.mockRestore();
+    }
+    await expect(auth.resolve(session.token)).rejects.toMatchObject({ status: 401 });
+    expect(await db.session.count({ where: { userId, authMethod: 'ldap', revokedAt: null } })).toBe(0);
+    expect(await grants(userId)).toEqual([]);
   });
 
   it('rejects stale password and foreign-provider sessions after enforcement changes', async () => {

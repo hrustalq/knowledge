@@ -1,9 +1,13 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { isEmail } from 'class-validator';
+import { parseKey } from '../ai/secret-box.js';
 import { t } from '../i18n/t.js';
 import { platformAccessPolicySchema } from './platform-access-policy.js';
 import { breakGlassEmails, enforcedDomainFor, passwordAllowedFor, type ConfigReader } from './password-policy.js';
+import { ldapConfigOf, ldapUrlProblem } from './sso/ldap-profile.js';
 import { liveIdpKinds } from './sso/live-kinds.js';
+import { readSpKey } from './sso/saml-cert.js';
 
 type Db = Prisma.TransactionClient;
 
@@ -33,7 +37,7 @@ export async function workingAdminIds(tx: Db, config: ConfigReader, limit: numbe
       id: true, email: true, emailVerifiedAt: true, passwordHash: true,
       identities: {
         where: { provider: { enabled: true, kind: { in: liveIdpKinds(config) } } },
-        select: { id: true }, take: 1,
+        select: { provider: { select: { id: true, workspaceId: true, kind: true, config: true, secretCipher: true } } },
       },
     },
   });
@@ -46,8 +50,13 @@ export async function workingAdminIds(tx: Db, config: ConfigReader, limit: numbe
   const ids: string[] = [];
   for (const admin of admins) {
     if (verifiedOnly && !admin.emailVerifiedAt) continue;
-    const sso = config.get<boolean>('AUTH_SSO_ENABLED') && admin.identities.length > 0;
-    const password = !!admin.passwordHash && admin.email === admin.email.trim().toLowerCase();
+    // Check local sign-in requirements only. Never contact an IdP while holding the admin lock.
+    const sso = config.get<boolean>('AUTH_SSO_ENABLED') && admin.identities.some(({ provider }) => {
+      if (provider.kind === 'saml') return !!readSpKey(provider, parseKey(config.get<string>('SETTINGS_ENCRYPTION_KEY')));
+      if (provider.kind === 'ldap') return !ldapUrlProblem(ldapConfigOf(provider), config.get<boolean>('AUTH_LDAP_ALLOW_INSECURE') === true);
+      return provider.kind === 'oidc';
+    });
+    const password = !!admin.passwordHash && admin.email === admin.email.trim().toLowerCase() && isEmail(admin.email);
     if (sso || (password && await adminPasswordAllowed(tx, config, admin.email))) ids.push(admin.id);
     if (ids.length === limit) break;
   }

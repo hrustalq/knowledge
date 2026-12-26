@@ -30,6 +30,7 @@ function fixture() {
   const policy = { ...FRESH_PLATFORM_ACCESS_POLICY, requireVerifiedEmail: true };
   const db = {
     $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => [user]),
     platformAccessPolicy: { findUniqueOrThrow: async () => ({ revision: 1, policy }) },
     user: { findUnique: vi.fn(async () => user), findMany: vi.fn(async () => [user]) },
     ssoDomain: { findUnique: async () => domain },
@@ -68,7 +69,7 @@ describe('operator links (#2016)', () => {
     domain.enforced = true;
     await expect(issueAdminLink(tx, config(), email)).rejects.toThrow();
     domain.enforced = false;
-    db.user.findUnique.mockResolvedValueOnce({ ...user, disabledAt: new Date() } as never);
+    db.$queryRaw.mockResolvedValueOnce([{ ...user, disabledAt: new Date() } as never]);
     await expect(issueAdminLink(tx, config(), email)).rejects.toThrow();
     expect(db.adminSetupLink.create).not.toHaveBeenCalled();
   });
@@ -121,15 +122,58 @@ describe('last console sign-in (#2016)', () => {
     expect(await workingAdminIds(tx, config({ AUTH_BREAK_GLASS_EMAILS: email }), 2)).toEqual(['one']);
     settings.allowPasswordForAdmins = true;
     await expect(guard(() => { settings.allowPasswordForAdmins = false; })).rejects.toMatchObject({ status: 409 });
-    user.identities = [{ id: 'linked' }];
+    user.identities = [{ provider: { kind: 'oidc' } }];
     expect(await workingAdminIds(tx, config(), 2)).toEqual(['one']);
     expect(db.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { isAdmin: true, disabledAt: null },
-      select: expect.objectContaining({ identities: expect.objectContaining({
+      select: expect.objectContaining({ identities: {
         where: { provider: { enabled: true, kind: { in: ['oidc', 'saml'] } } },
-      }) }),
+        select: { provider: { select: { id: true, workspaceId: true, kind: true, config: true, secretCipher: true } } },
+      } }),
     }));
     await expect(guard(() => { user.identities = []; })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('does not count a password if LoginDto would reject the address', async () => {
+    const { tx, user } = fixture();
+    user.email = 'operator@localhost';
+    expect(await workingAdminIds(tx, config(), 1)).toEqual([]);
+    user.identities = [{ provider: { kind: 'oidc' } }];
+    expect(await workingAdminIds(tx, config(), 1)).toEqual(['one']);
+  });
+
+  it('counts a linked SAML provider only when its SP key is readable in its own slot', async () => {
+    const { encryptSecret } = await import('../src/ai/secret-box.js');
+    const { slots } = await import('../src/ai/secret-slots.js');
+    const { generateSpKeyPair } = await import('../src/auth/sso/saml-cert.js');
+    const { tx, user } = fixture();
+    user.passwordHash = '';
+    const key = Buffer.alloc(32, 1);
+    const row = { id: 'saml', workspaceId: 'ws' };
+    const sp = generateSpKeyPair('Test SP');
+    const secretCipher = encryptSecret(sp.privateKeyPem, key, slots.identityProviderSecret(row));
+    const provider = { ...row, kind: 'saml', secretCipher };
+    user.identities = [{ provider }];
+    const working = (key: Buffer) => workingAdminIds(tx, config({ SETTINGS_ENCRYPTION_KEY: key.toString('base64') }), 1);
+    expect(await working(Buffer.alloc(32, 2))).toEqual([]);
+    expect(await working(key)).toEqual(['one']);
+    provider.workspaceId = 'another';
+    expect(await working(key)).toEqual([]);
+  });
+
+  it('checks LDAP transport for every link and protects the last usable directory', async () => {
+    const { tx, user } = fixture();
+    user.passwordHash = '';
+    const directory = { url: 'ldap://directory.example.org', startTls: false };
+    user.identities = [{ provider: { kind: 'ldap', config: directory } }];
+    const secure = config({ AUTH_LDAP_ENABLED: true, AUTH_LDAP_ALLOW_INSECURE: false });
+    expect(await workingAdminIds(tx, secure, 1)).toEqual([]);
+    expect(await workingAdminIds(tx, config({ AUTH_LDAP_ENABLED: true, AUTH_LDAP_ALLOW_INSECURE: true }), 1)).toEqual(['one']);
+    const second = { ...directory, startTls: true };
+    user.identities.push({ provider: { kind: 'ldap', config: second } });
+    expect(await workingAdminIds(tx, secure, 1)).toEqual(['one']);
+    await expect(preserveAdminLogin(tx, secure, async () => { second.startTls = false; }))
+      .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
   });
 
   it('blocks required verification if it would strand the only administrator', async () => {

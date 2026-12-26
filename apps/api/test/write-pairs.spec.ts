@@ -551,7 +551,7 @@ describe('#656 revoke and offboard commit with the change', () => {
     it('changePassword: the old hash stays', async () => {
       const { prisma, committed } = fakePrisma({
         'user.findUnique': { id: U, passwordHash: await hashPassword('old password 1') },
-        'user.update': {},
+        'user.updateMany': { count: 1 },
       });
       const mail = { enqueue: vi.fn() };
       const principal = { mode: 'api-key', userId: U, sessionId: 's1' } as never;

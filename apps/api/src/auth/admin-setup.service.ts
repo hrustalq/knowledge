@@ -35,20 +35,20 @@ export class AdminSetupService {
       if (link.state !== 'ready') throw unavailable(link.state);
       const { email, mode } = link;
       const now = new Date();
-      const spent = await this.prisma.adminSetupLink.updateMany({
+      const [spent] = await this.prisma.adminSetupLink.updateManyAndReturn({
         where: { tokenHash, email, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
-        data: { usedAt: now },
+        data: { usedAt: now }, select: { userId: true },
       });
-      if (!spent.count) throw unavailable('expired');
+      if (!spent) throw unavailable('expired');
 
       // The trusted operator attests only this address. No signup, mail,
       // workspace, grant, key or exception to ordinary session verification.
       const data = { passwordHash, emailVerifiedAt: now };
-      const user = mode === 'setup'
+      const user = spent.userId === null
         ? await this.prisma.user.create({
             data: { ...data, isAdmin: true, email, displayName: email.split('@')[0], locale: currentLocale() },
           })
-        : await this.prisma.user.update({ where: { email, isAdmin: true, disabledAt: null }, data });
+        : await this.prisma.user.update({ where: { id: spent.userId, isAdmin: true, disabledAt: null }, data: { ...data, email } });
       if (mode === 'recovery') {
         await this.sessions.revokeAllForUser(user.id);
         await this.prisma.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });

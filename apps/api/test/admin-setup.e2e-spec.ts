@@ -1,6 +1,9 @@
 import { ConfigService } from '@nestjs/config';
 import { afterAll, expect, it, vi } from 'vitest';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
+import { AuthFlowService } from '../src/auth/auth-flow.service.js';
+import { ScimService } from '../src/scim/scim.service.js';
+import { noAuthPolicy } from './auth-policy-fakes.js';
 import { issueAdminLink } from '../src/auth/admin-setup.js';
 import { AdminSetupService } from '../src/auth/admin-setup.service.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
@@ -22,7 +25,7 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   expect(await db.platformAccessPolicy.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({ freshInstall: true, revision: 0 });
   const config = new ConfigService({
     NODE_ENV: 'production', AUTH_MODE: 'api-key', WEB_BASE_URL: 'https://kb.example',
-    AUTH_SIGNUP_ENABLED: false, AUTH_REQUIRE_VERIFIED_EMAIL: true, AUTH_SESSION_TTL_HOURS: 1,
+    API_PUBLIC_URL: 'https://kb.example', AUTH_SIGNUP_ENABLED: false, AUTH_REQUIRE_VERIFIED_EMAIL: true, AUTH_SESSION_TTL_HOURS: 1,
   });
   const policies = new PlatformAccessPolicyService(db, config as never, {} as never);
   await policies.initialize();
@@ -66,6 +69,11 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   expect(await setup.inspect(expired)).toEqual({ state: 'expired' });
   await expect(setup.redeem(expired, email, password, meta)).rejects.toMatchObject({ response: { reason: 'expired' } });
 
+  // Old bootstrap commands kept mixed casing. Never guess between accounts.
+  await db.user.update({ where: { id: admin.userId }, data: { email: 'Operator@Example.org' } });
+  const duplicate = await db.user.create({ data: { email, displayName: 'Duplicate' } });
+  await expect(issue()).rejects.toThrow('enabled administrator');
+  await db.user.delete({ where: { id: duplicate.id } });
   const recovery = await issue();
   expect(await setup.inspect(recovery)).toMatchObject({ mode: 'recovery' });
   await db.passwordResetToken.create({ data: { userId: admin.userId, tokenHash: hashToken('old'), expiresAt: new Date(Date.now() + 60000) } });
@@ -84,6 +92,38 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   expect(audits.map(a => a.target)).toEqual([admin.userId, admin.userId]);
   expect(JSON.stringify(await db.auditLog.findMany())).not.toContain(recovery);
   expect(JSON.stringify(await db.adminSetupLink.findMany())).not.toContain(recovery);
+
+  // Pause after the current password has been checked and before the write.
+  // A successful recovery in that window must win and keep its new session.
+  const stale = createPrismaService();
+  try {
+    const flow = new AuthFlowService(stale, config as never, sessions, { enqueue: vi.fn() } as never,
+      { record: vi.fn() } as never, noAuthPolicy);
+    const replacement = await issue();
+    const finalPassword = 'operator replacement password';
+    let freshToken = '';
+    const transact = stale.withTransaction.bind(stale);
+    vi.spyOn(stale, 'withTransaction').mockImplementationOnce(async fn => {
+      freshToken = (await setup.redeem(replacement, email, finalPassword, meta)).token;
+      return transact(fn);
+    });
+    await expect(flow.changePassword(admin, newPassword, 'stale password change')).rejects.toMatchObject({ status: 401 });
+    expect(await sessions.resolve(freshToken)).toMatchObject({ userId: admin.userId });
+    const final = await db.user.findUniqueOrThrow({ where: { email } });
+    expect(await verifyPassword(finalPassword, final.passwordHash!)).toBe(true);
+  } finally {
+    await stale.$disconnect();
+  }
+
+  const workspace = await db.workspace.create({ data: { name: 'SCIM' } });
+  const workspaceId = workspace.id;
+  await db.ssoDomain.create({ data: { workspaceId, domain: 'example.org', verificationToken: 'fixture', verifiedAt: new Date() } });
+  await db.scimUser.create({ data: { workspaceId, userId: admin.userId, userName: email } });
+  const scim = new ScimService(db, {} as never, sessions, { record: vi.fn() } as never, config as never);
+  await expect(scim.replaceUser({ workspaceId, tokenId: 'test' }, admin.userId, { userName: 'a..b@example.org' }))
+    .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+  expect(await db.user.findUniqueOrThrow({ where: { id: admin.userId } })).toMatchObject({ email });
+  expect(await db.scimUser.findFirstOrThrow({ where: { workspaceId } })).toMatchObject({ userName: email });
 
   const users = new UsersService(db, sessions, {} as never, config as never, { record: vi.fn() } as never, {} as never);
   const disable = (id: string) => users.update(DEV_PRINCIPAL, id, { disabled: true });

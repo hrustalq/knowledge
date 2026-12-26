@@ -14,7 +14,13 @@ const TTL_MS = 15 * 60_000;
 /** A setup link never promotes an existing account. Recovery never restores a revoked role or a disabled account. */
 async function target(tx: Db, config: ConfigService, email: string) {
   if (config.get('AUTH_MODE') !== 'api-key' || !(await adminPasswordAllowed(tx, config, email))) return null;
-  const user = await tx.user.findUnique({ where: { email }, select: { id: true, isAdmin: true, disabledAt: true } });
+  // Legacy bootstrap kept the operator's casing. Match literally (even
+  // for "_" or "%" in the address), refusing any ambiguous ownership.
+  // During redemption hold the account through normalization and revocation.
+  const [user, other] = await tx.$queryRaw<{ id: string; isAdmin: boolean; disabledAt: Date | null }[]>`
+    SELECT id, is_admin AS "isAdmin", disabled_at AS "disabledAt" FROM users
+    WHERE lower(email) = ${email} ORDER BY id LIMIT 2 FOR UPDATE`;
+  if (other) return null;
   if (user) {
     if (!user.isAdmin || user.disabledAt) return null;
     return { mode: 'recovery', userId: user.id } as const;

@@ -495,7 +495,9 @@ and Redis connections.
    operation and target user ID. Check a fresh password sign-in.
 
 With no enabled platform administrator, setup requires an unused address.
-Recovery requires the address of an enabled platform administrator. It
+Recovery requires the address of an enabled platform administrator. For
+legacy bootstrap addresses it normalizes casing at redemption. If multiple
+accounts match, resolve the ambiguity before issuing a link. Recovery
 preserves existing roles and keys, revokes sessions and spends pending reset,
 invite and verification links. An existing member cannot be promoted this
 way. For an SSO-only installation choose a configured break-glass address

@@ -6,6 +6,7 @@ import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
+import { GroupMappingsService } from '../src/auth/sso/group-mappings.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
 import type { Env } from '../src/config/env.js';
 import type { AclEventsService } from '../src/permissions/acl-events.service.js';
@@ -17,7 +18,7 @@ import { platformPolicy } from './auth-policy-fakes.js';
 
 const db = createPrismaService();
 const config = new ConfigService<Env, true>({
-  API_PUBLIC_URL: 'https://example.test', AUTH_MODE: 'api-key',
+  API_PUBLIC_URL: 'https://example.test', AUTH_MODE: 'api-key', AUTH_SCIM_ENABLED: true,
   AUTH_PASSWORD_LOGIN_ENABLED: true, AUTH_SESSION_TTL_HOURS: 1,
 });
 const audit = { record: vi.fn() } as unknown as AuditService;
@@ -29,6 +30,15 @@ const invitations = new InvitationsService(
   {} as never, {} as never, events, audit,
 );
 afterAll(() => db.$disconnect());
+
+async function waitForContendingWriter() {
+  await vi.waitFor(async () => {
+    const blocked = await db.$queryRaw<{ pid: number }[]>`
+      SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+    `;
+    expect(blocked).not.toHaveLength(0);
+  }, { timeout: 3000, interval: 10 });
+}
 
 it.each(['PATCH', 'DELETE'])('SCIM %s and invitation acceptance serialize before taking account locks', async method => {
   const workspaceId = randomUUID();
@@ -62,12 +72,7 @@ it.each(['PATCH', 'DELETE'])('SCIM %s and invitation acceptance serialize before
       ready.resolve();
       // The directory must be waiting for this lock, without already
       // owning the recipient row that acceptance now needs.
-      await vi.waitFor(async () => {
-        const blocked = await db.$queryRaw<{ pid: number }[]>`
-          SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
-        `;
-        expect(blocked).not.toHaveLength(0);
-      }, { timeout: 3000, interval: 10 });
+      await waitForContendingWriter();
       return invitations.resolve({
         ...DEV_PRINCIPAL, mode: 'session', isAdmin: false, userId, email, emailVerified: true,
         sessionId: session.id, authMethod: 'password',
@@ -84,6 +89,37 @@ it.each(['PATCH', 'DELETE'])('SCIM %s and invitation acceptance serialize before
     await db.workspaceMember.deleteMany({ where: { workspaceId } });
     await db.session.deleteMany({ where: { userId } });
     await db.user.deleteMany({ where: { id: { in: [userId, inviterId] } } });
+    await db.workspace.deleteMany({ where: { id: workspaceId } });
+  }
+}, 12_000);
+
+it('serializes removal of a SCIM group and its mapping before touching either row', async () => {
+  const workspaceId = randomUUID();
+  const userId = randomUUID();
+  const groupId = randomUUID();
+  const mappings = new GroupMappingsService(db, audit, new RoleSyncService(db, audit, events), config);
+  try {
+    await db.workspace.create({ data: { id: workspaceId, name: workspaceId } });
+    await db.user.create({ data: { id: userId, email: userId + '@example.test', displayName: userId } });
+    await db.scimGroup.create({ data: { workspaceId, id: groupId, displayName: groupId, members: { create: { userId } } } });
+    const mapping = await db.idpGroupMapping.create({ data: { workspaceId, externalGroup: groupId, role: 'editor' } });
+    const ready = Promise.withResolvers<void>();
+    const removeMapping = ready.promise.then(() => mappings.remove(workspaceId, mapping.id, DEV_PRINCIPAL));
+    const deleteGroup = db.withTransaction(async () => {
+      await lockMembership(db, workspaceId);
+      ready.resolve();
+      await waitForContendingWriter();
+      await scim.deleteGroup({ workspaceId, tokenId: randomUUID() }, groupId);
+    }, { timeout: 8000 });
+    const [group, removal] = await Promise.allSettled([deleteGroup, removeMapping]);
+    expect(group.status).toBe('fulfilled');
+    expect(removal).toMatchObject({ status: 'rejected', reason: { status: 404 } });
+    expect(await db.idpGroupMapping.count({ where: { workspaceId } })).toBe(0);
+    expect(await db.scimGroup.count({ where: { workspaceId } })).toBe(0);
+  } finally {
+    await db.idpGroupMapping.deleteMany({ where: { workspaceId } });
+    await db.scimGroup.deleteMany({ where: { workspaceId } });
+    await db.user.deleteMany({ where: { id: userId } });
     await db.workspace.deleteMany({ where: { id: workspaceId } });
   }
 }, 12_000);

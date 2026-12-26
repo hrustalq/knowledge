@@ -64,6 +64,19 @@ export class PlatformAccessPolicyService {
     return { revision, policy: platformAccessPolicySchema.parse(policy) };
   }
 
+  /** Hold the policy stable until the caller's signup, grant or creation transaction commits. */
+  async readForWrite(): Promise<PlatformAccessPolicy> {
+    const [row] = await this.prisma.$queryRaw<{ policy: unknown }[]>`
+      SELECT policy FROM platform_access_policy WHERE id = 1 FOR SHARE
+    `;
+    return platformAccessPolicySchema.parse(row?.policy);
+  }
+
+  /** Policy edits and workspace deletion can remove the final console login. */
+  protectAdminLogin<T>(change: (tx: PrismaService) => Promise<T>): Promise<T> {
+    return this.prisma.withTransaction(() => preserveAdminLogin(this.prisma, this.config, () => change(this.prisma)));
+  }
+
   /** Internal persistence boundary. The console will authorize and audit in its transaction. */
   async replace(revision: number, next: PlatformAccessPolicy) {
     const policy = platformAccessPolicySchema.parse(next);
@@ -75,7 +88,7 @@ export class PlatformAccessPolicyService {
       where: { ...singleton, revision },
       data: { policy, revision: { increment: 1 } },
     });
-    const { count } = await this.prisma.withTransaction(() => preserveAdminLogin(this.prisma, this.config, write));
+    const { count } = await this.protectAdminLogin(write);
     if (!count) throw new ConflictException();
     return { revision: revision + 1, policy };
   }

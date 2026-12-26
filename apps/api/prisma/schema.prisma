@@ -1056,6 +1056,11 @@ model EmailVerificationToken {
   usedAt    DateTime? @map("used_at") @db.Timestamptz
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
+  // Reserved by a direct signup only. An intervening grant cancels it even
+  // when later removed. Other verification links never create eligibility.
+  pendingWorkspaceId String? @map("pending_workspace_id") @db.Uuid
+  pendingRole        String? @map("pending_role")
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])

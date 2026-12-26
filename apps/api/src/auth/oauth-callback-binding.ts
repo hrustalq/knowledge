@@ -19,7 +19,8 @@ import type { TokenAuthService } from './token-auth.service.js';
 export async function startedInThisBrowser(tokenAuth: TokenAuthService, req: Pick<Request, 'headers'>, userId: string): Promise<boolean> {
   const token = readCookie(req.headers.cookie, SESSION_COOKIE) ?? '';
   try {
-    return (await tokenAuth.resolveSessionCookie(token)).userId === userId;
+    const principal = await tokenAuth.resolveSessionCookie(token);
+    return principal.userId === userId && !(await tokenAuth.blocksUnverified(principal));
   } catch {
     return false;
   }

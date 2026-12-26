@@ -1033,7 +1033,7 @@ export interface paths {
         /** Caller's workspaces (platform admins see all) */
         get: operations["WorkspacesController_list"];
         put?: never;
-        /** Create a workspace — the creator becomes its admin + trusted operator (platform admins only while AUTH_SIGNUP_ENABLED=false) */
+        /** Create a workspace — the creator becomes its admin + trusted operator when creation policy permits */
         post: operations["WorkspacesController_create"];
         delete?: never;
         options?: never;
@@ -22663,6 +22663,8 @@ export interface components {
             enforced: boolean;
             providers: components["schemas"]["SsoLoginProvider"][];
             passwordAllowed: boolean;
+            signupEnabled: boolean;
+            emailVerificationRequired: boolean;
         };
         SsoDomainView: {
             domain: string;
@@ -22691,6 +22693,8 @@ export interface components {
             enabled: boolean;
             providers: components["schemas"]["SsoLoginProvider"][];
             passwordLogin: boolean;
+            signupEnabled: boolean;
+            emailVerificationRequired: boolean;
         };
         StagedSkillImportResponse: {
             importId: string;

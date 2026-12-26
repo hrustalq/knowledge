@@ -1,3 +1,4 @@
+import { platformPolicy } from './auth-policy-fakes.js';
 import { describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
 
@@ -31,7 +32,7 @@ describe('login on a disabled account (#1143)', () => {
     const backoff = { retryAfter: vi.fn(async () => 0), failed: vi.fn(async () => undefined), cleared: vi.fn(async () => undefined) };
     const policy = { enforcedDomainFor: vi.fn(async () => null), isBreakGlass: () => false };
     const audit = { record: vi.fn(async () => undefined) };
-    const service = new AuthFlowService(prisma as never, { get: () => undefined } as never, {} as never, {} as never, audit as never, policy as never, backoff as never);
+    const service = new AuthFlowService(prisma as never, { get: () => undefined } as never, {} as never, {} as never, audit as never, policy as never, platformPolicy(), backoff as never);
     calls.verify = 0;
     calls.burn = 0;
     for (const pw of ['right-password', 'wrong-password']) {

@@ -33,7 +33,7 @@ function harness(opts: { token: string | null; visible: string[] }) {
   (browse as unknown as { userInstallations: unknown }).userInstallations = async () => opts.visible.map((installationId) => ({ installationId }));
   const config = { get: () => 'https://web.example.test' };
   // The starter's own browser (#1095): its session cookie names the user the state names.
-  const tokenAuth = { resolveSessionCookie: async () => ({ userId: USER }) };
+  const tokenAuth = { blocksUnverified: async () => false, resolveSessionCookie: async () => ({ userId: USER }) };
   const controller = new GithubController(app as never, oauth as never, browse, config as never, {} as never, tokenAuth as never);
   const res = { redirect: vi.fn() };
   const req = { headers: { cookie: 'kn_token=ks_starter' } };

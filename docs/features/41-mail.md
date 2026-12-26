@@ -92,13 +92,14 @@ Locally, `make infra-up-mailpit` starts Mailpit on loopback: point
 
 ### Strict mode
 
-`AUTH_REQUIRE_VERIFIED_EMAIL=true` makes `AuthGuard` refuse an unverified
+When the [stored access policy](../architecture/06-auth-acl.md#independent-platform-access-policy-2014) requires verification, `AuthGuard` refuses an unverified
 **session** with `403` and `details.reason: 'emailUnverified'`, except on
 `@UnverifiedOk` routes: `GET/PATCH /v1/me`, `POST /v1/auth/logout` and
 `POST /v1/auth/resend-verification` (`verify-email` is `@Public`). The live
 WebSocket applies the same `TokenAuthService.blocksUnverified` predicate and
-closes with 4403. API keys are minted by an admin and are never refused for
-this.
+closes with 4403. API keys keep their own restrictions. Only an eligible
+direct signup can receive a deferred default membership when the address
+is first proven. An invitation keeps its own grant.
 
 The web holds a gated account on `/verify-email` (router guard on
 `auth.verificationPending`) and opens no SSE or socket. Without strict mode, an
@@ -110,9 +111,10 @@ button.
 `POST /v1/users` without a password mints a `kr_` token with
 `password_reset_tokens.purpose = 'invite'` and `AUTH_INVITE_TTL_HOURS` (72),
 and mails it. It is redeemed by the ordinary `POST /v1/auth/reset-password`, so
-there is no second redemption path to keep correct. `purpose` only changes the
-mail, the TTL, the page heading (`?invite=1`) and whether a "password changed"
-notice follows (it doesn't: there was no previous password).
+there is no second redemption path to keep correct. `purpose` selects the
+mail, the TTL and the page heading (`?invite=1`). Accepting an invitation
+sets a first password, skips the "password changed" notice and never grants
+the default membership reserved for direct signup.
 
 ## Notification mail
 

@@ -6,6 +6,7 @@ import { LDAP_DEFAULT_USER_FILTER } from '@knowledge/contracts';
 import { decryptSecret, parseKey } from '../src/ai/secret-box.js';
 import { slots } from '../src/ai/secret-slots.js';
 import { identityFromLdapEntry, ldapUrlProblem, userFilterFor, userFilterValid } from '../src/auth/sso/ldap-profile.js';
+import { platformPolicy } from './auth-policy-fakes.js';
 import { fakeConfig, identityProvidersHarness, ssoHarness, WS, type Row } from './sso-fakes.js';
 
 /**
@@ -151,6 +152,61 @@ describe('LDAP sign-in', () => {
     expect(h.db.users).toEqual([expect.objectContaining({ email: 'ada@corp.example', passwordHash: null, displayName: 'Ada Lovelace' })]);
     expect(h.db.identities[0]).toMatchObject({ providerId: p.id, subject: '0d7a2c4e-0000-4000-8000-00000000ada0' });
     expect(h.db.members).toEqual([expect.objectContaining({ workspaceId: WS, role: 'editor', source: 'jit' })]);
+  });
+
+  it.each([
+    ['disables the provider', { enabled: false }],
+    ['revokes JIT', { jitEnabled: false }],
+  ] as const)('refuses sign-in if an admin %s during the LDAP bind', async (_action, change) => {
+    const h = harness();
+    const p = h.provider();
+    const authenticate = h.ldap.authenticate.bind(h.ldap);
+    vi.spyOn(h.ldap, 'authenticate').mockImplementationOnce((...args) => {
+      const pending = authenticate(...args);
+      h.db.providers[0] = { ...p, ...change, updatedAt: new Date(p.updatedAt.getTime() + 1) };
+      return pending;
+    });
+
+    await expect(h.sso.ldapLogin(p.id, 'ada', 'correct horse', meta)).rejects.toThrow(ForbiddenException);
+    expect(dir.calls).toContain(`bind:${ADA}`);
+    expect(h.db.users).toHaveLength(0);
+    expect(h.db.identities).toHaveLength(0);
+    expect(h.db.members).toHaveLength(0);
+    expect(h.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a session if deletion wins after provisioning commits', async () => {
+    const h = harness();
+    const p = h.provider();
+    vi.spyOn(h.prisma, 'withTransaction').mockImplementationOnce(async (fn) => {
+      const result = await fn();
+      h.db.providers.length = 0;
+      return result;
+    });
+
+    await expect(h.sso.ldapLogin(p.id, 'ada', 'correct horse', meta)).rejects.toThrow(ForbiddenException);
+    expect(h.db.members).toHaveLength(1);
+    expect(h.sessions.create).not.toHaveBeenCalled();
+    expect(h.failures()).toMatchObject([{ target: h.db.users[0].id, params: { error: 'failed' } }]);
+  });
+
+  it('returns a verified session immediately after claiming a SCIM account and preserves its managed grant', async () => {
+    const platform = platformPolicy({
+      registration: 'invitation-only', requireVerifiedEmail: true,
+      defaultMembership: { workspaceId: randomUUID(), role: 'admin' },
+    });
+    const h = ssoHarness(fakeConfig({ AUTH_LDAP_ENABLED: true }), { kind: 'ldap', preset: 'generic', config: LDAP }, platform);
+    const p = h.provider();
+    const id = randomUUID();
+    h.db.users.push({ id, email: 'ada@corp.example', emailVerifiedAt: null, isAdmin: false, disabledAt: null, locale: 'en' });
+    h.db.members.push({ workspaceId: WS, userId: id, source: 'scim', role: 'viewer' });
+    // Prisma returns a snapshot, not a mutable reference to the row being claimed.
+    h.prisma.user.findUnique.mockResolvedValueOnce({ ...h.db.users[0] });
+    const { me } = await h.sso.ldapLogin(p.id, 'ada', 'correct horse', meta);
+    expect(me).toMatchObject({
+      userId: id, emailVerificationRequired: true, emailVerified: true, canCreateWorkspace: true,
+      memberships: [{ workspaceId: WS, role: 'viewer', source: 'scim' }],
+    });
   });
 
   it('answers a wrong password, an unknown user and an empty password with the same 401', async () => {

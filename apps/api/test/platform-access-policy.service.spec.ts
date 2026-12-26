@@ -1,4 +1,6 @@
 import { hostname } from 'node:os';
+import { Test } from '@nestjs/testing';
+import { SharedRedis } from '../src/redis/shared-redis.js';
 import { ConfigService } from '@nestjs/config';
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +8,7 @@ import { FRESH_PLATFORM_ACCESS_POLICY as fresh } from '../src/auth/platform-acce
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { validateEnv, type Env } from '../src/config/env.js';
 import { PRODUCT_VERSION } from '../src/config/version.js';
-import { OPS_PROCESSES_KEY } from '../src/observability/ops-beacon.js';
+import { allApisEnforceAccessPolicy, OpsBeaconModule, OPS_PROCESSES_KEY } from '../src/observability/ops-beacon.js';
 
 const base = {
   DATABASE_URL: 'postgresql://x', REDIS_URL: 'redis://x', S3_ENDPOINT: 'http://x', S3_ACCESS_KEY: 'x', S3_SECRET_KEY: 'x',
@@ -120,6 +122,26 @@ describe('platform access import (#2015)', () => {
 });
 
 describe('access policy write compatibility (#2015)', () => {
+  it('advertises local enforcement without certifying an older peer (#2017)', async () => {
+    const records: Record<string, string> = {};
+    const redis = { client: {
+      hset: async (key: string, field: string, value: string) => { if (key === OPS_PROCESSES_KEY) records[field] = value; },
+      hgetall: async () => records,
+      hdel: async () => undefined,
+    } };
+    const mod = await Test.createTestingModule({ imports: [OpsBeaconModule.forProcess('api')] })
+      .overrideProvider(SharedRedis).useValue(redis).compile();
+    try {
+      await mod.init();
+      expect(JSON.parse(records[field])).toMatchObject({ kind: 'api', accessPolicy: 'enforced-v1' });
+      expect(await allApisEnforceAccessPolicy(redis as never)).toBe(true);
+      records['api:older:1'] = beat({ host: 'older', pid: 1, accessPolicy: 'storage-v1' });
+      expect(await allApisEnforceAccessPolicy(redis as never)).toBe(false);
+    } finally {
+      await mod.close();
+    }
+  });
+
   it('requires this API and every peer to advertise enforcement even at the same product version', async () => {
     const { service, hgetall, updateMany } = fixture();
     const policies = service();

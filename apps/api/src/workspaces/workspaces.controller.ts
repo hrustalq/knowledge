@@ -66,7 +66,7 @@ export class WorkspacesController {
 
   @Post()
   @Returns('CreateWorkspaceResponse')
-  @ApiOperation({ summary: 'Create a workspace — the creator becomes its admin + trusted operator (platform admins only while AUTH_SIGNUP_ENABLED=false)' })
+  @ApiOperation({ summary: 'Create a workspace — the creator becomes its admin + trusted operator when creation policy permits' })
   create(@CurrentPrincipal() principal: Principal, @Body() dto: CreateWorkspaceDto): Promise<CreateWorkspaceResponse> {
     return this.workspaces.create(principal, dto.name);
   }

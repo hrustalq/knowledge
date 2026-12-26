@@ -1,3 +1,4 @@
+import { FRESH_PLATFORM_ACCESS_POLICY as fresh } from '../src/auth/platform-access-policy.js';
 import { describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
 import { SessionsService } from '../src/auth/sessions.service.js';
@@ -129,8 +130,8 @@ describe('TokenAuthService session resolution', () => {
     expect(sessions.touch).toHaveBeenCalledWith('s1');
 
     // /me reports it for a session, and null for anything that is not one.
-    expect(toMeResponse(principal, [], false, true).authMethod).toBe('oidc');
-    expect(toMeResponse({ ...principal, mode: 'api-key' }, [], false).authMethod).toBeNull();
+    expect(toMeResponse(principal, [], fresh, false).authMethod).toBe('oidc');
+    expect(toMeResponse({ ...principal, mode: 'api-key' }, [], fresh, false).authMethod).toBeNull();
   });
 
   it('reads a legacy session as a password session', async () => {

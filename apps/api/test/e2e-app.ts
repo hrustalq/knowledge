@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app.module.js';
+import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
 import { SCIM_CONTENT_TYPE } from '../src/common/scim-error-body.js';
 import { validationExceptionFactory } from '../src/common/validation.js';
@@ -46,6 +47,7 @@ export async function createE2eApp(extraImports: unknown[] = []): Promise<INestA
   const bodyLimit = app.get<ConfigService<Env, true>>(ConfigService).get('HTTP_BODY_LIMIT', { infer: true });
   app.useBodyParser('json', { limit: bodyLimit, type: ['application/json', SCIM_CONTENT_TYPE] });
   app.useBodyParser('urlencoded', { limit: bodyLimit, extended: true });
+  await app.get(PlatformAccessPolicyService).initialize();
   await app.init();
   return app;
 }

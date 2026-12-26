@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { PlatformAccessPolicyService } from '../auth/platform-access-policy.service.js';
 import {
   accessRank,
   PERMISSION_ACTIONS,
@@ -16,7 +16,6 @@ import {
   type ResourceAction,
   type WorkspaceRole,
 } from '@knowledge/contracts';
-import type { Env } from '../config/env.js';
 import { AccessService } from '../auth/access.service.js';
 import { isPlatformAdmin, ROLE_ORDER, type Principal } from '../auth/principal.js';
 import { workspaceCreationRefusal } from '../auth/workspace-creation.js';
@@ -43,7 +42,7 @@ export class PermissionsResolver {
   constructor(
     private readonly access: AccessService,
     private readonly permissions: PermissionService,
-    private readonly config: ConfigService<Env, true>,
+    private readonly platform: PlatformAccessPolicyService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -130,7 +129,7 @@ export class PermissionsResolver {
     if (!('role' in rule)) {
       if (rule.special === 'platform-admin') return isPlatformAdmin(principal);
       if (rule.special === 'workspace-create') {
-        return workspaceCreationRefusal(principal, this.config.get('AUTH_SIGNUP_ENABLED', { infer: true }) === true) === null;
+        return workspaceCreationRefusal(principal, (await this.platform.read()).policy) === null;
       }
       throw new Error('a per-resource action has no workspace answer');
     }

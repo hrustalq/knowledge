@@ -1,3 +1,4 @@
+import { FRESH_PLATFORM_ACCESS_POLICY as fresh } from '../src/auth/platform-access-policy.js';
 import { describe, expect, it } from 'vitest';
 import { AuthGuard } from '../src/auth/auth.guard.js';
 import { toMeResponse } from '../src/auth/me-response.js';
@@ -40,7 +41,7 @@ describe('AuthGuard request language', () => {
     const p = await run({ 'accept-language': 'en' });
     expect(p.locale).toBe('en');
     expect(p.savedLocale).toBe('ru');
-    expect(toMeResponse(p, [], false, false).locale).toBe('ru');
+    expect(toMeResponse(p, [], fresh, false).locale).toBe('ru');
     expect(stored.locale).toBe('ru'); // the resolved principal is copied, never mutated
   });
 

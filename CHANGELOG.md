@@ -23,9 +23,7 @@ in the pull request that introduces them — see
 - Signed-in users can save private experience, goals and tool preferences
   through `/v1/me/personalization` before joining a workspace. They can also
   set their own interests per workspace. Member profiles and admin lists
-  keep these answers private. Migration `20271226110000_private_personalization`
-  adds two empty tables. [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
-  to avoid leaving private overrides behind. (#2029)
+  keep these answers private. (#2029)
 - Signed-in users can inspect or erase individual personalization answers
   and grant or withdraw consent across devices. Workspace and platform reuse
   require an explicit choice. Provider disclosure has a separate opt-in.
@@ -33,6 +31,13 @@ in the pull request that introduces them — see
   `{}`, clears sharing for that scope. Send the scope’s latest `ETag` in
   `If-Match` on replacement. If missing (428) or stale (412), reload and
   review edits before retrying to avoid restoring erased answers. (#2030)
+
+### Changed
+
+- The API enforces stored registration, email verification and workspace
+  creation policies independently. Login options report signup availability.
+  When verification is required, eligible direct signups receive the selected
+  default membership only after proving their email. (#2017)
 
 ### Operations
 
@@ -45,16 +50,24 @@ in the pull request that introduces them — see
 
 - Migration `20271226100000_platform_access_policy` records access settings
   once on API startup. Use a direct PostgreSQL connection for migration and
-  keep legacy auth settings in place while routes still read them. An empty
+  keep legacy auth settings for import and rollback. Drain older APIs before
+  changing policy. They still use the environment. An empty
   production database with prior migration history requires an explicit
   [installation choice](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
   before API startup. Older images ignore the new table. Check the rollback
   settings before returning traffic to an older image. (#2015)
+- Migration `20271226110000_private_personalization` adds two empty tables.
+  [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
+  to avoid leaving private overrides behind. (#2029)
 - Apply `20271226120000_answer_consent` before upgrading the API. Keep its
   triggers on rollback so older writers invalidate consent. Older APIs can
   still restore erased answers from stale drafts. Keep personalization PUTs
   off those instances. [Pause workspace deletion during mixed deployments and rollback](docs/architecture/06-auth-acl.md#answer-consent-migration-and-rollback).
   (#2030)
+- Migration `20271226130000_pending_signup_enrollment` adds two nullable
+  verification fields and a trigger to cancel pending grants. Leave them in
+  place on rollback. Older APIs cannot complete deferred grants. Review
+  affected accounts before assigning access manually. (#2017)
 
 ## [0.85.0] — 2026-12-26
 

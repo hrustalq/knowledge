@@ -27,12 +27,12 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   expect(await db.platformAccessPolicy.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({ freshInstall: true, revision: 0 });
   const config = new ConfigService({
     NODE_ENV: 'production', AUTH_MODE: 'api-key', WEB_BASE_URL: 'https://kb.example',
-    API_PUBLIC_URL: 'https://kb.example', AUTH_SIGNUP_ENABLED: false, AUTH_REQUIRE_VERIFIED_EMAIL: true, AUTH_SESSION_TTL_HOURS: 1,
+    API_PUBLIC_URL: 'https://kb.example', AUTH_SIGNUP_ENABLED: false, AUTH_REQUIRE_VERIFIED_EMAIL: false, AUTH_SESSION_TTL_HOURS: 1,
   });
   const policies = new PlatformAccessPolicyService(db, config as never, {} as never);
   await policies.initialize();
   const sessions = new SessionsService(db, config as never);
-  const tokens = new TokenAuthService(config, db, sessions, {} as never);
+  const tokens = new TokenAuthService(config, db, sessions, {} as never, policies);
   const setup = new AdminSetupService(db, config, sessions);
   const email = 'operator@example.org';
   const password = 'correct horse battery';
@@ -100,7 +100,7 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   const stale = createPrismaService();
   try {
     const flow = new AuthFlowService(stale, config as never, sessions, { enqueue: vi.fn() } as never,
-      { record: vi.fn() } as never, noAuthPolicy);
+      { record: vi.fn() } as never, noAuthPolicy, policies);
     const replacement = await issue();
     const finalPassword = 'operator replacement password';
     let freshToken = '';
@@ -111,6 +111,10 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
     });
     await expect(flow.changePassword(admin, newPassword, 'stale password change')).rejects.toMatchObject({ status: 401 });
     expect(await sessions.resolve(freshToken)).toMatchObject({ userId: admin.userId });
+    // The same proof can already be in flight at password sign-in.
+    await expect(flow.issueSession(recovered, meta, { authMethod: 'password', workspaceId: null, via: 'login' }))
+      .rejects.toMatchObject({ status: 401 });
+    expect(await db.session.count({ where: { userId: admin.userId, revokedAt: null } })).toBe(1);
     const final = await db.user.findUniqueOrThrow({ where: { email } });
     expect(await verifyPassword(finalPassword, final.passwordHash!)).toBe(true);
   } finally {
@@ -152,6 +156,9 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   const second = await db.user.create({ data: {
     email: 'second@example.org', displayName: 'Second', isAdmin: true, passwordHash: recovered.passwordHash,
   } });
+  // The stored verification setting governs both the runtime and guard,
+  // even when the previous environment setting would admit this account.
+  expect(await tokens.blocksUnverified({ ...admin, userId: second.id, emailVerified: false })).toBe(true);
   expect((await users.list()).lastAdminId).toBe(admin.userId);
   await expect(disable(admin.userId)).rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
   await expect(users.update(DEV_PRINCIPAL, admin.userId, { isAdmin: false })).rejects.toMatchObject({ status: 409 });

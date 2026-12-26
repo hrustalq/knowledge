@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { AuthTokensModule } from '../auth/auth-tokens.module.js';
 import { AuthCoreModule } from '../auth/auth-core.module.js';
 import { GroupsService } from './groups.service.js';
 import { PermissionService } from './permission.service.js';
@@ -34,7 +35,7 @@ import { AccessCacheInvalidator } from './access-cache-invalidator.js';
   // API's, the worker's, the MCP's and the git process's graph without touching
   // five entrypoints. The learner is the documented exception: it loads no
   // PermissionsCoreModule and no Redis.
-  imports: [PrismaModule, AuthCoreModule, EventsModule, EventsSubscriberModule, NotificationsCoreModule],
+  imports: [PrismaModule, AuthCoreModule, AuthTokensModule, EventsModule, EventsSubscriberModule, NotificationsCoreModule],
   providers: [
     GroupsService,
     PermissionService,

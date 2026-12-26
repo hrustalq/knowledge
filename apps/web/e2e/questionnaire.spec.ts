@@ -1,7 +1,31 @@
-import { expect, test, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+import { expect, test as base, type Page } from '@playwright/test'
 import {
   BUILTIN_QUESTIONNAIRE_V1, evaluateQuestionnaire, parseQuestionnaire, type QuestionnaireAttemptResponse,
 } from '@knowledge/contracts/onboarding'
+
+// The production web server does not serve test modules. Mount the form
+// from source on a worker-local origin, outside the deployed application.
+const test = base.extend<object, { fixtureOrigin: string }>({
+  fixtureOrigin: [async ({}, use) => {
+    const { createServer } = await import('vite')
+    const server = await createServer({
+      root: fileURLToPath(new URL('../', import.meta.url)),
+      logLevel: 'error',
+      optimizeDeps: { entries: ['e2e/fixtures/questionnaire.js'] },
+      server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+    })
+    try {
+      await server.listen()
+      const address = server.httpServer?.address()
+      if (!address || typeof address === 'string') throw new Error('Missing questionnaire fixture port')
+      await use('http://127.0.0.1:' + address.port)
+    } finally {
+      await server.close()
+    }
+  }, { scope: 'worker' }],
+  baseURL: async ({ fixtureOrigin }, use) => use(fixtureOrigin),
+})
 
 type Attempt = QuestionnaireAttemptResponse
 type Patch = Pick<Attempt, 'depth' | 'cursor' | 'revision'> & {

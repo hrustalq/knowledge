@@ -359,9 +359,9 @@ clears and depth. Choosing the saved version throughout requires no write.
 A missing attempt ends recovery. Drafts stay out of browser storage and
 the shared query cache.
 
-Run `bun run --filter @knowledge/web test:e2e questionnaire.spec.ts`
-against the Vite development server. Playwright mounts the public entity
-export in a test document and intercepts the attempt API. The built-in
+Run `bun run --filter @knowledge/web test:e2e questionnaire.spec.ts`.
+The Playwright worker starts a loopback Vite server, mounts the public
+entity export in a test document and intercepts the attempt API. The built-in
 journeys, entry point and timed walkthroughs belong to #2034.
 
 ## The module map

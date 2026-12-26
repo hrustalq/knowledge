@@ -51,12 +51,33 @@ function continueTo(result: InvitationReviewResponse) {
   window.location.replace(path + '?invited=1')
 }
 
-async function check(accept = false) {
+async function checkRecipient(accept: boolean) {
+  if (!auth.me?.emailVerified) await auth.reload()
+  if (!auth.me?.emailVerified) {
+    error.value = 'emailUnverified'
+    return
+  }
+  const result = await api.post(accept ? '/v1/invitations/accept' : '/v1/invitations/review', { body: { token } })
+  if (accept && result.accepted) continueTo(result)
+  else review.value = result
+}
+
+async function check(action: 'review' | 'accept' | 'switch' = 'review') {
   if (busy.value) return
+  const accept = action === 'accept'
+  if (accept && (!review.value || !auth.authenticated)) return
   busy.value = true
+  // The previous confirmation belongs to the session that requested it.
+  // Discard it before awaiting logout or checking the invitation again.
+  review.value = undefined
+  entry.value = undefined
   error.value = ''
   reauth.value = ''
   try {
+    if (action === 'switch') {
+      verificationSent.value = false
+      await auth.logout()
+    }
     if (!token) token = takeInvitation()
     if (!token) {
       error.value = 'unavailable'
@@ -66,16 +87,8 @@ async function check(accept = false) {
       entry.value = await api.post('/v1/invitations/entry', { body: { token } })
       return
     }
-    if (!auth.me?.emailVerified) await auth.reload()
-    if (!auth.me?.emailVerified) {
-      error.value = 'emailUnverified'
-      return
-    }
-    const result = await api.post(accept ? '/v1/invitations/accept' : '/v1/invitations/review', { body: { token } })
-    review.value = result
-    if (accept && result.accepted) continueTo(result)
+    await checkRecipient(accept)
   } catch (e) {
-    review.value = undefined
     error.value = failure(e)
     if (reauth.value) {
       try {
@@ -105,13 +118,6 @@ async function resend() {
   if (!verificationSent.value) await check()
 }
 
-async function switchAccount() {
-  busy.value = true
-  await auth.logout()
-  busy.value = false
-  await check()
-}
-
 function signIn() {
   const query: Record<string, string> = { redirect: invitationPath }
   if (entry.value) query.workspaceId = entry.value.workspaceId
@@ -130,7 +136,7 @@ onMounted(() => check())
         <h1 ref="heading" tabindex="-1" class="text-xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4">
           {{ t(review?.accepted ? 'invitation.accepted' : 'invitation.title') }}
         </h1>
-        <CardDescription v-if="auth.me" class="break-all">{{ auth.me.email }}</CardDescription>
+        <CardDescription v-if="auth.me && !busy" class="break-all">{{ auth.me.email }}</CardDescription>
       </CardHeader>
       <CardContent class="space-y-4 text-sm">
         <p v-if="busy" role="status">{{ t('invitation.checking') }}</p>
@@ -151,7 +157,7 @@ onMounted(() => check())
             </div>
           </dl>
           <p v-if="review.destinationUnavailable" role="status">{{ t('invitation.fallback') }}</p>
-          <Button class="min-h-11 w-full" :disabled="busy" @click="check(true)">
+          <Button class="min-h-11 w-full" :disabled="busy" @click="check('accept')">
             {{ t(review.accepted ? 'common.continue' : 'invitation.accept') }}
           </Button>
         </template>
@@ -171,7 +177,7 @@ onMounted(() => check())
         <Button v-else-if="error && !['wrongAccount', 'session'].includes(error)" class="min-h-11 w-full" variant="outline" as-child>
           <RouterLink :to="auth.authenticated ? '/' : '/login'">{{ t(auth.authenticated ? 'common.continue' : 'auth.backToLogin') }}</RouterLink>
         </Button>
-        <Button v-if="auth.authenticated && (review || ['wrongAccount', 'emailUnverified', 'session', 'sso'].includes(error))" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="switchAccount">
+        <Button v-if="auth.authenticated && (review || ['wrongAccount', 'emailUnverified', 'session', 'sso'].includes(error))" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="check('switch')">
           {{ t('invitation.switch') }}
         </Button>
       </CardContent>

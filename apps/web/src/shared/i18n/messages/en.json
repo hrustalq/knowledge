@@ -630,6 +630,7 @@
     "sso": "Sign in through your organization to review this invitation.",
     "session": "Sign in again to continue.",
     "noProvider": "No sign-in provider is available. Return to the invitation to try again.",
+    "noMatch": "No sign-in provider was found for this email. Check the address on your invitation and try again.",
     "wrongAccount": "This invitation is for another account. Switch to the address it was sent to.",
     "emailUnverified": "Verify your email, then return here to check access.",
     "membershipChanged": "Your membership has changed. Contact the workspace admin to check your role.",

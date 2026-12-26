@@ -89,6 +89,37 @@ for (const locale of ['en', 'ru']) {
   }
 }
 
+test('switching after review removes the grant before logout and retries only public entry', async ({ page }) => {
+  const state = await setup(page)
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/v1/auth/logout', async route => {
+    await pending
+    await route.fallback()
+  })
+  await page.route('**/v1/invitations/entry', route => route.abort(), { times: 1 })
+  await page.goto(url)
+  await expect(page.getByText('Handbook')).toBeVisible()
+  const accept = page.getByRole('button', { name: 'Accept and continue' })
+  await expect(accept).toBeVisible()
+  await page.getByRole('button', { name: 'Switch account' }).press('Enter')
+  await expect(page.getByRole('status')).toContainText('Checking access')
+  await expect(page.getByText(account.email)).toHaveCount(0)
+  await expect(page.getByText('Acme')).toHaveCount(0)
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  await expect(accept).toHaveCount(0)
+  release()
+  await expect(page.getByRole('alert')).toContainText('Try again')
+  await expect(page.getByText(account.email)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Retry' }).press('Enter')
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Workspace invitation' })).toBeFocused()
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  await expect(accept).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('kn:invitation'))).toBe(token)
+  expect(state.accepts).toBe(0)
+})
+
 test('switching accounts preserves the link and a lost reply can be checked without another grant', async ({ page }) => {
   const state = await setup(page, 'wrongAccount')
   await page.goto(url)
@@ -119,6 +150,7 @@ for (const reason of ['expired', 'revoked', 'ssoRequired']) {
     if (reason === 'ssoRequired') {
       await page.getByRole('button', { name: 'Log in' }).click()
       await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+      await expect(page.locator('#email')).toBeVisible()
       await expect(page.locator('#password')).toHaveCount(0)
       expect(page.url()).not.toContain(token)
     } else {
@@ -127,6 +159,55 @@ for (const reason of ['expired', 'revoked', 'ssoRequired']) {
     expect(state.accepts).toBe(0)
   })
 }
+
+test('required SSO discovers a hidden domain provider without offering a password', async ({ page }) => {
+  await setup(page, 'ssoRequired')
+  await page.route('**/v1/auth/sso/providers*', route => {
+    expect(new URL(route.request().url()).searchParams.get('workspaceId')).toBe(workspaceId)
+    return route.fulfill({ json: { enabled: true, providers: [] } })
+  })
+  await page.route('**/v1/auth/sso/discover', route => {
+    const { email } = route.request().postDataJSON()
+    const enforced = email === account.email
+    return route.fulfill({ json: {
+      method: enforced ? 'sso' : 'password', enforced, passwordAllowed: true,
+      providers: enforced ? [{ id: 'hidden', name: 'Domain SSO', kind: 'saml' }] : [],
+    } })
+  })
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Log in' }).press('Enter')
+  const email = page.locator('#email')
+  await expect(email).toBeFocused()
+  await email.fill('other@example.org')
+  await email.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('No sign-in provider')
+  await expect(email).toBeFocused()
+  await expect(page.locator('#password')).toHaveCount(0)
+  await email.fill(account.email)
+  await email.press('Enter')
+  const provider = page.getByRole('link', { name: 'Continue with Domain SSO' })
+  await expect(provider).toBeFocused()
+  await expect(provider).toHaveAttribute('href', /\/v1\/auth\/saml\/hidden\/start\?returnTo=%2Fauth%2Finvitation$/)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Use a password instead' })).toHaveCount(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('kn:invitation'))).toBe(token)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(email).toBeFocused()
+  await expect(page.locator('#password')).toHaveCount(0)
+})
+
+test('required SSO reports a failed provider probe without falling back to password login', async ({ page, baseURL }) => {
+  await page.context().addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+  await setup(page, 'ssoRequired')
+  await page.route('**/v1/auth/sso/providers*', route => route.abort())
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Войти' }).click()
+  await expect(page.getByRole('alert')).toContainText('Нет доступного способа входа')
+  await expect(page.locator('#password')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Войти' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Приглашение в пространство' })).toBeVisible()
+})
 
 test('a new invitee registers with the mailed credential and lands on review before any grant', async ({ page }) => {
   const state = await setup(page)

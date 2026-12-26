@@ -747,6 +747,55 @@ describe('OIDC back-channel logout', () => {
     return { h, p, revoked };
   }
 
+  it.each([
+    ['rename', { name: 'Renamed' }, true],
+    ['JIT toggle', { jitEnabled: false }, true],
+    ['issuer change', { config: { issuer: 'https://other.example', clientId: 'knowledge' } }, false],
+    ['audience change', { config: { clientId: 'other' } }, false],
+    ['preset change', { preset: 'yandex' }, false],
+    ['disable', { enabled: false }, false],
+  ] as const)('rechecks logout trust after a concurrent %s', async (_edit, change, accepted) => {
+    const { h, p, revoked } = setup();
+    const verify = h.oidc.logoutClaims.bind(h.oidc);
+    vi.spyOn(h.oidc, 'logoutClaims').mockImplementationOnce(async (...args) => {
+      const claims = await verify(...args);
+      const config = 'config' in change ? { ...p.config, ...change.config } : p.config;
+      h.db.providers[0] = { ...p, ...change, config, updatedAt: new Date(p.updatedAt.getTime() + 1) };
+      return claims;
+    });
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken(), meta)).toBe(accepted);
+    expect(revoked()).toEqual(accepted ? ['ada-1'] : []);
+    if (!accepted) expect(h.db.requests).toHaveLength(0);
+  });
+
+  it('refuses a signed-out callback without a jti before linking or claiming an account', async () => {
+    const h = harness();
+    const p = h.provider();
+    const complete = h.oidc.complete.bind(h.oidc);
+    vi.spyOn(h.oidc, 'complete').mockImplementationOnce(async (...args) => {
+      const claims = await complete(...args);
+      expect(await h.sso.backchannelLogout(p.id, await logoutToken({ jti: undefined }), meta)).toBe(true);
+      return claims;
+    });
+    expect(await signIn(h, p.id, person())).toBe(`${WEB}/login?error=invalid-state`);
+    expect(h.db.users).toHaveLength(0);
+    expect(h.db.members).toHaveLength(0);
+    expect(h.db.identities).toHaveLength(0);
+    expect(h.db.requests[0]).toMatchObject({ userId: null, exchangeCodeHash: null });
+    expect(JSON.stringify(h.audit.record.mock.calls)).not.toContain(h.db.requests[1].stateHash);
+  });
+
+  it('keeps simultaneous callbacks at other providers and requires a sid when logout supplies one', async () => {
+    const h = harness();
+    const p = h.provider();
+    const other = h.provider();
+    const foreign = authorize(await h.sso.start(other.id, undefined, BROWSER), person());
+    const noSid = authorize(await h.sso.start(p.id, undefined, BROWSER), person({ sid: undefined }));
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken(), meta)).toBe(true);
+    expect(fragmentCode(await h.sso.callback(other.id, foreign, meta))).toBeTruthy();
+    expect(fragmentCode(await h.sso.callback(p.id, noSid, meta))).toBeTruthy();
+  });
+
   it('a sid revokes the sessions that IdP session opened, through this provider only', async () => {
     const { h, p, revoked } = setup();
     expect(await h.sso.backchannelLogout(p.id, await logoutToken(), meta)).toBe(true);

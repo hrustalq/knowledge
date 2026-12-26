@@ -571,7 +571,9 @@ for writes to pause during index creation. Existing rows stay null. A
 current account link cannot prove which subject opened a previous session.
 
 Drain older callback, exchange and logout handlers before enabling
-registration requests. Allow outstanding 60-second codes to expire.
+registration requests. Older logout handlers leave no marker for callbacks
+still in flight. Pause new OIDC starts and let existing login states and
+60-second codes expire during the transition.
 Leave the columns and indexes on rollback. Older APIs ignore the binding
 and can miss subject-only logout after identity removal. Before restoring
 older handlers, pause OIDC sign-in, drain exchanges and revoke affected
@@ -762,10 +764,25 @@ For legacy null hashes it falls back to the linked user for `sub`, or to
 a `sid` to match.
 
 Callbacks and exchanges hold a shared provider lock through commit.
-Logout takes a conflicting lock and atomically spends the `jti`, revokes
-matching sessions and clears the code and owner of matching grants. An
-exchange that already spent its code must still recheck the owner under
-the lock. This closes the gap between spending a code and opening a session.
+Logout verifies the signature outside the transaction, then takes a
+conflicting lock. The provider must still be enabled for OIDC with the
+same preset, issuer and client ID. A rename or JIT change leaves logout
+valid. The transaction spends the optional `jti`, records the logout,
+revokes matching sessions and clears the code and owner of matching
+grants. An exchange that already spent its code rechecks the owner under
+the lock.
+
+While a callback fetches userinfo, its state row has no grant or subject.
+Even without a `jti`, logout saves the latest time for its exact scope in
+`sso_auth_requests`. A separate prefix in the unique state index identifies
+the private hash of the provider, subject and session tuple. A spent grant
+can never match that prefix. Before provisioning, the callback checks for
+a logout since its state was created, looking up the subject alone and,
+when it has a session ID, the session alone and the pair. PostgreSQL
+compares both timestamps at full precision. A new sign-in can start
+immediately. Markers last for the maximum state lifetime (one hour).
+The same query rejects missing or expired state so a slow callback
+cannot outlive cleanup and resume provisioning.
 
 **Roles from groups.** `RoleSyncService` is the only writer of a membership
 whose `source` is not `manual`. It runs after every SSO sign-in (`apply`,

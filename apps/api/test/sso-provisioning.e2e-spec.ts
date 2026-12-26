@@ -9,6 +9,8 @@ import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { IdentityProvidersService } from '../src/auth/sso/identity-providers.service.js';
+import type { ExternalIdentity } from '../src/auth/sso/oidc-claims.js';
+import type { LogoutClaims } from '../src/auth/sso/oidc.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
 import { SsoFlowService } from '../src/auth/sso/sso-flow.service.js';
 import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
@@ -50,22 +52,30 @@ async function fixture(kind: 'oidc' | 'ldap' = 'oidc', groups: string[] = []) {
   const acl = new AclEventsService({ publish } as never, {} as never, { dropUsers: vi.fn() } as never);
   const platform = platformPolicy();
   const login = new SsoLoginService(db, audit, new RoleSyncService(db, audit, acl), platform);
-  const complete = vi.fn(async () => ({
-    ok: true,
-    identity: { subject: 'person', email, emailVerified: true, displayName: null, groups, notes: [], idpSessionId: null, hostedDomain: null },
-  }));
+  const identity: ExternalIdentity = {
+    subject: 'person', email, emailVerified: true, displayName: null, groups, notes: [], idpSessionId: null, hostedDomain: null,
+  };
+  const complete = vi.fn(async () => ({ ok: true, identity }));
   const config = fakeConfig({ AUTH_LDAP_ENABLED: true }) as never;
   const sessions = new SessionsService(db, config);
   const flow = new AuthFlowService(db, config, sessions, {} as never, audit, noAuthPolicy, platform);
+  const logoutClaims = vi.fn(async (): Promise<LogoutClaims> => ({ sub: 'person', sid: null, jti: randomUUID() }));
   const oidc = {
     redirectUri: () => 'https://example.test/callback', complete, forget: vi.fn(),
-    logoutClaims: async () => ({ sub: 'person', sid: null, jti: randomUUID() }),
+    logoutClaims,
   } as never;
   const ldap = { authenticate: async () => ({ ok: true, entry: { entryUUID: 'person', mail: email } }) } as never;
   const sso = new SsoFlowService(db, config, oidc, login, flow, audit, noAuthPolicy, {} as never, ldap);
   const providers = new IdentityProvidersService(db, config, oidc, audit, noAuthPolicy, {} as never, ldap);
   const meta = { ip: '127.0.0.1', userAgent: null };
-  const callback = () => sso.callback(id, new URLSearchParams({ state }), meta);
+  const callback = (value = state) => sso.callback(id, new URLSearchParams({ state: value }), meta);
+  const start = async () => {
+    const value = randomUUID();
+    await db.ssoAuthRequest.create({ data: {
+      providerId: id, stateHash: hashToken(value), returnTo: '/', expiresAt: new Date(Date.now() + 60_000),
+    } });
+    return value;
+  };
   const code = async () => new URLSearchParams(new URL(await callback()).hash.slice(1)).get('code')!;
   const exchange = (value: string) => sso.exchange(value, meta, undefined);
   const logout = () => sso.backchannelLogout(id, 'token', meta);
@@ -81,7 +91,7 @@ async function fixture(kind: 'oidc' | 'ldap' = 'oidc', groups: string[] = []) {
     await db.user.deleteMany({ where: { email } });
     await db.workspace.delete({ where: { id: workspaceId } });
   };
-  return { id, workspaceId, email, login, platform, complete, callback, publish, flow, providers, signIn, code, exchange, logout, sessions, cleanup };
+  return { id, workspaceId, email, login, platform, identity, complete, start, callback, logoutClaims, publish, flow, providers, signIn, code, exchange, logout, sessions, cleanup };
 }
 
 describe('SSO provisioning (#2017)', () => {
@@ -198,6 +208,113 @@ describe('SSO provisioning (#2017)', () => {
       });
     } finally {
       if (deletion) await Promise.allSettled([deletion]);
+      await cleanup();
+    }
+  });
+
+  it('logout wins before a callback acquires its provider lock and before any provisioning', async () => {
+    const { id, email, workspaceId, login, callback, publish, logout, cleanup } = await fixture();
+    const resolve = vi.spyOn(login, 'resolve');
+    const start = AsyncLocalStorage.bind(callback);
+    let attempt: Promise<string> | undefined;
+    try {
+      await db.withTransaction(async () => {
+        await db.$queryRaw`SELECT id FROM identity_providers WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+        attempt = start();
+        await waitForBlocked(db, 1);
+        expect(await peer.ssoAuthRequest.findFirst({ where: { providerId: id } }))
+          .toMatchObject({ consumedAt: expect.any(Date), userId: null, idpSubjectHash: null });
+        expect(await logout()).toBe(true);
+      });
+      expect(await attempt).toContain('/login?error=invalid-state');
+      expect(resolve).not.toHaveBeenCalled();
+      expect(await db.user.findUnique({ where: { email } })).toBeNull();
+      expect(await db.workspaceMember.count({ where: { workspaceId } })).toBe(0);
+      expect(await db.ssoAuthRequest.count({ where: { providerId: id, exchangeCodeHash: { not: null } } })).toBe(0);
+      expect(publish).not.toHaveBeenCalled();
+    } finally {
+      if (attempt) await Promise.allSettled([attempt]);
+      await cleanup();
+    }
+  });
+
+  it.each([
+    ['subject', 'person', null, true],
+    ['session', null, 'session', true],
+    ['both', 'person', 'session', true],
+    ['other subject', 'someone-else', 'session', false],
+    ['other session', 'person', 'elsewhere', false],
+  ] as const)('applies a logout without jti during userinfo to the matching scope (%s)', async (_case, sub, sid, blocked) => {
+    const { identity, login, complete, callback, logoutClaims, logout, cleanup } = await fixture();
+    const resolve = vi.spyOn(login, 'resolve');
+    logoutClaims.mockResolvedValueOnce({ sub, sid, jti: null });
+    complete.mockImplementationOnce(async () => {
+      expect(await logout()).toBe(true);
+      return { ok: true, identity: { ...identity, idpSessionId: 'session' } };
+    });
+    try {
+      expect(await callback()).toContain(blocked ? '/login?error=invalid-state' : '/auth/sso/complete#code=');
+      expect(resolve).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('allows fresh sign-ins, ignores spent grants and refreshes the same logout scope', async () => {
+    const { id, logout, start, callback, exchange, cleanup } = await fixture();
+    try {
+      expect(await logout()).toBe(true);
+      const pending = await start();
+      const fresh = await callback(await start());
+      const value = new URLSearchParams(new URL(fresh).hash.slice(1)).get('code');
+      expect(value).toBeTruthy();
+      await exchange(value!);
+      expect(await callback(pending)).toContain('/auth/sso/complete#code=');
+      const again = await start();
+      expect(await logout()).toBe(true);
+      expect(await callback(again)).toContain('/login?error=invalid-state');
+      expect(await db.ssoAuthRequest.count({ where: { providerId: id, stateHash: { startsWith: 'logout.' } } })).toBe(1);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('refuses an expired callback after marker cleanup even if the spent state remains', async () => {
+    const { id, login, identity, complete, callback, logout, cleanup } = await fixture();
+    const resolve = vi.spyOn(login, 'resolve');
+    complete.mockImplementationOnce(async () => {
+      expect(await logout()).toBe(true);
+      await db.ssoAuthRequest.updateMany({ where: { providerId: id }, data: { expiresAt: new Date(0) } });
+      await db.ssoAuthRequest.deleteMany({ where: { providerId: id, stateHash: { startsWith: 'logout.' } } });
+      return { ok: true, identity };
+    });
+    try {
+      expect(await callback()).toContain('/login?error=invalid-state');
+      expect(resolve).not.toHaveBeenCalled();
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('accepts a verified logout across a rename and a JIT change, but refuses a changed audience', async () => {
+    const { id, signIn, logoutClaims, logout, sessions, cleanup } = await fixture();
+    try {
+      const { token } = await signIn();
+      const claims = { sub: 'person', sid: null, jti: randomUUID() };
+      logoutClaims.mockImplementationOnce(async () => {
+        await peer.identityProvider.update({ where: { id }, data: { config: { clientId: 'other' } } });
+        return claims;
+      });
+      expect(await logout()).toBe(false);
+      expect(await sessions.resolve(token)).not.toBeNull();
+      await peer.identityProvider.update({ where: { id }, data: { config: {} } });
+      logoutClaims.mockImplementationOnce(async () => {
+        await peer.identityProvider.update({ where: { id }, data: { name: 'Renamed', jitEnabled: false } });
+        return claims;
+      });
+      expect(await logout()).toBe(true);
+      expect(await sessions.resolve(token)).toBeNull();
+    } finally {
       await cleanup();
     }
   });

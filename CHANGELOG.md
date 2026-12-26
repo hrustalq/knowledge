@@ -66,7 +66,8 @@ in the pull request that introduces them — see
 
 - OIDC back-channel logout now ends the session kept after invitation
   acceptance even when the provider sends only a subject. It also cancels
-  matching sign-ins waiting for code exchange. (#2021)
+  matching sign-ins waiting for userinfo or code exchange. A provider
+  rename or JIT change during verification no longer loses the logout. (#2021)
 
 ### Operations
 

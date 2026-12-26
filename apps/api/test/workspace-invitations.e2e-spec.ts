@@ -14,6 +14,7 @@ import { hashToken } from '../src/auth/auth-tokens.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
 import { EditingPolicyService } from '../src/auth/editing-policy.service.js';
 import { FeaturesService } from '../src/auth/features.service.js';
+import { OnboardingRequestsService } from '../src/auth/onboarding-requests.service.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
@@ -52,7 +53,7 @@ async function start() {
   const mod = await Test.createTestingModule({
     controllers: [InvitationsController],
     providers: [
-      InvitationsService, AuthFlowService, TokenAuthService, SessionsService, AuthPolicyService,
+      InvitationsService, AuthFlowService, OnboardingRequestsService, TokenAuthService, SessionsService, AuthPolicyService,
       AccessService, PermissionService, AccessCacheService, RoleSyncService, SsoLoginService,
       { provide: ConfigService, useValue: config },
       { provide: PrismaService, useValue: db },
@@ -117,7 +118,7 @@ afterAll(async () => {
   await db.emailVerificationToken.deleteMany({ where: { user: accounts() } });
   await db.session.deleteMany({ where: { user: accounts() } });
   await db.user.deleteMany({ where: accounts() });
-  await server.app.close();
+  await server?.app.close();
   await db.$disconnect();
 });
 
@@ -147,6 +148,24 @@ describe('workspace invitations (#2023)', () => {
     await db.workspaceMember.deleteMany({ where: { userId: user.id } });
     await post(user.auth, token).expect(410);
     expect(await grants(user.id)).toEqual([]);
+  });
+
+  it('keeps a verified registration applicant restricted without consuming an invitation', async () => {
+    const user = await person();
+    const { token, id } = await invite(user.email, 'admin');
+    const principal = await server.app.get(TokenAuthService).resolve(user.auth.slice('Bearer '.length));
+    const application = await server.app.get(OnboardingRequestsService).submit(
+      principal, { kind: 'registration' }, new Date(Date.now() + 60_000),
+    );
+    try {
+      for (const action of ['prepare-verification', 'review', 'accept']) {
+        await post(user.auth, token, action).expect(403);
+      }
+      expect(await grants(user.id)).toEqual([]);
+      expect((await db.workspaceInvitation.findUniqueOrThrow({ where: { id } })).acceptedAt).toBeNull();
+    } finally {
+      await db.onboardingRequest.delete({ where: { id: application.id } });
+    }
   });
 
   it('registers only the mailed identity under closed registration and grants Admin only after consent', async () => {

@@ -22,6 +22,12 @@ export const REGISTRATION_MODES = ['open', 'approval-required', 'invitation-only
 export const WORKSPACE_CREATION_MODES = ['self-service', 'approval-required', 'admin-only'] as const;
 export const DEFAULT_MEMBERSHIP_ROLES = ['viewer', 'editor', 'admin'] as const satisfies readonly WorkspaceRole[];
 
+/** Platform and workspace applications (#2020), independent of page and project ACLs. */
+export const ONBOARDING_REQUEST_KINDS = ['registration', 'workspace-creation', 'membership', 'elevation'] as const;
+export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
+export const ONBOARDING_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'expired'] as const;
+export type OnboardingRequestStatus = (typeof ONBOARDING_REQUEST_STATUSES)[number];
+
 /**
  * Grained permissions a member holds beside their role (#468), stored in
  * `workspace_members.capabilities`. Closed: the API guard, the agent run and

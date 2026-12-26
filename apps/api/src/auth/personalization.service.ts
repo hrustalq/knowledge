@@ -4,6 +4,7 @@ import { etagOf } from '../common/http-cache.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { answers, personalProfile, workspaceOverrides } from './personalization.dto.js';
+import { eraseDraftAnswers, erasedKeys } from './questionnaire-erasure.js';
 import type { Principal } from './principal.js';
 
 type Versioned<T> = { body: T; etag: string };
@@ -46,12 +47,17 @@ export class PersonalizationService {
     const revision = expectedRevision(userId, null, ifMatch);
     // INSERT ... ON CONFLICT DO NOTHING cannot replace a concurrent first
     // write. UPDATE checks the revision and returns the trigger's new one.
-    const table = this.prisma.personalProfile;
-    const data = { answers: profile };
-    const [saved] = revision
-      ? await table.updateManyAndReturn({ where: { userId, revision }, data, select: { revision: true } })
-      : await table.createManyAndReturn({ data: { userId, ...data }, skipDuplicates: true, select: { revision: true } });
-    return { body: { scope: 'person', profile }, etag: savedTag(saved, ifMatch) };
+    return this.prisma.$transaction(async tx => {
+      const table = tx.personalProfile;
+      const before = revision ? await table.findFirst({ where: { userId, revision } }) : null;
+      const data = { answers: profile };
+      const [saved] = revision
+        ? await table.updateManyAndReturn({ where: { userId, revision }, data, select: { revision: true } })
+        : await table.createManyAndReturn({ data: { userId, ...data }, skipDuplicates: true, select: { revision: true } });
+      const etag = savedTag(saved, ifMatch);
+      await eraseDraftAnswers(tx, userId, null, erasedKeys(personalProfile.parse(before?.answers ?? {}), profile));
+      return { body: { scope: 'person', profile }, etag };
+    });
   }
 
   async workspace({ userId }: Principal, workspaceId: string): Promise<Versioned<WorkspacePersonalizationResponse>> {
@@ -72,11 +78,16 @@ export class PersonalizationService {
   ): Promise<Versioned<WorkspacePersonalizationResponse>> {
     const overrides = answers(workspaceOverrides, body);
     const revision = expectedRevision(userId, workspaceId, ifMatch);
-    const table = this.prisma.workspacePersonalization;
-    const where = { userId, workspaceId };
-    const [saved] = revision
-      ? await table.updateManyAndReturn({ where: { ...where, revision }, data: { overrides }, select: { revision: true } })
-      : await table.createManyAndReturn({ data: { ...where, overrides }, skipDuplicates: true, select: { revision: true } });
-    return { body: { scope: 'person-in-workspace', workspaceId, overrides }, etag: savedTag(saved, ifMatch) };
+    return this.prisma.$transaction(async tx => {
+      const table = tx.workspacePersonalization;
+      const before = revision ? await table.findFirst({ where: { userId, workspaceId, revision } }) : null;
+      const where = { userId, workspaceId };
+      const [saved] = revision
+        ? await table.updateManyAndReturn({ where: { ...where, revision }, data: { overrides }, select: { revision: true } })
+        : await table.createManyAndReturn({ data: { ...where, overrides }, skipDuplicates: true, select: { revision: true } });
+      const etag = savedTag(saved, ifMatch);
+      await eraseDraftAnswers(tx, userId, workspaceId, erasedKeys(workspaceOverrides.parse(before?.overrides ?? {}), overrides));
+      return { body: { scope: 'person-in-workspace', workspaceId, overrides }, etag };
+    });
   }
 }

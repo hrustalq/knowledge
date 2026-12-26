@@ -1,0 +1,334 @@
+import { randomUUID } from 'node:crypto';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { evaluateQuestionnaire, QUESTIONNAIRE_STATES } from '@knowledge/contracts';
+import { AccessService } from '../src/auth/access.service.js';
+import { AclGuard } from '../src/auth/acl.guard.js';
+import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
+import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
+import { mintToken } from '../src/auth/auth-tokens.js';
+import { AuthGuard } from '../src/auth/auth.guard.js';
+import { FeaturesService } from '../src/auth/features.service.js';
+import { PersonalizationController } from '../src/auth/personalization.controller.js';
+import { PersonalizationService } from '../src/auth/personalization.service.js';
+import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
+import { QuestionnaireAttemptController } from '../src/auth/questionnaire-attempt.controller.js';
+import { QuestionnaireAttemptService } from '../src/auth/questionnaire-attempt.service.js';
+import { QuestionnairePublications, readPublication } from '../src/auth/questionnaire-publication.js';
+import { SessionsService } from '../src/auth/sessions.service.js';
+import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
+import { HttpCacheInterceptor } from '../src/common/http-cache.js';
+import { AccessCacheService } from '../src/permissions/access-cache.service.js';
+import { PermissionService } from '../src/permissions/permission.service.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { platformPolicy } from './auth-policy-fakes.js';
+
+describe('private questionnaire attempts over HTTP (#2032)', () => {
+  const [alice, bob, admin, waiting] = Array.from({ length: 4 }, () => randomUUID());
+  const [one, two, project] = [randomUUID(), randomUUID(), randomUUID()];
+  const people = [alice, bob, admin, waiting];
+  const where = { userId: { in: people } };
+  const db = new PrismaService();
+  const tokens = new Map<string, string>();
+  let app: INestApplication;
+  const http = () => request(app.getHttpServer());
+  const as = (id: string) => ({ Authorization: 'Bearer ' + tokens.get(id) });
+  const profile = '/v1/me/personalization';
+  const personal = profile + '/attempts';
+  const local = (id: string) => profile + '/workspaces/' + id + '/attempts';
+  const start = (path = personal, user = alice) => http().post(path).set(as(user)).send({}).expect(200);
+  const patch = (path: string, revision: string, edit: object = {}, user = alice) =>
+    http().patch(path).set(as(user)).send({ revision, action: 'save', ...edit });
+  const changes = { intentions: ['software-development'], 'git-interest': 'essential', 'git-level': 'expert', responsibilities: 'Writer' };
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({
+      controllers: [QuestionnaireAttemptController, PersonalizationController],
+      providers: [
+        { provide: PrismaService, useValue: db },
+        { provide: ConfigService, useValue: new ConfigService({
+          AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
+        }) },
+        { provide: PlatformAccessPolicyService, useValue: platformPolicy({ requireVerifiedEmail: true }) },
+        QuestionnaireAttemptService, QuestionnairePublications, AnswerConsentService, PersonalizationService,
+        TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService, FeaturesService,
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_GUARD, useClass: AclGuard },
+        { provide: APP_INTERCEPTOR, useClass: HttpCacheInterceptor },
+      ],
+    }).useMocker(() => ({})).compile();
+    app = mod.createNestApplication({ rawBody: true });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+    for (const id of people) {
+      await db.user.create({ data: { id, displayName: id, email: id + '@example.test', isAdmin: id === admin, emailVerifiedAt: new Date() } });
+      tokens.set(id, (await app.get(SessionsService).create(id)).token);
+    }
+    tokens.set('second', (await app.get(SessionsService).create(alice)).token);
+    for (const id of [one, two]) {
+      await db.workspace.create({ data: { id, name: id } });
+      await db.workspaceMember.createMany({ data: [
+        { workspaceId: id, userId: alice, role: 'viewer' }, { workspaceId: id, userId: bob, role: 'admin' },
+      ] });
+    }
+    await db.project.create({ data: { id: project, workspaceId: one, name: 'Existing' } });
+  });
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    await db.questionnaireAttempt.deleteMany({ where });
+  });
+
+  afterAll(async () => {
+    await db.questionnaireAttempt.deleteMany({ where });
+    await db.workspacePersonalization.deleteMany({ where });
+    await db.personalProfile.deleteMany({ where });
+    await db.workspaceMember.deleteMany({ where });
+    await db.session.deleteMany({ where });
+    await db.apiKey.deleteMany({ where });
+    await db.project.deleteMany({ where: { id: project } });
+    await db.workspaceSettings.deleteMany({ where: { workspaceId: { in: [one, two] } } });
+    await db.workspace.deleteMany({ where: { id: { in: [one, two] } } });
+    await db.user.deleteMany({ where: { id: { in: people } } });
+    await app?.close();
+  });
+
+  it('converges concurrent starts, rejects a stale autosave and allows comparison before a deliberate retry', async () => {
+    const [first, second] = await Promise.all([start(), start(personal, 'second')]);
+    expect(first.body).toEqual(second.body);
+    const path = personal + '/' + first.body.id;
+    const results = await Promise.all([alice, 'second'].map(user =>
+      patch(path, first.body.revision, { changes: { responsibilities: user }, cursor: 'responsibilities' }, user)));
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    const saved = results.find(r => r.status === 200)!.body;
+    const stale = results.find(r => r.status === 409)!;
+    expect(stale.body.details).toEqual({ reason: 'stale' });
+    expect(saved).toMatchObject({ state: 'in-progress', cursor: 'responsibilities' });
+    await http().get(path).set(as('second')).expect('Cache-Control', 'no-store').expect(200, saved);
+    await http().delete(path).set(as(alice)).send({ revision: first.body.revision }).expect(409);
+    const resolved = await patch(path, saved.revision, { changes: { responsibilities: 'Resolved' } }).expect(200);
+    await patch(path, saved.revision, { changes }).expect(409);
+    expect((await start()).body).toEqual(resolved.body);
+    expect(resolved.body.draft).toEqual({ responsibilities: 'Resolved' });
+    await http().delete(path).set(as('second')).send({ revision: resolved.body.revision }).expect(204);
+    await patch(path, resolved.body.revision, { changes }).expect(404);
+    await http().get(personal).set(as(alice)).expect(200, { attempts: [] });
+  });
+
+  it('resumes the immutable old release across depth switches and uses the current one only for a new attempt', async () => {
+    const { body: original } = await start(personal, waiting);
+    await expect(db.questionnaireAttempt.update({
+      where: { id: original.id }, data: { publication: { version: 99 } },
+    })).rejects.toThrow(/immutable/);
+    const path = personal + '/' + original.id;
+    const publications = app.get(QuestionnairePublications);
+    const release = publications.current('person');
+    const [goals, interest] = release.form.questions;
+    const form = { ...release.form, version: 2, questions: [goals, { ...interest, required: true }] };
+    vi.spyOn(publications, 'current').mockReturnValue(readPublication({ ...release, form }, 'person'));
+    const saved = await patch(path, original.revision, { changes, cursor: 'git-level' }, waiting).expect(200);
+    expect(saved.body.form).toEqual(original.form);
+    const quick = await patch(path, saved.body.revision, { depth: 'quick' }, waiting).expect(200);
+    expect(quick.body).toMatchObject({ cursor: null, draft: changes, active: ['intentions', 'git-interest'] });
+    const hidden = await patch(path, quick.body.revision, {
+      depth: 'guided', changes: { intentions: ['other'] },
+    }, waiting).expect(200);
+    expect(hidden.body.active).toEqual(['intentions', 'responsibilities']);
+    expect(hidden.body.draft['git-level']).toBe('expert');
+    const resumed = await start(personal, waiting);
+    expect(resumed.body).toEqual(hidden.body);
+    const restored = await patch(path, hidden.body.revision, { changes: { intentions: changes.intentions } }, waiting).expect(200);
+    expect(restored.body.draft).toEqual(changes);
+    expect(restored.body.active).toContain('git-level');
+    const skipped = await patch(path, restored.body.revision, { action: 'skip', depth: 'explore' }, waiting).expect(200);
+    expect(skipped.body).toMatchObject({ state: 'skipped', draft: changes, active: [] });
+    const { body: next } = await start(personal, waiting);
+    expect(next).toMatchObject({ form: { version: 2 }, draft: {}, state: 'not-started' });
+    expect(next.id).not.toBe(original.id);
+    await patch(path, skipped.body.revision, { changes }, waiting).expect(409);
+    const nextPath = personal + '/' + next.id;
+    await patch(nextPath, next.revision, { action: 'review', changes: { intentions: changes.intentions } }, waiting).expect(400);
+    await patch(nextPath, next.revision, { action: 'review', changes: { intentions: ['other'] } }, waiting).expect(200);
+    await http().get(path).set(as(waiting)).expect(200, skipped.body);
+    expect(await db.personalProfile.count({ where: { userId: waiting } })).toBe(0);
+    expect(await db.workspaceMember.count({ where: { userId: waiting } })).toBe(0);
+  });
+
+  it('persists all eight states and reserves decision and execution transitions for trusted callers', async () => {
+    const service = app.get(QuestionnaireAttemptService);
+    const actor = await app.get(TokenAuthService).resolve(tokens.get(alice));
+    let { body: row } = await start();
+    const path = personal + '/' + row.id;
+    const seen = new Set([row.state]);
+    for (const [action, state] of [
+      ['save', 'in-progress'], ['request-approval', 'awaiting-approval'], ['approved', 'in-progress'],
+      ['review', 'ready-for-review'], ['apply', 'applying'], ['failed', 'needs-attention'],
+      ['review', 'ready-for-review'], ['apply', 'applying'], ['succeeded', 'completed'],
+    ] as const) {
+      const previous = row.revision;
+      if (action === 'save' || action === 'review') {
+        row = (await patch(path, previous, { action }).expect(200)).body;
+      } else {
+        await patch(path, previous, { action }).expect(400);
+        row = await service.advance(actor, row.id, previous, action);
+      }
+      expect(row.state).toBe(state);
+      expect(row.revision).not.toBe(previous);
+      await http().get(path).set(as('second')).expect(200, JSON.parse(JSON.stringify(row)));
+      if (row.state === 'applying' || row.state === 'awaiting-approval') await patch(path, row.revision).expect(409);
+      seen.add(row.state);
+    }
+    await patch(path, row.revision).expect(409);
+    const next = (await start()).body;
+    const skipped = await patch(personal + '/' + next.id, next.revision, { action: 'skip', depth: 'explore' }).expect(200);
+    seen.add(skipped.body.state);
+    expect(seen).toEqual(new Set(QUESTIONNAIRE_STATES));
+  });
+
+  it('rejects identity, content, role, sharing, state and answer injection even on inactive branches', async () => {
+    await http().get(personal).expect(401);
+    await http().post(local(one)).set(as(waiting)).send({}).expect(403);
+    const { token, tokenHash } = mintToken('kn_');
+    await db.apiKey.create({ data: { userId: alice, name: 'key', scope: 'write', keyHash: tokenHash, prefix: token.slice(0, 11) } });
+    await http().post(personal).set('Authorization', 'Bearer ' + token).send({}).expect(403);
+    const { body } = await start();
+    const path = personal + '/' + body.id;
+    for (const field of ['userId', 'workspaceId', 'projectId', 'version', 'form', 'publication', 'state', 'role', 'providerAllowed', 'audience', 'presets', 'rules']) {
+      await http().post(personal).set(as(alice)).send({ [field]: 'admin' }).expect(400);
+      await patch(path, body.revision, { [field]: 'admin' }).expect(400);
+    }
+    for (const invalid of [
+      { cursor: 'git-level' }, { depth: 'invalid' }, { changes: { unknown: null } }, { changes: { 'git-interest': 'invalid' } },
+      { changes: { intentions: ['research', 'research'] } }, { changes: { responsibilities: '\0' } },
+      { changes: { responsibilities: { value: 'owner' } } }, { changes: JSON.parse('{"__proto__":"x"}') },
+    ]) expect((await patch(path, body.revision, invalid)).status, JSON.stringify(invalid)).toBe(400);
+    await http().get(path).set(as(alice)).expect(200, body);
+    await db.user.update({ where: { id: waiting }, data: { emailVerifiedAt: null } });
+    await http().post(personal).set(as(waiting)).send({}).expect(403);
+  });
+
+  it('isolates people, workspaces and projects and rechecks current visibility, features and membership', async () => {
+    const { body } = await start(local(one));
+    const path = local(one) + '/' + body.id;
+    const query = '?projectId=' + project;
+    const scoped = (await start(local(one) + query)).body;
+    const detail = local(one) + '/' + scoped.id;
+    const projectPath = detail + query;
+    expect(scoped.id).not.toBe(body.id);
+    await http().get(detail).set(as(alice)).expect(404);
+    await http().get(path + query).set(as(alice)).expect(404);
+    const foreign = await http().get(local(two) + query).set(as(alice)).expect(404);
+    const unknown = await http().get(local(two) + '?projectId=' + randomUUID()).set(as(alice)).expect(404);
+    expect(foreign.body.message).toBe(unknown.body.message);
+    for (const url of [personal, local(two)]) await http().get(url + '/' + body.id).set(as(alice)).expect(404);
+    for (const user of [bob, admin]) {
+      await http().get(local(one)).set(as(user)).expect(200, { attempts: [] });
+      await http().get(path).set(as(user)).expect(404);
+      await patch(path, body.revision, {}, user).expect(404);
+      await http().delete(path).set(as(user)).send({ revision: body.revision }).expect(404);
+    }
+    await patch(path, body.revision, { changes }).expect(400);
+    const edit = { changes: { 'git-interest': 'essential' } };
+    const saved = await patch(path, body.revision, edit).expect(200);
+    // Simulate deployment between sessions. Current policy still applies to
+    // the old version, even if the new version would accept different edits.
+    const publications = app.get(QuestionnairePublications);
+    const release = publications.current('person-in-workspace');
+    const form = { ...release.form, version: 2, questions: [{ ...release.form.questions[0], id: 'renamed' }] };
+    vi.spyOn(publications, 'current').mockReturnValue(readPublication({ ...release, form, quick: ['renamed'] }, form.scope));
+    expect(saved.body.active).toEqual(['git-interest']);
+    await db.workspaceSettings.create({ data: { workspaceId: one, disabledFeatures: ['git'] } });
+    const autosave = await patch(path, saved.body.revision, {
+      cursor: 'git-interest', changes: { 'git-interest': 'later' },
+    }).expect(200);
+    expect(autosave.body.cursor).toBeNull();
+    const hidden = (await http().get(path).set(as('second')).expect(200)).body;
+    expect(hidden).toMatchObject({ draft: { 'git-interest': 'later' }, active: [], unavailable: ['git-interest'] });
+    expect(evaluateQuestionnaire(hidden.form, hidden.draft, hidden)).toMatchObject({ answers: [] });
+    await db.project.update({ where: { id: project }, data: { restricted: true } });
+    await http().get(projectPath).set(as(alice)).expect(403);
+    await http().get(local(one) + query).set(as(alice)).expect(403);
+    await patch(projectPath, scoped.revision, edit).expect(403);
+    await db.project.delete({ where: { id: project } });
+    expect(await db.questionnaireAttempt.count({ where: { id: scoped.id } })).toBe(0);
+    await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: one, userId: alice } } });
+    await http().get(path).set(as('second')).expect(403);
+    await patch(path, saved.body.revision, edit).expect(403);
+    await http().delete(path).set(as(alice)).send({ revision: saved.body.revision }).expect(403);
+    await http().post(local(one)).set(as(alice)).send({}).expect(403);
+    await db.workspaceMember.create({ data: { workspaceId: one, userId: alice, role: 'viewer' } });
+    await http().get(path).set(as(alice)).expect(200, hidden);
+    expect((await start(local(one), 'second')).body.form.version).toBe(1);
+    expect((await start(local(one), bob)).body.form.version).toBe(2);
+  });
+
+  it('keeps a review intact when an erased answer is absent from its pinned form', async () => {
+    const { body } = await start(personal, bob);
+    const path = personal + '/' + body.id;
+    const review = await patch(path, body.revision, { action: 'review', changes }, bob).expect(200);
+    await http().put(profile).set(as(bob)).send({ preferredMethodology: 'Discovery', responsibilities: 'Writer' }).expect(200);
+    const privacy = profile + '/answers';
+    const { body: answers } = await http().get(privacy).set(as(bob)).expect(200);
+    await http().delete(privacy).set(as(bob)).send({ key: 'preferredMethodology', revision: answers.revision }).expect(200);
+    await http().get(path).set(as(bob)).expect(200, review.body);
+  });
+
+  it('erases hidden edits across versions and devices without restoring stale values, leaking drafts or changing shared data', async () => {
+    const shared = await db.workspace.findUnique({ where: { id: two } });
+    const { body } = await start();
+    const path = personal + '/' + body.id;
+    const draft = { ...changes, intentions: ['other'] };
+    const closed = await patch(path, body.revision, { changes: draft, action: 'skip' }).expect(200);
+    const publications = app.get(QuestionnairePublications);
+    const release = publications.current('person');
+    const questions = release.form.questions.map(q => q.id === 'git-level' ? { ...q, id: 'git-rating' } : q);
+    const form = { ...release.form, version: 2, questions };
+    const current = vi.spyOn(publications, 'current').mockReturnValue(readPublication({ ...release, form }, 'person'));
+    const next = (await start()).body;
+    current.mockRestore();
+    const nextPath = personal + '/' + next.id;
+    const nextDraft = { intentions: ['other'], 'git-rating': 'expert', responsibilities: 'Writer' };
+    const saved = await patch(nextPath, next.revision, { changes: nextDraft }).expect(200);
+    const localDraft = (await start(local(two))).body;
+    const localPath = local(two) + '/' + localDraft.id;
+    const localEdit = await patch(localPath, localDraft.revision, { changes: { 'git-interest': 'later' } }).expect(200);
+    const privacy = profile + '/answers';
+    await http().post(privacy + '/reuse').set(as(alice)).send({ destination: 'provider' })
+      .expect(200, { scope: 'person', destination: 'provider', answers: [] });
+    const savedProfile = await http().put(profile).set(as(alice)).send({
+      experience: [{ domain: 'git', level: 'new' }], responsibilities: 'Writer',
+    }).expect(200);
+    const inspected = (await http().get(privacy).set(as('second')).expect(200)).body;
+    expect(inspected.answers.every((a: { decided: boolean }) => !a.decided)).toBe(true);
+    const writes = await Promise.all([
+      patch(nextPath, saved.body.revision, { changes: { 'git-rating': 'advanced' } }),
+      http().delete(privacy).set(as('second')).send({ key: 'experience.git', revision: inspected.revision }).expect(200),
+    ]);
+    expect([200, 409]).toContain(writes[0].status);
+    for (const [url, revision] of [[path, closed.body.revision], [nextPath, saved.body.revision]]) {
+      const current = (await http().get(url).set(as('second')).expect(200)).body;
+      expect(current.revision).not.toBe(revision);
+      expect(current.draft).not.toHaveProperty('git-level');
+      expect(current.draft).not.toHaveProperty('git-rating');
+      expect(current.draft.responsibilities).toBe('Writer');
+      await patch(url, revision, { changes }).expect(409);
+    }
+    await http().put(profile).set(as(alice)).set('If-Match', savedProfile.headers.etag).send({}).expect(412);
+    const tag = (await http().get(profile).set(as(alice))).headers.etag;
+    const replacement = await http().put(profile).set(as(alice)).set('If-Match', tag).send({ goals: ['research'] }).expect(200);
+    expect((await http().get(nextPath).set(as(alice))).body.draft).toEqual({ intentions: ['other'] });
+    await http().put(profile).set(as(alice)).set('If-Match', replacement.headers.etag).send({}).expect(200);
+    expect((await http().get(nextPath).set(as(alice))).body.draft).toEqual({});
+    await http().get(localPath).set(as(alice)).expect(200, localEdit.body);
+    await http().put(profile + '/workspaces/' + two).set(as(alice)).send({}).expect(200);
+    expect((await http().get(localPath).set(as(alice))).body.draft).toEqual({});
+    await patch(localPath, localEdit.body.revision, { changes: { 'git-interest': 'essential' } }).expect(409);
+    expect(await db.workspace.findUnique({ where: { id: two } })).toEqual(shared);
+  });
+});

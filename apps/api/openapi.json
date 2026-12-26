@@ -4879,7 +4879,7 @@
             }
           }
         },
-        "summary": "Create a workspace — the creator becomes its admin + trusted operator (platform admins only while AUTH_SIGNUP_ENABLED=false)",
+        "summary": "Create a workspace — the creator becomes its admin + trusted operator when creation policy permits",
         "tags": [
           "workspaces"
         ]
@@ -101066,13 +101066,21 @@
           },
           "passwordAllowed": {
             "type": "boolean"
+          },
+          "signupEnabled": {
+            "type": "boolean"
+          },
+          "emailVerificationRequired": {
+            "type": "boolean"
           }
         },
         "required": [
           "method",
           "enforced",
           "providers",
-          "passwordAllowed"
+          "passwordAllowed",
+          "signupEnabled",
+          "emailVerificationRequired"
         ]
       },
       "SsoDomainView": {
@@ -101182,12 +101190,20 @@
           },
           "passwordLogin": {
             "type": "boolean"
+          },
+          "signupEnabled": {
+            "type": "boolean"
+          },
+          "emailVerificationRequired": {
+            "type": "boolean"
           }
         },
         "required": [
           "enabled",
           "providers",
-          "passwordLogin"
+          "passwordLogin",
+          "signupEnabled",
+          "emailVerificationRequired"
         ]
       },
       "StagedSkillImportResponse": {

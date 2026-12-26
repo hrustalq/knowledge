@@ -21,7 +21,7 @@ import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
 import { normalizeDomain } from '../src/auth/sso/identity-providers.service.js';
 import { safeReturnTo } from '../src/common/safe-return-to.js';
 import { PinoNestLogger } from '../src/observability/nest-logger.js';
-import { noAuthPolicy } from './auth-policy-fakes.js';
+import { platformPolicy, noAuthPolicy } from './auth-policy-fakes.js';
 import { fakeConfig, identityProvidersHarness, ssoHarness, WEB, WS, type Row } from './sso-fakes.js';
 
 /**
@@ -137,8 +137,8 @@ function authorize(startUrl: string, claims: Record<string, unknown>, overrides:
 // ---------------------------------------------------------------- fakes
 // ---------------------------------------------------------------- fakes
 
-const harness = (config = fakeConfig()) =>
-  ssoHarness(config, { config: { issuer: op.issuer, clientId: 'knowledge', scopes: [] } });
+const harness = (config = fakeConfig(), platform = platformPolicy()) =>
+  ssoHarness(config, { config: { issuer: op.issuer, clientId: 'knowledge', scopes: [] } }, platform);
 
 const meta = { ip: '203.0.113.9', userAgent: 'Browser/1' };
 const person = (over: Row = {}) => ({ sub: 'kc-1', email: 'ada@corp.example', email_verified: true, name: 'Ada L', sid: 'idp-sess-1', ...over });
@@ -190,6 +190,31 @@ describe('OIDC sign-in', () => {
     const actions = (h.audit.record.mock.calls as unknown as Row[][]).map((c) => c[0]);
     expect(actions.find((e) => e.action === 'auth.login')).toMatchObject({ workspaceId: WS, params: { method: 'oidc', via: 'sso', providerId: p.id } });
     expect(actions.find((e) => e.action === 'sso.jit_user_created')).toMatchObject({ workspaceId: WS });
+  });
+
+  it.each(['invitation-only', 'approval-required'] as const)('keeps eligible JIT sign-in separate from %s registration', async registration => {
+    const platform = platformPolicy({
+      registration, requireVerifiedEmail: true, workspaceCreation: 'admin-only',
+      defaultMembership: { workspaceId: randomUUID(), role: 'admin' },
+    });
+    const h = harness(fakeConfig(), platform);
+    const p = h.provider();
+    expect(await h.sso.loginProviders(WS)).toMatchObject({ passwordLogin: true, signupEnabled: false, emailVerificationRequired: true });
+    expect(await h.sso.discover('ada@corp.example')).toMatchObject({ passwordAllowed: true, signupEnabled: false });
+    const { me } = await h.sso.exchange(fragmentCode(await signIn(h, p.id, person()))!, meta, BROWSER);
+    expect(me).toMatchObject({
+      emailVerified: true, emailVerificationRequired: true, canCreateWorkspace: false, isAdmin: false,
+      memberships: [{ workspaceId: WS, role: 'editor', source: 'jit' }],
+    });
+  });
+
+  it('refuses an exchange if the provider was disabled after the callback', async () => {
+    const h = harness();
+    const p = h.provider();
+    const code = fragmentCode(await signIn(h, p.id, person()))!;
+    p.enabled = false;
+    await refusal(h.sso.exchange(code, meta, BROWSER));
+    expect(h.sessions.create).not.toHaveBeenCalled();
   });
 
   it('a second sign-in reuses the account and the identity link', async () => {
@@ -508,6 +533,8 @@ describe('discovery and login buttons', () => {
       method: 'sso',
       providers: [{ id: p.id, name: 'Keycloak', kind: 'oidc', preset: 'keycloak' }],
       passwordAllowed: false,
+      signupEnabled: false,
+      emailVerificationRequired: false,
       enforced: false,
     });
     expect((await h.sso.discover('root@corp.example')).passwordAllowed).toBe(true);
@@ -539,10 +566,10 @@ describe('discovery and login buttons', () => {
 
 describe('password ceiling', () => {
   function passwordFlow(over: Record<string, unknown>) {
-    const config = fakeConfig({ AUTH_SIGNUP_ENABLED: true, ...over });
+    const config = fakeConfig(over);
     const audit = { record: vi.fn(async () => undefined) };
     const prisma = { user: { findUnique: vi.fn(async () => null) } };
-    return new AuthFlowService(prisma as never, config as never, {} as never, {} as never, audit as never, noAuthPolicy);
+    return new AuthFlowService(prisma as never, config as never, {} as never, {} as never, audit as never, noAuthPolicy, platformPolicy());
   }
 
   it('AUTH_PASSWORD_LOGIN_ENABLED=false refuses login and signup, and forgot-password mints nothing', async () => {
@@ -575,7 +602,7 @@ describe('claims', () => {
     // The generic preset does not read `hd`; a google-preset provider is checked by SsoLoginService.
     expect(fragmentCode(await signIn(h, p.id, person({ hd: undefined })))).toBeTruthy();
 
-    const login = new SsoLoginService(h.prisma as never, h.audit as never, new RoleSyncService(h.prisma as never, h.audit as never, { permissionsChanged: () => {} } as never));
+    const login = new SsoLoginService(h.prisma as never, h.audit as never, new RoleSyncService(h.prisma as never, h.audit as never, { permissionsChanged: () => {} } as never), platformPolicy());
     const google = { ...p, id: randomUUID(), preset: 'google' };
     const id = { subject: 'g1', email: 'bob@corp.example', emailVerified: true, displayName: null, groups: [], idpSessionId: null, notes: [] };
     expect(await login.resolve(google as never, { ...id, hostedDomain: null })).toMatchObject({ ok: false, error: 'domain-not-allowed' });

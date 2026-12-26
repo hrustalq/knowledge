@@ -21,11 +21,19 @@ in the pull request that introduces them — see
   `@knowledge/contracts/capabilities`. API testing and test fixtures have
   separate IDs and setup steps even though they share the QA switch.
 
+### Changed
+
+- The API enforces stored registration, email verification and workspace
+  creation policies independently. Login options report signup availability.
+  When verification is required, eligible direct signups receive the selected
+  default membership only after proving their email. (#2017)
+
 ### Operations
 
 - Migration `20271226100000_platform_access_policy` records access settings
   once on API startup. Use a direct PostgreSQL connection for migration and
-  keep legacy auth settings in place while routes still read them. An empty
+  keep legacy auth settings for import and rollback. Drain older APIs before
+  changing policy. They still use the environment. An empty
   production database with prior migration history requires an explicit
   [installation choice](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
   before API startup. Older images ignore the new table. Check the rollback

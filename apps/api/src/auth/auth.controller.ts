@@ -1,9 +1,8 @@
 import { Controller, Get, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
-import { ConfigService } from '@nestjs/config';
+import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import type { ListAuditLogsResponse, ListPlatformAuditLogsResponse, MeResponse } from '@knowledge/contracts';
-import type { Env } from '../config/env.js';
 import { Access, CurrentPrincipal, PlatformAdmin, UnverifiedOk } from './access.decorator.js';
 import { toMeResponse } from './me-response.js';
 import { AccessService } from './access.service.js';
@@ -29,7 +28,7 @@ export class AuthController {
   constructor(
     private readonly access: AccessService,
     private readonly audit: AuditService,
-    private readonly config: ConfigService<Env, true>,
+    private readonly platform: PlatformAccessPolicyService,
     private readonly noteSettings: NoteSettingsService,
   ) {}
 
@@ -41,8 +40,7 @@ export class AuthController {
     return toMeResponse(
       principal,
       await this.access.memberships(principal),
-      this.config.get('AUTH_REQUIRE_VERIFIED_EMAIL', { infer: true }),
-      this.config.get('AUTH_SIGNUP_ENABLED', { infer: true }),
+      (await this.platform.read()).policy,
       await this.noteSettings.availableFor(principal),
     );
   }

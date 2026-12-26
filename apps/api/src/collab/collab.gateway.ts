@@ -298,10 +298,10 @@ export class CollabGateway implements OnGatewayInit, OnGatewayConnection, OnGate
     let principal: Principal;
     try {
       principal = await this.tokenAuth.resolveTicket(ticket || undefined);
+      if (await this.tokenAuth.blocksUnverified(principal)) throw deny('unauthorized');
     } catch {
       throw deny('unauthorized');
     }
-    if (this.tokenAuth.blocksUnverified(principal)) throw deny('unauthorized');
 
     const workspaceId = await this.drafts.workspaceOfBranch(name.documentId, name.branchId);
     if (!workspaceId || workspaceId !== name.workspaceId) throw deny('forbidden');

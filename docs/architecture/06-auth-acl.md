@@ -348,14 +348,12 @@ Those refusals hang on `NODE_ENV`, whose schema default is `development`; the
 images pin it instead (`ENV NODE_ENV=production` in `Dockerfile.api` and
 `Dockerfile.web`), so a deployment whose environment lost the line still runs
 as production and still refuses (#1143).
-Signup auto-joins `AUTH_DEFAULT_WORKSPACE_ID` as `AUTH_DEFAULT_ROLE` when the
-workspace exists and mails a confirmation link. Following the link sets
-`users.email_verified_at`. With
-`AUTH_REQUIRE_VERIFIED_EMAIL=true`, an unverified **session** reaches only the
-`@UnverifiedOk` routes (403 `emailUnverified` elsewhere, WS close 4403). Unset,
-it is off, except under `NODE_ENV=production`, where `validateEnv` reads an
-unset line as `true` (#1143): the closed answer is the one an omission picks,
-and `false` written out still turns it off.
+Signup mails a confirmation link. Following it sets `users.email_verified_at`.
+When the stored policy requires verification, an unverified **session** reaches
+only the `@UnverifiedOk` routes (403 `emailUnverified` elsewhere, WS close 4403).
+The HTTP guard, live and collaboration sockets and browser-bound OAuth
+callbacks check the same rule. Live credentials are checked again on the
+periodic connection check. API keys retain their own scope restrictions.
 
 After verification, the web router sends a non-admin session with no
 memberships from home or Pages to `/setup/workspace` before reading workspace
@@ -370,8 +368,9 @@ run with the new workspace's permissions.
 
 `auth/platform-access-policy.ts` defines the decisions for a complete platform
 policy. `PlatformAccessPolicyService` stores and validates that snapshot.
-Until #2017 wires enforcement, the live API still reads the environment,
-including `AUTH_SIGNUP_ENABLED` for both signup and workspace creation.
+The API reads the saved policy at execution time (#2017). The environment
+report shows legacy inputs for import and rollback. Changing them after
+initialization has no effect on these routes.
 
 | Setting | Fresh production value | Other choices |
 | --- | --- | --- |
@@ -390,10 +389,33 @@ cannot exceed its scope or workspace pin.
 The caller establishes eligibility from current identity and provider checks
 and validates any invitation or managed grant. A refused grant cannot fall
 back to open signup. Eligible invitations, SSO and SCIM keep their own grants
-and skip public registration approval and default enrollment. Only an
-eligible direct signup can receive a default membership after the required
-checks. Even an Admin default grants no platform authority. The decision
-does not write a membership or check that the target workspace still exists.
+and skip public registration approval and default enrollment. SSO still
+requires provider eligibility, verified claims and domain authority for
+address linking and JIT. Exchange checks that the provider is still enabled.
+
+`GET /v1/auth/sso/providers` reports `signupEnabled` and
+`emailVerificationRequired` even with SSO disabled. The first flag describes
+public password signup. `POST /v1/auth/sso/discover` checks the password ceiling,
+break-glass exceptions and enforced domains for the address, without an account
+lookup. An exception for existing admins permits a password prompt without
+opening signup. Both endpoints omit the default workspace and role. Treat a
+missing flag from a legacy API as unavailable. Until #2021, approval-required
+registration answers 403 even if verification is also required. Creation in
+approval mode still permits platform admins, with no direct path for applicants.
+
+Only an eligible uninvited signup can receive a configured default. With
+optional verification the grant commits with signup. When proof is required,
+the initial verification row has a deterministic ID bound to the user,
+address, selected workspace and role. Its random credential and hash are
+unchanged. A replacement verification link or a password reset can also
+prove the address. Only the first transition to verified checks that marker
+and the current policy. A changed grant, closed registration, intervening
+membership, invitation or managed identity prevents enrollment. Old accounts
+lack the marker. Neither sign-in nor a replay restores removed roles.
+The target must still exist and be active. There is no fallback, and even
+workspace Admin grants no trusted operator or platform authority. The
+administrative controls for approval and automatic enrollment remain staged
+until phase 2.
 
 ### Access policy migration and rollback (#2015)
 
@@ -440,8 +462,9 @@ installations import these effective values once.
 | `AUTH_REQUIRE_VERIFIED_EMAIL` | Explicit true or false, otherwise true in production and false elsewhere |
 | `AUTH_DEFAULT_WORKSPACE_ID`, `AUTH_DEFAULT_ROLE` | The selected active workspace and role, defaulting to demo and Viewer. Empty ID, absent workspace or pending deletion gives no grant. |
 
-Only an API heartbeat with `accessPolicy: enforced-v1` permits changes.
-This storage release advertises `storage-v1`. A save checks its own heartbeat
+Each API with the #2017 guards advertises `accessPolicy: enforced-v1`
+for itself. The #2015 storage-only build reports `storage-v1` and still reads
+the environment on requests. A save checks its own heartbeat
 and every API peer in the shared Redis `ops:processes` hash, even if the
 product versions match. Missing capability, malformed data, Redis failure
 or silence beyond 60 seconds blocks changes. Compatible peers expire after
@@ -451,8 +474,11 @@ After an unclean shutdown, confirm that the instance has stopped and is out
 of rotation before removing just its field with
 `HDEL ops:processes api:<host>:<pid>`. A revision check prevents stale
 overwrites. Heartbeats cannot reveal a replica on another Redis or one that
-has never reported. Drain old replicas before admitting writes and keep
-Redis shared across them.
+has never reported. Keep Redis shared. Before admitting traffic compare the
+legacy settings with the snapshot and drain replicas that could widen access.
+Older APIs can grant membership before verification and cannot honor deferred
+enrollment. Finish draining them before changing policy. A heartbeat only
+describes its sender and cannot guarantee uniform enforcement across a fleet.
 
 **Rollback** leaves the table and revision intact. Older binaries still use
 their environment. Before routing traffic to one, compare it to the stored
@@ -604,11 +630,10 @@ Unsolicited SAML rows carry no hash.
 platform admin, or someone sharing a workspace (`permissions/can-see-user.ts`);
 account flags (`isAdmin`, `hasPassword`, `hasApiKey`) only to the subject and a
 platform admin. A workspace admin's add-member picker matches one full address;
-only a platform admin searches by fragment. With `AUTH_SIGNUP_ENABLED=false`,
-only a platform admin creates workspaces. One rule decides it
-(`auth/workspace-creation.ts`, which also refuses a pinned key), and `/me`
-answers it as `canCreateWorkspace`, so the web offers "New workspace" only
-where the API would take it (#1142).
+only a platform admin searches by fragment. The independent creation policy
+in `auth/workspace-creation.ts` governs workspace creation, including verification
+and key restrictions. Sign-in, `GET/PATCH /v1/me` (`canCreateWorkspace`), the
+`workspace:create` permission and the create endpoint use that rule (#1142).
 
 ## The trusted-operator escape hatch
 

@@ -4,6 +4,8 @@ import { Prisma, type IdentityProvider, type User } from '@prisma/client';
 import type { SsoLoginError } from '@knowledge/contracts';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { currentLocale } from '../../i18n/t.js';
+import { PlatformAccessPolicyService } from '../platform-access-policy.service.js';
+import { registrationDecision } from '../platform-access-policy.js';
 import { AuditService } from '../audit.service.js';
 import type { ExternalIdentity } from './oidc-claims.js';
 import { speaksFor } from './domain-proof.js';
@@ -41,6 +43,7 @@ export class SsoLoginService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly roleSync: RoleSyncService,
+    private readonly platform: PlatformAccessPolicyService,
   ) {}
 
   async resolve(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
@@ -81,6 +84,7 @@ export class SsoLoginService {
     try {
       if (existing) {
         if (refusal) return { ...refusal, userId: existing.id };
+        if (existing.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
         // A platform admin passes enforced SSO as break-glass, so a provider
         // that could claim their address would hold every workspace. Never
         // linked by address; they sign in with their password
@@ -114,11 +118,19 @@ export class SsoLoginService {
           ok: true,
           target: existing.id,
         });
-        return { ok: true, user: existing, created: false };
+        // LDAP opens the session directly from this result. A successful
+        // claim verified the address and removed the old password in storage.
+        const user = claimed ? await this.prisma.user.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
+        return { ok: true, user, created: false };
       }
 
       if (!provider.jitEnabled) return { ok: false, error: 'jit-disabled', reason: 'jit off' };
       if (refusal) return refusal;
+      // JIT and domain proof establish eligibility. Managed grants stay
+      // with role sync even when public signup has a default workspace.
+      const { policy } = await this.platform.read();
+      const decision = registrationDecision(policy, { via: 'sso', eligible: true, emailVerified: identity.emailVerified });
+      if (decision.outcome !== 'allow') return { ok: false, error: 'failed', reason: 'managed registration unavailable' };
       const user = await this.prisma.user.create({
         data: {
           email,

@@ -128,6 +128,7 @@ function controller(env: Record<string, unknown> = {}) {
   const { creds, oauth, config } = setup(env);
   const notes = { assertEnabled: vi.fn(async () => undefined) };
   const tokenAuth = {
+    blocksUnverified: async () => false,
     resolveSessionCookie: vi.fn(async (token: string) => {
       if (token === 'starter') return { userId: USER };
       if (token === 'colleague') return { userId: OTHER };

@@ -80,8 +80,8 @@ class OpsBeacon implements OnModuleInit, OnModuleDestroy {
         host: this.host,
         pid: process.pid,
         version: PRODUCT_VERSION,
-        // Advance to enforced-v1 only with the request guards (#2017).
-        accessPolicy: this.kind === 'api' ? 'storage-v1' : undefined,
+        // This process enforces stored policy. Peer compatibility is checked separately on writes.
+        accessPolicy: this.kind === 'api' ? 'enforced-v1' : undefined,
         startedAt: this.startedAt,
         at: Date.now(),
       };

@@ -7664,7 +7664,7 @@
       "method": "POST",
       "path": "/v1/workspaces",
       "tag": "workspaces",
-      "summary": "Create a workspace — the creator becomes its admin + trusted operator (platform admins only while AUTH_SIGNUP_ENABLED=false)",
+      "summary": "Create a workspace — the creator becomes its admin + trusted operator when creation policy permits",
       "role": null,
       "source": null,
       "public": false,

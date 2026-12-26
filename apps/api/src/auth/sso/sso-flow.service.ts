@@ -36,6 +36,7 @@ import { AuthPolicyService } from '../auth-policy.service.js';
 import { OIDC_PRESETS, presetOf } from './oidc-presets.js';
 import { OidcService } from './oidc.service.js';
 import { SsoLoginService } from './sso-login.service.js';
+import { ssoEnabled } from './sso-enabled.guard.js';
 import { liveIdpKinds } from './live-kinds.js';
 import type { ExternalIdentity } from './oidc-claims.js';
 import { SamlService, type SamlExpected } from './saml.service.js';
@@ -98,6 +99,9 @@ export class SsoFlowService {
 
   /** The login page's buttons: this workspace's providers, and every platform-wide one. */
   async loginProviders(workspaceId?: string): Promise<SsoProvidersResponse> {
+    const passwordLogin = this.config.get('AUTH_PASSWORD_LOGIN_ENABLED', { infer: true });
+    const options = await this.flow.signupOptions(passwordLogin);
+    if (!ssoEnabled(this.config)) return { enabled: false, providers: [], passwordLogin, ...options };
     const rows = await this.prisma.identityProvider.findMany({
       where: {
         enabled: true,
@@ -110,7 +114,8 @@ export class SsoFlowService {
     return {
       enabled: true,
       providers: rows.map(toLoginProvider),
-      passwordLogin: this.config.get('AUTH_PASSWORD_LOGIN_ENABLED', { infer: true }),
+      passwordLogin,
+      ...options,
     };
   }
 
@@ -148,11 +153,13 @@ export class SsoFlowService {
       !!enforced && (enforced.providerId ? r.id === enforced.providerId : r.workspaceId === enforced.workspaceId || r.platformWide);
     const offered = [];
     for (const r of rows) if (viaEnforced(r) || (await speaksFor(this.prisma, r, domain))) offered.push(r);
-    const passwordPast = !enforced || this.policy.isBreakGlass(normalized) || enforced.allowPasswordForAdmins;
+    const password = passwordAllowedFor(normalized, this.config);
+    const signup = password && (!enforced || this.policy.isBreakGlass(normalized));
     return {
       method: offered.length ? 'sso' : 'password',
       providers: offered.map(toLoginProvider),
-      passwordAllowed: passwordAllowedFor(normalized, this.config) && passwordPast,
+      passwordAllowed: signup || (password && enforced?.allowPasswordForAdmins === true),
+      ...await this.flow.signupOptions(signup),
       enforced: enforced !== null,
     };
   }
@@ -525,6 +532,9 @@ export class SsoFlowService {
     const hash = hashToken(code);
     const row = await this.prisma.ssoAuthRequest.findUnique({ where: { exchangeCodeHash: hash }, include: { provider: true } });
     if (!row || !row.userId) throw this.exchangeRefused(row?.provider ?? null, 'exchange code unknown or already spent', meta);
+    if (!row.provider.enabled || !liveIdpKinds(this.config).includes(row.provider.kind as IdpKind)) {
+      throw this.exchangeRefused(row.provider, 'provider disabled', meta, row.userId);
+    }
     if (row.expiresAt < new Date()) throw this.exchangeRefused(row.provider, 'exchange code expired', meta, row.userId);
     if (row.browserHash && (!browser || hashToken(browser) !== row.browserHash)) {
       throw this.exchangeRefused(row.provider, 'exchange from a browser that did not start the sign-in', meta, row.userId);

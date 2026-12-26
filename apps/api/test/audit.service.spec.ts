@@ -9,7 +9,7 @@ import { AuditRetentionSweeper } from '../src/admin/audit-retention.sweeper.js';
 import { ActivityService } from '../src/activity/activity.service.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { hashPassword } from '../src/auth/password.js';
-import { noAuthPolicy } from './auth-policy-fakes.js';
+import { platformPolicy, noAuthPolicy } from './auth-policy-fakes.js';
 
 /**
  * The audit trail (#75 phase 1). What is pinned:
@@ -154,7 +154,7 @@ describe('sign-in audit', () => {
       user: { findUnique: vi.fn(async () => user) },
       workspaceMember: { findMany: vi.fn(async () => []) },
     };
-    const flow = new AuthFlowService(prisma as never, config as never, sessions as never, {} as never, audit as never, noAuthPolicy);
+    const flow = new AuthFlowService(prisma as never, config as never, sessions as never, {} as never, audit as never, noAuthPolicy, platformPolicy());
     return { flow, audit, sessions };
   }
 

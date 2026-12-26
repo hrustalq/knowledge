@@ -29,7 +29,7 @@ import { DOMAIN_RECHECK_MS, SsoDomainsService } from '../src/auth/sso/sso-domain
 import { proveDomain } from '../src/auth/sso/sso-dns.js';
 import { SsoMaintenanceSweeper } from '../src/auth/sso/sso-maintenance.sweeper.js';
 import { LiveGateway } from '../src/events/live.gateway.js';
-import { ENFORCING_PROVIDER, enforcingPolicy, policyByWorkspace } from './auth-policy-fakes.js';
+import { platformPolicy, ENFORCING_PROVIDER, enforcingPolicy, policyByWorkspace } from './auth-policy-fakes.js';
 import { noAccessCache } from './access-cache-fakes.js';
 
 /**
@@ -326,7 +326,7 @@ async function loginWorld(opts: { admin?: boolean; allowPasswordForAdmins?: bool
     passwordResetToken: { create: vi.fn(async () => ({})) },
   };
   const env: Record<string, unknown> = {
-    NODE_ENV: 'test', AUTH_MODE: 'api-key', AUTH_SSO_ENABLED: true, AUTH_SIGNUP_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: true,
+    NODE_ENV: 'test', AUTH_MODE: 'api-key', AUTH_SSO_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: true,
     AUTH_BREAK_GLASS_EMAILS: opts.breakGlass ?? '', AUTH_SESSION_TTL_HOURS: 720,
   };
   const config = { get: (k: string) => env[k] };
@@ -334,7 +334,7 @@ async function loginWorld(opts: { admin?: boolean; allowPasswordForAdmins?: bool
   const sessions = { create: vi.fn(async () => ({ token: 'ks_t', session: { id: 's1', expiresAt: new Date() } })) };
   const mail = { enqueue: vi.fn(async () => undefined) };
   const policy = new AuthPolicyService(prisma as never, config as never, audit as never);
-  const flow = new AuthFlowService(prisma as never, config as never, sessions as never, mail as never, audit as never, policy);
+  const flow = new AuthFlowService(prisma as never, config as never, sessions as never, mail as never, audit as never, policy, platformPolicy());
   return { flow, audit, sessions, mail, prisma };
 }
 

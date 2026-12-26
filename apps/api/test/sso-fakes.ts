@@ -9,7 +9,7 @@ import { IdentityProvidersService } from '../src/auth/sso/identity-providers.ser
 import { SsoFlowService } from '../src/auth/sso/sso-flow.service.js';
 import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
-import { noAuthPolicy } from './auth-policy-fakes.js';
+import { platformPolicy, noAuthPolicy } from './auth-policy-fakes.js';
 
 /**
  * The SSO sign-in services over an in-memory Prisma (#75), shared by the OIDC
@@ -23,6 +23,7 @@ export const WEB = 'http://web.test';
 export function fakeConfig(over: Record<string, unknown> = {}) {
   const values: Record<string, unknown> = {
     AUTH_SSO_ALLOW_PRIVATE_URLS: true,
+    AUTH_MODE: 'api-key', AUTH_SSO_ENABLED: true,
     API_PUBLIC_URL: API,
     WEB_BASE_URL: WEB,
     AUTH_SSO_STATE_TTL_SEC: 600,
@@ -106,6 +107,7 @@ export function fakePrisma() {
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     user: {
+      findUniqueOrThrow: vi.fn(async ({ where }: Row) => db.users.find((u) => u.id === where.id)!),
       findUnique: vi.fn(async ({ where }: Row) => db.users.find((u) => (where.id ? u.id === where.id : u.email === where.email)) ?? null),
       updateMany: vi.fn(async ({ where, data }: Row) => {
         const rows = db.users.filter((u) => u.id === where.id && (!('emailVerifiedAt' in where) || (u.emailVerifiedAt ?? null) === where.emailVerifiedAt));
@@ -151,7 +153,7 @@ export function fakePrisma() {
 }
 
 /** The SSO services over the in-memory tables; `defaults` are each test provider's columns. */
-export function ssoHarness(config = fakeConfig(), defaults: Row = {}) {
+export function ssoHarness(config = fakeConfig(), defaults: Row = {}, platform = platformPolicy()) {
   const { prisma, db } = fakePrisma();
   const audit = { record: vi.fn(async () => undefined) };
   const sessions = {
@@ -161,8 +163,8 @@ export function ssoHarness(config = fakeConfig(), defaults: Row = {}) {
     })),
   };
   const oidc = new OidcService(config as never);
-  const login = new SsoLoginService(prisma as never, audit as never, new RoleSyncService(prisma as never, audit as never, { permissionsChanged: () => {} } as never));
-  const flow = new AuthFlowService(prisma as never, config as never, sessions as never, {} as never, audit as never, noAuthPolicy);
+  const login = new SsoLoginService(prisma as never, audit as never, new RoleSyncService(prisma as never, audit as never, { permissionsChanged: () => {} } as never), platform);
+  const flow = new AuthFlowService(prisma as never, config as never, sessions as never, {} as never, audit as never, noAuthPolicy, platform);
   const saml = new SamlService(config as never);
   const ldap = new LdapService(config as never);
   const sso = new SsoFlowService(prisma as never, config as never, oidc, login, flow, audit as never, noAuthPolicy, saml, ldap);

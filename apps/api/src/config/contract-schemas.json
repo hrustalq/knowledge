@@ -32887,13 +32887,21 @@
       },
       "passwordAllowed": {
         "type": "boolean"
+      },
+      "signupEnabled": {
+        "type": "boolean"
+      },
+      "emailVerificationRequired": {
+        "type": "boolean"
       }
     },
     "required": [
       "method",
       "enforced",
       "providers",
-      "passwordAllowed"
+      "passwordAllowed",
+      "signupEnabled",
+      "emailVerificationRequired"
     ]
   },
   "SsoDomainView": {
@@ -33003,12 +33011,20 @@
       },
       "passwordLogin": {
         "type": "boolean"
+      },
+      "signupEnabled": {
+        "type": "boolean"
+      },
+      "emailVerificationRequired": {
+        "type": "boolean"
       }
     },
     "required": [
       "enabled",
       "providers",
-      "passwordLogin"
+      "passwordLogin",
+      "signupEnabled",
+      "emailVerificationRequired"
     ]
   },
   "StagedSkillImportResponse": {

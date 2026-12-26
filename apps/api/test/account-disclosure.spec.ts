@@ -1,3 +1,4 @@
+import { platformPolicy } from './auth-policy-fakes.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ProfilesService } from '../src/profiles/profiles.service.js';
@@ -23,7 +24,7 @@ function principal(over: Partial<Principal> = {}): Principal {
     email: 'reader@example.test',
     displayName: 'Reader',
     avatarUrl: null,
-    mode: 'api-key',
+    mode: 'session',
     isAdmin: false,
     locale: 'en',
     ...over,
@@ -87,7 +88,7 @@ describe('profiles (#1091): readable only across a shared workspace', () => {
   });
 });
 
-function workspaces(signup = true) {
+function workspaces(selfService = true) {
   const prisma = {
     workspaceMember: { findMany: vi.fn(async () => []), create: vi.fn() },
     user: {
@@ -97,8 +98,8 @@ function workspaces(signup = true) {
     workspace: { create: vi.fn(async () => ({ id: WS, name: 'w' })) },
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   };
-  const config = { get: vi.fn((k: string) => (k === 'AUTH_SIGNUP_ENABLED' ? signup : undefined)) };
-  const svc = new WorkspacesService(prisma as never, { record: async () => {} } as never, {} as never, {} as never, config as never, { permissionsChanged: () => {} } as never, { removeForMember: async () => false } as never);
+  const platform = platformPolicy({ workspaceCreation: selfService ? 'self-service' : 'admin-only' });
+  const svc = new WorkspacesService(prisma as never, { record: async () => {} } as never, {} as never, {} as never, platform, { permissionsChanged: () => {} } as never, { removeForMember: async () => false } as never);
   return { svc, prisma };
 }
 
@@ -124,14 +125,14 @@ describe('add-member picker (#1091): an exact address, never a fragment', () => 
   });
 });
 
-describe('workspace creation (#1091): closed with signup', () => {
-  it('refuses a non-admin when signup is off', async () => {
+describe('workspace creation (#1091): independent creation policy', () => {
+  it('refuses a non-admin when creation is admin-only', async () => {
     const { svc, prisma } = workspaces(false);
     await expect(svc.create(principal(), 'mine')).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.workspace.create).not.toHaveBeenCalled();
   });
 
-  it('lets a platform admin, and anyone while signup is on, create one', async () => {
+  it('lets a platform admin, and anyone under self-service, create one', async () => {
     await expect(workspaces(false).svc.create(principal({ isAdmin: true }), 'w')).resolves.toMatchObject({ workspaceId: WS });
     await expect(workspaces(true).svc.create(principal(), 'w')).resolves.toMatchObject({ workspaceId: WS });
   });

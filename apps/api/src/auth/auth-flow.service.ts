@@ -29,7 +29,9 @@ import { AuthPolicyService, type EnforcedDomain } from './auth-policy.service.js
 import { AuditService } from './audit.service.js';
 import type { RequestMeta } from '../common/client-ip.js';
 import { NoteSettingsService } from '../notes/note-settings.service.js';
-import { hashToken, mintToken } from './auth-tokens.js';
+import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
+import { registrationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
+import { fingerprint, hashToken, mintToken } from './auth-tokens.js';
 import { LoginBackoff } from './login-backoff.js';
 import { RateLimitedException } from '../public/public-rate-limit.js';
 import { toMeResponse } from './me-response.js';
@@ -39,6 +41,28 @@ import type { Env } from '../config/env.js';
 
 /** Floor between two verification mails to one person — a resend button is easy to hold down. */
 const RESEND_COOLDOWN_MS = 60_000;
+
+// A 'verify' decision can also precede approval. Until #2021 only open
+// registration can start an account, both on discovery and on submission.
+function directSignup(policy: PlatformAccessPolicy, eligible: boolean) {
+  if (policy.registration !== 'open') return null;
+  const decision = registrationDecision(policy, { via: 'direct', eligible, emailVerified: false });
+  if (decision.outcome === 'allow' || decision.outcome === 'verify') return decision;
+  return null;
+}
+
+type DefaultGrant = NonNullable<PlatformAccessPolicy['defaultMembership']>;
+
+/**
+ * Only the initial link for a direct signup awaiting enrollment gets this
+ * deterministic UUID. A resend or password reset can prove the address later
+ * without making a legacy, invited or managed account eligible. Binding the
+ * grant prevents substitution while the link is in flight. The credential
+ * itself is still random and only its hash can redeem the link.
+ */
+function enrollmentId(userId: string, email: string, grant: DefaultGrant): string {
+  return fingerprint(JSON.stringify(['signup', userId, email, grant.workspaceId, grant.role]));
+}
 
 /** How a session is being opened, beyond who for: what the session and its audit row record. */
 export interface IssueSessionOptions extends Pick<SessionMeta, 'providerId' | 'idpSessionId' | 'ttlHours'> {
@@ -66,6 +90,7 @@ export class AuthFlowService {
     private readonly mail: MailProducer,
     private readonly audit: AuditService,
     private readonly policy: AuthPolicyService,
+    private readonly platform: PlatformAccessPolicyService,
     // Optional so a spec that builds the service by hand needs none.
     @Optional() private readonly backoff?: LoginBackoff,
     // Optional for the same reason; the module provides it (docs/features/88 § Auth).
@@ -81,8 +106,17 @@ export class AuthFlowService {
     return this.config.get<boolean>('AUTH_ECHO_TOKENS') === true;
   }
 
+  /** Public entry options never look up an account or expose a default tenant. */
+  async signupOptions(passwordAllowed: boolean) {
+    const { policy } = await this.platform.read();
+    return {
+      signupEnabled: directSignup(policy, passwordAllowed) !== null,
+      emailVerificationRequired: policy.requireVerifiedEmail,
+    };
+  }
+
   async signup(email: string, displayName: string, password: string, meta?: RequestMeta): Promise<Issued<AuthSessionResponse>> {
-    if (!this.config.get<boolean>('AUTH_SIGNUP_ENABLED')) {
+    if (!directSignup((await this.platform.read()).policy, true)) {
       throw new ForbiddenException(t('error.auth.signupDisabled'));
     }
     const normalized = email.trim().toLowerCase();
@@ -95,10 +129,14 @@ export class AuthFlowService {
     if (existing) throw new ConflictException(t('error.auth.emailTaken'));
 
     const passwordHash = await hashPassword(password);
-    // The account, its verification token and its default membership are one
-    // commit (#658): a user left without the membership could not retry, the
-    // address being taken. The mail is enqueued after the commit.
+    // Recheck after the slow hash. The account, link and any immediate
+    // grant commit together, and mail is queued only after commit (#658).
     const user = await this.prisma.withTransaction(async () => {
+      const { policy } = await this.platform.read();
+      const decision = directSignup(policy, true);
+      if (!decision) throw new ForbiddenException(t('error.auth.signupDisabled'));
+      const blocked = await this.passwordBlockedBy(normalized);
+      if (blocked) throw this.domainRefusal(blocked);
       const user = await this.prisma.user.create({
         data: {
           email: normalized,
@@ -108,24 +146,44 @@ export class AuthFlowService {
           locale: currentLocale(),
         },
       });
-      await this.sendVerification(user);
-
-      // Auto-join the default workspace (demo by default) so the app is usable
-      // right after signup. Skipped silently when unset or not yet created.
-      const workspaceId = this.config.get<string>('AUTH_DEFAULT_WORKSPACE_ID');
-      if (workspaceId) {
-        const workspace = await this.prisma.workspace.findUnique({ where: { id: workspaceId } });
-        if (workspace) {
-          await this.prisma.workspaceMember.upsert({
-            where: { workspaceId_userId: { workspaceId, userId: user.id } },
-            update: {},
-            create: { workspaceId, userId: user.id, role: this.config.get('AUTH_DEFAULT_ROLE', { infer: true }) },
-          });
-        }
+      await this.sendVerification(user, decision.outcome === 'verify' ? policy.defaultMembership : null);
+      if (decision.outcome === 'allow' && decision.defaultMembership) {
+        await this.enroll(user.id, decision.defaultMembership);
       }
       return user;
     });
     return this.issueSession(user, meta, { authMethod: 'password', workspaceId: null, via: 'signup' });
+  }
+
+  private async enroll(userId: string, grant: DefaultGrant): Promise<void> {
+    const { workspaceId, role } = grant;
+    const target = await this.prisma.workspace.findUnique({ where: { id: workspaceId, deletedAt: null }, select: { id: true } });
+    if (!target) return;
+    await this.prisma.workspaceMember.upsert({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      update: {},
+      create: { workspaceId, userId, role },
+    });
+  }
+
+  /** Only the transaction that first proves the address may finish a signup. */
+  private async finishEnrollment(userId: string, email: string): Promise<void> {
+    const { policy } = await this.platform.read();
+    const decision = registrationDecision(policy, { via: 'direct', eligible: true, emailVerified: true });
+    if (decision.outcome !== 'allow' || !decision.defaultMembership) return;
+    const id = enrollmentId(userId, email, decision.defaultMembership);
+    const pending = await this.prisma.emailVerificationToken.findFirst({
+      where: {
+        id, userId, email,
+        user: {
+          disabledAt: null, email, isAdmin: false, identities: { none: {} }, scimRecords: { none: {} },
+          memberships: { none: {} }, passwordResets: { none: { purpose: 'invite' } },
+        },
+      },
+      select: { id: true },
+    });
+    if (!pending || !passwordAllowedFor(email, this.config) || await this.passwordBlockedBy(email)) return;
+    await this.enroll(userId, decision.defaultMembership);
   }
 
   async login(email: string, password: string, meta?: RequestMeta): Promise<Issued<AuthSessionResponse>> {
@@ -283,8 +341,9 @@ export class AuthFlowService {
       });
       if (spent.count === 0) throw new BadRequestException(t('error.auth.invalidResetToken'));
       await this.prisma.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null }, data: { usedAt: now } });
-      await this.prisma.user.update({ where: { id: reset.userId }, data: { passwordHash } });
-      await this.prisma.user.updateMany({ where: { id: reset.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+      const user = await this.prisma.user.update({ where: { id: reset.userId }, data: { passwordHash } });
+      const verified = await this.prisma.user.updateMany({ where: { id: reset.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+      if (verified.count && reset.purpose === 'reset') await this.finishEnrollment(reset.userId, user.email);
       await this.sessions.revokeAllForUser(reset.userId); // stolen-session hygiene
       // An invite sets a first password; there was no previous one to warn about.
       if (reset.purpose !== 'invite') this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId: reset.userId }));
@@ -327,7 +386,7 @@ export class AuthFlowService {
     // failure between them burns the link and leaves the address unverified.
     await this.prisma.withTransaction(async () => {
       const spent = await this.prisma.emailVerificationToken.updateMany({
-        where: { id: row.id, usedAt: null },
+        where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
         data: { usedAt: now },
       });
       // Already used: fine if it already verified (the second tab of a double
@@ -335,7 +394,11 @@ export class AuthFlowService {
       if (spent.count === 0 && !row.user.emailVerifiedAt) {
         throw new BadRequestException(t('error.auth.invalidVerifyToken'));
       }
-      await this.prisma.user.updateMany({ where: { id: row.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+      const verified = await this.prisma.user.updateMany({
+        where: { id: row.userId, email: row.email, disabledAt: null, emailVerifiedAt: null },
+        data: { emailVerifiedAt: now },
+      });
+      if (verified.count) await this.finishEnrollment(row.userId, row.email);
     });
   }
 
@@ -360,11 +423,14 @@ export class AuthFlowService {
     return this.echoTokens ? { ok: true, alreadyVerified: false, debugToken: token } : { ok: true, alreadyVerified: false };
   }
 
-  private async sendVerification(user: User): Promise<string> {
+  private async sendVerification(user: User, pending: DefaultGrant | null = null): Promise<string> {
     const { token, tokenHash } = mintToken('kv_');
     const hours = this.config.get('AUTH_VERIFY_TTL_HOURS', { infer: true });
     await this.prisma.emailVerificationToken.create({
-      data: { userId: user.id, email: user.email, tokenHash, expiresAt: new Date(Date.now() + hours * 3_600_000) },
+      data: {
+        id: pending ? enrollmentId(user.id, user.email, pending) : undefined,
+        userId: user.id, email: user.email, tokenHash, expiresAt: new Date(Date.now() + hours * 3_600_000),
+      },
     });
     // Post-commit: `signup` calls this inside its boundary, and a mail for a
     // token that rolled back would carry a dead link. Never throws either way.
@@ -378,6 +444,7 @@ export class AuthFlowService {
    * is audited under its provider's workspace, so that workspace's admins see it.
    */
   async issueSession(user: User, meta: RequestMeta | undefined, opts: IssueSessionOptions): Promise<Issued<AuthSessionResponse>> {
+    const { policy } = await this.platform.read();
     const { token, session } = await this.sessions.create(user.id, {
       authMethod: opts.authMethod,
       ...(opts.providerId ? { providerId: opts.providerId } : {}),
@@ -417,8 +484,7 @@ export class AuthFlowService {
     const me = toMeResponse(
       principal,
       memberships,
-      this.config.get<boolean>('AUTH_REQUIRE_VERIFIED_EMAIL') === true,
-      this.config.get<boolean>('AUTH_SIGNUP_ENABLED') === true,
+      policy,
       // Both switches read on execution: a sign-in is the moment a client learns
       // whether notes exist for it, so the answer cannot be cached on the session.
       (await this.noteSettings?.availableFor(principal)) ?? false,

@@ -18,7 +18,7 @@
     "invalidResetToken": "Invalid or expired reset token",
     "noPasswordInDevMode": "No password to change in AUTH_MODE=none",
     "currentPasswordIncorrect": "Current password is incorrect",
-    "signupDisabled": "Self-service signup is disabled (AUTH_SIGNUP_ENABLED=false)",
+    "signupDisabled": "Self-service signup is disabled",
     "emailTaken": "An account with this email already exists",
     "emailUnverified": "Confirm your email address first — follow the link we sent, or ask for a new one",
     "invalidVerifyToken": "Invalid or expired confirmation link",

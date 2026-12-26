@@ -632,6 +632,10 @@ export interface SsoProvidersResponse {
   providers: SsoLoginProvider[];
   /** AUTH_PASSWORD_LOGIN_ENABLED: the password form is offered at all. */
   passwordLogin: boolean;
+  /** Direct password signup is open at the instance level. Discovery also checks the domain. */
+  signupEnabled: boolean;
+  /** An unverified session needs to confirm its address before accessing protected routes. */
+  emailVerificationRequired: boolean;
 }
 
 // POST /v1/auth/sso/discover
@@ -646,6 +650,10 @@ export interface SsoDiscoverResponse {
   providers: SsoLoginProvider[];
   /** A password may still be used for this address (the ceiling, or a break-glass entry). */
   passwordAllowed: boolean;
+  /** Direct password signup is open for this domain. Never says whether an account exists. */
+  signupEnabled: boolean;
+  /** The same verification gate as on the initial login options. */
+  emailVerificationRequired: boolean;
 }
 
 // POST /v1/auth/sso/exchange
@@ -732,15 +740,9 @@ export interface MeResponse {
   authMethod: AuthMethod | null;
   /** The address is proven (docs/features/41). Always true for the dev principal. */
   emailVerified: boolean;
-  /**
-   * AUTH_REQUIRE_VERIFIED_EMAIL: while `emailVerified` is false, every route but
-   * /me, logout and resend-verification answers 403 `emailUnverified`.
-   */
+  /** Unverified sessions are limited to verification, profile and sign-out routes. */
   emailVerificationRequired: boolean;
-  /**
-   * POST /v1/workspaces would be taken (#1142): signup is open, or the caller is
-   * a platform admin or the dev principal, and no key pins them to one workspace.
-   */
+  /** POST /v1/workspaces permits direct creation for this caller under current policy and key scope. */
   canCreateWorkspace: boolean;
   /**
    * Notes are available to this caller **now** — `NOTES_ENABLED` (the server

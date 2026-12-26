@@ -70,7 +70,7 @@ describe('the GitHub callback lands on /oauth/github (#564)', () => {
     const recorded: string[] = [];
     const browse = { addInstallation: async (_ws: string, _user: string, id: string) => (recorded.push(id), { connectionId: 'c' }) } as unknown as GithubBrowseService;
     // The starter's own browser (#1095).
-    const tokenAuth = { resolveSessionCookie: async () => ({ userId: 'u' }) };
+    const tokenAuth = { blocksUnverified: async () => false, resolveSessionCookie: async () => ({ userId: 'u' }) };
     const controller = new GithubController(new GithubAppService(config), oauth, browse, config, {} as never, tokenAuth as never);
     const req = { headers: { cookie: 'kn_token=ks_u' } };
     const redirect = (url: string) => urls.push(url);

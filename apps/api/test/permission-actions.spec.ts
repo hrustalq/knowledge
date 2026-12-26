@@ -28,7 +28,7 @@ import { GlossaryController } from '../src/glossary/glossary.controller.js';
 import { ProjectsController } from '../src/projects/projects.controller.js';
 import { SearchController } from '../src/search/search.controller.js';
 import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
-import { noAuthPolicy } from './auth-policy-fakes.js';
+import { platformPolicy, noAuthPolicy } from './auth-policy-fakes.js';
 import { noAccessCache } from './access-cache-fakes.js';
 
 /**
@@ -169,7 +169,7 @@ const readKey = person({ mode: 'api-key', apiKey: { scope: 'read', workspaceId: 
 const captureKey = person({ mode: 'api-key', apiKey: { scope: 'capture', workspaceId: null } as never });
 const writeKey = person({ mode: 'api-key', apiKey: { scope: 'write', workspaceId: null } as never });
 
-function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct'; historyAudience?: 'everyone' | 'editors'; signup?: boolean } = {}) {
+function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct'; historyAudience?: 'everyone' | 'editors'; selfService?: boolean } = {}) {
   const row = member && { role: member.role, trustedOperator: member.trustedOperator ?? false, capabilities: member.capabilities ?? [] };
   const prisma = {
     workspace: { findUnique: vi.fn(async () => ({ id: WS, deletedAt: null })) },
@@ -185,10 +185,11 @@ function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct';
       historyAudience: { effective: policy.historyAudience ?? 'everyone' },
     })),
   };
-  const config = { get: (k: string) => ({ AUTH_SIGNUP_ENABLED: policy.signup ?? true })[k] };
+  const config = { get: () => undefined };
+  const platform = platformPolicy({ workspaceCreation: policy.selfService === false ? 'admin-only' : 'self-service' });
   const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
   const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never, noAccessCache());
-  const resolver = new PermissionsResolver(access, permissions, config as never, prisma as never);
+  const resolver = new PermissionsResolver(access, permissions, platform, prisma as never);
   return { access, grants: (p: Principal = person()) => resolver.workspaceGrants(p, WS) };
 }
 
@@ -245,7 +246,7 @@ describe('PermissionsResolver', () => {
 
   it('a read-only key on an admin writes nothing', async () => {
     expect(await rig({ role: 'admin' }).grants(readKey)).toEqual(
-      only('workspace:view', 'workspace:history', 'api-test-suites:generate', 'api-test-suites:run'),
+      { ...only('workspace:view', 'workspace:history', 'api-test-suites:generate', 'api-test-suites:run'), 'workspace:create': false },
     );
   });
 
@@ -317,9 +318,10 @@ describe('actions with no route mirror their guard', () => {
 
   it('workspace:create is workspaceCreationRefusal, as WorkspacesService.create asks it', async () => {
     const pinned = person({ mode: 'api-key', apiKey: { scope: 'write', workspaceId: WS } as never });
-    for (const signup of [true, false]) {
+    for (const selfService of [true, false]) {
+      const { policy } = await platformPolicy({ workspaceCreation: selfService ? 'self-service' : 'admin-only' }).read();
       for (const p of [person(), PLATFORM, DEV, pinned]) {
-        expect((await rig({ role: 'admin' }, { signup }).grants(p))['workspace:create']).toBe(workspaceCreationRefusal(p, signup) === null);
+        expect((await rig({ role: 'admin' }, { selfService }).grants(p))['workspace:create']).toBe(workspaceCreationRefusal(p, policy) === null);
       }
     }
   });

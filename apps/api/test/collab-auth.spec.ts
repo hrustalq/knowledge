@@ -1,3 +1,4 @@
+import { platformPolicy } from './auth-policy-fakes.js';
 import { describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
 import { ForbiddenException } from '@nestjs/common';
@@ -42,10 +43,10 @@ class FakeStore implements TicketStore {
 
 const config = (mode = 'api-key') => ({ get: (k: string) => ({ AUTH_MODE: mode, AUTH_URL_TICKET_TTL_SEC: 60 })[k] });
 
-function authWith(prisma: unknown = {}, mode = 'api-key') {
+function authWith(prisma: unknown = {}, mode = 'api-key', platform = platformPolicy()) {
   const store = new FakeStore();
   const tickets = new UrlTicketsService(config(mode) as never, { client: store } as never);
-  return { auth: new TokenAuthService(config(mode) as never, prisma as never, {} as never, tickets), tickets, store };
+  return { auth: new TokenAuthService(config(mode) as never, prisma as never, {} as never, tickets, platform), tickets, store };
 }
 
 describe('TokenAuthService.resolveTicket', () => {
@@ -77,6 +78,16 @@ describe('TokenAuthService.isCurrent', () => {
     session: { findUnique: async () => (o.session === undefined ? { revokedAt: null, expiresAt: new Date(Date.now() + 1e6) } : o.session) },
   });
   const keyed: Principal = { ...alice, mode: 'api-key', sessionId: undefined, apiKey: { id: 'k1', scope: 'write', workspaceId: null } };
+
+  it('rechecks the current verification requirement on a live session without gating keys', async () => {
+    const platform = platformPolicy();
+    const { auth } = authWith(rows({}), 'api-key', platform);
+    const { policy } = await platform.read();
+    expect(await auth.isCurrent(alice)).toBe(true);
+    policy.requireVerifiedEmail = true;
+    expect(await auth.isCurrent(alice)).toBe(false);
+    expect(await auth.isCurrent(keyed)).toBe(true);
+  });
 
   it('holds for a live session and a live key', async () => {
     expect(await authWith(rows({})).auth.isCurrent(alice)).toBe(true);

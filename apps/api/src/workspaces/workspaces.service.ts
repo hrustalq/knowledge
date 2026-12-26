@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { PlatformAccessPolicyService } from '../auth/platform-access-policy.service.js';
 import {
   memberCapabilitiesOf,
   membershipSourceOf,
@@ -42,7 +42,7 @@ export class WorkspacesService {
     private readonly audit: AuditService,
     private readonly teardown: WorkspaceTeardownService,
     private readonly sweeper: WorkspaceTeardownSweeper,
-    private readonly config: ConfigService,
+    private readonly platform: PlatformAccessPolicyService,
     private readonly aclEvents: AclEventsService,
     private readonly voice: VoiceProfileService,
   ) {}
@@ -70,7 +70,7 @@ export class WorkspacesService {
   }
 
   async create(principal: Principal, name: string): Promise<CreateWorkspaceResponse> {
-    const refusal = workspaceCreationRefusal(principal, this.config.get<boolean>('AUTH_SIGNUP_ENABLED') === true);
+    const refusal = workspaceCreationRefusal(principal, (await this.platform.read()).policy);
     if (refusal === 'pinned') throw new ForbiddenException(t('error.auth.apiKeyPinnedNoCreate'));
     if (refusal === 'closed') throw new ForbiddenException(t('error.workspace.creationClosed'));
     // One transaction: a workspace whose founding admin never committed is

@@ -5,7 +5,7 @@ import { Test } from '@nestjs/testing';
 import { I18nJsonLoader, I18nModule } from 'nestjs-i18n';
 import { DEV_PRINCIPAL, type Principal } from '../src/auth/principal.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
-import { noAuthPolicy } from './auth-policy-fakes.js';
+import { platformPolicy, noAuthPolicy } from './auth-policy-fakes.js';
 
 /**
  * Mailer (docs/features/41). What is pinned:
@@ -242,7 +242,7 @@ describe('AuthFlowService — verification', () => {
       },
     };
     const mail = { enqueue: vi.fn(async () => undefined) };
-    const flow = new AuthFlowService(prisma as never, config({ AUTH_ECHO_TOKENS: true }) as never, {} as never, mail as never, {} as never, noAuthPolicy);
+    const flow = new AuthFlowService(prisma as never, config({ AUTH_ECHO_TOKENS: true }) as never, {} as never, mail as never, {} as never, noAuthPolicy, platformPolicy());
     return { flow, mail, created, userUpdates };
   }
   const session: Principal = { ...DEV_PRINCIPAL, userId: 'u1', mode: 'session', isAdmin: false, emailVerified: false };
@@ -313,7 +313,7 @@ describe('AuthFlowService — forgot-password queues the link', () => {
       },
       passwordResetToken: { create: vi.fn(async ({ data }: { data: unknown }) => created.push(data)), deleteMany: vi.fn(async () => ({ count: 0 })) },
     };
-    const flow = new AuthFlowService(prisma as never, config({ NODE_ENV: 'production' }) as never, {} as never, mail as never, {} as never, noAuthPolicy);
+    const flow = new AuthFlowService(prisma as never, config({ NODE_ENV: 'production' }) as never, {} as never, mail as never, {} as never, noAuthPolicy, platformPolicy());
     expect(await flow.forgotPassword('nobody@example.com')).toEqual({ ok: true });
     expect(await flow.forgotPassword(' Ada@Example.com ')).toEqual({ ok: true });
     expect(mail.enqueue).toHaveBeenCalledTimes(1);
@@ -322,17 +322,17 @@ describe('AuthFlowService — forgot-password queues the link', () => {
   });
 });
 
-describe('AUTH_REQUIRE_VERIFIED_EMAIL', () => {
+describe('stored email verification gate', () => {
   const auth = (required: boolean) =>
-    new TokenAuthService(config({ AUTH_REQUIRE_VERIFIED_EMAIL: required }) as never, {} as never, {} as never, {} as never);
+    new TokenAuthService(config({ AUTH_REQUIRE_VERIFIED_EMAIL: !required }) as never, {} as never, {} as never, {} as never, platformPolicy({ requireVerifiedEmail: required }));
   const unverified: Principal = { ...DEV_PRINCIPAL, userId: 'u1', mode: 'session', emailVerified: false };
 
-  it('blocks only an unverified session, and only when switched on', () => {
-    expect(auth(true).blocksUnverified(unverified)).toBe(true);
-    expect(auth(false).blocksUnverified(unverified)).toBe(false);
-    expect(auth(true).blocksUnverified({ ...unverified, emailVerified: true })).toBe(false);
-    expect(auth(true).blocksUnverified({ ...unverified, mode: 'api-key' })).toBe(false);
-    expect(auth(true).blocksUnverified(DEV_PRINCIPAL)).toBe(false);
+  it('blocks only an unverified session, and only when switched on', async () => {
+    expect(await auth(true).blocksUnverified(unverified)).toBe(true);
+    expect(await auth(false).blocksUnverified(unverified)).toBe(false);
+    expect(await auth(true).blocksUnverified({ ...unverified, emailVerified: true })).toBe(false);
+    expect(await auth(true).blocksUnverified({ ...unverified, mode: 'api-key' })).toBe(false);
+    expect(await auth(true).blocksUnverified(DEV_PRINCIPAL)).toBe(false);
   });
 });
 

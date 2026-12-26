@@ -1,3 +1,5 @@
+import { FRESH_PLATFORM_ACCESS_POLICY as fresh } from '../src/auth/platform-access-policy.js';
+import { platformPolicy } from './auth-policy-fakes.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
@@ -67,7 +69,7 @@ function world(values: Record<string, unknown>) {
       }),
       findMany: vi.fn(async ({ where }: Row) => db.members.filter((m) => m.userId === where.userId)),
     },
-    emailVerificationToken: { create: vi.fn(async () => ({})) },
+    emailVerificationToken: { create: vi.fn(async () => ({})), findFirst: vi.fn(async () => null) },
     passwordResetToken: {
       create: vi.fn(async ({ data }: Row) => {
         const row = { id: randomUUID(), usedAt: null, ...data };
@@ -121,7 +123,7 @@ function world(values: Record<string, unknown>) {
   const mail = { enqueue: vi.fn(async () => undefined) };
   const sessions = new SessionsService(prisma as never, config as never);
   const policy = new AuthPolicyService(prisma as never, config as never, audit as never);
-  const flow = new AuthFlowService(prisma as never, config as never, sessions, mail as never, audit as never, policy);
+  const flow = new AuthFlowService(prisma as never, config as never, sessions, mail as never, audit as never, policy, platformPolicy({ defaultMembership: { workspaceId: WS, role: 'viewer' } }));
   const tokens = new TokenAuthService(config as never, prisma as never, sessions, {} as never);
   const templates = () => mail.enqueue.mock.calls.map((c) => (c as unknown as [{ template: string }])[0].template);
   /** The link the last mail carried — what the person would click (no `debugToken` by default, #1093). */
@@ -228,7 +230,7 @@ describe('rows from before the #75 migration', () => {
     const principal = await tokens.resolve('ks_legacy');
     expect(principal).toMatchObject({ mode: 'session', sessionId: 's-old', authMethod: 'password' });
     expect('providerId' in principal).toBe(false);
-    expect(toMeResponse(principal, [], false, true).authMethod).toBe('password');
+    expect(toMeResponse(principal, [], fresh, false).authMethod).toBe('password');
   });
 
   it('a member with no source reads, and edits, as manual', async () => {

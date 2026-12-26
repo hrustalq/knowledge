@@ -342,6 +342,7 @@ import type {
   NotificationUnreadCountResponse,
   OAuthDecisionResponse,
   OAuthRequestView,
+  OnboardingRecommendationsResponse,
   PageInsightsResponse,
   PersonalProfileResponse,
   PersonalizationAnswersResponse,
@@ -825,6 +826,7 @@ export interface ContractResponses {
   NotificationUnreadCountResponse: NotificationUnreadCountResponse;
   OAuthDecisionResponse: OAuthDecisionResponse;
   OAuthRequestView: OAuthRequestView;
+  OnboardingRecommendationsResponse: OnboardingRecommendationsResponse;
   PageInsightsResponse: PageInsightsResponse;
   PersonalProfileResponse: PersonalProfileResponse;
   PersonalizationAnswersResponse: PersonalizationAnswersResponse;

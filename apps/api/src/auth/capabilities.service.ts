@@ -18,6 +18,8 @@ import { newAccessContext, runInAccessContext } from './access-context.js';
 import { allowsApiKeys, AuthPolicyService } from './auth-policy.service.js';
 import { CapabilityResources } from './capability-resources.js';
 import { FeaturesService } from './features.service.js';
+import { recommendationsV1 } from './onboarding-recommendations.js';
+import { listedAnswers } from './personalization-answers.js';
 import { PersonalizationService } from './personalization.service.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import type { Principal } from './principal.js';
@@ -88,11 +90,23 @@ export class CapabilitiesService {
   ) {}
 
   async resolve(principal: Principal, workspaceId?: string, projectId?: string): Promise<CapabilityAvailabilityResponse> {
+    return (await this.snapshot(principal, workspaceId, projectId)).availability;
+  }
+
+  async recommendations(principal: Principal, workspaceId?: string, projectId?: string) {
+    const { availability, profile, overrides } = await this.snapshot(principal, workspaceId, projectId);
+    return recommendationsV1(availability, [...listedAnswers(profile), ...listedAnswers(overrides)]);
+  }
+
+  private snapshot(principal: Principal, workspaceId?: string, projectId?: string) {
+    // The handler runs outside the guard's fresh memo. Include checks that run
+    // after context resolution, such as the runnable agent roster.
+    return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.readSnapshot(principal, workspaceId, projectId));
+  }
+
+  private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
     if (principal.mode === 'api-key') throw new ForbiddenException(t('error.auth.sessionRequired'));
-    // The handler runs outside the guard's fresh memo. Recompute grants and visibility together.
-    const ws = workspaceId
-      ? await runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.context(principal, workspaceId, projectId))
-      : null;
+    const ws = workspaceId ? await this.context(principal, workspaceId, projectId) : null;
     const create = !ws && workspaceCreationRefusal(principal, (await this.platform.read()).policy) === null;
     const unavailable = this.features.unavailable();
     const platform = this.platformRestrictions();
@@ -150,7 +164,8 @@ export class CapabilitiesService {
       if (hidden && decision.status === 'enabled') decision.actions.push('restore');
       return { capabilityId, hidden, ...decision };
     });
-    return { workspaceId: workspaceId ?? null, projectId: projectId ?? null, capabilities };
+    const availability = { workspaceId: workspaceId ?? null, projectId: projectId ?? null, capabilities };
+    return { availability, profile, overrides };
   }
 
   private platformRestrictions() {

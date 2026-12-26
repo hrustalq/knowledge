@@ -68,9 +68,14 @@ capability actions, permissions and enabled blueprints. `project-method.ts`
 matches a saved preference by key and keeps hidden capabilities out of
 suggestions. It requires the blueprint setup action or the relevant tool’s
 create-project action. The page rechecks on window focus and confirmation.
-A changed preview needs another review. The confirmed request sends only
-the selected blueprint key, name, workspace and language to the scaffold
-endpoint. Empty starts use plain project creation.
+The confirmed request sends the selected `blueprintKey` and its full
+`reviewedBlueprint` alongside the name, workspace and language. The server
+locks the source, compares the preview with the current content and checks
+permissions again before writing. It always uses the server copy. If the
+blueprint changed or became unavailable, the server returns HTTP 409 with
+`details.reason` set to `blueprint-changed`. **Retry** refreshes the options
+and keeps the project name. Creation requires a new confirmation.
+Empty starts use plain project creation.
 
 ## Decisions
 

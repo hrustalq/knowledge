@@ -9,7 +9,7 @@ const setup = '/acme/projects/new/methodology'
 
 async function mockWorkspace(page: Page) {
   const state = {
-    roster: 'ready', loseResponse: false, permitted: true, version: 1, removed: false,
+    roster: 'ready', loseResponse: false, changedOnSubmit: false, permitted: true, version: 1, removed: false,
     writes: [] as { path: string; body: unknown }[],
   }
   await page.addInitScript(() => {
@@ -25,6 +25,14 @@ async function mockWorkspace(page: Page) {
     if (path === 'auth/url-ticket') return route.fulfill({ json: { ticket: 'kt_fixture' } })
     if (req.method() !== 'GET') {
       state.writes.push({ path, body: req.postDataJSON() })
+      if (state.changedOnSubmit && path === 'projects/scaffold') {
+        state.changedOnSubmit = false
+        state.version++
+        return route.fulfill({ status: 409, json: {
+          path: '/v1/projects/scaffold', requestId: 'test', timestamp: '', statusCode: 409,
+          code: 'CONFLICT', message: 'Changed', details: { reason: 'blueprint-changed' },
+        } })
+      }
       if (state.loseResponse) return route.abort('connectionreset')
       return route.fulfill({ json: { project } })
     }
@@ -32,7 +40,7 @@ async function mockWorkspace(page: Page) {
     const blueprints = [
       ['discovery', 'Discovery', 'Decision summary', 'Сводные решения'],
       ['construction', 'Construction', 'Architecture', 'Архитектура'],
-      [custom, 'Acme', 'Pilot', 'Пилот'],
+      [custom, 'Acme', state.version === 1 ? 'Pilot' : 'Revised pilot', 'Пилот'],
     ].map(([key, en, title, ru]) => ({
       key, enabled: true, builtIn: key !== custom, version: state.version, id: key === custom ? key : null,
       blueprint: { name: { en }, tree: [{ title: { en: title, ru }, children: [{ title: { en: 'A'.repeat(90) } }] }] },
@@ -109,7 +117,13 @@ for (const locale of ['en', 'ru']) {
       await expect(methods).toHaveValue(custom)
       await main.getByRole('button', { name: /Create project|Создать проект/ }).press('Enter')
       await expect(page).toHaveURL('/acme/manuals')
-      expect(state.writes).toEqual([{ path: 'projects/scaffold', body: { workspaceId, name: 'Manuals', locale, blueprintKey: custom } }])
+      expect(state.writes).toEqual([{ path: 'projects/scaffold', body: {
+        workspaceId, name: 'Manuals', locale, blueprintKey: custom,
+        reviewedBlueprint: {
+          name: { en: 'Acme' },
+          tree: [{ title: { en: 'Pilot', ru: 'Пилот' }, children: [{ title: { en: 'A'.repeat(90) } }] }],
+        },
+      } }])
     })
   }
 }
@@ -129,6 +143,30 @@ test('a changed blueprint needs review and removing it invalidates the preview',
   await expect(page.getByText('Pilot', { exact: true })).toHaveCount(0)
   await expect(create).toHaveCount(0)
   expect(state.writes).toEqual([])
+})
+
+test('a blueprint edit during submission requires a new preview and explicit confirmation', async ({ page }) => {
+  const state = await mockWorkspace(page)
+  await page.goto(setup)
+  await page.getByRole('combobox').selectOption(custom)
+  await page.getByLabel('Project name').fill('Manuals')
+  const create = page.getByRole('main').getByRole('button', { name: /Create project/ })
+  state.changedOnSubmit = true
+  await create.press('Enter')
+  const alert = page.getByRole('main').getByRole('alert')
+  await expect(alert).toContainText('Review the current options')
+  await expect(alert).toBeFocused()
+  await expect(create).toHaveCount(0)
+  await alert.getByRole('button', { name: 'Retry' }).press('Enter')
+  await expect(page.getByText('Revised pilot', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Project name')).toHaveValue('Manuals')
+  expect(state.writes).toHaveLength(1)
+  await create.press('Enter')
+  await expect(page).toHaveURL('/acme/manuals')
+  expect(state.writes).toHaveLength(2)
+  expect(state.writes[1]?.body).toMatchObject({
+    blueprintKey: custom, reviewedBlueprint: { tree: [{ title: { en: 'Revised pilot' } }] },
+  })
 })
 
 test('leaving the preview or skipping Blank creates nothing', async ({ page }) => {

@@ -90,7 +90,10 @@ async function create(choice: ProjectStart) {
   const trimmed = name.value.trim()
   if (choice.kind !== 'blueprint') return createProject(workspaceId, trimmed)
   const { project } = await api.post('/v1/projects/scaffold', {
-    body: { workspaceId, name: trimmed, locale: language.value, blueprintKey: choice.key },
+    body: {
+      workspaceId, name: trimmed, locale: language.value,
+      blueprintKey: choice.entry.key, reviewedBlueprint: choice.entry.blueprint,
+    },
   })
   return project
 }
@@ -164,7 +167,10 @@ async function check(confirm = false) {
     await submit(current)
   } catch (e) {
     data.value = null
-    error.value = isApiRequestError(e) && e.status === 403 ? t('nav.noProjectPermission') : errorMessage(e, t)
+    if (isApiRequestError(e) && e.status === 409 && e.details?.reason === 'blueprint-changed') {
+      error.value = t('projectMethod.changed')
+    } else if (isApiRequestError(e) && e.status === 403) error.value = t('nav.noProjectPermission')
+    else error.value = errorMessage(e, t)
   } finally {
     busy.value = false
   }
@@ -237,7 +243,8 @@ useEventListener('focus', () => check())
           <p class="text-muted-foreground">{{ t('projectMethod.audience') }}</p>
         </section>
       </div>
-      <div v-if="error || (data !== undefined && !choices.length && !busy)" role="alert" class="flex flex-wrap items-center gap-3">
+      <div v-if="error || (data !== undefined && !choices.length && !busy)" ref="recovery" role="alert" tabindex="-1"
+        class="flex flex-wrap items-center gap-3 rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
         <p class="text-destructive">{{ error || t('nav.noProjectPermission') }}</p>
         <Button v-if="!choices.length" variant="outline" :disabled="busy" @click="check()">{{ t('common.retry') }}</Button>
       </div>

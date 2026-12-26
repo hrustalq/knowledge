@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { createPinia } from 'pinia'
+import { useFeaturesStore } from '@/stores/features'
 import type { WorkspaceAction } from '@knowledge/contracts'
 import { createRouter, refusal } from './index'
 
@@ -14,6 +16,22 @@ describe('refusal', () => {
     for (const path of ['/settings/security', '/settings/editing', '/settings/chat', '/analytics']) {
       expect(refusal(router.resolve(path), auth, features, as('workspace:view', 'workspace:contribute')), path).toEqual({ path: '/403' })
       expect(refusal(router.resolve(path), auth, features, as('workspace:admin')), path).toBeNull()
+    }
+  })
+
+  it('keeps workflow deep links independent of private setup readiness (#2028)', () => {
+    const sections = useFeaturesStore(createPinia())
+    const member = as('workspace:view', 'workspace:contribute')
+    const route = router.resolve('/workflows')
+    for (const choice of [
+      { hidden: true, status: 'enabled' },
+      { hidden: false, status: 'missing-prerequisite', reason: 'workflow' },
+    ]) {
+      const person = { ...auth, capabilities: [{ capabilityId: 'workflows', ...choice }] }
+      expect(refusal(route, person, sections, member)).toBeNull()
+      sections.disabled = ['workflows']
+      expect(refusal(route, person, sections, member)).toEqual({ path: '/' })
+      sections.disabled = []
     }
   })
 

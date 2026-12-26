@@ -1090,6 +1090,8 @@ POST /v1/auth/change-password                                     authenticated
 GET  /v1/me   PATCH /v1/me                                        self
 GET|PUT /v1/me/personalization                                    @SessionOnly(), self
 GET|PUT /v1/me/personalization/workspaces/:id                     @SessionOnly(), self, @Access(viewer, 'workspace', { fresh: true })
+GET  /v1/me/personalization/capabilities                          @SessionOnly(), self
+GET  /v1/me/personalization/workspaces/:id/capabilities           @SessionOnly(), self, fresh viewer access, optional visible projectId
 GET|DELETE /v1/me/personalization[/workspaces/:id]/answers        @SessionOnly(), self, fresh viewer access for workspace scope
 PUT  /v1/me/personalization[/workspaces/:id]/answers/consent       as above, fresh viewer access to any target workspace
 POST /v1/me/personalization[/workspaces/:id]/answers/reuse         same checks as consent

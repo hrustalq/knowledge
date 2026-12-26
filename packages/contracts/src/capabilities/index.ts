@@ -206,6 +206,10 @@ export const CAPABILITY_GOALS = [
 ] as const;
 export type CapabilityGoal = (typeof CAPABILITY_GOALS)[number];
 
+export type CapabilityPrerequisite =
+  | 'page' | 'ai-provider' | 'http-operation' | 'merge-request' | 'open-conflict' | 'workflow'
+  | 'git-service' | 'transcription' | 'notes-enabled' | 'public-sharing' | 'site-publishing';
+
 export interface CapabilityDefinition {
   readonly families: readonly [CapabilityFamily, ...CapabilityFamily[]];
   readonly goals: readonly [CapabilityGoal, ...CapabilityGoal[]];
@@ -213,10 +217,7 @@ export interface CapabilityDefinition {
   readonly scope: 'person' | 'workspace' | 'project';
   /** Only the workspace switch. Null makes no assertion about access. */
   readonly feature: WorkspaceFeature | null;
-  readonly prerequisites: readonly (
-    | 'page' | 'ai-provider' | 'http-operation' | 'merge-request' | 'open-conflict' | 'workflow'
-    | 'git-service' | 'transcription' | 'notes-enabled' | 'public-sharing' | 'site-publishing'
-  )[];
+  readonly prerequisites: readonly CapabilityPrerequisite[];
   /** Required capabilities, independent of whether the person has used them. */
   readonly dependencies: readonly CapabilityId[];
   readonly related: readonly CapabilityId[];
@@ -234,4 +235,27 @@ export function isCapabilityId(value: unknown): value is CapabilityId {
 
 export function capabilitiesInFamily(family: CapabilityFamily): CapabilityId[] {
   return CAPABILITY_IDS.filter((id) => CAPABILITY_CATALOGUE[id].families.includes(family));
+}
+
+export type CapabilityAction =
+  | 'learn' | 'setup' | 'restore' | 'create-workspace' | 'select-project' | 'create-project'
+  | 'request-project-edit' | 'enable-notes' | 'write-page' | 'add-api-specification'
+  | 'configure-ai' | 'create-workflow';
+
+/** Readiness for the catalogue setup. Every actual operation still checks access. */
+export interface CapabilityAvailability {
+  capabilityId: CapabilityId;
+  status: 'enabled' | 'denied' | 'unavailable' | 'missing-prerequisite';
+  reason: 'platform' | 'workspace-policy' | 'permission' | 'project-edit' | 'dependency' | 'workspace' | 'project' | CapabilityPrerequisite | null;
+  /** The required capability to inspect when reason is dependency. */
+  blockedBy: CapabilityId | null;
+  /** Only the caller's display choice, independent of status. */
+  hidden: boolean;
+  actions: CapabilityAction[];
+}
+
+export interface CapabilityAvailabilityResponse {
+  workspaceId: string | null;
+  projectId: string | null;
+  capabilities: CapabilityAvailability[];
 }

@@ -16,7 +16,7 @@ const review = {
 async function setup(page: Page, reason = '') {
   const state = {
     reason, loggedIn: true, accepts: 0, lost: false, scopedReads: 0,
-    providerName: 'Company', failEntry: false, publicProbes: 0,
+    providerName: 'Company', failEntry: false, publicProbes: 0, publicEntries: 0, reauths: 0,
   }
   await page.addInitScript(() => {
     document.addEventListener('readystatechange', () => {
@@ -47,7 +47,14 @@ async function setup(page: Page, reason = '') {
       return route.fulfill({ json: {} })
     }
     expect(req.postDataJSON()).toEqual({ token })
-    if (path === 'invitations/entry') {
+    if (path === 'invitations/entry' || path === 'invitations/reauth') {
+      if (path === 'invitations/entry') {
+        state.publicEntries++
+        if (state.accepts) return route.fulfill({ status: 410, json: { message: 'spent' } })
+      } else {
+        state.reauths++
+        if (!state.loggedIn) return route.fulfill({ status: 401, json: {} })
+      }
       if (state.failEntry) return route.abort()
       const ssoRequired = state.reason === 'ssoRequired'
       return route.fulfill({ json: {
@@ -151,6 +158,53 @@ test('switching accounts preserves the link and a lost reply can be checked with
   expect(state.accepts).toBe(1)
 })
 
+for (const reason of ['ssoRequired', 'reauthRequired']) {
+  test(`lost acceptance can resume through ${reason} without using the spent link as public proof`, async ({ page }) => {
+    const state = await setup(page)
+    state.lost = true
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+    await expect(page.getByRole('alert')).toContainText('Try again')
+    state.reason = reason
+    await page.getByRole('button', { name: 'Retry' }).press('Enter')
+    await page.getByRole('button', { name: 'Log in' }).press('Enter')
+    await expect(page.locator('#email')).toBeFocused()
+    await expect(page.getByText('Handbook')).toHaveCount(0)
+    expect(await page.evaluate(() => sessionStorage.getItem('kn:invitation'))).toBe(token)
+    expect(page.url()).not.toContain(token)
+    expect(page.url()).not.toContain(workspaceId)
+    expect(state.publicEntries).toBe(0)
+    expect(state.reauths).toBe(2)
+    state.reason = ''
+    if (reason === 'ssoRequired') {
+      await expect(page.locator('#password')).toHaveCount(0)
+      await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+      await page.route('**/v1/auth/sso/exchange', route => route.fulfill({ json: { me: account, returnTo: '/auth/invitation' } }))
+      await page.goto('/auth/sso/complete#code=retry&invitation=1')
+    } else {
+      await page.locator('#email').fill(account.email)
+      await page.locator('#password').fill('test-password')
+      await page.locator('#password').press('Enter')
+    }
+    await expect(page.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
+    expect(state.accepts).toBe(1)
+  })
+}
+
+test('a role change during the challenge refuses reauthentication without a public fallback', async ({ page }) => {
+  const state = await setup(page, 'ssoRequired')
+  await page.route('**/v1/invitations/reauth', route => route.fulfill({ status: 410, json: {
+    path: 'invitations/reauth', requestId: 'test', timestamp: '', code: 'BAD_REQUEST',
+    statusCode: 410, message: 'unavailable', details: { reason: 'membershipChanged' },
+  } }))
+  await page.goto(url)
+  await expect(page.getByRole('alert')).toContainText('Your membership has changed')
+  await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0)
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  expect(state.publicEntries).toBe(0)
+  expect(state.accepts).toBe(0)
+})
+
 for (const reason of ['expired', 'revoked', 'ssoRequired']) {
   test(reason + ' never exposes the grant or a clickable acceptance', async ({ page }) => {
     const state = await setup(page, reason)
@@ -209,10 +263,42 @@ test('login refreshes invitation policy without trusting the URL or falling back
   state.reason = 'ssoRequired'
   await login.press('Enter')
   await expect(page.locator('#email')).toBeFocused()
+  await expect(page.getByRole('status')).toContainText('This workspace requires single sign-on')
   await expect(page.locator('#password')).toHaveCount(0)
   await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
   expect(state.publicProbes).toBe(0)
   expect(page.url()).not.toContain(token)
+})
+
+test('a fresh password policy supersedes the old SSO challenge and notice', async ({ page, baseURL }) => {
+  await page.context().addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+  await page.setViewportSize({ width: 360, height: 760 })
+  const state = await setup(page, 'ssoRequired')
+  await page.goto(url)
+  const login = page.getByRole('button', { name: 'Войти' })
+  await expect(login).toBeVisible()
+  state.reason = ''
+  await page.route('**/v1/invitations/reauth', route => route.fulfill({ json: {
+    signupAllowed: false, workspaceId, ssoRequired: false, ssoEnabled: true, providers: [],
+  } }))
+  await page.route('**/v1/auth/sso/discover', route => route.fulfill({ json: {
+    method: 'password', passwordAllowed: true, enforced: false, providers: [],
+  } }))
+  await login.press('Enter')
+  await expect(page).toHaveURL(/reauth=sso/)
+  await expect(page.locator('#email')).toBeFocused()
+  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Company/ })).toHaveCount(0)
+  await page.locator('#email').fill(account.email)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#password')).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#password')).toBeFocused()
+  await page.locator('#password').fill('test-password')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Handbook')).toBeVisible()
+  expect(state.accepts).toBe(0)
+  expect(state.publicProbes).toBe(0)
 })
 
 test('required SSO discovers a hidden domain provider without offering a password', async ({ page }) => {

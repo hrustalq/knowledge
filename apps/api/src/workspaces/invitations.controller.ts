@@ -71,6 +71,17 @@ export class InvitationsController {
     return this.invitations.entry(tokenOnly(req, dto));
   }
 
+  @Post('invitations/reauth')
+  @HttpCode(200)
+  @SessionOnly()
+  @UseGuards(AuthRateLimitGuard)
+  @AuthRateLimit('discover')
+  @Returns('InvitationEntryResponse')
+  @ApiOperation({ summary: 'Refresh sign-in options for the verified recipient, including after acceptance' })
+  reauth(@CurrentPrincipal() principal: Principal, @Body() dto: InvitationTokenDto, @Req() req: Request): Promise<InvitationEntryResponse> {
+    return this.invitations.reauth(principal, tokenOnly(req, dto));
+  }
+
   @Post('invitations/signup')
   @Public()
   @UseGuards(AuthRateLimitGuard)

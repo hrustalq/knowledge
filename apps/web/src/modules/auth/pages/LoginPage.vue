@@ -22,8 +22,8 @@ import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
 import type { SsoLoginProvider } from '@knowledge/contracts'
 import { useAuthStore } from '@/stores/auth'
-import { invitationPath, invitationToken } from '../model/invitation'
-import { api, isApiRequestError } from '@/shared/api/queries'
+import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
+import { isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { ownPath, reauthKindOf, ssoErrorOf, ssoStartUrl } from '@/modules/auth/model/sso'
 import { isOtherApp } from '@/shared/utils/own-path'
@@ -45,10 +45,15 @@ const redirect = computed(() => ownPath(route.query.redirect))
 const follow = (path: string) => (isOtherApp(path) ? window.location.assign(path) : router.push(path))
 const invitation = computed(() => redirect.value === invitationPath)
 // Only a successful entry check can permit password sign-in on this path.
-const invitationAllowsPassword = ref(false)
-const invitationSso = computed(() => invitation.value && (!invitationAllowsPassword.value || reauth.value === 'sso'))
+const ssoRequired = ref<boolean>()
+const invitationSso = computed(() => invitation.value && ssoRequired.value !== false)
 const callbackError = computed(() => ssoErrorOf(route.query.error))
-const reauth = computed(() => reauthKindOf(route.query.reauth))
+const reauth = computed(() => {
+  const kind = reauthKindOf(route.query.reauth)
+  if (!invitation.value) return kind
+  if (ssoRequired.value) return 'sso'
+  return kind === 'session' ? 'session' : null
+})
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const providersFor = computed(() =>
   typeof route.query.workspaceId === 'string' && UUID.test(route.query.workspaceId) ? route.query.workspaceId : getWorkspaceId(),
@@ -77,9 +82,9 @@ onMounted(async () => {
       // Recheck the credential on every visit, including callback retries.
       const token = invitationToken()
       if (!token) return
-      const entry = await api.post('/v1/invitations/entry', { body: { token } })
+      const entry = await invitationEntry(token, auth.authenticated)
       buttons.value = entry.ssoEnabled ? entry.providers : null
-      invitationAllowsPassword.value = entry.ssoRequired === false
+      ssoRequired.value = entry.ssoRequired
     } else {
       buttons.value = (await auth.ssoProviders(providersFor.value))?.providers ?? null
     }
@@ -87,7 +92,7 @@ onMounted(async () => {
     buttons.value = null // A password may still be allowed outside enforced SSO.
   } finally {
     probing.value = false
-    if (invitationSso.value && buttons.value) focusField('email')
+    if (invitation.value && ssoRequired.value !== undefined) focusField('email')
   }
 })
 

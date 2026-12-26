@@ -631,8 +631,10 @@ If only the address's verified domain enforces SSO, its workspace and any
 provider pin determine the scoped buttons. A provider hidden from the
 login page remains available through email discovery. Login repeats the
 POST after a callback error and waits for the current policy before
-offering a password. Only authenticated review and acceptance can replay
-a spent credential.
+offering a password. A signed-in recipient uses `POST /v1/invitations/reauth`
+to refresh these options. It checks the same identity and grant as review.
+If the acceptance response was lost, only the original recipient with the
+original membership and role can use the spent link to sign in again.
 
 When password registration is permitted for this invitation, `/signup` under
 the same prefix requires the exact address and mailed credential. It can

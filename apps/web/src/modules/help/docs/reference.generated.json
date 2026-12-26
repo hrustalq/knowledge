@@ -7822,6 +7822,16 @@
     },
     {
       "method": "POST",
+      "path": "/v1/invitations/reauth",
+      "tag": "workspaces",
+      "summary": "Refresh sign-in options for the verified recipient, including after acceptance",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/invitations/review",
       "tag": "workspaces",
       "summary": "Check identity and sign-in policy before previewing a workspace grant",

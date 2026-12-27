@@ -56,4 +56,14 @@ it.skipIf(process.env.ADMIN_ACCESS_EMPTY_DB !== 'yes')('commits one competing ed
   expect(await db.auditLog.findMany({ where: { action: 'acl.platform_policy_updated' } })).toMatchObject([{
     actor: user.id, workspaceId: null, ok: true, params: { firstRun: true, revision: 2, to: winner.policy },
   }]);
+
+  // With a second verified admin, the unverified session can make this
+  // change but immediately loses its own right to edit.
+  await db.user.create({ data: {
+    email: 'verified@example.org', displayName: 'Second', isAdmin: true, emailVerifiedAt: new Date(), passwordHash: 'set',
+  } });
+  const unverified = await login();
+  expect((await access.save(unverified, patch, ip)).revision).toBe(3);
+  expect(await tokens.blocksUnverified(unverified)).toBe(true);
+  await expect(access.save(unverified, { revision: 3, registration: 'open' }, ip)).rejects.toMatchObject({ status: 403 });
 });

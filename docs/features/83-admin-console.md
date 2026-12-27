@@ -66,7 +66,9 @@ Approval requests and editing automatic enrollment remain unavailable.
 If another console saves first, reload and review the current values before
 editing again. A last-login refusal instead requires a working administrator
 login under the proposed policy, such as a verified administrator account when
-requiring email verification. See [the access policy](../architecture/06-auth-acl.md#console-policy-edits-2018)
+requiring email verification. If another administrator has a working login,
+you can require verification before confirming your own address. The console
+warns you before saving and directs you to verify your email afterward. See [the access policy](../architecture/06-auth-acl.md#console-policy-edits-2018)
 for the API and audit record.
 
 ## Configuration

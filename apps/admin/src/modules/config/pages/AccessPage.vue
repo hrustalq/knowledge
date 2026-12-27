@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import { useI18n } from 'vue-i18n'
 import { Check } from 'lucide-vue-next'
 import type { AdminAccessPolicyResponse } from '@knowledge/contracts'
@@ -10,6 +12,10 @@ import { errorReason } from '@/shared/api/errors'
 import AccessPreview from './AccessPreview.vue'
 
 const { t } = useI18n()
+const router = useRouter()
+const auth = useAuthStore()
+const unverified = computed(() => auth.me?.mode === 'session' && auth.me.emailVerified === false)
+
 const path = '/v1/admin/access-policy'
 const sections = ['registration', 'requireVerifiedEmail', 'workspaceCreation'] as const
 type Section = typeof sections[number]
@@ -29,6 +35,17 @@ const error = ref('')
 const saved = ref('')
 const notice = ref<HTMLElement>()
 const panel = ref<HTMLElement>()
+
+function requireVerification(saved: boolean) {
+  stale.value = true
+  auth.requireVerification(saved)
+  return router.replace('/403')
+}
+
+function clearFeedback() {
+  saved.value = ''
+  error.value = ''
+}
 
 function label(value: string | boolean) {
   if (typeof value === 'boolean') return t(value ? 'admin.access.required' : 'admin.access.optional')
@@ -54,7 +71,8 @@ async function load() {
     draft.value = { ...snapshot.policy }
     stale.value = false
     await move(0, true)
-  } catch {
+  } catch (e) {
+    if (errorReason(e) === 'emailUnverified') return requireVerification(false)
     error.value = t('admin.access.loadFailed')
     await nextTick()
     notice.value?.focus()
@@ -84,8 +102,10 @@ async function save(section?: Section) {
   saved.value = ''
   try {
     current.value = await api.patch(path, { body: { revision: current.value.revision, ...patch } })
+    if (current.value.policy.requireVerifiedEmail && unverified.value) return requireVerification(true)
     saved.value = section ? t('admin.access.sectionSaved', { section: t(`admin.access.${section}`) }) : t('admin.access.saved')
   } catch (e) {
+    if (errorReason(e) === 'emailUnverified') return requireVerification(false)
     if (errorReason(e) === 'lastAdminLogin') error.value = t('admin.access.lastLogin')
     else if (isApiRequestError(e) && e.status === 409) {
       stale.value = true
@@ -130,7 +150,7 @@ async function save(section?: Section) {
           </ol>
         </div>
 
-        <div ref="panel" tabindex="-1" class="space-y-4" @change="saved = ''">
+        <div ref="panel" tabindex="-1" class="space-y-4" @change="clearFeedback">
           <template v-for="(section, index) in sections" :key="section">
             <section
               v-if="!current.firstRun || step === index"
@@ -148,6 +168,9 @@ async function save(section?: Section) {
                   {{ label(value) }}
                 </label>
               </fieldset>
+              <p v-if="section === 'requireVerifiedEmail' && unverified && draft.requireVerifiedEmail" class="text-destructive text-sm font-medium" role="alert">
+                {{ t('admin.access.verifyWarning') }}
+              </p>
               <p v-if="section !== 'requireVerifiedEmail'" class="text-muted-foreground text-sm">{{ t('admin.access.unavailable') }}</p>
               <AccessPreview
                 v-if="current.firstRun || draft[section] !== current.policy[section]"
@@ -172,6 +195,9 @@ async function save(section?: Section) {
                 <dd class="font-medium">{{ label(draft[field]) }}</dd>
               </div>
             </dl>
+            <p v-if="current.firstRun && unverified && draft.requireVerifiedEmail" class="text-destructive text-sm font-medium" role="alert">
+              {{ t('admin.access.verifyWarning') }}
+            </p>
             <p class="text-muted-foreground text-sm">{{ t('admin.access.readonly') }}</p>
             <AccessPreview :snapshot="current" :policy="current.firstRun ? draft : current.policy" />
           </section>

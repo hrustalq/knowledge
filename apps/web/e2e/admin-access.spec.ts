@@ -160,3 +160,48 @@ test('last login refusal is recoverable without a stale reload', async ({ page }
   await expect(page.getByRole('alert')).toContainText('ни один администратор')
   await expect(button(page, saveEmail)).toBeEnabled()
 })
+
+for (const locale of ['en', 'ru']) {
+  test('an unverified admin sees a warning and a verification path after saving · ' + locale, async ({ page }) => {
+    let required = false
+    let reads = 0
+    await page.route('**/v1/me', route => route.fulfill({ json: {
+      locale, mode: 'session', isAdmin: true, emailVerified: false, emailVerificationRequired: required,
+    } }))
+    await page.route('**/v1/admin/access-policy', route => {
+      if (route.request().method() === 'GET') reads++
+      else required = route.request().postDataJSON().requireVerifiedEmail
+      return route.fulfill({ json: {
+        ...initial, revision: required ? 2 : 1, firstRun: false, policy: { ...initial.policy, requireVerifiedEmail: required },
+      } })
+    })
+    await page.goto('/admin/access')
+    await radio(page, /^(Required|Обязательно)$/).press('Space')
+    await expect(page.getByRole('alert')).toContainText(/Your email is unverified|Ваша почта не подтверждена/)
+    await button(page, saveEmail).press('Enter')
+    await expect(page.getByRole('status')).toContainText(/saved|сохранены/)
+    const verify = page.getByRole('link', { name: /Verify email|Подтвердить почту/ })
+    await expect(page.getByRole('heading')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(verify).toBeFocused()
+    await expect(verify).toHaveAttribute('href', '/verify-email')
+    await expect(button(page, saveRegistration)).toHaveCount(0)
+    await page.goto('/admin/access')
+    await expect(verify).toBeVisible()
+    await expect(button(page, saveCreation)).toHaveCount(0)
+    expect(reads).toBe(1)
+  })
+}
+
+test('a verification requirement from another console replaces the blocked form', async ({ page }) => {
+  await page.route('**/v1/me', route => route.fulfill({ json: {
+    locale: 'en', mode: 'session', isAdmin: true, emailVerified: false, emailVerificationRequired: false,
+  } }))
+  await page.route('**/v1/admin/access-policy', route => route.fulfill({ status: 403, json: {
+    statusCode: 403, code: 'FORBIDDEN', message: '', path: '', timestamp: '', requestId: '', details: { reason: 'emailUnverified' },
+  } }))
+  await page.goto('/admin/access')
+  await expect(page.getByRole('link', { name: 'Verify email' })).toHaveAttribute('href', '/verify-email')
+  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(page.getByRole('button')).toHaveCount(0)
+})

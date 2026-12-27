@@ -10,6 +10,7 @@ import { setApiLocale } from '@/shared/api/http'
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     me: null as MeResponse | null,
+    verificationSaved: false,
     /** /v1/me answered (with a person or a 401). */
     loaded: false,
     /** /v1/me failed some other way: not a refusal, so the next navigation asks again. */
@@ -19,12 +20,18 @@ export const useAuthStore = defineStore('auth', {
     /** AUTH_MODE=none — full access, as the API treats it. */
     isDev: (s) => s.me?.mode === 'dev',
     isAdmin: (s) => s.me?.isAdmin ?? false,
+    verificationPending: (s) => s.me?.mode === 'session' && s.me.emailVerificationRequired && !s.me.emailVerified,
     /** The API's @PlatformAdmin() rule (auth/acl.guard.ts): a platform admin, or the dev principal. */
     canUseConsole(): boolean {
-      return this.isAdmin || this.isDev
+      return this.isDev || (this.isAdmin && !this.verificationPending)
     },
   },
   actions: {
+    requireVerification(saved: boolean) {
+      if (!this.me || this.me.mode !== 'session') return
+      this.me = { ...this.me, emailVerified: false, emailVerificationRequired: true }
+      this.verificationSaved = saved
+    },
     async ensureLoaded() {
       if (this.loaded) return
       try {

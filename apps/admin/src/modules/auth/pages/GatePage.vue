@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// What anyone the console refuses sees (#1236): a signed-in non-admin, or a
-// failed identity check. No admin route has been called by the time this draws.
-import { computed } from 'vue'
+// The console gate also handles a session that loses access when an
+// administrator turns on mandatory email verification.
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, RotateCw } from 'lucide-vue-next'
 import { Button } from '@knowledge/ui/button'
@@ -10,6 +10,8 @@ import { useAuthStore } from '@/stores/auth'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const heading = ref<HTMLElement>()
+onMounted(() => heading.value?.focus())
 const failed = computed(() => auth.error !== null)
 const error = computed(() => auth.error ?? undefined)
 
@@ -20,7 +22,16 @@ function retry() {
 
 <template>
   <div class="grid min-h-dvh place-items-center px-4 py-10">
+    <section v-if="auth.verificationPending" class="w-full max-w-lg space-y-4">
+      <h1 ref="heading" tabindex="-1" class="font-display text-xl font-semibold focus:outline-2 focus:outline-primary">
+        {{ t('admin.access.verifyTitle') }}
+      </h1>
+      <p v-if="auth.verificationSaved" role="status">{{ t('admin.access.saved') }}</p>
+      <p>{{ t('admin.access.verifyHint') }}</p>
+      <Button as="a" href="/verify-email">{{ t('admin.access.verify') }}</Button>
+    </section>
     <PageState
+      v-else
       class="w-full max-w-lg"
       :state="failed ? 'error' : 'forbidden'"
       :title="t(failed ? 'admin.gate.errorTitle' : 'admin.gate.forbiddenTitle')"

@@ -443,6 +443,19 @@ describe('SCIM Users', () => {
     expect(member(WS_A, id)).toMatchObject({ source: 'scim' });
   });
 
+  it.each(['PATCH', 'DELETE'])('%s locks the authoritative account before membership and sessions', async method => {
+    db.tables.ssoDomain.push({ domain: 'corp.example', workspaceId: WS_A, verifiedAt: new Date() });
+    const id = await createAda();
+    const sync = vi.spyOn(app.get(RoleSyncService), 'applyScim');
+    db.prisma.user.updateMany.mockClear();
+    const res = method === 'PATCH' ? await entra.patch(`/Users/${id}`, ENTRA_DISABLE) : await entra.delete(`/Users/${id}`);
+    expect(res.status).toBe(method === 'PATCH' ? 200 : 204);
+    expect(db.prisma.user.updateMany).toHaveBeenCalledBefore(sync);
+    expect(sync).toHaveBeenCalledBefore(sessions.revokeAllForUser);
+    expect(member(WS_A, id)).toBeUndefined();
+    expect(db.tables.user.find(u => u.id === id)!.disabledAt).toBeInstanceOf(Date);
+  });
+
   it('disables the global account only when this workspace verified the domain, and re-enables it', async () => {
     db.tables.ssoDomain.push({ domain: 'corp.example', workspaceId: WS_A, verifiedAt: new Date() });
     const id = await createAda();

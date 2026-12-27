@@ -1,3 +1,5 @@
+import { api, isApiRequestError } from '@/shared/api/queries'
+
 // Keep the credential in this tab through password and external SSO redirects.
 // No server-rendered path, referrer or login return URL receives it.
 export const invitationPath = '/auth/invitation'
@@ -20,4 +22,17 @@ export function takeInvitation() {
 
 export function clearInvitation() {
   sessionStorage.removeItem(key)
+}
+
+/** Only a current recipient session can recheck a spent invitation. If the
+ * session expired, public entry can still verify an unspent link. */
+export async function invitationEntry(token: string, authenticated: boolean) {
+  if (authenticated) {
+    try {
+      return await api.post('/v1/invitations/reauth', { body: { token } })
+    } catch (e) {
+      if (!isApiRequestError(e) || e.status !== 401) throw e
+    }
+  }
+  return api.post('/v1/invitations/entry', { body: { token } })
 }

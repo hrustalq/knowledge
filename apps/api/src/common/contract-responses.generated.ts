@@ -477,11 +477,14 @@ import type {
   WorkflowRunResponse,
   WorkspaceAuthPolicyView,
   WorkspaceDeletionPreviewResponse,
+  WorkspaceDiscoveryResponse,
+  WorkspaceDiscoverySettings,
   WorkspaceFeaturesResponse,
   WorkspaceGraphResponse,
   WorkspaceInvitationsResponse,
   WorkspacePersonalizationResponse,
   WorkspacePurposeResponse,
+  WorkspaceRequestResponse,
   WorkspaceShareLinksResponse,
 } from '@knowledge/contracts';
 
@@ -964,10 +967,13 @@ export interface ContractResponses {
   WorkflowRunResponse: WorkflowRunResponse;
   WorkspaceAuthPolicyView: WorkspaceAuthPolicyView;
   WorkspaceDeletionPreviewResponse: WorkspaceDeletionPreviewResponse;
+  WorkspaceDiscoveryResponse: WorkspaceDiscoveryResponse;
+  WorkspaceDiscoverySettings: WorkspaceDiscoverySettings;
   WorkspaceFeaturesResponse: WorkspaceFeaturesResponse;
   WorkspaceGraphResponse: WorkspaceGraphResponse;
   WorkspaceInvitationsResponse: WorkspaceInvitationsResponse;
   WorkspacePersonalizationResponse: WorkspacePersonalizationResponse;
   WorkspacePurposeResponse: WorkspacePurposeResponse;
+  WorkspaceRequestResponse: WorkspaceRequestResponse;
   WorkspaceShareLinksResponse: WorkspaceShareLinksResponse;
 }

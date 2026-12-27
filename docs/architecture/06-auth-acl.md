@@ -222,8 +222,8 @@ once per request — `denied` (restricted nodes the caller holds no grant on) an
 on its chain. The answer may come from the process-local cache described in
 [10](10-caching.md#the-process-local-access-cache): an `acl.changed` /
 `permissions.changed` frame drops it, a missed frame bounds it at
-`ACCESS_CACHE_TTL_MS`, and `workspaceExists` is still read uncached on every
-request. It has three spellings — `canSee` (memory), `visibilityWhere`
+`ACCESS_CACHE_TTL_MS`, and `workspaceExists` is checked without caching for members
+and platform admins on every request. It has three spellings — `canSee` (memory), `visibilityWhere`
 (Prisma) and `visibilitySql` (raw) — kept adjacent and pinned against each
 other in `test/permissions.spec.ts`. **Every service method that returns pages
 takes a required `AccessScope`**, so a new call site cannot forget it.
@@ -501,6 +501,64 @@ back the policy change. To test competing saves, run
 freshly migrated disposable database. It commits an administrator, sessions,
 the winning policy and its audit record.
 
+### Workspace discovery and role requests (#2022)
+
+Workspaces start private. An explicit workspace admin can change **Settings
+→ General → Workspace discovery** using `GET` and `PUT` on
+`/v1/workspaces/:id/discovery`. The modes are `private`, `verified` (any
+verified account) and `domain`. Domain mode additionally requires an exact
+match between the account’s verified email domain and a verified
+`sso_domains` row belonging to this workspace. An unverified claim, a
+subdomain or a domain held by another workspace grants no visibility.
+Verified domains and email domains use the same canonical ASCII spelling
+for internationalized names. With no matching proof the workspace stays hidden.
+
+On member routes and MCP tools, an outsider presenting a workspace ID
+receives the same 403 for private and unknown IDs. Check membership before
+looking up existence or SSO policy. Local admin discovery routes return
+404 in both cases. Members and platform admins still receive 404 for a
+deleted workspace.
+
+The public `GET /v1/auth/sso/providers` probe returns platform-wide login
+buttons. A `workspaceId` adds buttons only for a live `ks_` session with
+explicit membership in that active workspace. A bearer header takes
+precedence over the session cookie. An API key or platform admin status
+alone grants no visibility. Missing and private workspaces give outsiders
+the same response. Email-first discovery still uses domain proof.
+
+The reusable `WorkspaceDiscovery` section appears on the no-membership
+setup page and in profile settings. `GET /v1/me/workspace-discovery` uses
+the live session and verified account. Search filters the returned names
+locally. The response includes eligible IDs, names, stable slugs, request kind,
+available roles and the caller’s latest request status, role, ID and
+decision reason. A workspace that goes private disappears from this list.
+The applicant can still check membership via **Check access**.
+
+`POST /v1/me/workspace-discovery/:id/requests` takes `requestedRole` and
+optional `justification`. Private, unknown, deleted and domain-ineligible
+IDs all return the same 404. The server derives membership or elevation
+from the current membership. Only a higher role on a manual membership
+can be requested. The deadline is 30 days. A retry returns the existing
+request, even after a decision. To apply again after a terminal outcome,
+send its ID as `previousRequestId`. A competing role returns 409. A past
+deadline appears as expired on read and is recorded in history on the
+next decision or reapplication.
+
+An explicit local admin can send `decision` (`approve` or `reject`) and an
+optional `reason` to `POST /v1/workspaces/:id/requests/:requestId/decision`.
+The guard checks local membership before resolving workspace existence or
+SSO policy. The request service checks the decision authority again under
+lock. Approval rechecks the account, visibility and domain proof in the
+grant transaction and uses the stored role. An intervening membership,
+a lost membership during elevation or an identity-managed role prevents
+a conflicting grant. Elevation preserves capabilities and trusted operator
+status. The existing sign-in policy continues to govern workspace access.
+The full review queue and notifications are separate work (#2025).
+
+Apply `20271226150000_workspace_discovery` before upgrading. Its single
+column defaults to private for both existing rows and new writes from
+older APIs. Leave it in place on rollback. Older versions ignore it.
+
 ### Access policy migration and rollback (#2015)
 
 Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL
@@ -633,7 +691,7 @@ The API serializes changes that could remove a console login on the
 means the change would leave no usable administrator. Set up and test a
 second sign-in first. The check counts enabled accounts that meet verification
 policy and have a permitted password or a linked, enabled provider supported
-by the deployment. A linked LDAP directory must have a login button or be
+by the deployment. A linked LDAP directory must have a platform-wide login button or be
 discoverable by the administrator's email. Removing the only domain proof
 that offers a hidden directory can therefore be blocked. The guard cannot
 test availability of an external identity
@@ -657,8 +715,19 @@ The link expires after `AUTH_INVITE_TTL_HOURS`. The web reads its fragment
 after hydration and retains the credential in the current tab through login
 and SSO. It posts the credential in the body and removes it on completion.
 
-The public `POST /v1/invitations/entry` returns sign-in hints only. When
-password registration is permitted for this invitation, `/signup` under
+The public `POST /v1/invitations/entry` checks the unspent credential, live
+workspace and current inviter authority before returning sign-in hints.
+It includes platform-wide buttons and the invited workspace's buttons.
+If only the address's verified domain enforces SSO, its workspace and any
+provider pin determine the scoped buttons. A provider hidden from the
+login page remains available through email discovery. Login repeats the
+POST after a callback error and waits for the current policy before
+offering a password. A signed-in recipient uses `POST /v1/invitations/reauth`
+to refresh these options. It checks the same identity and grant as review.
+If the acceptance response was lost, only the original recipient with the
+original membership and role can use the spent link to sign in again.
+
+When password registration is permitted for this invitation, `/signup` under
 the same prefix requires the exact address and mailed credential. It can
 create a verified account once. Existing accounts must sign in independently.
 Neither signup nor review creates membership. A signed-in recipient who

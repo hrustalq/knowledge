@@ -124,6 +124,17 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     expect(await db.personalProfile.count({ where })).toBe(0);
   });
 
+  it('checks the account before opening a private draft or creating a new one (#2039)', async () => {
+    const body = { expectedUserId: alice };
+    await http().post(personal).set(as(bob)).send(body).expect(412);
+    expect(await db.questionnaireAttempt.count({ where })).toBe(0);
+    const { body: draft } = await start(personal, bob);
+    await http().post(personal + '?resumeResults=true').set(as(bob)).send(body).expect(412);
+    await http().post(personal).set(as(bob)).send({ expectedUserId: bob }).expect(200, draft);
+    await http().post(personal).set(as(bob)).send({ expectedUserId: 'invalid' }).expect(400);
+    await http().post(local(one)).set(as(alice)).send(body).expect(400);
+  });
+
   it('keeps Explore separate and preserves another device’s draft and revision through decline and resume (#2039)', async () => {
     const { body: first } = await start();
     await patch(personal + '/' + first.id, first.revision, { action: 'skip', depth: 'explore' }).expect(200);

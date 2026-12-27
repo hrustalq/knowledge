@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
-defineProps<{ disabled?: boolean; entryLabel?: string }>()
+const props = defineProps<{ disabled?: boolean; entryLabel?: string; expectedUserId?: string }>()
 const emit = defineEmits<{ closed: [] }>()
 type Form = typeof import('./QuestionnaireForm.vue').default
 const QuestionnaireForm = shallowRef<Form>()
@@ -97,7 +97,7 @@ function finish(saved: boolean) {
         <Button type="button" variant="outline" @click="reload">{{ t('questionnaire.reload') }}</Button>
       </div>
       <p v-else-if="!QuestionnaireForm" role="status" class="p-4">{{ t('common.loading') }}</p>
-      <QuestionnaireForm v-else ref="form" :preview="route.meta.scope ?? {}" @reviewed="preview" @done="finish(!!form?.reviewReady())" @skipped="finish(false)" />
+      <QuestionnaireForm v-else ref="form" :expected-user-id="props.expectedUserId ?? auth.me.userId" :preview="route.meta.scope ?? {}" @reviewed="preview" @done="finish(!!form?.reviewReady())" @skipped="finish(false)" />
     </DialogContent>
   </Dialog>
 </template>

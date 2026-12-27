@@ -14,7 +14,7 @@ import { AccessService } from './access.service.js';
 import { FeaturesService } from './features.service.js';
 import { answers } from './personalization.dto.js';
 import type { Principal } from './principal.js';
-import { declineSetupOffer, deleteAttempt, editAttempt, startAttempt } from './questionnaire-attempt.dto.js';
+import { declineSetupOffer, deleteAttempt, editAttempt, startAttempt, startPersonalAttempt } from './questionnaire-attempt.dto.js';
 import { QuestionnairePublications, readPublication, unavailableQuestions } from './questionnaire-publication.js';
 
 type Context = { workspaceId: string; projectId?: string };
@@ -116,8 +116,10 @@ export class QuestionnaireAttemptService {
   }
 
   async start(principal: Principal, body: unknown, context?: Context, resumeResults = false) {
-    answers(startAttempt, body);
+    const expected = context ? undefined : answers(startPersonalAttempt, body).expectedUserId;
+    if (context) answers(startAttempt, body);
     const owner = await this.owner(principal, context);
+    if (expected && expected !== owner.userId) throw new PreconditionFailedException(t('error.setupAccountChanged'));
     const row = await this.prisma.$transaction(async tx => {
       // A tombstone cannot pass between creation and workspace teardown.
       if (owner.workspaceId) {

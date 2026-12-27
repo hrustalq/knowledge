@@ -385,8 +385,9 @@ checks registration and required verification first. It accepts only
 personal routes at `/setup/personal`, preserving the query and fragment.
 Continue refreshes the session and runs the normal destination guards.
 An invitation uses the same offer after acceptance, with a fresh
-[recipient and destination check](06-auth-acl.md#workspace-invitations-2023) on Continue. OAuth consent,
-site sign-in and ordinary navigation inside the app bypass the offer.
+[recipient and destination check](06-auth-acl.md#workspace-invitations-2023) on Continue.
+Retry repeats that check and keeps setup dismissed. OAuth consent, site
+sign-in and ordinary navigation inside the app bypass the offer.
 
 Reading private attempt summaries creates nothing. Continue dismisses
 the offer for this visit. Confirming **Don’t ask again** saves a

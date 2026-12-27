@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { QUESTIONNAIRE_DEPTHS } from '@knowledge/contracts/onboarding';
 
 export const declineSetupOffer = z.strictObject({ expectedUserId: z.uuid() });
+// Older clients send {}. A new personal dialog pins the account it opened for.
+export const startPersonalAttempt = declineSetupOffer.partial();
 export const startAttempt = z.strictObject({});
 export const deleteAttempt = z.strictObject({ revision: z.uuid() });
 export const editAttempt = deleteAttempt.extend({

@@ -27155,7 +27155,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** Format: uuid */
+                    expectedUserId?: string;
+                };
             };
         };
         responses: {

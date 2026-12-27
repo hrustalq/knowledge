@@ -72,7 +72,8 @@ onMounted(() => heading.value?.focus())
         <p v-if="failed" ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('personalSetup.failed') }}</p>
         <Button :class="button" :disabled="busy || saving" @click="emit('proceed')">{{ t('personalSetup.continue') }}</Button>
         <PersonalQuestionnaire
-          v-if="current" :disabled="busy || saving" :entry-label="t(current.draft ? 'personalSetup.openDraft' : 'personalSetup.start')"
+          v-if="current" :disabled="busy || saving || refreshing" :expected-user-id="owner"
+          :entry-label="t(current.draft ? 'personalSetup.openDraft' : 'personalSetup.start')"
           @closed="refresh"
         />
         <Button v-if="current" :class="button" variant="ghost" :disabled="busy || saving || refreshing" @click="decline">{{ t('personalSetup.decline') }}</Button>

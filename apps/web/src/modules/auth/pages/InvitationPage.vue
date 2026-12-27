@@ -101,10 +101,14 @@ async function handleFailure(e: unknown, rechecking: boolean) {
   }
 }
 
+let retryAction: InvitationAction = 'review'
+
 async function check(action: InvitationAction = 'review') {
   if (busy.value) return
   const accept = action === 'accept'
   if (accept && (!review.value || !hasSession.value)) return
+  // Retrying a destination check must never repeat acceptance or the offer.
+  retryAction = action === 'continue' ? 'continue' : 'review'
   busy.value = true
   // A restricted applicant cannot refresh /me. After preparation the
   // review endpoint can check the current verification state directly.
@@ -220,7 +224,7 @@ onMounted(() => check())
         <Button v-else-if="error === 'registrationRequired'" class="min-h-11 w-full" variant="outline" as-child>
           <RouterLink to="/auth/registration">{{ t('auth.registration.title') }}</RouterLink>
         </Button>
-        <Button v-else-if="error === 'retry'" class="min-h-11 w-full" :disabled="busy" @click="check()">{{ t('common.retry') }}</Button>
+        <Button v-else-if="error === 'retry'" class="min-h-11 w-full" :disabled="busy" @click="check(retryAction)">{{ t('common.retry') }}</Button>
         <Button v-else-if="error && !['wrongAccount', 'session', 'signOutFailed'].includes(error)" class="min-h-11 w-full" variant="outline" as-child>
           <RouterLink :to="hasSession ? '/' : '/login'">{{ t(hasSession ? 'common.continue' : 'auth.backToLogin') }}</RouterLink>
         </Button>

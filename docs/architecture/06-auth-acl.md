@@ -1420,6 +1420,12 @@ includes `setupOfferDeclined` alongside the summaries. Workspace and
 project lists omit it. Both the personal list and the following write
 require a session and return `Cache-Control: no-store`.
 
+The personal questionnaire sends the displayed account’s `expectedUserId`
+to `POST /v1/me/personalization/attempts` on each start or resume. A
+different session owner gets 412 before the server reads or creates a
+draft. Older clients may still send `{}`. Workspace attempts keep their
+existing request format.
+
 After confirmation, send `PUT /v1/me/personalization/setup-offer` with
 `{"expectedUserId":"<uuid>"}` from the account shown when the offer opened.
 The server compares it to the authenticated owner and returns 412 on a

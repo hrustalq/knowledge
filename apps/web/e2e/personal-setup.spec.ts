@@ -255,3 +255,48 @@ test('managed SSO and SCIM keep the personal destination ahead of the purpose in
   await expect(page.locator('#kn-display-name')).toHaveValue('Writer')
   expect(calls.writes).toBe(0)
 })
+
+test('a stale offer cannot resume a different account’s draft', async ({ page }) => {
+  const { visit, me, calls, attempt } = fixture()
+  calls.starts = 1
+  attempt.state = 'in-progress'
+  const original = me.userId
+  await visit(page)
+  const resume = page.getByRole('button', { name: 'Resume setup' })
+  await expect(resume).toBeVisible()
+  me.userId = 'f07df80a-e1fc-4690-b51e-cfd74608cbd4'
+  await page.route('**/v1/me/personalization/attempts*', route => {
+    expect(route.request().postDataJSON()).toEqual({ expectedUserId: original })
+    return route.fulfill({ status: 412, json: {} })
+  })
+  await resume.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0)
+  expect(calls.writes).toBe(0)
+})
+
+test('a delayed summary refresh blocks reopening while keeping Continue available', async ({ page }) => {
+  const { visit, calls } = fixture()
+  await visit(page)
+  const start = page.getByRole('button', { name: 'Personalize now' })
+  await start.press('Enter')
+  await expect(page.getByRole('button', { name: 'Quick', exact: true })).toBeVisible()
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/v1/me/personalization/attempts', async route => {
+    await held
+    await route.fulfill({ status: 503, json: {} })
+  })
+  try {
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(start).toBeDisabled()
+    await expect(page.getByRole('button', { name: proceed })).toBeEnabled()
+  } finally {
+    release()
+  }
+  await expect(start).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  expect(calls.starts).toBe(1)
+})

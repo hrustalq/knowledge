@@ -6,7 +6,7 @@ import { OptionalUuidPipe, ParseUuidPipe } from '../common/validation.js';
 import { Access, CurrentPrincipal, SessionOnly } from './access.decorator.js';
 import { AnswersBody, AnswersInput } from './personalization.dto.js';
 import type { Principal } from './principal.js';
-import { declineSetupOffer, deleteAttempt, editAttempt, startAttempt } from './questionnaire-attempt.dto.js';
+import { declineSetupOffer, deleteAttempt, editAttempt, startAttempt, startPersonalAttempt } from './questionnaire-attempt.dto.js';
 import { QuestionnaireAttemptService } from './questionnaire-attempt.service.js';
 
 const Project = ApiQuery({ name: 'projectId', required: false, type: String, format: 'uuid' });
@@ -41,7 +41,7 @@ export class QuestionnaireAttemptController {
   @Post('attempts')
   @HttpCode(200)
   @Returns('QuestionnaireAttemptResponse')
-  @AnswersBody(startAttempt)
+  @AnswersBody(startPersonalAttempt)
   @ApiQuery({ name: 'resumeResults', required: false, type: Boolean })
   @ApiOperation({ summary: 'Resume my open attempt or optionally recover its latest completed results before starting again' })
   start(

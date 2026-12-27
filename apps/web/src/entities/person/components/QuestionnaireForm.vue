@@ -7,7 +7,7 @@ import type { ReviewContext } from '../model/recommendation-review'
 import type { SetupDisplay } from '../model/use-setup-display'
 import QuestionnaireEditor from './QuestionnaireEditor.vue'
 
-const props = defineProps<{ context?: Context; preview?: ReviewContext }>()
+const props = defineProps<{ context?: Context; preview?: ReviewContext; expectedUserId?: string }>()
 const emit = defineEmits<{ reviewed: [id: string, revision: string]; skipped: []; done: [] }>()
 const { t } = useI18n()
 const editor = shallowRef<QuestionnaireSession>()
@@ -49,7 +49,7 @@ async function load() {
   try {
     const pending = suspended.get(key)
     if (pending) await pending.resume()
-    const session = pending ?? useQuestionnaire(await openAttempt(props.context, !!props.preview && !fresh))
+    const session = pending ?? useQuestionnaire(await openAttempt(props.context, !!props.preview && !fresh, props.expectedUserId))
     if (generation !== current) return
     suspended.delete(key)
     activeKey = key

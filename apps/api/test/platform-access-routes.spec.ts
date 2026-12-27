@@ -41,7 +41,7 @@ async function routes() {
   const policy: PlatformAccessPolicy = { ...FRESH_PLATFORM_ACCESS_POLICY };
   const config = new ConfigService({
     AUTH_MODE: 'api-key', AUTH_SSO_ENABLED: false, AUTH_PASSWORD_LOGIN_ENABLED: true,
-    AUTH_SIGNUP_ENABLED: true, AUTH_REQUIRE_VERIFIED_EMAIL: false, AUTH_SESSION_TTL_HOURS: 1,
+    AUTH_REQUIRE_VERIFIED_EMAIL: false, AUTH_SESSION_TTL_HOURS: 1,
     WEB_BASE_URL: 'http://localhost', AUTH_VERIFY_TTL_HOURS: 1,
   });
   const user = { id: 'u', disabledAt: null, emailVerifiedAt: null, isAdmin: false, ...credentials };
@@ -95,7 +95,7 @@ async function routes() {
   app.useGlobalFilters(new ApiExceptionFilter());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   await app.init();
-  return { app, http: request(app.getHttpServer()), policy, prisma, config };
+  return { app, http: request(app.getHttpServer()), policy, prisma };
 }
 
 describe('direct access policy enforcement (#2017)', () => {
@@ -117,10 +117,9 @@ describe('direct access policy enforcement (#2017)', () => {
   });
 
   it('uses the current policy on signup, GET and PATCH /me and the actual creation route', async () => {
-    const { app, http, policy, prisma, config } = await routes();
+    const { app, http, policy, prisma } = await routes();
     try {
       policy.registration = 'open';
-      config.set('AUTH_SIGNUP_ENABLED', false);
       const options = await http.get('/v1/auth/sso/providers').expect(200);
       expect(options.body).toMatchObject({ signupEnabled: true, emailVerificationRequired: true });
       const signup = await http.post('/v1/auth/signup').send(credentials).expect(201);

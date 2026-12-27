@@ -85,7 +85,7 @@ async function bootstrap() {
   // client disconnected, no in-flight request drained.
   app.enableShutdownHooks();
 
-  // AppModule also runs in read-only scripts. Only the HTTP process imports legacy settings.
+  // AppModule also runs in read-only scripts. Only HTTP startup initializes fresh installs.
   await app.get(PlatformAccessPolicyService).initialize();
   await app.listen(process.env.PORT ?? 3000);
   logger.info(

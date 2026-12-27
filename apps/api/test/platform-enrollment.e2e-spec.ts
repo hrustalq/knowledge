@@ -32,7 +32,7 @@ async function fixture() {
   const { id: workspaceId } = await db.workspace.create({ data: { name: 'Selected workspace' } });
   const config = new ConfigService({
     AUTH_SESSION_TTL_HOURS: 1, AUTH_VERIFY_TTL_HOURS: 1, AUTH_RESET_TTL_MIN: 5, AUTH_ECHO_TOKENS: true,
-    AUTH_DEFAULT_WORKSPACE_ID: workspaceId, AUTH_DEFAULT_ROLE: 'admin', AUTH_SIGNUP_ENABLED: false,
+    AUTH_DEFAULT_WORKSPACE_ID: workspaceId, AUTH_DEFAULT_ROLE: 'admin',
   });
   const platform = new PlatformAccessPolicyService(db, config as never, {} as never);
   const policy: PlatformAccessPolicy = {

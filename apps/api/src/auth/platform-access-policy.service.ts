@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { initialMembership } from './initial-membership.js';
 import { preserveAdminLogin } from './admin-login.js';
 import type { Env } from '../config/env.js';
 import { allApisEnforceAccessPolicy } from '../observability/ops-beacon.js';
@@ -12,6 +13,7 @@ import {
 } from './platform-access-policy.js';
 
 const singleton = { id: 1 };
+const runbook = 'docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015';
 
 @Injectable()
 export class PlatformAccessPolicyService {
@@ -25,11 +27,14 @@ export class PlatformAccessPolicyService {
   async initialize(): Promise<void> {
     const row = await this.prisma.platformAccessPolicy.findUniqueOrThrow({ where: singleton });
     if (row.revision === 0) {
-      const production = this.config.getOrThrow('NODE_ENV', { infer: true }) === 'production';
-      if (production && row.freshInstall == null) {
-        throw new Error('Empty installation with prior migration history. Resolve platform_access_policy.fresh_install before startup (docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015).');
+      if (row.freshInstall == null) {
+        throw new Error(`Resolve platform_access_policy.fresh_install before startup (${runbook}).`);
       }
-      const policy = row.freshInstall && production ? FRESH_PLATFORM_ACCESS_POLICY : await this.legacyPolicy();
+      if (!row.freshInstall) {
+        throw new Error(`Upgrade requires import-access-policy.main.js before startup (${runbook}).`);
+      }
+      const production = this.config.getOrThrow('NODE_ENV', { infer: true }) === 'production';
+      const policy = production ? FRESH_PLATFORM_ACCESS_POLICY : await this.developmentPolicy();
       // Competing startups can only move the migration marker from zero to one.
       await this.prisma.platformAccessPolicy.updateMany({
         where: { ...singleton, revision: 0, freshInstall: row.freshInstall },
@@ -40,22 +45,16 @@ export class PlatformAccessPolicyService {
     await this.read();
   }
 
-  private async legacyPolicy(): Promise<PlatformAccessPolicy> {
-    // validateEnv has already resolved unset and explicit false, including #1143.
-    const signup = this.config.getOrThrow('AUTH_SIGNUP_ENABLED', { infer: true }) === true;
-    const workspaceId = this.config.getOrThrow('AUTH_DEFAULT_WORKSPACE_ID', { infer: true });
-    const workspace = workspaceId && await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, deletedAt: null },
-      select: { id: true },
-    });
+  private async developmentPolicy(): Promise<PlatformAccessPolicy> {
     return platformAccessPolicySchema.parse({
-      registration: signup ? 'open' : 'invitation-only',
-      workspaceCreation: signup ? 'self-service' : 'admin-only',
+      registration: 'open',
+      workspaceCreation: 'self-service',
       requireVerifiedEmail: this.config.getOrThrow('AUTH_REQUIRE_VERIFIED_EMAIL', { infer: true }),
-      defaultMembership: workspace ? {
-        workspaceId: workspace.id,
-        role: this.config.getOrThrow('AUTH_DEFAULT_ROLE', { infer: true }),
-      } : null,
+      defaultMembership: await initialMembership(
+        this.prisma,
+        this.config.getOrThrow('AUTH_DEFAULT_WORKSPACE_ID', { infer: true }),
+        this.config.getOrThrow('AUTH_DEFAULT_ROLE', { infer: true }),
+      ),
     });
   }
 

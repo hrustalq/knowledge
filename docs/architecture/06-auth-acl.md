@@ -384,9 +384,9 @@ run with the new workspace's permissions.
 
 `auth/platform-access-policy.ts` defines the decisions for a complete platform
 policy. `PlatformAccessPolicyService` stores and validates that snapshot.
-The API reads the saved policy at execution time (#2017). The environment
-report shows legacy inputs for import and rollback. Changing them after
-initialization has no effect on these routes.
+The API reads the saved policy at execution time (#2017). Use Administration
+→ Registration & Access to change it. The environment report no longer
+includes a signup switch. Changing the environment cannot rewrite the policy.
 
 | Setting | Fresh production value | Other choices |
 | --- | --- | --- |
@@ -754,48 +754,106 @@ notification ID. See [mail delivery and retries](../features/41-mail.md#access-r
 
 ### Access policy migration and rollback (#2015)
 
-Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL
-connection**. Migration `20271226100000_platform_access_policy` adds a
-singleton table. It records whether the initial Prisma migration ran in
-this deployment session by comparing its recorded start with the current
-backend's start. Existing users or workspaces indicate an upgrade. An
-uninterrupted first deploy on an empty database sets `fresh_install` to true.
-A pooled connection invalidates this check. Inspect the marker before startup.
+#### Before replacing an environment-controlled API (#2064)
+
+Keep a database backup and the old image and configuration. **Before removing
+any old settings**, capture the effective values from each old API. Run this
+in the old API working directory with the exact environment it used, including
+`NODE_ENV` and any env files. For a checkout using dotenv, add
+`--env-file=.env` to the Node invocation. Use a private, writable directory
+for the output and transfer the file securely to the migration host.
+
+```sh
+umask 077
+node --input-type=module -e '
+  import { validateEnv } from "./dist/config/env.js";
+  const old = validateEnv(process.env);
+  console.log(JSON.stringify({
+    signupEnabled: old.AUTH_SIGNUP_ENABLED,
+    requireVerifiedEmail: old.AUTH_REQUIRE_VERIFIED_EMAIL,
+    workspaceId: old.AUTH_DEFAULT_WORKSPACE_ID,
+    role: old.AUTH_DEFAULT_ROLE
+  }));
+' > access-before.json
+```
+
+Check the four values against the running installation. Resolve any differences
+between replicas before proceeding. The old validator resolves boolean spellings
+and defaults. A lost configuration file could turn a deliberate refusal into the
+old open default. If the original settings are unknown, stop and recover them.
+The new importer rejects missing fields, string booleans and unknown fields.
+Do not feed it the full environment.
+
+| Old API input | Effective policy on direct upgrade |
+| --- | --- |
+| `AUTH_SIGNUP_ENABLED=false` | Invitation only and admin-only workspace creation |
+| `AUTH_SIGNUP_ENABLED=true` or confirmed unset | Open signup and self-service workspace creation |
+| `AUTH_REQUIRE_VERIFIED_EMAIL` | Explicit true or false, otherwise true in production and false elsewhere |
+| `AUTH_DEFAULT_WORKSPACE_ID`, `AUTH_DEFAULT_ROLE` | Selected active workspace and role, defaulting to demo and Viewer. Empty ID, missing workspace or pending deletion gives no grant. |
+
+Preserve password login, break-glass, SSO and domain restrictions separately.
+For example, disabling password login could prevent password signup while
+existing members could still create workspaces. Keep the old creation rule
+in that case. The import changes no user or membership rows.
+
+#### Decide from the migration marker
+
+Drain old processes and pause automatic restarts and writes. Run
+`prisma migrate deploy` as the migration owner over a **direct PostgreSQL
+connection**. Migration `20271226100000_platform_access_policy` compares the
+initial migration timestamp with the PostgreSQL backend start. A pooled
+connection invalidates this check. Inspect the singleton before starting
+any process, especially one that could initialize it from an old environment.
 
 ```sql
 SELECT fresh_install, revision, policy FROM platform_access_policy WHERE id = 1;
 ```
 
-If the database is empty and the initial migration ran in a previous
-session, the marker is NULL. This can mean either a resumed installation or
-an empty legacy deployment. Production startup stops until the migration
-owner confirms the installation history. Keep traffic off the new API.
-For a resumed **new** installation run the statement below. For an **existing**
-installation that must import its effective environment, use FALSE instead.
-Check that exactly one row changed, then start the API.
+- **Positive revision**. Skip import, including on redeploy. Check the saved
+  snapshot against the policy in force before the upgrade. If a storage-only
+  build still enforced different settings, keep traffic off until reconciled
+  through the console. Never delete the row or reset its revision.
+- **Revision zero, true**. An uninterrupted new install starts the HTTP API
+  directly. Production starts invitation-only with admin-only creation,
+  required verification and no default membership. Follow
+  [first administrator setup](#first-administrator-and-recovery-2016).
+  Fresh development and test databases start open with self-service creation
+  and use their initial verification and enrollment settings.
+- **Revision zero, false**. Existing users or workspaces indicate an upgrade.
+  Run the offline import below before starting the API, including in development.
+- **Revision zero, NULL**. An empty database with prior history could be an
+  interrupted install or an empty upgrade. Both startup and import stop.
+  Confirm the history first. For an existing deployment run the guarded
+  statement below. For a confirmed new installation substitute `TRUE`.
+  Check that exactly one row changed and follow the matching branch above.
+- **Missing row or invalid snapshot**. Check the migration ledger and restore
+  known-good state from backup. Startup never reconstructs it from defaults.
 
 ```sql
-UPDATE platform_access_policy SET fresh_install = TRUE
+UPDATE platform_access_policy SET fresh_install = FALSE
 WHERE id = 1 AND revision = 0 AND fresh_install IS NULL;
 ```
 
-Revision zero awaits the first HTTP API startup. Give all replicas the
-same validated environment. A guarded update advances zero to one once.
-Every subsequent startup validates the saved snapshot, including after
-rollback and redeploy. Missing migration evidence leaves no marker. A
-missing row or unreadable policy stops startup. Restore the known-good
-row from backup and verify the migration ledger before retrying. Never
-delete the row or reset the revision to repeat the import.
+#### Import once for a direct upgrade
 
-Fresh production uses the table of defaults above. Upgrades and development
-installations import these effective values once.
+From the **new** API image's working directory, with `DATABASE_URL` pointing
+to the migrated database, run this command with the saved file on stdin.
+In a built checkout run it from `apps/api`.
 
-| Legacy setting | Imported policy |
-| --- | --- |
-| `AUTH_SIGNUP_ENABLED=false` | Invitation only and admin-only creation |
-| `AUTH_SIGNUP_ENABLED=true` or unset | Open signup and self-service creation |
-| `AUTH_REQUIRE_VERIFIED_EMAIL` | Explicit true or false, otherwise true in production and false elsewhere |
-| `AUTH_DEFAULT_WORKSPACE_ID`, `AUTH_DEFAULT_ROLE` | The selected active workspace and role, defaulting to demo and Viewer. Empty ID, absent workspace or pending deletion gives no grant. |
+```sh
+node dist/scripts/import-access-policy.main.js < access-before.json
+```
+
+Compare the printed revision 1 and all four settings with the file, the SQL
+query above and the expected active workspace. The transaction can only
+update an upgrade marker at revision zero. If the command fails or its
+response is lost, read the row before retrying. A positive revision refuses
+another import. Remove the old signup variable from the new deployment.
+Start the new API privately and verify Registration & Access, the public
+signup options and actual signup and creation decisions before admitting
+traffic. Keep the old configuration offline for rollback.
+
+#### Mixed versions
 
 Each API with the #2017 guards advertises `accessPolicy: enforced-v1`
 for itself. The #2015 storage-only build reports `storage-v1` and still reads
@@ -821,14 +879,36 @@ columns on `email_verification_tokens` and an insert trigger on
 deferred grants. If it verifies a pending account, review that account
 manually before assigning any membership.
 
-**Rollback** leaves the table and revision intact. Older binaries still use
-their environment. Before routing traffic to one, compare it to the stored
-policy. For a conservative rollback set `AUTH_SIGNUP_ENABLED=false`,
-`AUTH_REQUIRE_VERIFIED_EMAIL=true` and an explicitly empty
-`AUTH_DEFAULT_WORKSPACE_ID`. The old switch cannot express independent
-creation and signup choices. Keep the old API out of rotation if it would
-widen access. Verify signup, workspace creation and verification on the
-rollback target before reopening traffic.
+#### Rollback without broadening access
+
+Drain the new processes. Leave the table, current revision, deferred grants
+and additive migrations intact. Prefer a target that enforces the stored
+policy. Compare its decisions with the **latest** console save. Older
+environment-controlled builds ignore that save and couple signup to creation.
+
+For such a target, explicitly set the following in the **old image only**.
+Removing the switch from that image would reopen signup.
+
+```sh
+AUTH_SIGNUP_ENABLED=false
+AUTH_REQUIRE_VERIFIED_EMAIL=true
+AUTH_DEFAULT_WORKSPACE_ID=
+```
+
+Keep `AUTH_MODE=api-key` and existing provider and key restrictions. These
+settings can temporarily deny allowed actions. Keep the target offline if
+any access would widen, including for unapproved registrations that old
+versions treat as admitted. Follow the [request rollback restrictions](#onboarding-request-migration-and-rollback)
+and the OIDC and invitation precautions before reopening traffic.
+
+Rehearse on an isolated copy. Start with signup disabled, verification off
+and a selected Editor default. Import, check revision 1, then require
+verification and disable default enrollment in two console saves. Check
+revision 3 and both audit entries. On the rollback target check that direct
+signup and workspace creation by an ordinary verified session each return
+403, an unverified session cannot use protected routes, and no accounts or
+grants were added. On redeploy verify revision 3 and the same decisions.
+Do not re-import the pre-upgrade file.
 
 ### First administrator and recovery (#2016)
 

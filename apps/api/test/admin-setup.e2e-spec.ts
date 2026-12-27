@@ -30,7 +30,7 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   expect(await db.platformAccessPolicy.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({ freshInstall: true, revision: 0 });
   const config = new ConfigService({
     NODE_ENV: 'production', AUTH_MODE: 'api-key', WEB_BASE_URL: 'https://kb.example',
-    API_PUBLIC_URL: 'https://kb.example', AUTH_SIGNUP_ENABLED: false, AUTH_REQUIRE_VERIFIED_EMAIL: false, AUTH_SESSION_TTL_HOURS: 1,
+    API_PUBLIC_URL: 'https://kb.example', AUTH_REQUIRE_VERIFIED_EMAIL: false, AUTH_SESSION_TTL_HOURS: 1,
   });
   const policies = new PlatformAccessPolicyService(db, config as never, {} as never);
   await policies.initialize();

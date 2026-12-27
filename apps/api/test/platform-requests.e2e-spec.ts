@@ -149,15 +149,18 @@ describe('platform applications (#2021)', () => {
     expect(await grants()).toEqual([]);
 
     policy.defaultMembership = role && { workspaceId: current.id, role };
+    const expected = role ? [{ workspaceId: current.id, role, trustedOperator: false }] : [];
+    permissionsChanged.mockClear();
     await result(id).expect(200);
+    expect(await grants()).toEqual(expected);
     await result(id).expect(409);
     await http.post('/v1/auth/login').send(credentials).expect(200);
-    expect(await grants()).toEqual(role ? [{ workspaceId: current.id, role, trustedOperator: false }] : []);
+    expect(await grants()).toEqual(expected);
     expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).isAdmin).toBe(false);
-    if (role) expect(permissionsChanged).toHaveBeenCalledWith(current.id, [userId]);
     await db.workspaceMember.deleteMany({ where: { userId } });
     await http.post('/v1/auth/login').send(credentials).expect(200);
     expect(await grants()).toEqual([]);
+    expect(permissionsChanged.mock.calls).toEqual(role ? [[current.id, [userId]]] : []);
   });
 
   it('does not add an automatic grant alongside a managed role at approval', async () => {

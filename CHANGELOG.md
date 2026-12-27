@@ -17,6 +17,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform admins can preview goal presets, capability groups, priorities
+  and methodology suggestions in Onboarding. Simulate rejected tools,
+  permissions and prerequisites without touching member journeys. (#2053)
 - Platform admins can edit and preview bilingual questionnaires under
   **Onboarding**. Save incomplete translations, conditions, mappings and
   answer audiences, then resume in either language. Drafts leave new and

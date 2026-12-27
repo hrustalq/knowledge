@@ -4,22 +4,24 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { confirm } from '@knowledge/ui/confirm'
 import { useI18n } from 'vue-i18n'
 import {
-  ANSWER_AUDIENCES, DRAFT_MAPPINGS, type AdminQuestionnaireDraftResponse, type DraftQuestion, type Locale,
+  ANSWER_AUDIENCES, DRAFT_MAPPINGS, type AdminOnboardingDraft, type DraftQuestion, type Locale,
 } from '@knowledge/contracts'
+import { initialRecommendationRules } from '@knowledge/contracts/onboarding/recommendations'
 import { Button } from '@knowledge/ui/button'
 import { PageLayout, PageState } from '@knowledge/ui/layout'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { changeMapping, missingLanguages, newQuestion } from '../model/questions'
 import QuestionConditions from './QuestionConditions.vue'
 import QuestionFields from './QuestionFields.vue'
+import RuleEditor from './RuleEditor.vue'
 import QuestionnairePreview from './QuestionnairePreview.vue'
 
 const { t, locale } = useI18n()
 const path = '/v1/admin/onboarding/questionnaire'
-const steps = ['questions', 'conditions', 'mappings', 'audiences', 'preview'] as const
+const steps = ['questions', 'conditions', 'mappings', 'audiences', 'presets', 'rules', 'preview'] as const
 const step = ref(0)
 const current = computed(() => steps[step.value])
-const draft = ref<AdminQuestionnaireDraftResponse>()
+const draft = ref<AdminOnboardingDraft>()
 const index = ref(0)
 const questions = computed(() => draft.value?.questions ?? [])
 const question = computed(() => questions.value[index.value])
@@ -36,9 +38,12 @@ const saved = ref(false)
 watch(draft, () => { saved.value = false }, { deep: true })
 
 // Compare only when leaving. A preview answer is never part of this snapshot.
+// The questions-only endpoint cannot acknowledge a rules edit.
+const builtInRules = JSON.stringify(initialRecommendationRules())
+const rulesChanged = computed(() => draft.value && JSON.stringify(draft.value.rules) !== builtInRules)
 let baseline = ''
 function hasEdits() {
-  return draft.value && JSON.stringify(draft.value.questions) !== baseline
+  return draft.value && JSON.stringify(draft.value) !== baseline
 }
 onBeforeRouteLeave(() => {
   if (!hasEdits()) return true
@@ -88,8 +93,8 @@ async function load() {
   busy.value = true
   error.value = ''
   try {
-    draft.value = await api.get(path)
-    baseline = JSON.stringify(draft.value.questions)
+    draft.value = { ...await api.get(path), rules: initialRecommendationRules() }
+    baseline = JSON.stringify(draft.value)
     index.value = 0
     stale.value = false
     await move(0, true)
@@ -104,14 +109,15 @@ async function load() {
 onMounted(load)
 
 async function save() {
-  if (!draft.value || stale.value || busy.value) return
+  if (!draft.value || stale.value || busy.value || rulesChanged.value) return
   busy.value = true
   saved.value = false
   error.value = ''
   try {
-    const result = await api.put(path, { body: draft.value })
+    const { revision, questions } = draft.value
+    const result = await api.put(path, { body: { revision, questions } })
     draft.value.revision = result.revision
-    baseline = JSON.stringify(draft.value.questions)
+    baseline = JSON.stringify(draft.value)
     await nextTick()
     saved.value = true
   } catch (e) {
@@ -139,9 +145,15 @@ async function save() {
       <fieldset v-if="draft" class="min-w-0 space-y-4" :disabled="busy">
         <div class="grid items-center gap-3 sm:flex sm:justify-between">
           <h2 class="font-display text-lg font-semibold">{{ t('admin.draft.title') }}</h2>
-          <Button :disabled="busy || stale" @click="save">{{ t('admin.draft.save') }}</Button>
+          <Button :disabled="busy || stale || rulesChanged" @click="save">{{ t('admin.draft.save') }}</Button>
         </div>
-        <ol class="grid gap-1 sm:grid-cols-5">
+        <div v-if="rulesChanged" class="space-y-2 rounded-md border p-3">
+          <p role="alert">{{ t('admin.rules.unsaved') }}</p>
+          <Button variant="outline" @click="draft.rules = initialRecommendationRules(); move(step)">
+            {{ t('admin.rules.discard') }}
+          </Button>
+        </div>
+        <ol class="grid gap-1 sm:grid-cols-4 lg:grid-cols-7">
           <li v-for="(name, i) in steps" :key="name">
             <button
               class="h-full w-full rounded-md px-2 py-2 text-left hover:bg-muted sm:text-center"
@@ -158,7 +170,8 @@ async function save() {
           <h3 ref="heading" tabindex="-1" class="font-display text-base font-semibold">
             {{ t(`admin.draft.${current}`) }}
           </h3>
-          <QuestionnairePreview v-if="current === 'preview'" :questions="questions" />
+          <QuestionnairePreview v-if="current === 'preview'" :questions="questions" :rules="draft.rules" />
+          <RuleEditor v-else-if="current === 'presets' || current === 'rules'" v-model="draft.rules" :step="current" />
           <template v-else>
             <label v-if="questions.length" class="block">
               {{ t('admin.draft.question') }}

@@ -93,13 +93,44 @@ discard those changes. Preview answers are temporary and never count as edits.
    choices. Each field needs a unique question for publication.
 4. In **Audiences**, set the intended audience. New questions default to
    personal. An audience label cannot grant consent to share an answer.
-5. In **Preview**, switch language and try branches. The console keeps these
+5. In **Presets**, choose Defaults or a goal. Select individual tools,
+   whole groups, and a suggested methodology. The primary goal takes
+   precedence over the default methodology. Secondary goals add tools.
+6. In **Rules**, change a tool’s priority or edit membership of any of
+   the twelve groups. Groups start with the catalogue families. A tool can
+   belong to several groups and still appears only once.
+7. In **Preview**, switch language and try branches. The console keeps these
    trial answers in memory until you leave the step. No member answers are
    loaded and saving the draft excludes the trial answers.
 
 If a colleague saves first, copy any local edits you need before choosing
 **Discard my edits and reload**. Reapply them to the latest copy. Drafts
 never change the form for a new or resumed journey.
+
+### Preview recommendation rules (#2053)
+
+Until the server supports saving rules, **Save draft** is disabled while
+preset or rule edits are pending. **Discard rule and preset edits** keeps
+question changes. Leaving the editor discards unsaved changes.
+
+In **Preview**, expand **Simulate choices and access**. Select a primary
+goal, optionally add a capability group, then vary each tool’s availability
+and personal preference. This simulation starts with all tools, Discovery
+and Construction available. It reads no real workspace or member data.
+Answers to visible mapped questions take precedence over simulated defaults.
+**Clear preview answers** also clears simulated choices and restrictions.
+
+For example, suggest Construction for Software development and give Git
+remote access high priority. Set Git to Not relevant. Git moves to the
+conflicts list. Deny permission for writing pages to see why architecture
+diagrams are blocked. Disable project blueprints to remove the methodology
+suggestion. A blocked method never selects a different one automatically.
+
+Essential and Interested precede goals and methodology, followed by
+secondary interests and experience, then defaults. Priority breaks ties
+within each level. The preview explains excluded tools, including deferrals,
+hidden dependencies and missing resources. No priority grants access or
+creates resources.
 
 ### Storage and rollback
 

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { PROFILE_TEXT_LIMITS, SUPPORTED_LOCALES, type DraftQuestion, type Locale } from '@knowledge/contracts'
+import { PROFILE_TEXT_LIMITS, SUPPORTED_LOCALES, type DraftQuestion, type DraftRecommendationRules, type Locale } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
+import RulePreview from './RulePreview.vue'
 import { visibleQuestions } from '../model/questions'
 
-const props = defineProps<{ questions: DraftQuestion[] }>()
+const props = defineProps<{ questions: DraftQuestion[]; rules: DraftRecommendationRules }>()
 const { t, locale } = useI18n()
 const language = ref(locale.value as Locale)
 const answers = ref<Record<string, string | string[]>>({})
+const generation = ref(0)
 const visible = computed(() => visibleQuestions(props.questions, answers.value))
 
 function previewText(key: string) {
@@ -16,6 +18,7 @@ function previewText(key: string) {
 }
 
 function reset() {
+  generation.value++
   answers.value = Object.fromEntries(props.questions.filter(q => q.type === 'multiselect').map(q => [q.id, []]))
 }
 reset()
@@ -30,6 +33,7 @@ reset()
     </select>
   </label>
   <Button variant="outline" @click="reset">{{ t('admin.draft.reset') }}</Button>
+  <RulePreview :key="generation" :rules="rules" :visible="visible" :answers="answers" :language="language" />
   <fieldset v-for="q in visible" :key="q.id" :lang="language" :aria-describedby="'audience-' + q.id" class="min-w-0 space-y-2 border-t pb-3">
     <legend class="w-full pt-3 font-medium">
       {{ q.prompt[language].trim() || previewText('missing') }}

@@ -373,6 +373,9 @@
       "saveFailed": "Could not confirm the save. Your choices are still here. Try saving again."
     },
     "draft": {
+      "leave": "Leave without saving your questionnaire changes?",
+      "discard": "Discard changes",
+      "stay": "Keep editing",
       "title": "Questionnaire draft",
       "save": "Save draft",
       "saved": "Draft saved. The published questionnaire is unchanged.",

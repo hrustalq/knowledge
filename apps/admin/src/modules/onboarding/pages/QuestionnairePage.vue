@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
+import { confirm } from '@knowledge/ui/confirm'
 import { useI18n } from 'vue-i18n'
 import {
   ANSWER_AUDIENCES, DRAFT_MAPPINGS, type AdminQuestionnaireDraftResponse, type DraftQuestion, type Locale,
@@ -32,6 +34,26 @@ const stale = ref(false)
 const error = ref('')
 const saved = ref(false)
 watch(draft, () => { saved.value = false }, { deep: true })
+
+// Compare only when leaving. A preview answer is never part of this snapshot.
+let baseline = ''
+function hasEdits() {
+  return draft.value && JSON.stringify(draft.value.questions) !== baseline
+}
+onBeforeRouteLeave(() => {
+  if (!hasEdits()) return true
+  return confirm({
+    title: t('admin.draft.leave'), action: t('admin.draft.discard'),
+    cancel: t('admin.draft.stay'), destructive: true,
+  })
+})
+function warnIfUnsaved(event: BeforeUnloadEvent) {
+  if (!hasEdits()) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', warnIfUnsaved))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnIfUnsaved))
 
 function title(q: DraftQuestion, i: number) {
   const prompt = q.prompt[locale.value as Locale].trim() || t('admin.draft.untitled')
@@ -67,6 +89,7 @@ async function load() {
   error.value = ''
   try {
     draft.value = await api.get(path)
+    baseline = JSON.stringify(draft.value.questions)
     index.value = 0
     stale.value = false
     await move(0, true)
@@ -88,6 +111,7 @@ async function save() {
   try {
     const result = await api.put(path, { body: draft.value })
     draft.value.revision = result.revision
+    baseline = JSON.stringify(draft.value.questions)
     await nextTick()
     saved.value = true
   } catch (e) {

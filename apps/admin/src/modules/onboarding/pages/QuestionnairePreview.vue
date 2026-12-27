@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SUPPORTED_LOCALES, type DraftQuestion, type Locale } from '@knowledge/contracts'
+import { PROFILE_TEXT_LIMITS, SUPPORTED_LOCALES, type DraftQuestion, type Locale } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { visibleQuestions } from '../model/questions'
 
@@ -30,14 +30,16 @@ reset()
     </select>
   </label>
   <Button variant="outline" @click="reset">{{ t('admin.draft.reset') }}</Button>
-  <fieldset v-for="q in visible" :key="q.id" :lang="language" class="min-w-0 space-y-2 border-t pb-3">
+  <fieldset v-for="q in visible" :key="q.id" :lang="language" :aria-describedby="'audience-' + q.id" class="min-w-0 space-y-2 border-t pb-3">
     <legend class="w-full pt-3 font-medium">
       {{ q.prompt[language].trim() || previewText('missing') }}
       <span v-if="q.required"> · {{ previewText('required') }}</span>
     </legend>
-    <p class="text-muted-foreground">{{ previewText(`audience.${q.audience}`) }}</p>
+    <p :id="'audience-' + q.id" class="text-muted-foreground">{{ previewText(`audience.${q.audience}`) }}</p>
     <textarea
-      v-if="q.type === 'text'" v-model="answers[q.id]" :aria-label="q.prompt[language].trim() || previewText('missing')"
+      v-if="q.type === 'text'" v-model="answers[q.id]"
+      :maxlength="PROFILE_TEXT_LIMITS[q.key as keyof typeof PROFILE_TEXT_LIMITS]"
+      :aria-label="q.prompt[language].trim() || previewText('missing')"
     />
     <template v-else>
       <label v-for="option in q.options" :key="option.value" class="flex items-center gap-2">

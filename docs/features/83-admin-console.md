@@ -79,6 +79,8 @@ platform administrators share one working copy. **Save draft** works from
 any step, including when a field or translation is blank. Reopen the page
 in either console language to continue. The question picker flags missing
 languages, and **Show first** goes to the first incomplete translation.
+Leaving the editor with unsaved changes prompts you to keep editing or
+discard those changes. Preview answers are temporary and never count as edits.
 
 1. In **Questions**, select or add a question and enter both prompts. Choose
    single or multiple choice, capability interest, experience scale or optional

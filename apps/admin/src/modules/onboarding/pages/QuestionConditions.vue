@@ -11,6 +11,12 @@ const panel = ref<HTMLElement>()
 const sources = computed(() => props.earlier.filter(q => q.options.length))
 const lang = computed(() => locale.value as Locale)
 
+function summary(rule: OnboardingCondition) {
+  const source = sources.value.find(q => q.id === rule.questionId)
+  const choice = source?.options.find(o => o.value === rule.value)
+  return [source?.prompt[lang.value] || source?.key, choice?.label[lang.value] || rule.value].join(' — ')
+}
+
 function condition(q: DraftQuestion, value: string): OnboardingCondition {
   return { questionId: q.id, op: q.type === 'multiselect' ? 'includes' : 'equals', value }
 }
@@ -32,17 +38,18 @@ async function remove(index: number) {
   <p>{{ t('admin.draft.conditionHint') }}</p>
   <div ref="panel" tabindex="-1" class="space-y-3">
     <p v-if="!conditions.length" class="text-muted-foreground">{{ t('admin.draft.always') }}</p>
-    <div v-for="(_, i) in conditions" :key="i" class="space-y-1">
+    <div v-for="(rule, i) in conditions" :key="i" class="space-y-1">
       <label>
         {{ t('admin.draft.condition', { n: i + 1 }) }}
-        <select v-model="conditions[i]">
+        <select v-model="conditions[i]" :aria-describedby="'condition-' + i">
           <optgroup v-for="source in sources" :key="source.id" :label="source.prompt[lang] || source.key">
             <option v-for="option in source.options" :key="option.value" :value="condition(source, option.value)">
-              {{ source.prompt[lang] || source.key }} — {{ option.label[lang] || option.value }}
+              {{ option.label[lang] || option.value }}
             </option>
           </optgroup>
         </select>
       </label>
+      <p :id="'condition-' + i" class="text-muted-foreground">{{ summary(rule) }}</p>
       <Button variant="ghost" :aria-label="t('admin.draft.removeCondition', { n: i + 1 })" @click="remove(i)">
         {{ t('admin.draft.remove') }}
       </Button>

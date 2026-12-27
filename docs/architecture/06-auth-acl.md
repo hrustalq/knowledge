@@ -407,8 +407,9 @@ registration, direct `POST /v1/auth/signup` stays closed and applicants use
 the separate request endpoint below. In creation approval mode only
 platform admins can create directly.
 
-Only an eligible uninvited open signup can currently receive a configured default. With
-optional verification the grant commits with signup. When proof is required,
+Eligible, uninvited applicants receive the default in effect at approval.
+For open signup with optional verification the grant commits with signup.
+When open signup requires proof,
 the initial verification row records the selected workspace and role along
 with the account and address. Existing links have no pending grant. A resend
 or a password reset can also prove the address. Only the first transition to
@@ -508,7 +509,9 @@ leaves personal tools and preferences available.
 Approval rechecks the current policy and active accounts within the decision
 transaction. Registration also checks password eligibility, enforced domains
 and required verification. Approval admits the existing session on its next
-request. Default enrollment for approved applicants is separate work (#2024).
+request. The same transaction applies the default workspace and role in
+force at approval. A managed identity, an invitation grant or an existing
+membership takes priority. A later sign-in never replays enrollment.
 Creation uses the server-generated request UUID as the new workspace ID.
 The founding admin and trusted operator grant goes to the applicant. The
 workspace, grant, audit record and decision all commit together. The request

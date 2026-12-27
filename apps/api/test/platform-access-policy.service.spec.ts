@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FRESH_PLATFORM_ACCESS_POLICY as fresh } from '../src/auth/platform-access-policy.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { validateEnv, type Env } from '../src/config/env.js';
+import { importAccessPolicy } from '../src/scripts/import-access-policy.js';
 import { PRODUCT_VERSION } from '../src/config/version.js';
 import { allApisEnforceAccessPolicy, OpsBeaconModule, OPS_PROCESSES_KEY } from '../src/observability/ops-beacon.js';
 
@@ -20,11 +21,12 @@ const api = { host: hostname(), pid: process.pid, kind: 'api', version: PRODUCT_
 const field = `api:${api.host}:${api.pid}`;
 const beat = (overrides = {}) => JSON.stringify({ ...api, startedAt: new Date(Date.now() - 600_000).toISOString(), at: Date.now(), ...overrides });
 
-function fixture(freshInstall: boolean | null = false) {
+function fixture(freshInstall: boolean | null = true) {
   const row = { freshInstall, revision: 0, policy: null as unknown };
   const findUniqueOrThrow = vi.fn(async () => ({ ...row }));
   const updateMany = vi.fn(async ({ where, data }) => {
     if (where.id !== 1 || where.revision !== row.revision) return { count: 0 };
+    if ('freshInstall' in where && where.freshInstall !== row.freshInstall) return { count: 0 };
     row.policy = data.policy;
     row.revision = data.revision.increment ? row.revision + data.revision.increment : data.revision;
     return { count: 1 };
@@ -35,20 +37,23 @@ function fixture(freshInstall: boolean | null = false) {
   const service = (env = {}) => new PlatformAccessPolicyService(
     db as never, new ConfigService<Env, true>(validateEnv({ ...base, ...env })), { client: { hgetall } } as never,
   );
-  return { service, row, updateMany, findUniqueOrThrow, findFirst, hgetall };
+  const migrate = (input: unknown) => importAccessPolicy(db as never, input);
+  return { service, migrate, row, updateMany, findUniqueOrThrow, findFirst, hgetall };
 }
 
-describe('platform access import (#2015)', () => {
+// Values exported by v0.85.0 with the production auth settings unset.
+const defaults = { signupEnabled: true, requireVerifiedEmail: true, workspaceId: demo, role: 'viewer' };
+
+describe('platform access import (#2015, #2064)', () => {
   it.each([
-    ['false', 'false', 'invitation-only', 'admin-only', false],
-    ['true', 'true', 'open', 'self-service', true],
-    [undefined, undefined, 'open', 'self-service', true],
-    ['false', 'true', 'invitation-only', 'admin-only', true],
-    ['true', 'false', 'open', 'self-service', false],
-  ])('preserves signup=%s and verification=%s once across changes and two restarts', async (signup, verify, registration, workspaceCreation, requireVerifiedEmail) => {
-    const { service, findFirst } = fixture();
-    const legacy = { AUTH_SIGNUP_ENABLED: signup, AUTH_REQUIRE_VERIFIED_EMAIL: verify };
-    const policies = service(legacy);
+    [false, false, 'invitation-only', 'admin-only'],
+    [false, true, 'invitation-only', 'admin-only'],
+    [true, false, 'open', 'self-service'],
+    [true, true, 'open', 'self-service'],
+  ])('preserves signup=%s and verification=%s once across edits and restarts', async (signupEnabled, requireVerifiedEmail, registration, workspaceCreation) => {
+    const { service, migrate, findFirst } = fixture(false);
+    const policies = service();
+    await migrate({ ...defaults, signupEnabled, requireVerifiedEmail });
     await policies.initialize();
     expect(await policies.read()).toEqual({
       revision: 1, policy: { registration, workspaceCreation, requireVerifiedEmail, defaultMembership: { workspaceId: demo, role: 'viewer' } },
@@ -56,56 +61,67 @@ describe('platform access import (#2015)', () => {
     const saved = await policies.replace(1, { ...fresh, workspaceCreation: 'self-service' });
     expect(saved.revision).toBe(2);
     await expect(policies.replace(1, fresh)).rejects.toThrow(ConflictException);
-    await service(legacy).initialize();
-    await service({ AUTH_DEFAULT_ROLE: 'admin' }).initialize();
+    await expect(migrate(defaults)).rejects.toThrow('revision');
+    await service().initialize();
+    await service({ NODE_ENV: 'development', AUTH_DEFAULT_ROLE: 'admin' }).initialize();
     expect(await policies.read()).toEqual(saved);
     expect(findFirst).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores permissive legacy values only for fresh production', async () => {
-    const { service, findFirst } = fixture(true);
-    const policies = service({ AUTH_SIGNUP_ENABLED: 'true', AUTH_REQUIRE_VERIFIED_EMAIL: 'false', AUTH_DEFAULT_ROLE: 'admin' });
+  it('refuses incomplete, invalid or unvalidated snapshots without writing', async () => {
+    const { migrate, updateMany } = fixture(false);
+    for (const patch of [
+      { signupEnabled: undefined }, { signupEnabled: 'false' }, { requireVerifiedEmail: undefined },
+      { workspaceId: undefined }, { workspaceId: 'wrong' }, { role: undefined }, { role: 'owner' }, { extra: true },
+    ]) await expect(migrate({ ...defaults, ...patch })).rejects.toThrow();
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it('initializes only fresh databases, with separate production and development defaults', async () => {
+    const { service, migrate, findFirst } = fixture();
+    await expect(migrate(defaults)).rejects.toThrow('fresh_install');
+    const policies = service({ AUTH_REQUIRE_VERIFIED_EMAIL: 'false', AUTH_DEFAULT_ROLE: 'admin' });
     await policies.initialize();
     expect(await policies.read()).toEqual({ revision: 1, policy: fresh });
     expect(findFirst).not.toHaveBeenCalled();
-    const dev = fixture(true).service({ NODE_ENV: 'development', AUTH_DEFAULT_ROLE: 'editor' });
+    const dev = fixture().service({ NODE_ENV: 'development', AUTH_DEFAULT_ROLE: 'editor' });
     await dev.initialize();
-    expect((await dev.read()).policy).toMatchObject({ registration: 'open', requireVerifiedEmail: false, defaultMembership: { workspaceId: demo, role: 'editor' } });
+    expect((await dev.read()).policy).toEqual({
+      registration: 'open', workspaceCreation: 'self-service', requireVerifiedEmail: false,
+      defaultMembership: { workspaceId: demo, role: 'editor' },
+    });
   });
 
-  it('imports one selected workspace grant and never substitutes the demo for missing or disabled targets', async () => {
+  it('imports a selected active grant without substituting the demo for disabled or missing targets', async () => {
     // The legacy bootstrap accepts UUIDs without RFC version or variant bits.
-    const id = '11111111-1111-1111-1111-111111111111';
-    const { service, findFirst } = fixture();
-    findFirst.mockResolvedValueOnce({ id });
-    const policies = service({ AUTH_DEFAULT_WORKSPACE_ID: id, AUTH_DEFAULT_ROLE: 'admin' });
-    await policies.initialize();
-    expect(findFirst).toHaveBeenCalledWith({ where: { id, deletedAt: null }, select: { id: true } });
-    expect((await policies.read()).policy.defaultMembership).toEqual({ workspaceId: id, role: 'admin' });
-    for (const workspaceId of ['', id]) {
-      const skipped = fixture().service({ AUTH_DEFAULT_WORKSPACE_ID: workspaceId });
-      await skipped.initialize();
-      expect((await skipped.read()).policy.defaultMembership).toBeNull();
+    const workspaceId = '11111111-1111-1111-1111-111111111111';
+    const { migrate, findFirst } = fixture(false);
+    findFirst.mockResolvedValueOnce({ id: workspaceId });
+    const saved = await migrate({ ...defaults, workspaceId, role: 'admin' });
+    expect(findFirst).toHaveBeenCalledWith({ where: { id: workspaceId, deletedAt: null }, select: { id: true } });
+    expect(saved.policy.defaultMembership).toEqual({ workspaceId, role: 'admin' });
+    for (const id of ['', workspaceId]) {
+      const skipped = await fixture(false).migrate({ ...defaults, workspaceId: id });
+      expect(skipped.policy.defaultMembership).toBeNull();
     }
   });
 
-  it('cannot seed twice when a slower importer observes the same marker', async () => {
-    const { service, updateMany } = fixture();
-    const slow = service({ AUTH_SIGNUP_ENABLED: 'true' });
-    const fast = service({ AUTH_SIGNUP_ENABLED: 'false', AUTH_DEFAULT_WORKSPACE_ID: '' });
-    await Promise.all([slow.initialize(), fast.initialize()]);
+  it('refuses a second importer that observed the same marker', async () => {
+    const { migrate, service, updateMany } = fixture(false);
+    const results = await Promise.allSettled([migrate(defaults), migrate({ ...defaults, signupEnabled: false })]);
     expect(updateMany).toHaveBeenCalledTimes(2);
-    expect(await slow.read()).toEqual({ revision: 1, policy: fresh });
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results).toContainEqual({ status: 'fulfilled', value: await service().read() });
   });
 
-  it('blocks ambiguous empty production upgrades until the installation type is confirmed', async () => {
-    const { service, row, updateMany } = fixture(null);
-    const policies = service({ AUTH_SIGNUP_ENABLED: 'true', AUTH_REQUIRE_VERIFIED_EMAIL: 'false' });
+  it.each(['production', 'development', 'test'])('blocks uninitialized upgrades and unknown history in %s', async NODE_ENV => {
+    const { service, migrate, row, updateMany } = fixture(null);
+    const policies = service({ NODE_ENV });
     await expect(policies.initialize()).rejects.toThrow('fresh_install');
+    await expect(migrate(defaults)).rejects.toThrow('fresh_install');
+    row.freshInstall = false;
+    await expect(policies.initialize()).rejects.toThrow('import-access-policy');
     expect(updateMany).not.toHaveBeenCalled();
-    row.freshInstall = true;
-    await policies.initialize();
-    expect(await policies.read()).toEqual({ revision: 1, policy: fresh });
   });
 
   it('never initializes from missing or invalid persisted state', async () => {

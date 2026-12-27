@@ -118,6 +118,10 @@ the MCP tool surface has outside consumers you are unwilling to page.
 This is the rule that matters most, and it is a consequence of how deploys work
 rather than of semver.
 
+Before switching to an environment-controlled API, restore the
+[restricted rollback environment](architecture/06-auth-acl.md#rollback-without-broadening-access).
+A legacy image can reopen registration if it starts with the new environment.
+
 Images are tagged with both the version and the commit SHA in GHCR, and
 `deploy.yml` tags each release locally on the Mac mini by version, so **rolling
 back code is putting the previous tag back**, not a rebuild. But `prisma migrate

@@ -10,6 +10,7 @@ import { noAuthPolicy } from './auth-policy-fakes.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { importAccessPolicy } from '../src/scripts/import-access-policy.js';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
 
 const db = createPrismaService();
@@ -33,6 +34,46 @@ async function fixture() {
   const access = new AdminAccessService(db, config, platform, audit, tokens);
   return { config, platform, audit, sessions, tokens, access };
 }
+
+// Model an upgrade marker inside the rollback boundary of a disposable fresh installation.
+it.skipIf(process.env.ADMIN_ACCESS_EMPTY_DB !== 'yes')('keeps registration closed across import, independent console edits and redeployment (#2064)', async () => {
+  const rollback = new Error('end upgrade scenario');
+  await expect(db.withTransaction(async () => {
+    expect(await db.user.count()).toBe(0);
+    const marker = await db.platformAccessPolicy.updateMany({
+      where: { id: 1, revision: 0, freshInstall: true }, data: { freshInstall: false },
+    });
+    expect(marker.count).toBe(1);
+    const user = await db.user.create({ data: {
+      email: 'operator@example.org', displayName: 'Operator', isAdmin: true, emailVerifiedAt: new Date(), passwordHash: 'set',
+    } });
+    const { id: workspaceId } = await db.workspace.create({ data: { name: 'Existing' } });
+    const legacy = { signupEnabled: false, requireVerifiedEmail: false, workspaceId, role: 'editor' };
+    await expect(fixture()).rejects.toThrow('import-access-policy');
+    await importAccessPolicy(db, legacy);
+    const { sessions, tokens, access } = await fixture();
+    expect(await access.read()).toMatchObject({
+      revision: 1, firstRun: false, policy: {
+        registration: 'invitation-only', workspaceCreation: 'admin-only', requireVerifiedEmail: false,
+        defaultMembership: { workspaceId, role: 'editor' },
+      },
+    });
+    const admin = await tokens.resolveSessionCookie((await sessions.create(user.id)).token);
+    await access.save(admin, { revision: 1, requireVerifiedEmail: true }, '127.0.0.1');
+    const saved = await access.save(admin, { revision: 2, workspaceCreation: 'approval-required' }, '127.0.0.1');
+    expect(saved).toMatchObject({
+      revision: 3, policy: { registration: 'invitation-only', workspaceCreation: 'approval-required', requireVerifiedEmail: true },
+    });
+    await expect(importAccessPolicy(db, { ...legacy, signupEnabled: true })).rejects.toThrow('revision');
+    const next = await fixture();
+    expect(await next.access.read()).toEqual(saved);
+    const flow = new AuthFlowService(db, next.config as never, next.sessions, {} as never, next.audit, noAuthPolicy, next.platform);
+    expect(await flow.signupOptions(true)).toMatchObject({ signupEnabled: false, emailVerificationRequired: true });
+    await expect(flow.signup('person@example.org', 'Person', 'correct horse')).rejects.toMatchObject({ status: 403 });
+    expect(await db.user.count()).toBe(1);
+    throw rollback;
+  })).rejects.toBe(rollback);
+});
 
 // Exercise the same stored singleton from the console through admission.
 // Roll back the entire scenario so the competing transactions below start fresh.

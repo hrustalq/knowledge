@@ -125,9 +125,7 @@ export const envSchema = z.object({
    * the only credential `?token=` accepts (the SSE stream) and what joins /v1/collab.
    */
   AUTH_URL_TICKET_TTL_SEC: z.coerce.number().int().min(5).max(3600).default(60),
-  /** One-time legacy import for registration and creation, retained for rollback (#2015). */
-  AUTH_SIGNUP_ENABLED: boolish(true),
-  /** Legacy import only. Empty disables default enrollment. */
+  /** Initial non-production defaults only. Empty disables default enrollment. */
   AUTH_DEFAULT_WORKSPACE_ID: z.string().default('11111111-1111-4111-8111-111111111111'),
   AUTH_DEFAULT_ROLE: z.enum(['viewer', 'editor', 'admin']).default('viewer'),
   /** Public base URL of the web app — every link a mail carries is built on it (docs/features/41). */
@@ -137,12 +135,9 @@ export const envSchema = z.object({
   /** Lifetime of an invite (a `kr_` token with purpose 'invite') — longer than a reset, nobody asked for it. */
   AUTH_INVITE_TTL_HOURS: z.coerce.number().int().positive().default(72),
   /**
-   * Legacy verification setting, imported once. Refuse unverified sessions (403 `emailUnverified`)
-   * everywhere but the routes that let them prove it. Off by default outside
-   * production: an unverified person can work and is nagged by a banner. Under
-   * NODE_ENV=production an unset value means on (#1143, `validateEnv`), so a
-   * deployment that lost the line fails closed; `false` still turns it off.
-   * API keys are minted by an admin and are never refused for this.
+   * Initial non-production default and pre-initialization CLI check.
+   * Unset means true in production (#1143), false elsewhere. Fresh production
+   * always requires verification. After initialization the stored policy wins.
    */
   AUTH_REQUIRE_VERIFIED_EMAIL: boolish(false),
 

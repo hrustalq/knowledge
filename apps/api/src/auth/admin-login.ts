@@ -80,7 +80,7 @@ export async function workingAdminIds(tx: Db, config: ConfigReader, limit: numbe
   });
   if (!admins.length) return [];
   const { policy, revision } = await tx.platformAccessPolicy.findUniqueOrThrow({ where: { id: 1 } });
-  // A CLI can run before the first API startup has imported the policy.
+  // A CLI can run before the policy is initialized.
   const verifiedOnly = revision === 0
     ? config.get<boolean>('AUTH_REQUIRE_VERIFIED_EMAIL') === true
     : platformAccessPolicySchema.parse(policy).requireVerifiedEmail;

@@ -44,7 +44,7 @@ function parse(text) {
 const merged = new Map(); // key -> { value, from }
 for (const file of files) {
   for (const [key, value] of parse(readFileSync(file === '-' ? 0 : file, 'utf8'))) {
-    if (!value || value.includes('CHANGE_ME')) continue;
+    if (key === 'AUTH_SIGNUP_ENABLED' || !value || value.includes('CHANGE_ME')) continue;
     merged.set(key, { value, from: file === '-' ? 'stdin' : file });
   }
 }

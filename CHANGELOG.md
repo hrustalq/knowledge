@@ -15,6 +15,14 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Breaking
+
+- `config` Registration and workspace creation now use Registration & Access
+  in the console. The API ignores `AUTH_SIGNUP_ENABLED`. (#2064)
+  **Migration:** Before replacing an environment-controlled API,
+  [export its effective settings and import them once](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
+  after database migration. An uninitialized upgrade will refuse startup.
+
 ### Added
 
 - Platform admins can edit and save presets, capability groups, priorities
@@ -178,14 +186,12 @@ in the pull request that introduces them — see
 - Apply `20271226140000_workspace_invitations` and upgrade mail workers before
   enabling invitation creation. On rollback keep the table, drain new mail jobs
   and pause workspace deletion. See [invitation rollout](docs/architecture/06-auth-acl.md#workspace-invitations-2023).
-- Migration `20271226100000_platform_access_policy` records access settings
-  once on API startup. Use a direct PostgreSQL connection for migration and
-  keep legacy auth settings for import and rollback. Drain older APIs before
-  changing policy. They still use the environment. An empty
-  production database with prior migration history requires an explicit
-  [installation choice](docs/architecture/06-auth-acl.md#access-policy-migration-and-rollback-2015)
-  before API startup. Older images ignore the new table. Check the rollback
-  settings before returning traffic to an older image. (#2015)
+- Apply `20271226100000_platform_access_policy` over a direct PostgreSQL
+  connection. Resolve ambiguous installation history before startup.
+  Skip import for fresh installations and positive revisions. Drain older
+  APIs before console edits. Keep the saved revision and
+  [check rollback settings](docs/architecture/06-auth-acl.md#rollback-without-broadening-access)
+  before restoring traffic. (#2015, #2064)
 - Migration `20271226110000_private_personalization` adds two empty tables.
   [Pause workspace deletion before rollback](docs/architecture/06-auth-acl.md#personalization-rollback)
   to avoid leaving private overrides behind. (#2029)

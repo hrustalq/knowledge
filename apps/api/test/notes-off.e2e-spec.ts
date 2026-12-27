@@ -91,7 +91,6 @@ describe('notes switched off at the ceiling (e2e, #1507)', () => {
     // overrides an existing `process.env`.
     process.env.AUTH_MODE = 'api-key';
     process.env.NOTES_ENABLED = 'false';
-    process.env.AUTH_SIGNUP_ENABLED = 'true';
     // Memos are their own section and their own switch: a provider is configured (a URL is enough — the
     // create only reserves the upload) so a memo create is a real 201, not the "memos are off on this
     // server" 503 the deployment's `TRANSCRIPTION_PROVIDER=none` answers.

@@ -226,7 +226,6 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
 
     process.env.AUTH_MODE = 'api-key';
     process.env.NOTES_ENABLED = 'true';
-    process.env.AUTH_SIGNUP_ENABLED = 'true';
     process.env.EMBEDDINGS_PROVIDER = 'stub';
     process.env.FULLTEXT_PROVIDER = 'none';
     process.env.EXTRACTOR_PROVIDER = 'none';

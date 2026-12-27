@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform administrators can configure a separate provider, model and
+  spending and rate limits in Onboarding → AI. Assistance starts off.
+  The personal questionnaire can suggest a goal after a one-time review
+  of exactly what will be sent. Declining leaves the form usable. (#2057)
+
 - Platform administrators can review Registration & Access on first setup,
   then save registration, email verification and workspace creation separately.
   The console previews inherited membership grants and flags workspace Admin
@@ -78,6 +83,11 @@ in the pull request that introduces them — see
   default membership only after proving their email. (#2017)
 
 ### Operations
+
+- Apply `20271227110000_onboarding_ai` before upgrading. Configure a dedicated
+  key and a conservative per-call reservation before enabling assistance.
+  Disable it before rollback and retain the additive tables. See the
+  [operator steps](docs/features/83-admin-console.md#onboarding--ai-2057). (#2057)
 
 - Apply `20271226110000_admin_setup_links` before deploying the API and
   console. A trusted operator can [set up or recover the first administrator](docs/architecture/06-auth-acl.md#first-administrator-and-recovery-2016)

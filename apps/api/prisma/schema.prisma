@@ -890,9 +890,43 @@ model AnswerConsent {
   @@map("answer_consents")
 }
 
+// #2057. Only the platform operator can configure pre-workspace assistance.
+model OnboardingAi {
+  id           Int     @id
+  revision     Int     @default(1)
+  enabled      Boolean @default(false)
+  baseUrl      String  @default("") @map("base_url")
+  model        String  @default("")
+  apiKeyCipher String? @map("api_key_cipher")
+  monthlyCents Int     @default(0) @map("monthly_cents")
+  requestCents Int     @default(0) @map("request_cents")
+  perMinute    Int     @default(0) @map("per_minute")
+
+  @@map("onboarding_ai")
+}
+
+model OnboardingAiReservation {
+  id         String   @id @default(uuid()) @db.Uuid
+  reservedAt DateTime @default(now()) @map("reserved_at") @db.Timestamptz
+  cents      Int
+
+  @@index([reservedAt])
+  @@map("onboarding_ai_reservations")
+}
+
+model OnboardingAiReview {
+  attemptId String               @id @map("attempt_id") @db.Uuid
+  attempt   QuestionnaireAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  digest    String
+  expiresAt DateTime             @map("expires_at") @db.Timestamptz
+
+  @@map("onboarding_ai_reviews")
+}
+
 // #2032. There is at most one open attempt per owner and exact context
 // (partial unique index in SQL). A project deletion erases its drafts.
 model QuestionnaireAttempt {
+  aiReview    OnboardingAiReview?
   id          String   @id @default(uuid()) @db.Uuid
   userId      String   @map("user_id") @db.Uuid
   workspaceId String?  @map("workspace_id") @db.Uuid

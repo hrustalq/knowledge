@@ -1,5 +1,21 @@
 {
   "questionnaire": {
+    "ai": {
+      "open": "Get help choosing a goal",
+      "provider": "Optional AI",
+      "hint": "Only the data you review goes to this provider. Leave out secrets. Your answers stay unchanged.",
+      "text": "Describe your plans in up to 500 characters",
+      "include": "Include saved answers you allowed for AI (up to 12)",
+      "preview": "Review data",
+      "review": "Data for {url} · {model}",
+      "send": "Send once",
+      "decline": "Continue without AI",
+      "suggested": "Suggested goal · {goal}. Select it above if it fits.",
+      "unavailable": "No suggestion available. Choose a goal yourself.",
+      "rate": "Too many requests. Try again in a minute or choose a goal yourself.",
+      "budget": "This month’s AI budget is used up. Choose a goal yourself.",
+      "failed": "Couldn’t confirm this request. Check your selection or continue without AI."
+    },
     "title": "Setup questionnaire",
     "privacy": "Your draft is private. Sharing an answer requires your permission.",
     "audience": {
@@ -8955,6 +8971,7 @@
       "emptyFiltered": "Nothing matches these filters.",
       "actions": {
         "graph_query": "Graph query",
+        "acl_onboarding_ai_updated": "Onboarding AI settings changed",
         "acl_platform_policy_updated": "Registration and access settings saved",
         "acl_bypass": "Admin read past a restriction",
         "acl_update": "Page access changed",

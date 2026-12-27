@@ -222,6 +222,36 @@
     },
     {
       "method": "GET",
+      "path": "/v1/admin/onboarding/ai",
+      "tag": "admin",
+      "summary": "Read platform onboarding AI settings and reserved US cents this UTC month",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/onboarding/ai",
+      "tag": "admin",
+      "summary": "Enable the reviewed settings, disable assistance or remove its key",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/admin/onboarding/ai",
+      "tag": "admin",
+      "summary": "Save a dedicated OpenAI-compatible provider and turn assistance off pending explicit enablement",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "GET",
       "path": "/v1/agent-outcomes",
       "tag": "ai",
       "summary": "Per agent, how many findings were accepted, dismissed or are pending, and how answers were voted; optionally split by prompt hash or model. Derived on read from runs, merge requests and votes",
@@ -2055,6 +2085,36 @@
       "path": "/v1/me/notes",
       "tag": "auth",
       "summary": "Turn my own notes on or off; every /v1/notes route follows it",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/onboarding-ai/{attemptId}",
+      "tag": "auth",
+      "summary": "Show the optional provider and my eligible personal answers before joining a workspace",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/review",
+      "tag": "auth",
+      "summary": "Review exact data for five minutes without contacting a provider. Supersedes my previous review.",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/send",
+      "tag": "auth",
+      "summary": "Send one unchanged review and suggest a goal without applying any edits",
       "role": null,
       "source": null,
       "public": false,

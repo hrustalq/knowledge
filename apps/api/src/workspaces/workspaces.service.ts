@@ -138,13 +138,16 @@ export class WorkspacesService {
     if (confirm !== ws.name) throw new BadRequestException(t('error.workspace.deleteConfirmMismatch'));
     const counts = await this.teardown.preview(workspaceId);
     const now = new Date();
-    const claimed = await this.prisma.$transaction(async (tx) => {
+    const claimed = await this.platform.protectAdminLogin(async tx => {
       const where = { workspaceId };
       const tombstoned = await tx.workspace.updateMany({ where: { id: workspaceId, deletedAt: null }, data: { deletedAt: now } });
       if (tombstoned.count === 0) return false;
       await tx.publishingSettings.deleteMany({ where });
       // Match SSO provisioning, which locks the provider before an account claim revokes keys.
       await tx.identityProvider.updateMany({ where, data: { enabled: false } });
+      // A verified domain can be the only route to another workspace's
+      // platform-wide directory. Include its loss in the last-login check.
+      await tx.ssoDomain.deleteMany({ where });
       await tx.apiKey.updateMany({ where: { ...where, revokedAt: null }, data: { revokedAt: now } });
       await tx.scimToken.updateMany({ where: { ...where, revokedAt: null }, data: { revokedAt: now } });
       await tx.connector.updateMany({ where, data: { enabled: false } });

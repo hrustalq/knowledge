@@ -41,6 +41,7 @@ const users = useQuery(list)
 const user = computed(() => users.data.value?.users.find((u) => u.userId === props.id))
 /** The API refuses disabling yourself or dropping your own admin; the buttons say so first. */
 const isSelf = computed(() => props.id === auth.me?.userId)
+const isLastAdmin = computed(() => props.id === users.data.value?.lastAdminId)
 
 const sessionsQuery = computed(() => apiQueryOptions('/v1/users/{id}/sessions', { path: { id: props.id } }))
 // Only for an account that exists: an unknown id is the not-found state, not a failed sessions call.
@@ -153,10 +154,10 @@ async function revokeAll(u: UserSummary) {
     <template #actions>
       <Button variant="outline" size="sm" :disabled="busy" @click="openEdit('name')">{{ t('admin.users.rename') }}</Button>
       <Button variant="outline" size="sm" :disabled="busy" @click="openEdit('password')">{{ t('admin.users.setPassword') }}</Button>
-      <Button variant="outline" size="sm" :disabled="busy || isSelf" @click="toggleAdmin(user)">
+      <Button variant="outline" size="sm" :disabled="busy || isSelf || isLastAdmin" @click="toggleAdmin(user)">
         {{ user.isAdmin ? t('admin.users.revokeAdmin') : t('admin.users.makeAdmin') }}
       </Button>
-      <Button :variant="user.disabled ? 'outline' : 'destructive'" size="sm" :disabled="busy || isSelf" @click="toggleDisabled(user)">
+      <Button :variant="user.disabled ? 'outline' : 'destructive'" size="sm" :disabled="busy || isSelf || isLastAdmin" @click="toggleDisabled(user)">
         {{ user.disabled ? t('admin.users.enable') : t('admin.users.disable') }}
       </Button>
     </template>
@@ -179,7 +180,8 @@ async function revokeAll(u: UserSummary) {
             {{ credentialKeys(user).map((k) => t(`admin.users.credential.${k}`)).join(' + ') || t('admin.users.credential.none') }}
           </span>
         </div>
-        <p v-if="isSelf" class="text-muted-foreground text-caption">{{ t('admin.users.selfNote') }}</p>
+        <p v-if="isLastAdmin" class="text-muted-foreground text-caption">{{ t('admin.users.lastAdminNote') }}</p>
+        <p v-else-if="isSelf" class="text-muted-foreground text-caption">{{ t('admin.users.selfNote') }}</p>
       </div>
     </template>
 

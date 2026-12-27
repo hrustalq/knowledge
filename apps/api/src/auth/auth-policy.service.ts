@@ -6,12 +6,13 @@ import type {
   WorkspaceAuthPolicySettings,
   WorkspaceAuthPolicyView,
 } from '@knowledge/contracts';
+import { preserveAdminLogin } from './admin-login.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { t } from '../i18n/t.js';
 import { currentAccess } from './access-context.js';
 import { AuditService } from './audit.service.js';
 import type { Principal } from './principal.js';
-import { breakGlassEmails } from './password-policy.js';
+import { breakGlassEmails, enforcedDomainFor, type EnforcedDomain } from './password-policy.js';
 import { liveIdpKinds } from './sso/live-kinds.js';
 import type { Env } from '../config/env.js';
 import { ttlCache } from '../common/ttl-cache.js';
@@ -28,13 +29,7 @@ export interface EffectivePolicy extends WorkspaceAuthPolicyApplied {
   updatedAt: Date | null;
 }
 
-/** A verified, enforced domain an address belongs to — and what its workspace allows past it. */
-export interface EnforcedDomain {
-  domain: string;
-  workspaceId: string;
-  providerId: string | null;
-  allowPasswordForAdmins: boolean;
-}
+export type { EnforcedDomain } from './password-policy.js';
 
 const NO_POLICY: WorkspaceAuthPolicySettings = {
   ssoEnforced: null,
@@ -197,26 +192,17 @@ export class AuthPolicyService {
    */
   async enforcedDomainFor(email: string): Promise<EnforcedDomain | null> {
     if (!this.ssoEnabled) return null;
-    const normalized = email.trim().toLowerCase();
-    const at = normalized.lastIndexOf('@');
-    if (at < 0) return null;
-    const row = await this.prisma.ssoDomain.findUnique({ where: { domain: normalized.slice(at + 1) } });
-    if (!row?.enforced || !row.verifiedAt) return null;
-    const settings = await this.prisma.workspaceSettings.findUnique({
-      where: { workspaceId: row.workspaceId },
-      select: { allowPasswordForAdmins: true },
-    });
-    return {
-      domain: row.domain,
-      workspaceId: row.workspaceId,
-      providerId: row.providerId,
-      allowPasswordForAdmins: settings?.allowPasswordForAdmins === true,
-    };
+    return enforcedDomainFor(this.prisma, email);
   }
 
   /** AUTH_BREAK_GLASS_EMAILS passes an enforced domain too — the way back in when the IdP is down. */
   isBreakGlass(email: string): boolean {
     return breakGlassEmails(this.config).has(email.trim().toLowerCase());
+  }
+
+  /** Workspace SSO settings can remove a platform administrator's only login. */
+  protectAdminLogin<T>(change: () => Promise<T>): Promise<T> {
+    return this.prisma.withTransaction(() => preserveAdminLogin(this.prisma, this.config, change));
   }
 
   /** Settings → Security → Policy: what was asked, what applies, and the ceilings between them. */
@@ -258,11 +244,11 @@ export class AuthPolicyService {
       });
     }
     const before = (await this.load(workspaceId)).asked;
-    await this.prisma.workspaceSettings.upsert({
+    await this.protectAdminLogin(() => this.prisma.workspaceSettings.upsert({
       where: { workspaceId },
       create: { workspaceId, ...asked, updatedBy: principal.userId },
       update: { ...asked, updatedBy: principal.userId },
-    });
+    }));
     this.invalidate(workspaceId);
     void this.audit.record({
       workspaceId,

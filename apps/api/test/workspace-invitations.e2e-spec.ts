@@ -342,10 +342,13 @@ describe('workspace invitations (#2023)', () => {
     await db.workspaceSettings.create({ data: { workspaceId, ssoEnforced: true } });
     await post(user.auth, token).expect(403);
     const entry = await entryFor(signupInvite.token).expect(200);
-    expect(entry.body).toEqual({
+    // Other suites can add or remove platform-wide providers between
+    // requests. Verify the public fields and this workspace's own provider.
+    const expectedOptions = {
       workspaceId, ssoRequired: true, signupAllowed: false, ssoEnabled: true,
       providers: expect.arrayContaining([{ id: provider.id, name: 'Company', kind: 'oidc', preset: 'generic' }]),
-    });
+    };
+    expect(entry.body).toEqual(expectedOptions);
     await server.http.post('/v1/invitations/signup').send({
       token: signupInvite.token, email, password: 'test password', displayName: 'Person',
     }).expect(410);
@@ -364,7 +367,7 @@ describe('workspace invitations (#2023)', () => {
     expect(wrong.text).not.toContain(workspaceId);
     expect((await post(user.auth, token, 'review').expect(403)).body.details.reason).toBe('ssoRequired');
     const retry = await post(user.auth, token, 'reauth').expect(200);
-    expect(retry.body).toEqual(entry.body);
+    expect(retry.body).toEqual(expectedOptions);
     expect((await post(fresh, token, 'review').expect(200)).body.accepted).toBe(true);
 
     const revoked = await server.sessions.create(user.id);

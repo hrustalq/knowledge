@@ -1812,6 +1812,26 @@
     },
     {
       "method": "POST",
+      "path": "/v1/auth/admin-setup/inspect",
+      "tag": "auth",
+      "summary": "Check an operator link and display the target without spending it",
+      "role": null,
+      "source": null,
+      "public": true,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/admin-setup/redeem",
+      "tag": "auth",
+      "summary": "Confirm the administrator, set a password and open an HttpOnly session. 410 for unavailable links",
+      "role": null,
+      "source": null,
+      "public": true,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/auth/change-password",
       "tag": "auth",
       "summary": "Change own password (requires the current one, from a session — never an API key); revokes other sessions. 429 past 5/min per account",

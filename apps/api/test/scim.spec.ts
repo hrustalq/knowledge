@@ -212,6 +212,7 @@ function fakeDb() {
     // The two guarded statements of membership-guards.ts, by bound value order.
     $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...v: unknown[]) => {
       const sql = strings.join('?');
+      if (sql.includes("FROM platform_access_policy")) return 1;
       if (sql.includes('UPDATE workspace_members')) {
         const [role, ws, user, sources] = v as [string, string, string, string[] | null];
         const row = find(ws, user);

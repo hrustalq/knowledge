@@ -49,6 +49,138 @@
         ]
       }
     },
+    "/v1/auth/admin-setup/inspect": {
+      "post": {
+        "operationId": "AdminSetupController_inspect",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLinkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSetupPreview"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check an operator link and display the target without spending it",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/admin-setup/redeem": {
+      "post": {
+        "operationId": "AdminSetupController_redeem",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemAdminLinkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCookieResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm the administrator, set a password and open an HttpOnly session. 410 for unavailable links",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/me": {
       "get": {
         "operationId": "AuthController_me",
@@ -194,6 +326,8 @@
                 "merge-request.lint-override",
                 "auth.login",
                 "auth.login_failed",
+                "auth.admin_link_issued",
+                "auth.admin_link_redeemed",
                 "auth.logout",
                 "auth.session_revoked",
                 "sso.provider_created",
@@ -498,6 +632,8 @@
                 "merge-request.lint-override",
                 "auth.login",
                 "auth.login_failed",
+                "auth.admin_link_issued",
+                "auth.admin_link_redeemed",
                 "auth.logout",
                 "auth.session_revoked",
                 "sso.provider_created",
@@ -786,6 +922,8 @@
                 "merge-request.lint-override",
                 "auth.login",
                 "auth.login_failed",
+                "auth.admin_link_issued",
+                "auth.admin_link_redeemed",
                 "auth.logout",
                 "auth.session_revoked",
                 "sso.provider_created",
@@ -1081,6 +1219,8 @@
                 "merge-request.lint-override",
                 "auth.login",
                 "auth.login_failed",
+                "auth.admin_link_issued",
+                "auth.admin_link_redeemed",
                 "auth.logout",
                 "auth.session_revoked",
                 "sso.provider_created",
@@ -60119,6 +60259,40 @@
       }
     },
     "schemas": {
+      "AdminLinkDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "One-time credential from the operator link fragment"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "RedeemAdminLinkDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "One-time credential from the operator link fragment"
+          },
+          "confirmedEmail": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "token",
+          "confirmedEmail",
+          "password"
+        ]
+      },
       "SignupDto": {
         "type": "object",
         "properties": {
@@ -72989,6 +73163,56 @@
         "required": [
           "name",
           "counts"
+        ]
+      },
+      "AdminSetupPreview": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              },
+              "email": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "setup",
+                  "recovery"
+                ]
+              },
+              "expiresAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "email",
+              "mode",
+              "expiresAt"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "expired",
+                  "used",
+                  "invalid"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          }
         ]
       },
       "AdminTick": {
@@ -92320,10 +92544,15 @@
             "items": {
               "$ref": "#/components/schemas/UserSummary"
             }
+          },
+          "lastAdminId": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
-          "users"
+          "users",
+          "lastAdminId"
         ]
       },
       "ListWorkflowRunsResponse": {

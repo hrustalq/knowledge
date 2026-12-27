@@ -84,11 +84,12 @@ describe('UsersService.update', () => {
     const platformAdminChanged = vi.fn();
     const row = { id: ADA, isAdmin, displayName: 'Ada', disabledAt: null, memberships: [{ workspaceId: WS }, { workspaceId: OTHER }] };
     const prisma = {
-      user: { findUnique: vi.fn(async () => row), update: vi.fn(async ({ data }: { data: object }) => ({ ...row, ...data })) },
+      $executeRaw: vi.fn(),
+      user: { findMany: async () => [], findUnique: vi.fn(async () => row), update: vi.fn(async ({ data }: { data: object }) => ({ ...row, ...data })) },
       session: { findFirst: vi.fn(async () => null) },
       withTransaction: async (fn: () => Promise<unknown>) => fn(),
     };
-    const service = new UsersService(prisma as never, {} as never, {} as never, {} as never, { record: vi.fn() } as never, { permissionsChanged, platformAdminChanged } as never);
+    const service = new UsersService(prisma as never, {} as never, {} as never, { get: () => 'api-key' } as never, { record: vi.fn() } as never, { permissionsChanged, platformAdminChanged } as never);
     Object.assign(service, { toSummary: () => ({}) });
     return { service, permissionsChanged, platformAdminChanged };
   }

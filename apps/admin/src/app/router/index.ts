@@ -38,8 +38,7 @@ export function signInUrl(href: string): string {
 }
 
 /**
- * Nothing renders, and no admin route is called, until /v1/me says who this
- * is (#1236):
+ * Except for the operator setup link, the console waits for /v1/me (#1236):
  * - signed out → the member app's /login, which brings them back
  * - anyone but a platform admin (or the dev principal) → /403
  * - /v1/me failed → /403, which shows the failure and a retry
@@ -48,6 +47,8 @@ export function signInUrl(href: string): string {
  */
 export function installAuthGuard(router: Router, pinia: Pinia, i18n: ReturnType<typeof createI18nFor>) {
   router.beforeEach(async (to) => {
+    // The operator link is its own credential. Never forward its fragment to /login.
+    if (to.name === 'admin-setup') return true
     const auth = useAuthStore(pinia)
     await auth.ensureLoaded()
     if (auth.me) {

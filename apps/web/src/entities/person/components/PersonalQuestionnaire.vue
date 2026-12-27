@@ -96,7 +96,7 @@ function finish(saved: boolean) {
         <Button type="button" variant="outline" @click="reload">{{ t('questionnaire.reload') }}</Button>
       </div>
       <p v-else-if="!QuestionnaireForm" role="status" class="p-4">{{ t('common.loading') }}</p>
-      <QuestionnaireForm v-else ref="form" :preview="route.meta.scope ?? {}" @reviewed="preview" @done="finish(true)" @skipped="finish(false)" />
+      <QuestionnaireForm v-else ref="form" :preview="route.meta.scope ?? {}" @reviewed="preview" @done="finish(!!form?.reviewReady())" @skipped="finish(false)" />
     </DialogContent>
   </Dialog>
 </template>

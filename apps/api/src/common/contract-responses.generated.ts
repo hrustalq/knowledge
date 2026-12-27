@@ -86,6 +86,7 @@ import type {
   CompleteAttachmentResponse,
   CompleteAvatarUploadResponse,
   ConfigurationProposal,
+  ConfirmedActionsResponse,
   ConnectionBranchesResponse,
   ConnectionLinksResponse,
   ConnectionNamespacesResponse,
@@ -583,6 +584,7 @@ export interface ContractResponses {
   CompleteAttachmentResponse: CompleteAttachmentResponse;
   CompleteAvatarUploadResponse: CompleteAvatarUploadResponse;
   ConfigurationProposal: ConfigurationProposal;
+  ConfirmedActionsResponse: ConfirmedActionsResponse;
   ConnectionBranchesResponse: ConnectionBranchesResponse;
   ConnectionLinksResponse: ConnectionLinksResponse;
   ConnectionNamespacesResponse: ConnectionNamespacesResponse;

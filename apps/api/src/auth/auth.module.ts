@@ -81,6 +81,6 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
   // PermissionsCoreModule: role sync (SsoModule) tells a person their standing
   // moved (`AclEventsService.permissionsChanged`, #1297).
   // ApiKeysService: the OAuth consent screen (#1352) writes its grants through it.
-  exports: [AuthCoreModule, AuthTokensModule, PermissionsCoreModule, AuthFlowService, PublicRateLimiter, AuthRateLimitGuard, ApiKeysService, OnboardingRequestsService],
+  exports: [QuestionnaireAttemptService, CapabilitiesService, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, AuthFlowService, PublicRateLimiter, AuthRateLimitGuard, ApiKeysService, OnboardingRequestsService],
 })
 export class AuthModule {}

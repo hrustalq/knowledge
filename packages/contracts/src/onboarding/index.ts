@@ -326,6 +326,7 @@ export interface QuestionnaireAttemptsResponse {
 export interface QuestionnaireAttemptResponse extends QuestionnaireAttemptSummary, QuestionnairePath {
   workspaceId: string | null;
   projectId: string | null;
+  hasActions?: boolean;
   form: OnboardingQuestionnaire;
   cursor: string | null;
   /** All edits, including inactive ones, for resume and conflict comparison only. */
@@ -386,4 +387,22 @@ export interface OnboardingAiReviewResponse {
 export interface OnboardingAiResultResponse {
   status: 'suggested' | 'unavailable' | 'budget' | 'rate';
   goal?: CapabilityGoal | 'other';
+}
+
+export const SETUP_CONNECTIONS = ['connected-clients', 'repository-import', 'web-sources'] as const;
+export const SETUP_ACTIONS = ['workspace', 'personal', 'project', ...SETUP_CONNECTIONS] as const;
+export type SetupAction = typeof SETUP_ACTIONS[number];
+
+export interface ConfirmedActionsResponse {
+  attemptId: string;
+  revision: string;
+  state: 'applying' | 'needs-attention' | 'completed' | 'skipped';
+  actions: {
+    action: SetupAction;
+    status: 'pending' | 'blocked' | 'changed' | 'failed' | 'succeeded' | 'skipped';
+    /** Only current, readable destinations. Connections lead to separate authorization. */
+    result?: { id: string; workspaceSlug?: string; projectSlug?: string };
+  }[];
+  /** Returned once to the browser that committed this change. Never on replay. */
+  applyTheme?: 'light' | 'dark' | 'system';
 }

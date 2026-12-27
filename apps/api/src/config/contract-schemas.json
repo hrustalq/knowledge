@@ -10587,6 +10587,83 @@
       "stale"
     ]
   },
+  "ConfirmedActionsResponse": {
+    "type": "object",
+    "properties": {
+      "attemptId": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "applying",
+          "needs-attention",
+          "completed",
+          "skipped"
+        ]
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "$ref": "#/components/schemas/SetupAction"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "blocked",
+                "changed",
+                "failed",
+                "succeeded",
+                "skipped"
+              ]
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "workspaceSlug": {
+                  "type": "string"
+                },
+                "projectSlug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "status"
+          ]
+        }
+      },
+      "applyTheme": {
+        "type": "string",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ]
+      }
+    },
+    "required": [
+      "attemptId",
+      "revision",
+      "state",
+      "actions"
+    ]
+  },
   "ConflictCodeRef": {
     "type": "object",
     "properties": {
@@ -29918,6 +29995,9 @@
         "type": "string",
         "nullable": true
       },
+      "hasActions": {
+        "type": "boolean"
+      },
       "form": {
         "$ref": "#/components/schemas/OnboardingQuestionnaire"
       },
@@ -32206,6 +32286,17 @@
     },
     "required": [
       "feedback"
+    ]
+  },
+  "SetupAction": {
+    "type": "string",
+    "enum": [
+      "workspace",
+      "personal",
+      "project",
+      "connected-clients",
+      "repository-import",
+      "web-sources"
     ]
   },
   "ShareLinkListResponse": {

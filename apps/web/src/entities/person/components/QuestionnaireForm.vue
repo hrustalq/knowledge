@@ -24,7 +24,7 @@ function unresolved(session?: QuestionnaireSession) {
 
 defineExpose({
   hasUnsavedChanges: () => unresolved(editor.value) || suspended.size > 0,
-  reviewReady: () => editor.value?.finished.value?.state === 'ready-for-review',
+  reviewReady: () => !editor.value?.finished.value?.hasActions && editor.value?.finished.value?.state === 'ready-for-review',
 })
 
 async function load() {

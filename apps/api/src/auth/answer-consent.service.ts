@@ -30,6 +30,42 @@ function stale(): never {
   throw new ConflictException(t('error.answerConsentStale'));
 }
 
+export async function updateAnswers(
+  tx: Prisma.TransactionClient, { userId, workspaceId }: Scope, revision: string,
+  profile: Awaited<ReturnType<typeof readAnswers>>['profile'], changedKeys: string[],
+  decision?: Pick<AnswerConsent, 'audience' | 'workspaceId' | 'providerAllowed'>,
+) {
+  // A replacement (including one by a #2029 API) rotates the revision
+  // and removes the old decisions. Carry only untouched ones across this
+  // checked edit. A stale edit loses the revision check and returns 409.
+  const retained = await tx.answerConsent.findMany({ where: { userId, revision, answerKey: { notIn: changedKeys } } });
+  // Do not restore a destination being swept by workspace teardown.
+  // Lock live destinations until commit so a tombstone cannot slip
+  // between this check and the insert of the retained decisions.
+  const ids = retained.map(row => row.workspaceId).filter(id => id !== null);
+  if (decision?.workspaceId) ids.push(decision.workspaceId);
+  const live = ids.length ? await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM workspaces WHERE id = ANY(${ids}::uuid[]) AND deleted_at IS NULL FOR SHARE
+  ` : [];
+  const active = new Set(live.map(row => row.id));
+  if (decision?.workspaceId && !active.has(decision.workspaceId)) stale();
+
+  const [saved] = workspaceId
+    ? await tx.workspacePersonalization.updateManyAndReturn({
+      where: { userId, workspaceId, revision }, data: { overrides: profile }, select: { revision: true },
+    })
+    : await tx.personalProfile.updateManyAndReturn({
+      where: { userId, revision }, data: { answers: profile }, select: { revision: true },
+    });
+  if (!saved) stale();
+  const data = retained
+    .filter(row => !row.workspaceId || active.has(row.workspaceId))
+    .map(row => ({ ...row, revision: saved.revision }));
+  if (decision) data.push({ ...decision, userId, revision: saved.revision, answerKey: changedKeys[0]! });
+  if (data.length) await tx.answerConsent.createMany({ data });
+  return saved.revision;
+}
+
 @Injectable()
 export class AnswerConsentService {
   constructor(private readonly prisma: PrismaService, private readonly access: AccessService) {}
@@ -106,35 +142,8 @@ export class AnswerConsentService {
       if (!listedAnswers(profile).some(answer => answer.key === key)) throw new BadRequestException(t('error.validationFailed'));
       if (!decision) eraseListedAnswer(profile, key);
 
-      // A replacement (including one by a #2029 API) rotates the revision
-      // and removes the old decisions. Carry only untouched ones across this
-      // checked edit. A stale edit loses the revision check and returns 409.
-      const retained = await tx.answerConsent.findMany({ where: { userId, revision, answerKey: { not: key } } });
-      // Do not restore a destination being swept by workspace teardown.
-      // Lock live destinations until commit so a tombstone cannot slip
-      // between this check and the insert of the retained decisions.
-      const ids = retained.map(row => row.workspaceId).filter(id => id !== null);
-      if (decision?.workspaceId) ids.push(decision.workspaceId);
-      const live = ids.length ? await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM workspaces WHERE id = ANY(${ids}::uuid[]) AND deleted_at IS NULL FOR SHARE
-      ` : [];
-      const active = new Set(live.map(row => row.id));
-      if (decision?.workspaceId && !active.has(decision.workspaceId)) stale();
-
-      const [saved] = workspaceId
-        ? await tx.workspacePersonalization.updateManyAndReturn({
-          where: { userId, workspaceId, revision }, data: { overrides: profile }, select: { revision: true },
-        })
-        : await tx.personalProfile.updateManyAndReturn({
-          where: { userId, revision }, data: { answers: profile }, select: { revision: true },
-        });
-      if (!saved) stale();
+      await updateAnswers(tx, scope, revision, profile, [key], decision);
       if (!decision) await eraseDraftAnswers(tx, userId, workspaceId ?? null, [key]);
-      const data = retained
-        .filter(row => !row.workspaceId || active.has(row.workspaceId))
-        .map(row => ({ ...row, revision: saved.revision }));
-      if (decision) data.push({ ...decision, userId, revision: saved.revision, answerKey: key });
-      if (data.length) await tx.answerConsent.createMany({ data });
       return this.snapshot(tx, scope);
     });
   }

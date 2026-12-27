@@ -2252,6 +2252,36 @@
     },
     {
       "method": "GET",
+      "path": "/v1/me/personalization/attempts/{attemptId}/actions",
+      "tag": "auth",
+      "summary": "Recover my confirmed actions and currently accessible results",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/personalization/attempts/{attemptId}/actions",
+      "tag": "auth",
+      "summary": "Lock the confirmed choices for my reviewed attempt, or replay the same submission",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/personalization/attempts/{attemptId}/actions/step",
+      "tag": "auth",
+      "summary": "Run, retry or skip one confirmed action at the current revision",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/me/personalization/capabilities",
       "tag": "auth",
       "summary": "Check my capability setup options before selecting a workspace",

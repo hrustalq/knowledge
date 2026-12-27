@@ -47,8 +47,8 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
   const replies: Record<string, unknown> = {
     [member ? 'me/personalization/workspaces/' + workspaceId + '/capabilities' : 'me/personalization/capabilities']: access,
     blueprints: { blueprints },
-    'me/personalization': { profile: {} },
-    [`me/personalization/workspaces/${workspaceId}`]: { workspaceId, overrides: {} },
+    'me/personalization/answers': { answers: [], revision: null },
+    [`me/personalization/workspaces/${workspaceId}/answers`]: { workspaceId, answers: [], revision: null },
     me: {
       userId: 'writer', displayName: 'Alex', email: 'alex@example.test', mode: 'session',
       emailVerified: true, isAdmin: false, canCreateWorkspace: true, emailVerificationRequired: true,
@@ -773,5 +773,137 @@ test('a disabled provider retires the offer without blocking Quick setup', async
   await button(page, 'Next').press('Enter')
   await expect(heading(page)).toHaveText('Tool preferences')
   expect(attempt.draft).toEqual({})
+  expect(writes).toEqual([])
+})
+
+for (const language of ['en', 'ru'] as const) {
+  for (const width of [320, 1280]) {
+    test(`confirmed changes · ${language} · ${width}px · recover a lost reply and retry only unfinished work`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 })
+      const ru = language === 'ru'
+      const { entry, attempt, writes } = await visit(page, language)
+      attempt.state = 'in-progress'
+      attempt.draft = { intentions: ['ai-agents'], responsibilities: 'Never send this', theme: 'dark' }
+      const path = '**/v1/me/personalization/attempts/personal/actions'
+      const pending = { action: 'personal', status: 'pending' }
+      const workspace = { action: 'workspace', status: 'succeeded', result: { id: workspaceId, workspaceSlug: 'my-space' } }
+      const progress = { attemptId: 'personal', revision: 'locked', state: 'applying', actions: [{ action: 'workspace', status: 'pending' }, pending] }
+      const requests: string[] = []
+      await page.route(path, route => {
+        if (route.request().method() === 'POST') {
+          const input = route.request().postDataJSON()
+          expect(input).toMatchObject({ revision: attempt.revision, workspaceId: null, workspace: { name: 'My space' }, personal: { theme: 'dark' } })
+          expect(JSON.stringify(input)).not.toContain('Never send this')
+          expect(input.connections).toBeUndefined()
+          requests.push('confirm')
+        }
+        return route.fulfill({ json: progress })
+      })
+      await page.route(path + '/step', route => {
+        const { action, operation, revision } = route.request().postDataJSON()
+        expect(revision).toBe(progress.revision)
+        requests.push(action + '/' + operation)
+        progress.revision = 'saved' + requests.length
+        if (action === 'workspace') {
+          progress.actions = [workspace, pending]
+          return route.abort()
+        }
+        if (requests.length === 3) {
+          progress.state = 'needs-attention'
+          progress.actions = [workspace, { ...pending, status: 'blocked' }]
+        } else {
+          progress.state = 'completed'
+          progress.actions = [workspace, { ...pending, status: operation === 'skip' ? 'skipped' : 'succeeded' }]
+        }
+        return route.fulfill({ json: progress })
+      })
+      await entry.press('Enter')
+      await button(page, ru ? 'Сохранить для проверки' : 'Save for review').press('Enter')
+      const confirmPersonal = button(page, ru ? 'Подтвердить личный выбор' : 'Confirm personal choices')
+      await confirmPersonal.press('Enter')
+      await expect(confirmPersonal).toHaveAttribute('aria-pressed', 'true')
+      const dialog = page.getByRole('dialog')
+      const name = dialog.getByRole('textbox', { name: ru ? 'Название пространства' : 'Workspace name' })
+      await name.pressSequentially('My space')
+      const confirmShared = button(page, ru ? 'Подтвердить общее изменение' : 'Confirm shared change')
+      await confirmShared.press('Enter')
+      await expect(confirmShared).toHaveAttribute('aria-pressed', 'true')
+      expect(requests).toEqual([])
+      await button(page, ru ? 'Применить подтверждённые изменения' : 'Apply confirmed changes').press('Enter')
+      const link = dialog.getByRole('link', { name: /New workspace|Новое пространство/ })
+      await expect(link).toHaveAttribute('href', '/my-space')
+      const retry = button(page, ru ? 'Повторить' : 'Retry')
+      await retry.press('Enter')
+      await expect(dialog.getByRole('alert')).toBeFocused()
+      await expect(dialog).toContainText(ru ? 'Проверьте разрешения' : 'Check permissions')
+      await expect(link).toBeVisible()
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(retry).toBeFocused()
+      if (ru) await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await expect(dialog.getByText(ru ? /Настройка завершена/ : /Setup complete/)).toBeFocused()
+      await expect(retry).toHaveCount(0)
+      expect(requests).toEqual(['confirm', 'workspace/run', 'personal/run', ru ? 'personal/skip' : 'personal/run'])
+      await page.keyboard.press('Escape')
+      await expect(entry).toBeFocused()
+      expect(writes).toEqual([])
+    })
+  }
+}
+
+test('project contents need separate confirmation and resume reads the permitted project result', async ({ page }) => {
+  const { entry, attempt, grants, blueprints, writes } = await visit(page, 'en', true)
+  grants['workspace:contribute'] = true
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['software-development'], style: 'construction' }
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  const progress = {
+    attemptId: attempt.id, revision: 'locked', state: 'applying',
+    actions: [{ action: 'project', status: 'pending' }],
+  }
+  let confirmed = 0
+  let runs = 0
+  await page.route(path, route => {
+    confirmed++
+    expect(route.request().postDataJSON()).toEqual({
+      workspaceId, revision: attempt.revision,
+      project: { name: 'Team', start: 'blueprint', contents: { key: 'construction', locale: 'en', reviewedBlueprint: blueprints[0]!.blueprint } },
+    })
+    return route.fulfill({ json: progress })
+  })
+  await page.route(path + '/step', route => {
+    runs++
+    expect(route.request().postDataJSON()).toEqual({ workspaceId, revision: 'locked', action: 'project', operation: 'run' })
+    Object.assign(attempt, { hasActions: true, state: 'needs-attention', revision: 'blocked' })
+    return route.fulfill({ json: {
+      ...progress, state: 'needs-attention', revision: 'blocked', actions: [{ action: 'project', status: 'blocked' }],
+    } })
+  })
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Project name' }).fill('Team')
+  await button(page, 'Confirm shared change').press('Enter')
+  await expect(button(page, 'Confirm shared change')).toHaveAttribute('aria-pressed', 'true')
+  const apply = button(page, 'Apply confirmed changes')
+  await expect(apply).toHaveCount(0)
+  await button(page, 'Confirm these starter pages and conventions').press('Enter')
+  await apply.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(entry).toBeFocused()
+  await page.route(path + '?workspaceId=' + workspaceId, route => {
+    expect(route.request().method()).toBe('GET')
+    return route.fulfill({ json: {
+      ...progress, state: 'completed', revision: 'done',
+      actions: [{ action: 'project', status: 'succeeded', result: { id: 'created', workspaceSlug: 'acme', projectSlug: 'team' } }],
+    } })
+  })
+  await entry.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('link', { name: /Project and contents/ })).toHaveAttribute('href', '/acme/team')
+  expect(confirmed).toBe(1)
+  expect(runs).toBe(1)
   expect(writes).toEqual([])
 })

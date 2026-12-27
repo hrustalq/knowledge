@@ -929,6 +929,7 @@ model OnboardingAiReview {
 // (partial unique index in SQL). A project deletion erases its drafts.
 model QuestionnaireAttempt {
   aiReview    OnboardingAiReview?
+  application Json?
   id          String   @id @default(uuid()) @db.Uuid
   userId      String   @map("user_id") @db.Uuid
   workspaceId String?  @map("workspace_id") @db.Uuid

@@ -95,6 +95,9 @@ in the pull request that introduces them — see
   project contents and external connections together. Edit or reject
   suggestions and check each audience separately. Closing keeps the private
   answers and discards the preview without applying changes. (#2037)
+- Apply confirmed setup changes from the review. Reopen permitted results
+  after an interruption and retry or skip unfinished actions. Connections
+  still require separate authorization. (#2038)
 
 ### Changed
 
@@ -117,6 +120,10 @@ in the pull request that introduces them — see
   rename or JIT change during verification no longer loses the logout. (#2021)
 
 ### Operations
+
+- Apply `20271227140000_confirmed_actions` before upgrading. Keep the
+  nullable column on rollback and follow the [recovery steps](docs/architecture/06-auth-acl.md#confirmed-actions-2038)
+  for pending attempts. (#2038)
 
 - Apply `20271227110000_onboarding_ai` before upgrading. Configure a dedicated
   key and a conservative per-call reservation before enabling assistance.

@@ -1,3 +1,6 @@
+import { ConfirmedActionsController } from '../auth/confirmed-actions.controller.js';
+import { ConfirmedActionsService } from '../auth/confirmed-actions.service.js';
+import { SetupEffects } from '../auth/setup-effects.service.js';
 import { RequestNotificationSweeper } from '../auth/request-notification.sweeper.js';
 import { MailQueueModule } from '../mail/mail-queue.module.js';
 import { InvitationsController } from './invitations.controller.js';
@@ -27,7 +30,7 @@ import { VoiceModule } from '../voice/voice.module.js';
  */
 @Module({
   imports: [MailQueueModule, PrismaModule, AuthCoreModule, PermissionsCoreModule, ProjectsModule, StorageModule, GraphModule, FulltextModule, ReadCacheCoreModule, VoiceModule],
-  controllers: [WorkspacesController, InvitationsController, WorkspaceDiscoveryController],
-  providers: [RequestNotificationSweeper, InvitationsService, WorkspacesService, WorkspaceDiscoveryService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
+  controllers: [ConfirmedActionsController, WorkspacesController, InvitationsController, WorkspaceDiscoveryController],
+  providers: [ConfirmedActionsService, SetupEffects, RequestNotificationSweeper, InvitationsService, WorkspacesService, WorkspaceDiscoveryService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
 })
 export class WorkspacesModule {}

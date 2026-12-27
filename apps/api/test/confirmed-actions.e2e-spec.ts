@@ -1,0 +1,273 @@
+import { randomUUID } from 'node:crypto';
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ConfirmedActionsResponse } from '@knowledge/contracts';
+import { AccessService } from '../src/auth/access.service.js';
+import { AclGuard } from '../src/auth/acl.guard.js';
+import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
+import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
+import { mintToken } from '../src/auth/auth-tokens.js';
+import { AuthGuard } from '../src/auth/auth.guard.js';
+import { FeaturesService } from '../src/auth/features.service.js';
+import { PersonalizationController } from '../src/auth/personalization.controller.js';
+import { PersonalizationService } from '../src/auth/personalization.service.js';
+import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
+import { QuestionnaireAttemptController } from '../src/auth/questionnaire-attempt.controller.js';
+import { QuestionnaireAttemptService } from '../src/auth/questionnaire-attempt.service.js';
+import { QuestionnairePublications } from '../src/auth/questionnaire-publication.js';
+import { SessionsService } from '../src/auth/sessions.service.js';
+import { TokenAuthService } from '../src/auth/token-auth.service.js';
+import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
+import { HttpCacheInterceptor } from '../src/common/http-cache.js';
+import { AccessCacheService } from '../src/permissions/access-cache.service.js';
+import { PermissionService } from '../src/permissions/permission.service.js';
+import { createPrismaService, PrismaService } from '../src/prisma/prisma.service.js';
+import { platformPolicy } from './auth-policy-fakes.js';
+
+import { ActivityService } from '../src/activity/activity.service.js';
+import { AuditService } from '../src/auth/audit.service.js';
+import { CapabilitiesService } from '../src/auth/capabilities.service.js';
+import { ConfirmedActionsController } from '../src/auth/confirmed-actions.controller.js';
+import { ConfirmedActionsService } from '../src/auth/confirmed-actions.service.js';
+import { SetupEffects } from '../src/auth/setup-effects.service.js';
+import { BlueprintsService } from '../src/blueprints/blueprints.service.js';
+import { ProjectScaffoldService } from '../src/projects/project-scaffold.service.js';
+import { ProjectsService } from '../src/projects/projects.service.js';
+import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
+
+describe('confirmed questionnaire actions over HTTP (#2038)', () => {
+  const db = createPrismaService();
+  const userId = randomUUID();
+  const other = randomUUID();
+  const workspaceId = randomUUID();
+  const name = 'Team ' + randomUUID();
+  const users = { userId: { in: [userId, other] } };
+  const profile = '/v1/me/personalization';
+  const attempts = profile + '/attempts';
+  let app: INestApplication;
+  let owner: string, second: string, stranger: string;
+  const http = () => request(app.getHttpServer());
+  const post = (url: string, body: object, token = owner) => http().post(url).auth(token, { type: 'bearer' }).send(body);
+  const get = (url: string, token = owner) => http().get(url).auth(token, { type: 'bearer' });
+  const personal = { profileRevision: null, overrideRevision: null, interests: [{ capabilityId: 'connected-clients', interest: 'essential' }] };
+  const member = { workspaceId_userId: { workspaceId, userId } };
+  async function review() {
+    const { body } = await post(attempts, {}).expect(200);
+    const path = attempts + '/' + body.id;
+    const { body: saved } = await http().patch(path).auth(owner, { type: 'bearer' }).send({
+      revision: body.revision, action: 'review', changes: { intentions: ['ai-agents'], theme: 'dark' },
+    }).expect(200);
+    return { url: path + '/actions', revision: saved.revision };
+  }
+  const step = (url: string, progress: ConfirmedActionsResponse, action: string, target: string | null, operation = 'run') =>
+    post(url + '/step', { revision: progress.revision, workspaceId: target, action, operation }).expect(200);
+
+  beforeAll(async () => {
+    const mod = await Test.createTestingModule({
+      controllers: [QuestionnaireAttemptController, PersonalizationController, ConfirmedActionsController],
+      providers: [
+        { provide: PrismaService, useValue: db },
+        { provide: ConfigService, useValue: new ConfigService({
+          AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
+        }) },
+        { provide: PlatformAccessPolicyService, useValue: platformPolicy() },
+        { provide: ActivityService, useValue: { record: vi.fn() } },
+        { provide: AuditService, useValue: { record: vi.fn() } },
+        { provide: CapabilitiesService, useValue: { resolve: async () => ({
+          capabilities: [
+            { capabilityId: 'connected-clients', status: 'enabled', actions: ['setup'] },
+            { capabilityId: 'project-blueprints', status: 'enabled', actions: ['setup'] },
+            { capabilityId: 'page-writing', status: 'missing-prerequisite', actions: ['create-project'] },
+          ],
+        }) } },
+        QuestionnaireAttemptService, QuestionnairePublications, AnswerConsentService, PersonalizationService,
+        ConfirmedActionsService, SetupEffects, WorkspacesService, ProjectsService, ProjectScaffoldService, BlueprintsService,
+        TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService, FeaturesService,
+        { provide: APP_GUARD, useClass: AuthGuard },
+        { provide: APP_GUARD, useClass: AclGuard },
+        { provide: APP_INTERCEPTOR, useClass: HttpCacheInterceptor },
+      ],
+    }).useMocker(() => ({})).compile();
+    app = mod.createNestApplication({ rawBody: true });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+    for (const id of [userId, other]) {
+      await db.user.create({ data: { id, email: id + '@example.test', displayName: id, emailVerifiedAt: new Date() } });
+    }
+    const sessions = app.get(SessionsService);
+    owner = (await sessions.create(userId)).token;
+    second = (await sessions.create(userId)).token;
+    stranger = (await sessions.create(other)).token;
+    await db.workspace.create({ data: { id: workspaceId, name: workspaceId } });
+    await db.workspaceMember.create({ data: { workspaceId, userId, role: 'editor' } });
+  });
+
+  afterAll(async () => {
+    await db.questionnaireAttempt.deleteMany({ where: users });
+    await db.personalProfile.deleteMany({ where: users });
+    await db.workspacePersonalization.deleteMany({ where: users });
+    await db.session.deleteMany({ where: users });
+    await db.apiKey.deleteMany({ where: users });
+    await db.workspaceMember.deleteMany({ where: users });
+    await db.project.deleteMany({ where: { workspaceId } });
+    await db.projectBlueprint.deleteMany({ where: { workspaceId } });
+    await db.workspace.deleteMany({ where: { OR: [{ id: workspaceId }, { name }] } });
+    await db.user.deleteMany({ where: { id: users.userId } });
+    await app.close();
+  });
+
+  it('recovers a lost workspace response across sessions, checks revocation and never repeats committed work', async () => {
+    const { url, revision } = await review();
+    const input = { revision, workspaceId: null, workspace: { name }, personal: { ...personal, theme: 'dark' } };
+    await post(url, input, stranger).expect(404);
+    await post(url, { ...input, revision: randomUUID() }).expect(409);
+    await post(url, { ...input, project: { name, start: 'blank' } }).expect(400);
+    await post(url, { ...input, personal: { ...personal, role: 'admin' } }).expect(400);
+    await post(url, { ...input, connections: ['connected-clients'], credentials: 'x' }).expect(400);
+    const { body: plan } = await post(url, input).expect(200);
+    expect(await db.workspace.count({ where: { name } })).toBe(0);
+    await post(url, { ...input, workspace: { name: 'Another' } }).expect(409);
+    await post(url + '/step', { revision: plan.revision, action: 'workspace', operation: 'run', workspaceId }).expect(404);
+    // Discard both replies. A retry and the first writer can overlap.
+    await Promise.all([step(url, plan, 'workspace', null), step(url, plan, 'workspace', null)]);
+    const { body: recovered } = await post(url, input, second).expect(200);
+    const created = await db.workspace.findMany({ where: { name } });
+    expect(created).toHaveLength(1);
+    const id = created[0]!.id;
+    expect(recovered.actions[0]).toMatchObject({ status: 'succeeded', result: { id } });
+    await get(url, stranger).expect(404);
+    await get(url + '?workspaceId=' + workspaceId).expect(404);
+    await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: id, userId } } });
+    const { body: blocked } = await step(url, recovered, 'personal', null);
+    expect(blocked.state).toBe('needs-attention');
+    expect(blocked.actions).toEqual([{ action: 'workspace', status: 'succeeded' }, { action: 'personal', status: 'blocked' }]);
+    expect((await post(attempts, {})).body).toMatchObject({ id: plan.attemptId, hasActions: true });
+    await db.workspaceMember.create({ data: { workspaceId: id, userId, role: 'viewer' } });
+    await get(url + '?workspaceId=' + id).expect(200);
+    const { body: done } = await step(url, blocked, 'personal', id);
+    expect(done).toMatchObject({ state: 'completed', applyTheme: 'dark' });
+    expect(done.actions[0].result.id).toBe(id);
+    await db.personalProfile.update({ where: { userId }, data: { answers: { goals: ['research'] } } });
+    const { body: replay } = await step(url, blocked, 'personal', null);
+    expect(replay.actions).toEqual(done.actions);
+    expect(replay.applyTheme).toBeUndefined();
+    expect((await get(profile)).body.profile).toEqual({ goals: ['research'] });
+    await post(url + '/step', { revision: randomUUID(), action: 'personal', operation: 'run', workspaceId: null }).expect(409);
+    expect(await db.workspace.count({ where: { name } })).toBe(1);
+  });
+
+  it('rechecks contribution, retains personal results, retries Blank once and hides a restricted project', async () => {
+    const { url, revision } = await review();
+    const profileRevision = (await get(profile + '/answers')).body.revision;
+    const input = { revision, workspaceId, personal: { ...personal, profileRevision }, project: { name, start: 'blank' } };
+    const { body: plan } = await post(url, input).expect(200);
+    const { body: first } = await step(url, plan, 'personal', workspaceId);
+    expect(first.actions[0].status).toBe('succeeded');
+    await db.workspaceMember.update({ where: member, data: { role: 'viewer' } });
+    const { body: blocked } = await step(url, first, 'project', workspaceId);
+    expect(blocked.actions[0]).toEqual(first.actions[0]);
+    expect(blocked.actions[1].status).toBe('blocked');
+    expect(await db.project.count({ where: { workspaceId } })).toBe(0);
+    await db.workspaceMember.update({ where: member, data: { role: 'editor' } });
+    const results = await Promise.all([step(url, blocked, 'project', workspaceId), step(url, blocked, 'project', workspaceId)]);
+    expect(results[0].body).toEqual(results[1].body);
+    const created = await db.project.findMany({ where: { workspaceId }, include: { documents: true } });
+    expect(created).toHaveLength(1);
+    expect(created[0].documents).toHaveLength(0);
+    expect(results[0].body.actions[1].result.id).toBe(created[0].id);
+    await db.project.update({ where: { id: created[0].id }, data: { restricted: true, name: 'Manual edit' } });
+    expect((await get(url + '?workspaceId=' + workspaceId)).body.actions[1].result).toBeUndefined();
+    expect((await step(url, blocked, 'project', workspaceId)).body.actions[1].result).toBeUndefined();
+  });
+
+  it('protects newer preferences, requires separate connection authorization and checks session revocation', async () => {
+    const { url, revision } = await review();
+    const profileRevision = (await get(profile + '/answers')).body.revision;
+    const input = { revision, workspaceId: null, personal: { ...personal, profileRevision }, connections: ['connected-clients'] };
+    const { token, tokenHash } = mintToken('kn_');
+    await db.apiKey.create({ data: { userId, keyHash: tokenHash, prefix: token.slice(0, 11), name: 'Setup test', scope: 'write' } });
+    await post(url, input, token).expect(403);
+    const { body: plan } = await post(url, input).expect(200);
+    await db.personalProfile.upsert({ where: { userId }, create: { userId, answers: {} }, update: { answers: {} } });
+    const { body: changed } = await step(url, plan, 'personal', null);
+    expect(changed.actions[0].status).toBe('changed');
+    const { body: skipped } = await step(url, changed, 'personal', null, 'skip');
+    expect((await get(profile)).body.profile).toEqual({});
+    const { body: done } = await step(url, skipped, 'connected-clients', null);
+    expect(done.actions[1].result.id).toBe('connected-clients');
+    expect(await db.apiKey.count({ where: { userId } })).toBe(1);
+    const session = await app.get(SessionsService).resolve(second);
+    await app.get(SessionsService).revoke(session!.id);
+    await get(url, second).expect(401);
+  });
+
+  it('rejects changed starter content and skips without creating a project', async () => {
+    const { url, revision } = await review();
+    const reviewedBlueprint = { name: { en: 'Different', ru: 'Другое' }, tree: [] };
+    const project = { name, start: 'blueprint', contents: { key: 'discovery', locale: 'en', reviewedBlueprint } };
+    await post(url, { revision, workspaceId, project: { name, start: 'blueprint' } }).expect(400);
+    const { body: plan } = await post(url, { revision, workspaceId, project }).expect(200);
+    const { body: changed } = await step(url, plan, 'project', workspaceId);
+    expect(changed.actions[0].status).toBe('changed');
+    const { body: skipped } = await step(url, changed, 'project', workspaceId, 'skip');
+    expect(skipped.state).toBe('skipped');
+    expect(await db.project.count({ where: { workspaceId, name } })).toBe(0);
+  });
+
+  it('rolls back the scaffold and result together, then uses the reviewed custom blueprint once', async () => {
+    const { url, revision } = await review();
+    const reviewedBlueprint = { name: { en: 'Team' }, tree: [] };
+    const { key } = await app.get(BlueprintsService).create(workspaceId, { blueprint: reviewedBlueprint }, userId);
+    const project = { name, start: 'blueprint', contents: { key, locale: 'en', reviewedBlueprint } };
+    const { body: plan } = await post(url, { revision, workspaceId, project }).expect(200);
+    const scaffold = app.get(ProjectScaffoldService);
+    const original = scaffold.scaffold.bind(scaffold);
+    const spy = vi.spyOn(scaffold, 'scaffold').mockImplementationOnce(async (...args) => {
+      await original(...args);
+      throw new Error('failed after creating the project');
+    });
+    const { body: failed } = await step(url, plan, 'project', workspaceId);
+    expect(failed.actions[0]).toEqual({ action: 'project', status: 'failed' });
+    expect(await db.project.count({ where: { workspaceId, name } })).toBe(0);
+    const { body: done } = await step(url, failed, 'project', workspaceId);
+    expect(done.state).toBe('completed');
+    expect((await step(url, failed, 'project', workspaceId)).body).toEqual(done);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(await db.project.count({ where: { workspaceId, name } })).toBe(1);
+    spy.mockRestore();
+  });
+
+  it('keeps unrelated consent and discards pending private changes on reset', async () => {
+    const profileData = { goals: ['research'] };
+    const row = await db.personalProfile.upsert({
+      where: { userId }, create: { userId, answers: profileData }, update: { answers: profileData },
+    });
+    await db.answerConsent.create({ data: {
+      userId, revision: row.revision, answerKey: 'goals', audience: 'personal', providerAllowed: false,
+    } });
+    const first = await review();
+    const { body: plan } = await post(first.url, {
+      revision: first.revision, workspaceId: null, personal: { ...personal, profileRevision: row.revision },
+    }).expect(200);
+    const { body: done } = await step(first.url, plan, 'personal', null);
+    expect(done.state).toBe('completed');
+    const { body: answers } = await get(profile + '/answers');
+    expect(answers.answers).toContainEqual(expect.objectContaining({ key: 'goals', decided: true }));
+    expect(answers.answers).toContainEqual(expect.objectContaining({ key: 'interests.connected-clients', decided: false }));
+    const next = await review();
+    const { body: pending } = await post(next.url, {
+      revision: next.revision, workspaceId: null, personal: { ...personal, profileRevision: answers.revision },
+    }).expect(200);
+    await http().put(profile).auth(owner, { type: 'bearer' }).set('If-Match', '"' + answers.revision + '"').send({}).expect(200);
+    const reset = await db.questionnaireAttempt.findUniqueOrThrow({ where: { id: pending.attemptId } });
+    expect(reset.application).not.toHaveProperty('personal');
+    const { body: changed } = await step(next.url, reset, 'personal', null);
+    expect(changed.actions[0].status).toBe('changed');
+    expect((await get(profile)).body.profile).toEqual({});
+  });
+});

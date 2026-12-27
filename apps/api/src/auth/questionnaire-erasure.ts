@@ -17,12 +17,22 @@ export async function eraseDraftAnswers(
   tx: Prisma.TransactionClient, userId: string, workspaceId: string | null, keys: string[] | null,
 ) {
   if (keys?.length === 0) return;
+  // The personal review can target workspace overrides. Invalidate that
+  // pending selection too, without erasing an unrelated personal draft.
+  if (workspaceId) {
+    await tx.$executeRaw`
+      UPDATE questionnaire_attempts SET application = application - 'personal', updated_at = now()
+      WHERE user_id = ${userId}::uuid AND workspace_id IS NULL
+        AND application->>'workspaceId' = ${workspaceId} AND application ? 'personal'
+    `;
+  }
   await tx.$executeRaw`
     UPDATE questionnaire_attempts
     SET draft = draft - ARRAY(
           SELECT q->>'id' FROM jsonb_array_elements(publication->'form'->'questions') q
           WHERE ${keys === null} OR q->>'key' = ANY(${keys ?? []}::text[])
         ),
+        application = application - 'personal',
         state = CASE state WHEN 'ready-for-review' THEN 'in-progress'
                            WHEN 'applying' THEN 'needs-attention' ELSE state END,
         updated_at = now()

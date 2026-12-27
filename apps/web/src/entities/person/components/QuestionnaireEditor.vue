@@ -36,7 +36,10 @@ async function switchLanguage() {
 }
 const lang = computed(() => locale.value as Locale)
 const { local, view, latest, saving, failed, closed, finished, action, save, retry, resolve } = props.session
-const previewing = computed(() => props.preview && finished.value?.state === 'ready-for-review')
+const previewing = computed(() => props.preview && (finished.value?.hasActions || finished.value?.state === 'ready-for-review'))
+function applying() {
+  if (finished.value) finished.value = { ...finished.value, hasActions: true }
+}
 let lastReview: typeof finished.value
 watch(finished, result => {
   if (!result || result.state !== 'ready-for-review') return
@@ -187,7 +190,7 @@ async function edit(question: OnboardingQuestion) {
     </h2>
     <RecommendationReview
       v-if="previewing && finished && preview" :attempt="finished" :context="preview" :edits="edits"
-      @back="session.editReview" @done="$emit('done')"
+      @applying="applying" @back="session.editReview" @done="$emit('done')"
     />
     <QuestionnaireConflict v-else-if="latest" :local="local" :latest="latest" @resolve="resolve" />
     <fieldset v-else-if="!closed" :disabled="action !== 'save'" class="min-w-0 space-y-5">

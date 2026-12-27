@@ -151,7 +151,7 @@ export class QuestionnaireAttemptService {
     if (!result.ok) invalid();
     const { active, missing } = result;
     const cursor = row.cursor && active.includes(row.cursor) ? row.cursor : null;
-    return { ...summary(row), workspaceId, projectId, form, ...path, cursor, draft, active, missing };
+    return { ...summary(row), ...(row.application && { hasActions: true }), workspaceId, projectId, form, ...path, cursor, draft, active, missing };
   }
 
   edit(principal: Principal, id: string, body: unknown, context?: Context) {
@@ -173,6 +173,7 @@ export class QuestionnaireAttemptService {
   ) {
     const owner = await this.owner(principal, context);
     const row = await this.read(owner, id);
+    if (row.application) conflict('state');
     if (row.revision !== input.revision) conflict('stale');
     const current = await this.view(row);
     const state = transitions[current.state][input.action];

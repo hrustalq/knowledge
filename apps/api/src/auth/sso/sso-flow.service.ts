@@ -138,16 +138,24 @@ export class SsoFlowService {
   /** This public probe can also serve a member reauthenticating under SSO
    * enforcement. A workspace ID alone conveys no access, even to its name. */
   async loginProviders(workspaceId?: string, token?: string): Promise<SsoProvidersResponse> {
+    // Admission can revoke an earlier claimant's session atomically. Read
+    // the policy, session, registration and buttons from one snapshot.
+    if (typeof workspaceId === 'string' && UUID_RE.test(workspaceId) && token?.startsWith('ks_')) {
+      return this.prisma.withTransaction(() => this.providersFor({ workspaceId, token }), { isolationLevel: 'RepeatableRead' });
+    }
+    return this.providersFor();
+  }
+
+  private async providersFor(member?: { workspaceId: string; token: string }): Promise<SsoProvidersResponse> {
     const passwordLogin = this.config.get('AUTH_PASSWORD_LOGIN_ENABLED', { infer: true });
     const options = await this.flow.signupOptions(passwordLogin);
     if (!ssoEnabled(this.config)) return { enabled: false, providers: [], passwordLogin, ...options };
-    const scope = await this.memberScope(workspaceId, token, options.emailVerificationRequired);
+    const scope = member && await this.memberScope(member.workspaceId, member.token, options.emailVerificationRequired);
     const providers = await loginButtons(this.prisma, this.config, scope);
     return { enabled: true, providers, passwordLogin, ...options };
   }
 
-  private async memberScope(workspaceId: string | undefined, token: string | undefined, requireVerified: boolean) {
-    if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId) || !token?.startsWith('ks_')) return;
+  private async memberScope(workspaceId: string, token: string, requireVerified: boolean) {
     const session = await this.prisma.session.findFirst({
       where: {
         tokenHash: hashToken(token),

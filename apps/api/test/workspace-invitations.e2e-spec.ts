@@ -18,6 +18,7 @@ import { EditingPolicyService } from '../src/auth/editing-policy.service.js';
 import { FeaturesService } from '../src/auth/features.service.js';
 import { OnboardingRequestsService } from '../src/auth/onboarding-requests.service.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
+import * as registration from '../src/auth/registration.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { LdapService } from '../src/auth/sso/ldap.service.js';
 import { OidcService } from '../src/auth/sso/oidc.service.js';
@@ -730,6 +731,38 @@ describe('private workspace login buttons (#2022)', () => {
   const button = (name: string, options = {}) => db.identityProvider.create({
     data: { workspaceId: other, name, kind: 'oidc', enabled: true, ...options },
     select: { id: true, name: true, kind: true, preset: true },
+  });
+
+  it('does not combine an old session with a later admission to expose private buttons', async () => {
+    const own = await button('Private during admission');
+    const member = await person();
+    await db.workspaceMember.create({ data: { workspaceId: other, userId: member.id } });
+    const application = await db.onboardingRequest.create({ data: {
+      ownerId: member.id, kind: 'registration', status: 'withdrawn', expiresAt: new Date(Date.now() + 60_000),
+    } });
+    // Commit admission from another connection between the credential and
+    // registration reads. The original claimant's session is revoked.
+    const admit = AsyncLocalStorage.bind(() => db.$transaction([
+      db.session.updateMany({ where: { userId: member.id }, data: { revokedAt: new Date() } }),
+      db.onboardingRequest.create({ data: {
+        ownerId: member.id, kind: 'registration', status: 'approved', expiresAt: application.expiresAt,
+      } }),
+    ]));
+    const check = registration.unapprovedRegistration;
+    const spy = vi.spyOn(registration, 'unapprovedRegistration').mockImplementationOnce(async (tx, ownerId) => {
+      expect(ownerId).toBe(member.id);
+      await admit();
+      return check(tx, ownerId);
+    });
+    try {
+      const options = await probe(other, { Authorization: member.auth });
+      expect(spy).toHaveBeenCalledOnce();
+      expect(options.providers).not.toContainEqual(own);
+    } finally {
+      spy.mockRestore();
+      await db.workspaceMember.deleteMany({ where: { workspaceId: other, userId: member.id } });
+      await db.identityProvider.delete({ where: { id: own.id } });
+    }
   });
 
   it('returns the public response for private and missing IDs unless the session has an explicit live membership', async () => {

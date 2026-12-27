@@ -4582,6 +4582,14 @@
         "operationId": "QuestionnaireAttemptController_start",
         "parameters": [
           {
+            "name": "resumeResults",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "Accept-Language",
             "in": "header",
             "required": false,
@@ -4639,7 +4647,7 @@
             }
           }
         },
-        "summary": "Start or resume my open attempt",
+        "summary": "Resume my open attempt or optionally recover its latest completed results before starting again",
         "tags": [
           "auth"
         ]
@@ -8682,6 +8690,462 @@
         "summary": "Save the working copy without publishing. Use null for the first revision. Stale edits return 409.",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/v1/me/personalization/attempts/{attemptId}/actions": {
+      "get": {
+        "operationId": "ConfirmedActionsController_read",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedActionsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Recover my confirmed actions and currently accessible results",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "ConfirmedActionsController_confirm",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "workspaceId": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "workspace": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "personal": {
+                    "type": "object",
+                    "properties": {
+                      "interests": {
+                        "maxItems": 31,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "capabilityId": {
+                              "type": "string",
+                              "enum": [
+                                "page-writing",
+                                "page-templates",
+                                "project-blueprints",
+                                "file-import",
+                                "web-sources",
+                                "search",
+                                "knowledge-graph",
+                                "assisted-research",
+                                "decision-capture",
+                                "git-remote",
+                                "repository-import",
+                                "architecture-diagrams",
+                                "api-reference",
+                                "api-testing",
+                                "test-fixtures",
+                                "page-comments",
+                                "merge-review",
+                                "knowledge-health",
+                                "conflict-resolution",
+                                "ai-chat",
+                                "connected-clients",
+                                "agent-runs",
+                                "agent-memory",
+                                "workflows",
+                                "personal-notes",
+                                "workspace-recordings",
+                                "share-links",
+                                "published-sites",
+                                "export",
+                                "usage-analytics",
+                                "search-gaps"
+                              ]
+                            },
+                            "interest": {
+                              "type": "string",
+                              "enum": [
+                                "essential",
+                                "interested",
+                                "later",
+                                "not-relevant"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "capabilityId",
+                            "interest"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "profileRevision": {
+                        "nullable": true,
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "overrideRevision": {
+                        "nullable": true,
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "theme": {
+                        "type": "string",
+                        "enum": [
+                          "system",
+                          "light",
+                          "dark"
+                        ]
+                      },
+                      "density": {
+                        "type": "string",
+                        "enum": [
+                          "compact",
+                          "spacious"
+                        ]
+                      },
+                      "guidance": {
+                        "type": "string",
+                        "enum": [
+                          "steps",
+                          "hints",
+                          "minimal"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "profileRevision",
+                      "overrideRevision"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "project": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "start": {
+                        "type": "string",
+                        "enum": [
+                          "blank",
+                          "import",
+                          "freeform",
+                          "blueprint"
+                        ]
+                      },
+                      "contents": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "locale": {
+                            "type": "string",
+                            "enum": [
+                              "en",
+                              "ru"
+                            ]
+                          },
+                          "reviewedBlueprint": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "locale",
+                          "reviewedBlueprint"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "start"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "connections": {
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "connected-clients",
+                        "repository-import",
+                        "web-sources"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "revision",
+                  "workspaceId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedActionsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lock the confirmed choices for my reviewed attempt, or replay the same submission",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/attempts/{attemptId}/actions/step": {
+      "post": {
+        "operationId": "ConfirmedActionsController_step",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "workspaceId": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "workspace",
+                      "personal",
+                      "project",
+                      "connected-clients",
+                      "repository-import",
+                      "web-sources"
+                    ]
+                  },
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "run",
+                      "skip"
+                    ]
+                  }
+                },
+                "required": [
+                  "revision",
+                  "action",
+                  "operation"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedActionsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Run, retry or skip one confirmed action at the current revision",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -84146,6 +84610,86 @@
           "stale"
         ]
       },
+      "ConfirmedActionsResponse": {
+        "type": "object",
+        "properties": {
+          "display": {
+            "$ref": "#/components/schemas/SetupDisplayPreferences"
+          },
+          "attemptId": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "applying",
+              "needs-attention",
+              "completed",
+              "skipped"
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "$ref": "#/components/schemas/SetupAction"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "blocked",
+                    "changed",
+                    "failed",
+                    "succeeded",
+                    "skipped"
+                  ]
+                },
+                "result": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "workspaceSlug": {
+                      "type": "string"
+                    },
+                    "projectSlug": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "status"
+              ]
+            }
+          },
+          "applyTheme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ]
+          }
+        },
+        "required": [
+          "attemptId",
+          "revision",
+          "state",
+          "actions"
+        ]
+      },
       "ConflictCodeRef": {
         "type": "object",
         "properties": {
@@ -103571,6 +104115,29 @@
             "type": "string",
             "nullable": true
           },
+          "hasActions": {
+            "type": "boolean"
+          },
+          "setupDisplay": {
+            "type": "object",
+            "properties": {
+              "density": {
+                "type": "string",
+                "enum": [
+                  "compact",
+                  "spacious"
+                ]
+              },
+              "guidance": {
+                "type": "string",
+                "enum": [
+                  "steps",
+                  "hints",
+                  "minimal"
+                ]
+              }
+            }
+          },
           "form": {
             "$ref": "#/components/schemas/OnboardingQuestionnaire"
           },
@@ -105885,6 +106452,45 @@
         "required": [
           "feedback"
         ]
+      },
+      "SetupAction": {
+        "type": "string",
+        "enum": [
+          "workspace",
+          "personal",
+          "project",
+          "connected-clients",
+          "repository-import",
+          "web-sources"
+        ]
+      },
+      "SetupDisplayPreferences": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark",
+              "system"
+            ]
+          },
+          "density": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "spacious"
+            ]
+          },
+          "guidance": {
+            "type": "string",
+            "enum": [
+              "steps",
+              "hints",
+              "minimal"
+            ]
+          }
+        }
       },
       "ShareLinkListResponse": {
         "type": "object",

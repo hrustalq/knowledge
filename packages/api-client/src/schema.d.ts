@@ -787,7 +787,7 @@ export interface paths {
         /** List my attempts, newest first */
         get: operations["QuestionnaireAttemptController_list"];
         put?: never;
-        /** Start or resume my open attempt */
+        /** Resume my open attempt or optionally recover its latest completed results before starting again */
         post: operations["QuestionnaireAttemptController_start"];
         delete?: never;
         options?: never;
@@ -1401,6 +1401,41 @@ export interface paths {
         /** Save the working copy without publishing. Use null for the first revision. Stale edits return 409. */
         put: operations["AdminQuestionnaireController_save"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/attempts/{attemptId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recover my confirmed actions and currently accessible results */
+        get: operations["ConfirmedActionsController_read"];
+        put?: never;
+        /** Lock the confirmed choices for my reviewed attempt, or replay the same submission */
+        post: operations["ConfirmedActionsController_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/attempts/{attemptId}/actions/step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run, retry or skip one confirmed action at the current revision */
+        post: operations["ConfirmedActionsController_step"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18175,6 +18210,25 @@ export interface components {
         };
         /** @enum {string} */
         ConfigurationUnavailableReason: "already-configured" | "agent-unsupported" | "not-found" | "connector-unsupported" | "schedules-off" | "triggers-off" | "section-off" | "name-taken" | "invalid" | "stale";
+        ConfirmedActionsResponse: {
+            display?: components["schemas"]["SetupDisplayPreferences"];
+            attemptId: string;
+            revision: string;
+            /** @enum {string} */
+            state: "applying" | "needs-attention" | "completed" | "skipped";
+            actions: {
+                action: components["schemas"]["SetupAction"];
+                /** @enum {string} */
+                status: "pending" | "blocked" | "changed" | "failed" | "succeeded" | "skipped";
+                result?: {
+                    id: string;
+                    workspaceSlug?: string;
+                    projectSlug?: string;
+                };
+            }[];
+            /** @enum {string} */
+            applyTheme?: "light" | "dark" | "system";
+        };
         ConflictCodeRef: {
             connectorId: string;
             repository: string;
@@ -22620,6 +22674,13 @@ export interface components {
             updatedAt: string;
             workspaceId: string | null;
             projectId: string | null;
+            hasActions?: boolean;
+            setupDisplay?: {
+                /** @enum {string} */
+                density?: "compact" | "spacious";
+                /** @enum {string} */
+                guidance?: "steps" | "hints" | "minimal";
+            };
             form: components["schemas"]["OnboardingQuestionnaire"];
             cursor: string | null;
             draft: {
@@ -23146,6 +23207,16 @@ export interface components {
         };
         SetAnswerFeedbackResponse: {
             feedback: components["schemas"]["AnswerFeedbackInfo"];
+        };
+        /** @enum {string} */
+        SetupAction: "workspace" | "personal" | "project" | "connected-clients" | "repository-import" | "web-sources";
+        SetupDisplayPreferences: {
+            /** @enum {string} */
+            theme?: "light" | "dark" | "system";
+            /** @enum {string} */
+            density?: "compact" | "spacious";
+            /** @enum {string} */
+            guidance?: "steps" | "hints" | "minimal";
         };
         ShareLinkListResponse: {
             shares: components["schemas"]["ShareLinkSummary"][];
@@ -26898,7 +26969,9 @@ export interface operations {
     };
     QuestionnaireAttemptController_start: {
         parameters: {
-            query?: never;
+            query?: {
+                resumeResults?: boolean;
+            };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";
@@ -29290,6 +29363,191 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminQuestionnaireDraftResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConfirmedActionsController_read: {
+        parameters: {
+            query?: {
+                workspaceId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedActionsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConfirmedActionsController_confirm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    /** Format: uuid */
+                    workspaceId: string | null;
+                    workspace?: {
+                        name: string;
+                    };
+                    personal?: {
+                        interests?: {
+                            /** @enum {string} */
+                            capabilityId: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
+                            /** @enum {string} */
+                            interest: "essential" | "interested" | "later" | "not-relevant";
+                        }[];
+                        /** Format: uuid */
+                        profileRevision: string | null;
+                        /** Format: uuid */
+                        overrideRevision: string | null;
+                        /** @enum {string} */
+                        theme?: "system" | "light" | "dark";
+                        /** @enum {string} */
+                        density?: "compact" | "spacious";
+                        /** @enum {string} */
+                        guidance?: "steps" | "hints" | "minimal";
+                    };
+                    project?: {
+                        name: string;
+                        /** @enum {string} */
+                        start: "blank" | "import" | "freeform" | "blueprint";
+                        contents?: {
+                            key: string;
+                            /** @enum {string} */
+                            locale: "en" | "ru";
+                            reviewedBlueprint: {
+                                [key: string]: unknown;
+                            };
+                        };
+                    };
+                    connections?: ("connected-clients" | "repository-import" | "web-sources")[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedActionsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConfirmedActionsController_step: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string;
+                    /** Format: uuid */
+                    workspaceId?: string | null;
+                    /** @enum {string} */
+                    action: "workspace" | "personal" | "project" | "connected-clients" | "repository-import" | "web-sources";
+                    /** @enum {string} */
+                    operation: "run" | "skip";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfirmedActionsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

@@ -16,10 +16,10 @@ export type ReviewContext = { workspaceId: string; workspaceSlug: string } | { w
 // workspace from the first membership, a persisted selection or the demo ID.
 export async function readReview(client: QueryClient, { workspaceId }: ReviewContext, attempt: Attempt) {
   const path = { attemptId: attempt.id }
-  const [current, access, { profile }] = await Promise.all([
+  const [current, access, profile] = await Promise.all([
     api.get('/v1/me/personalization/attempts/{attemptId}', { path }),
     reviewAccess(client, workspaceId),
-    api.get('/v1/me/personalization'),
+    api.get('/v1/me/personalization/answers'),
   ])
   if (current.id !== attempt.id || current.revision !== attempt.revision || current.state !== 'ready-for-review') {
     throw new Error('Stale questionnaire')
@@ -28,27 +28,29 @@ export async function readReview(client: QueryClient, { workspaceId }: ReviewCon
   if (availability.workspaceId !== (workspaceId ?? null) || availability.projectId !== null) {
     throw new Error('Unexpected review context')
   }
-  const interests = [...(profile.interests ?? []), ...access.overrides]
-  return { ...access, theme: getThemePreference(), preferred: profile.preferredMethodology, interests }
+  const interests = [...profile.answers, ...access.overrides].filter(item => item.key.startsWith('interests.'))
+  const style = profile.answers.find(item => item.key === 'preferredMethodology')?.value
+  const preferred = typeof style === 'string' ? style : undefined
+  return { ...access, theme: getThemePreference(), preferred, interests, profileRevision: profile.revision }
 }
 
 async function reviewAccess(client: QueryClient, workspaceId?: string) {
   if (!workspaceId) {
     const availability = await api.get('/v1/me/personalization/capabilities')
     const allowed = availability.capabilities.some(row => row.reason === 'workspace' && row.actions.includes('create-workspace'))
-    return { availability, allowed, choices: [], overrides: [] }
+    return { availability, allowed, choices: [], overrides: [], overrideRevision: null }
   }
   const query = { workspaceId }
   const [availability, grants, local] = await Promise.all([
     api.get('/v1/me/personalization/workspaces/{id}/capabilities', { path: { id: workspaceId } }),
     fetchApi(client, '/v1/me/permissions', { query }, { fresh: true }),
-    api.get('/v1/me/personalization/workspaces/{id}', { path: { id: workspaceId } }),
+    api.get('/v1/me/personalization/workspaces/{id}/answers', { path: { id: workspaceId } }),
   ])
   if (!grants['workspace:view'] || local.workspaceId !== workspaceId) throw new Error('Workspace access changed')
   const allowed = grants['workspace:contribute'] === true
   const entries = allowed ? (await api.get('/v1/blueprints', { query })).blueprints : []
   const choices = allowed ? projectStarts(availability.capabilities, entries, grants['workspace:admin']) : []
-  return { availability, allowed: choices.length > 0, choices, overrides: local.overrides.interests ?? [] }
+  return { availability, allowed: choices.length > 0, choices, overrides: local.answers, overrideRevision: local.revision }
 }
 
 export type ReviewAccess = Awaited<ReturnType<typeof readReview>>
@@ -93,7 +95,7 @@ const integrations = {
 
 function toolsForReview(answers: PersonalizationAnswer[], access: ReviewAccess, edits: ReviewEdits) {
   const values = new Map<string, string | string[]>()
-  for (const { capabilityId, interest } of access.interests) values.set('interests.' + capabilityId, interest)
+  for (const { key, value } of access.interests) values.set(key, value)
   for (const { key, value } of answers) values.set(key, value)
   for (const [id, choice] of Object.entries(edits.tools)) {
     if (choice) values.set('interests.' + id, choice === 'omit' ? 'not-relevant' : choice)

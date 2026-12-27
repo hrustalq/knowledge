@@ -47,8 +47,8 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
   const replies: Record<string, unknown> = {
     [member ? 'me/personalization/workspaces/' + workspaceId + '/capabilities' : 'me/personalization/capabilities']: access,
     blueprints: { blueprints },
-    'me/personalization': { profile: {} },
-    [`me/personalization/workspaces/${workspaceId}`]: { workspaceId, overrides: {} },
+    'me/personalization/answers': { answers: [], revision: null },
+    [`me/personalization/workspaces/${workspaceId}/answers`]: { workspaceId, answers: [], revision: null },
     me: {
       userId: 'writer', displayName: 'Alex', email: 'alex@example.test', mode: 'session',
       emailVerified: true, isAdmin: false, canCreateWorkspace: true, emailVerificationRequired: true,
@@ -386,7 +386,7 @@ test('focus stays in the dialog while the attempt loads, even with a workspace n
   const { entry, writes } = await visit(page, 'en')
   await page.getByLabel('Workspace name', { exact: true }).fill('Unsubmitted')
   const waiting = holdResponse()
-  await page.route('**/v1/me/personalization/attempts', async route => {
+  await page.route('**/v1/me/personalization/attempts?resumeResults=true', async route => {
     await waiting.promise
     await route.fallback()
   })
@@ -774,4 +774,320 @@ test('a disabled provider retires the offer without blocking Quick setup', async
   await expect(heading(page)).toHaveText('Tool preferences')
   expect(attempt.draft).toEqual({})
   expect(writes).toEqual([])
+})
+
+for (const language of ['en', 'ru'] as const) {
+  for (const width of [320, 1280]) {
+    test(`confirmed changes · ${language} · ${width}px · recover a lost reply and retry only unfinished work`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 })
+      const ru = language === 'ru'
+      const { entry, attempt, writes } = await visit(page, language)
+      attempt.state = 'in-progress'
+      attempt.draft = { intentions: ['ai-agents'], responsibilities: 'Never send this', theme: 'dark' }
+      const path = '**/v1/me/personalization/attempts/personal/actions'
+      const pending = { action: 'personal', status: 'pending' }
+      const workspace = { action: 'workspace', status: 'succeeded', result: { id: workspaceId, workspaceSlug: 'my-space' } }
+      const progress = { attemptId: 'personal', revision: 'locked', state: 'applying', actions: [{ action: 'workspace', status: 'pending' }, pending] }
+      const requests: string[] = []
+      await page.route(path, route => {
+        if (route.request().method() === 'POST') {
+          const input = route.request().postDataJSON()
+          expect(input).toMatchObject({ revision: attempt.revision, workspaceId: null, workspace: { name: 'My space' }, personal: { theme: 'dark' } })
+          expect(JSON.stringify(input)).not.toContain('Never send this')
+          expect(input.connections).toBeUndefined()
+          requests.push('confirm')
+        }
+        return route.fulfill({ json: progress })
+      })
+      await page.route(path + '/step', route => {
+        const { action, operation, revision } = route.request().postDataJSON()
+        expect(revision).toBe(progress.revision)
+        requests.push(action + '/' + operation)
+        progress.revision = 'saved' + requests.length
+        if (action === 'workspace') {
+          progress.actions = [workspace, pending]
+          return route.abort()
+        }
+        if (requests.length === 3) {
+          progress.state = 'needs-attention'
+          progress.actions = [workspace, { ...pending, status: 'blocked' }]
+        } else {
+          progress.state = 'completed'
+          progress.actions = [workspace, { ...pending, status: operation === 'skip' ? 'skipped' : 'succeeded' }]
+        }
+        return route.fulfill({ json: progress })
+      })
+      await entry.press('Enter')
+      await button(page, ru ? 'Сохранить для проверки' : 'Save for review').press('Enter')
+      const confirmPersonal = button(page, ru ? 'Подтвердить личный выбор' : 'Confirm personal choices')
+      await confirmPersonal.press('Enter')
+      await expect(confirmPersonal).toHaveAttribute('aria-pressed', 'true')
+      const dialog = page.getByRole('dialog')
+      const name = dialog.getByRole('textbox', { name: ru ? 'Название пространства' : 'Workspace name' })
+      await name.pressSequentially('My space')
+      const confirmShared = button(page, ru ? 'Подтвердить общее изменение' : 'Confirm shared change')
+      await confirmShared.press('Enter')
+      await expect(confirmShared).toHaveAttribute('aria-pressed', 'true')
+      expect(requests).toEqual([])
+      await button(page, ru ? 'Применить подтверждённые изменения' : 'Apply confirmed changes').press('Enter')
+      const link = dialog.getByRole('link', { name: /New workspace|Новое пространство/ })
+      await expect(link).toHaveAttribute('href', '/my-space')
+      const retry = button(page, ru ? 'Повторить' : 'Retry')
+      await retry.press('Enter')
+      await expect(dialog.getByRole('alert')).toBeFocused()
+      await expect(dialog.getByRole('alert')).toContainText(ru ? 'Личные настройки' : 'Personal preferences')
+      await expect(dialog).toContainText(ru ? 'Проверьте разрешения' : 'Check permissions')
+      await expect(link).toBeVisible()
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(retry).toBeFocused()
+      if (ru) await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await expect(dialog.getByText(ru ? /Настройка завершена/ : /Setup complete/)).toBeFocused()
+      await expect(retry).toHaveCount(0)
+      expect(requests).toEqual(['confirm', 'workspace/run', 'personal/run', ru ? 'personal/skip' : 'personal/run'])
+      await page.keyboard.press('Escape')
+      await expect(entry).toBeFocused()
+      expect(writes).toEqual([])
+    })
+  }
+}
+
+test('project contents need separate confirmation and resume reads the permitted project result', async ({ page }) => {
+  const { entry, attempt, grants, blueprints, writes } = await visit(page, 'en', true)
+  grants['workspace:contribute'] = true
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['software-development'], style: 'construction' }
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  const progress = {
+    attemptId: attempt.id, revision: 'locked', state: 'applying',
+    actions: [{ action: 'project', status: 'pending' }],
+  }
+  let confirmed = 0
+  let runs = 0
+  await page.route(path, route => {
+    confirmed++
+    expect(route.request().postDataJSON()).toEqual({
+      workspaceId, revision: attempt.revision,
+      project: { name: 'Team', start: 'blueprint', contents: { key: 'construction', locale: 'en', reviewedBlueprint: blueprints[0]!.blueprint } },
+    })
+    return route.fulfill({ json: progress })
+  })
+  await page.route(path + '/step', route => {
+    runs++
+    expect(route.request().postDataJSON()).toEqual({ workspaceId, revision: 'locked', action: 'project', operation: 'run' })
+    Object.assign(attempt, { hasActions: true, state: 'needs-attention', revision: 'blocked' })
+    return route.fulfill({ json: {
+      ...progress, state: 'needs-attention', revision: 'blocked', actions: [{ action: 'project', status: 'blocked' }],
+    } })
+  })
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Project name' }).fill('Team')
+  await button(page, 'Confirm shared change').press('Enter')
+  await expect(button(page, 'Confirm shared change')).toHaveAttribute('aria-pressed', 'true')
+  const apply = button(page, 'Apply confirmed changes')
+  await expect(apply).toHaveCount(0)
+  await button(page, 'Confirm these starter pages and conventions').press('Enter')
+  await apply.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(entry).toBeFocused()
+  await page.route(path, route => {
+    expect(route.request().method()).toBe('GET')
+    return route.fulfill({ json: {
+      ...progress, state: 'completed', revision: 'done',
+      actions: [{ action: 'project', status: 'succeeded', result: { id: 'created', workspaceSlug: 'acme', projectSlug: 'team' } }],
+    } })
+  })
+  await entry.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('link', { name: /Project and contents/ })).toHaveAttribute('href', '/acme/team')
+  expect(confirmed).toBe(1)
+  expect(runs).toBe(1)
+  expect(writes).toEqual([])
+})
+
+for (const language of ['en', 'ru'] as const) {
+  test(`completed results · ${language} · recover display choices and start again explicitly`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    const { entry, attempt, writes } = await visit(page, language)
+    const ru = language === 'ru'
+    await page.evaluate(() => localStorage.setItem('kn_theme', 'light'))
+    const setupDisplay = { density: 'compact', guidance: ru ? 'minimal' : 'steps' }
+    Object.assign(attempt, { hasActions: true, state: 'completed', setupDisplay })
+    const starts: string[] = []
+    await page.route('**/v1/me/personalization/attempts*', route => {
+      const query = new URL(route.request().url()).search
+      starts.push(query)
+      if (!query) Object.assign(attempt, { id: 'fresh', hasActions: false, state: 'not-started' })
+      return route.fallback()
+    })
+    await page.route('**/v1/me/personalization/attempts/personal/actions', route => {
+      expect(route.request().method()).toBe('GET')
+      return route.fulfill({ json: {
+        attemptId: attempt.id, revision: 'done', state: 'completed', display: { ...setupDisplay, theme: 'dark' },
+        actions: [{ action: 'personal', status: 'succeeded', result: { id: attempt.id } }],
+      } })
+    })
+    await entry.press('Enter')
+    const dialog = page.getByRole('dialog')
+    const personal = dialog.getByRole('region', { name: ru ? 'Личные настройки' : 'Personal preferences' })
+    await expect(personal.getByRole('heading', { level: 4 })).toBeVisible()
+    await expect(personal).toHaveClass(/space-y-1/)
+    await expect(personal.locator('dd')).toHaveCount(3)
+    if (ru) await personal.locator('summary').press('Enter')
+    else await expect(personal.getByRole('listitem')).toHaveCount(3)
+    await expect(personal).toContainText(ru ? 'Проверьте результаты' : 'Check each result')
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBe('light')
+    await personal.getByRole('button', { name: ru ? /Использовать тему/ : /on this device/ }).press('Enter')
+    await expect(personal.getByRole('status')).toBeFocused()
+    expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBe('dark')
+    await button(page, ru ? 'Начать новую анкету' : 'Start a new questionnaire').press('Enter')
+    await expect(heading(page)).toHaveText(ru ? 'С чего начнём?' : 'How would you like to get started?')
+    expect(starts).toEqual(['?resumeResults=true', ''])
+    expect(writes).toEqual([])
+  })
+}
+
+test('a lost confirmation and failed read require a separate retry for the pending action', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['ai-agents'] }
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  const requests: string[] = []
+  const progress = { attemptId: attempt.id, revision: 'locked', state: 'applying', actions: [{ action: 'workspace', status: 'pending' }] }
+  await page.route(path, route => {
+    requests.push(route.request().method())
+    if (requests.length <= 2) return route.abort()
+    return route.fulfill({ json: progress })
+  })
+  await page.route(path + '/step', route => {
+    requests.push('step')
+    expect(route.request().postDataJSON()).toMatchObject({ revision: 'locked', action: 'workspace', operation: 'run' })
+    return route.fulfill({ json: { ...progress, state: 'needs-attention', actions: [{ action: 'workspace', status: 'failed' }] } })
+  })
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: 'Workspace name' }).fill('My space')
+  await button(page, 'Confirm shared change').press('Enter')
+  await button(page, 'Apply confirmed changes').press('Enter')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await button(page, 'Retry').press('Enter')
+  await expect(dialog.getByText('Waiting to apply.')).toBeVisible()
+  expect(requests).toEqual(['POST', 'GET', 'GET'])
+  await button(page, 'Retry').press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('New workspace')
+  expect(requests).toEqual(['POST', 'GET', 'GET', 'step'])
+  expect(writes).toEqual([])
+})
+
+test('returning to setup retains keyboard focus or announces a removed result', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  Object.assign(attempt, { hasActions: true, state: 'needs-attention' })
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  let reads = 0
+  await page.route(path, route => {
+    expect(route.request().method()).toBe('GET')
+    const visible = ++reads < 4
+    return route.fulfill({ json: {
+      attemptId: attempt.id, state: 'needs-attention', revision: 'saved', display: { theme: 'dark' },
+      actions: [
+        { action: 'workspace', status: 'succeeded', result: visible ? { id: workspaceId, workspaceSlug: 'team' } : undefined },
+        { action: 'personal', status: 'succeeded' },
+        { action: 'connected-clients', status: 'blocked' },
+      ],
+    } })
+  })
+  await entry.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const link = dialog.getByRole('link', { name: /New workspace/ })
+  const retry = button(page, 'Retry')
+  const alert = dialog.getByRole('alert')
+  await expect(alert).toBeFocused()
+  async function refocus() {
+    const response = page.waitForResponse(path)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await response
+    await expect(retry).toHaveAttribute('aria-disabled', 'false')
+  }
+  await retry.focus()
+  await refocus()
+  await expect(retry).toBeFocused()
+  await link.focus()
+  await refocus()
+  await expect(link).toBeFocused()
+  await refocus()
+  await expect(link).toHaveCount(0)
+  await expect(alert).toBeFocused()
+  await expect(dialog.getByRole('button', { name: /on this device/ })).toBeVisible()
+  expect(writes).toEqual([])
+})
+
+test('a plan recovered from a different device cannot reuse local workspace or theme consent', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['ai-agents'] }
+  await page.evaluate(() => localStorage.setItem('kn_theme', 'light'))
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  await page.route(path, route => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toMatchObject({ workspaceId: null, workspace: { name: 'First plan' } })
+      return route.abort()
+    }
+    return route.fulfill({ json: {
+      attemptId: attempt.id, revision: 'other-device', state: 'applying', actions: [{ action: 'personal', status: 'pending' }],
+    } })
+  })
+  await page.route(path + '/step', route => {
+    expect(route.request().postDataJSON()).toEqual({ revision: 'other-device', action: 'personal', operation: 'run' })
+    return route.fulfill({ json: {
+      attemptId: attempt.id, revision: 'done', state: 'completed', display: { theme: 'dark' }, applyTheme: 'dark',
+      actions: [{ action: 'personal', status: 'succeeded', result: { id: 'saved', workspaceSlug: 'other' } }],
+    } })
+  })
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: 'Workspace name' }).fill('First plan')
+  await button(page, 'Confirm shared change').press('Enter')
+  await button(page, 'Apply confirmed changes').press('Enter')
+  await button(page, 'Retry').press('Enter')
+  await expect(dialog.getByRole('button', { name: /on this device/ })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBe('light')
+  expect(writes).toEqual([])
+})
+
+test('navigation during a pending refresh wins over restoring a removed link', async ({ page }) => {
+  const { entry, attempt } = await visit(page, 'en')
+  Object.assign(attempt, { hasActions: true, state: 'completed' })
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  const pending = holdResponse()
+  let initial = true
+  await page.route(path, async route => {
+    const result = initial ? { id: workspaceId, workspaceSlug: 'team' } : undefined
+    if (!initial) await pending.promise
+    initial = false
+    return route.fulfill({ json: {
+      attemptId: attempt.id, state: 'completed', revision: 'saved', actions: [{ action: 'workspace', status: 'succeeded', result }],
+    } })
+  })
+  await entry.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const link = dialog.getByRole('link', { name: /New workspace/ })
+  await link.focus()
+  const request = page.waitForRequest(path)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await request
+  try {
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Close').first()).toBeFocused()
+  } finally {
+    pending.release()
+  }
+  await expect(dialog.getByText(/no longer available/)).toBeVisible()
+  await expect(button(page, 'Close').first()).toBeFocused()
 })

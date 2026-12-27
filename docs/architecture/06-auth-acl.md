@@ -1378,8 +1378,8 @@ active required answers and moves it to `ready-for-review`. Skip closes it
 as `skipped`, including an Explore exit with no answers. Only server callers
 can record an approval wait (`awaiting-approval`), resume after approval,
 begin confirmed execution (`applying`) or record success (`completed`) or
-failure (`needs-attention`). A failed attempt can be edited and reviewed
-again. A 409 with reason `state` rejects an invalid transition. Completed
+failure (`needs-attention`). A failed attempt without confirmed actions can
+be edited and reviewed again. A 409 with reason `state` rejects an invalid transition. Completed
 and skipped attempts stay closed. Starting again creates a fresh draft.
 
 Drafts are outside answer reuse and consent. Erasing a profile answer also
@@ -1389,6 +1389,65 @@ reset to an empty profile also clears unsaved profile choices held in drafts.
 Workspace erasure includes its project drafts. These changes invalidate
 outstanding draft revisions in the same transaction. Project deletion
 cascades to its attempts. Workspace teardown sweeps its own attempts only.
+
+### Confirmed actions (#2038)
+
+A verified session subject to current registration policy owns
+`/v1/me/personalization/attempts/:attemptId/actions`. This is the personal
+questionnaire, including when reviewed in a workspace. Keys and workspace
+or project attempts cannot use this route. All responses are private and
+uncached.
+
+1. POST the reviewed `revision`, target `workspaceId` (null before selection)
+   and only the confirmed groups. A new workspace takes a name. A project
+   takes a name and start. A blueprint start also requires `contents` with
+   the exact reviewed blueprint, key and locale. Personal choices carry
+   both revisions from the corresponding `/answers` reads (null if absent).
+   Connections are catalogue IDs. Unknown fields are rejected. This locks
+   the plan, moves the attempt to `applying` and returns its new revision.
+   An identical original request returns current results. Different inputs
+   conflict, including a different target or original revision.
+2. POST `/actions/step` with the returned revision, optional workspace ID, action and
+   operation (`run` or `skip`). Each request checks the session again. Each
+   run resolves fresh access and calls the existing workspace, project or
+   scaffold writer or conditionally merges the private interests. The
+   scaffold checks the fingerprint and then compares the server blueprint
+   again under lock. No step accepts connection credentials or grants.
+3. GET `/actions` to recover current results. Both reads and steps can omit
+   the workspace ID. The owner can still check progress or skip a pending
+   change after losing membership. Execution always uses the saved target.
+   An explicit ID must match the original or newly created workspace.
+   Each result rechecks current access and project visibility before
+   returning IDs and slugs. A successful display-only change references
+   its attempt. Only the original successful step can return `applyTheme`.
+
+POST `/v1/me/personalization/attempts?resumeResults=true` opens the current
+draft first. If the latest attempt completed with a receipt, it returns that
+attempt before creating a new one. Omit the flag to start again. Personal
+setup uses the latest successful spacing and guidance choices per setting.
+The completed display choices stay separate from pending interests. They
+survive deletion of one answer and loss of workspace membership. A full
+personal profile reset clears them. Workspace override results still require
+current membership. Each run takes a key-share lock on the user before
+locking the attempt, so creating the founding membership follows the same
+order as AI admission. Personal interest writes also acquire the destination
+profile lock before the attempt, in the same order as erasure. A scoped
+advisory lock serializes first writes.
+
+The attempt row lock serializes changes. The existing ambient transaction
+commits each effect and its receipt together. After a rollback a second
+transaction records a safe failure reason at the same revision. A competing
+commit wins. Only unfinished items can run or be skipped. All skipped
+closes as `skipped`, otherwise the last resolved action closes as `completed`.
+Erasing a profile invalidates pending personal choices. Erasing an attempt
+removes the plan and receipts and leaves the created resources intact.
+
+Deploy `20271227140000_confirmed_actions` before the API and web app. It
+adds one nullable JSONB column with no backfill. Keep it on rollback.
+Pause application and route recovery and privacy edits to a compatible API
+until outstanding attempts are resolved. Older images cannot resume these
+actions. Exercise replay and revocation with `test/confirmed-actions.e2e-spec.ts`
+on isolated PostgreSQL.
 
 ### Questionnaire migration and rollback
 

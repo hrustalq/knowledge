@@ -1,4 +1,4 @@
-import { onScopeDispose, ref, type Ref } from 'vue'
+import { onMounted, onScopeDispose, readonly, ref, type Ref } from 'vue'
 
 /**
  * #1040: the theme is a setting (profile settings), not a top-bar toggle, and
@@ -10,9 +10,19 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 
 const THEME_KEY = 'kn_theme'
 const darkQuery = (): MediaQueryList => window.matchMedia('(prefers-color-scheme: dark)')
+const preference = ref<ThemePreference | null>(null)
+let pageOnly: ThemePreference | undefined
+
+// A preference can change without a colour change (e.g. System → Light).
+// Read it after mount so server and client render the same initial controls.
+export function useThemePreference() {
+  onMounted(() => { preference.value = getThemePreference() })
+  return readonly(preference)
+}
 
 export function getThemePreference(): ThemePreference {
   if (import.meta.env.SSR) return 'system'
+  if (pageOnly) return pageOnly
   try {
     const stored = localStorage.getItem(THEME_KEY)
     return stored === 'light' || stored === 'dark' ? stored : 'system'
@@ -24,7 +34,13 @@ export function getThemePreference(): ThemePreference {
 function applyDark(dark: boolean): void {
   if (document.documentElement.classList.contains('dark') === dark) return
   document.documentElement.classList.toggle('dark', dark)
+  // Rendered diagrams and syntax themes need an explicit signal on a colour change.
   for (const listener of listeners) listener(dark)
+}
+
+function applyPreference(pref: ThemePreference) {
+  preference.value = pref
+  applyDark(pref === 'system' ? darkQuery().matches : pref === 'dark')
 }
 
 export function setThemePreference(pref: ThemePreference): void {
@@ -32,10 +48,11 @@ export function setThemePreference(pref: ThemePreference): void {
   try {
     if (pref === 'system') localStorage.removeItem(THEME_KEY)
     else localStorage.setItem(THEME_KEY, pref)
+    pageOnly = undefined
   } catch {
-    /* storage unavailable — the theme still applies for this page */
+    pageOnly = pref
   }
-  applyDark(pref === 'system' ? darkQuery().matches : pref === 'dark')
+  applyPreference(pref)
 }
 
 /** Called once on the client: a device switching to dark mode switches the app while it is on `system`. */
@@ -44,21 +61,16 @@ export function followSystemTheme(): void {
   darkQuery().addEventListener('change', (e) => {
     if (getThemePreference() === 'system') applyDark(e.matches)
   })
+  window.addEventListener('storage', event => {
+    if (event.key !== THEME_KEY && event.key !== null) return
+    applyPreference(getThemePreference())
+  })
 }
 
 /** Dark/light toggle (the public reader's). The initial class is set pre-paint by an inline script in index.html. */
 export function toggleTheme(): void {
   if (import.meta.env.SSR) return
-  const dark = document.documentElement.classList.toggle('dark')
-  try {
-    localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light')
-  } catch {
-    /* storage unavailable — theme still toggles for this page */
-  }
-  // Anything that renders to a *baked* output rather than to CSS — mermaid
-  // SVGs, syntax themes — has to re-render on a theme flip. The class is
-  // toggled imperatively, so a watcher needs an explicit signal.
-  for (const listener of listeners) listener(dark)
+  setThemePreference(document.documentElement.classList.contains('dark') ? 'light' : 'dark')
 }
 
 type Listener = (dark: boolean) => void

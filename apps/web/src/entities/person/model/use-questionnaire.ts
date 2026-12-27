@@ -7,8 +7,8 @@ export type Context = { workspaceId: string; projectId?: string }
 const personal = '/v1/me/personalization/attempts'
 const workspace = '/v1/me/personalization/workspaces/{id}/attempts'
 
-export function openAttempt(context?: Context): Promise<Attempt> {
-  if (!context) return api.post(personal, { body: {} })
+export function openAttempt(context?: Context, resumeResults = false): Promise<Attempt> {
+  if (!context) return api.post(personal, { body: {}, query: { resumeResults: resumeResults || undefined } })
   return api.post(workspace, { path: { id: context.workspaceId }, query: { projectId: context.projectId }, body: {} })
 }
 
@@ -31,7 +31,7 @@ function request(saved: Attempt, local?: Attempt, action: Action = 'save'): Prom
 }
 
 function editable(attempt: Attempt) {
-  return ['not-started', 'in-progress', 'needs-attention', 'ready-for-review'].includes(attempt.state)
+  return !attempt.hasActions && ['not-started', 'in-progress', 'needs-attention', 'ready-for-review'].includes(attempt.state)
 }
 
 export type QuestionnaireSession = ReturnType<typeof useQuestionnaire>
@@ -45,7 +45,7 @@ export function useQuestionnaire(initial: Attempt) {
   const saving = ref(false)
   const failed = ref(false)
   const closed = ref(!editable(initial))
-  const finished = shallowRef<Attempt>()
+  const finished = shallowRef<Attempt | undefined>(initial.hasActions ? initial : undefined)
   let inFlight: Promise<void> | undefined
   const action = ref<Action>('save')
   const view = computed(() => projection(local.value))

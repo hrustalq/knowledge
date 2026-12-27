@@ -364,6 +364,9 @@ export interface QuestionnaireAttemptsResponse {
 export interface QuestionnaireAttemptResponse extends QuestionnaireAttemptSummary, QuestionnairePath {
   workspaceId: string | null;
   projectId: string | null;
+  hasActions?: boolean;
+  /** Previously confirmed setup preferences. Never populated from draft answers. */
+  setupDisplay?: Pick<SetupDisplayPreferences, 'density' | 'guidance'>;
   form: OnboardingQuestionnaire;
   cursor: string | null;
   /** All edits, including inactive ones, for resume and conflict comparison only. */
@@ -424,4 +427,30 @@ export interface OnboardingAiReviewResponse {
 export interface OnboardingAiResultResponse {
   status: 'suggested' | 'unavailable' | 'budget' | 'rate';
   goal?: CapabilityGoal | 'other';
+}
+
+export const SETUP_CONNECTIONS = ['connected-clients', 'repository-import', 'web-sources'] as const;
+export const SETUP_ACTIONS = ['workspace', 'personal', 'project', ...SETUP_CONNECTIONS] as const;
+export type SetupAction = typeof SETUP_ACTIONS[number];
+
+export interface SetupDisplayPreferences {
+  theme?: 'light' | 'dark' | 'system';
+  density?: 'compact' | 'spacious';
+  guidance?: 'steps' | 'hints' | 'minimal';
+}
+
+export interface ConfirmedActionsResponse {
+  /** Saved choices may be inspected on replay. Device theme changes still require consent. */
+  display?: SetupDisplayPreferences;
+  attemptId: string;
+  revision: string;
+  state: 'applying' | 'needs-attention' | 'completed' | 'skipped';
+  actions: {
+    action: SetupAction;
+    status: 'pending' | 'blocked' | 'changed' | 'failed' | 'succeeded' | 'skipped';
+    /** Only current, readable destinations. Connections lead to separate authorization. */
+    result?: { id: string; workspaceSlug?: string; projectSlug?: string };
+  }[];
+  /** Returned once to the browser that committed this change. Never on replay. */
+  applyTheme?: 'light' | 'dark' | 'system';
 }

@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, ParseBoolPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
@@ -31,12 +31,14 @@ export class QuestionnaireAttemptController {
   @HttpCode(200)
   @Returns('QuestionnaireAttemptResponse')
   @AnswersBody(startAttempt)
-  @ApiOperation({ summary: 'Start or resume my open attempt' })
+  @ApiQuery({ name: 'resumeResults', required: false, type: Boolean })
+  @ApiOperation({ summary: 'Resume my open attempt or optionally recover its latest completed results before starting again' })
   start(
     @CurrentPrincipal() principal: Principal,
     @AnswersInput() body: unknown,
+    @Query('resumeResults', new ParseBoolPipe({ optional: true })) resumeResults?: boolean,
   ) {
-    return this.attempts.start(principal, body);
+    return this.attempts.start(principal, body, undefined, resumeResults);
   }
 
   @Get('attempts/:attemptId')

@@ -28,7 +28,10 @@ async function refresh() {
   failed.value = false
   current.value = await setupOffer()
   refreshing.value = false
-  if (!current.value) heading.value?.focus()
+  // Removing the focused trigger sends focus to the body. Leave a person
+  // who already moved to Continue (or another control) where they are.
+  await nextTick()
+  if (!current.value && document.activeElement === document.body) heading.value?.focus()
 }
 
 async function decline() {

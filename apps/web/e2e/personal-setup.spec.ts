@@ -276,57 +276,44 @@ test('a stale offer cannot resume a different account’s draft', async ({ page 
   expect(calls.writes).toBe(0)
 })
 
-test('a delayed summary refresh blocks reopening while keeping Continue available', async ({ page }) => {
-  const { visit, calls } = fixture()
-  await visit(page)
-  const start = page.getByRole('button', { name: 'Personalize now' })
-  await start.press('Enter')
-  await expect(page.getByRole('button', { name: 'Quick', exact: true })).toBeVisible()
-  let release!: () => void
-  const held = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/v1/me/personalization/attempts', async route => {
-    await held
-    await route.fulfill({ status: 503, json: {} })
-  })
-  try {
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(start).toBeDisabled()
-    await expect(page.getByRole('button', { name: proceed })).toBeEnabled()
-  } finally {
-    release()
-  }
-  await expect(start).toHaveCount(0)
-  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
-  expect(calls.starts).toBe(1)
-})
-
-for (const move of [false, true]) {
-  test(`a slow successful refresh preserves ${move ? 'the new focus' : 'trigger focus'} after Escape`, async ({ page }) => {
-    const { visit, calls } = fixture()
-    await visit(page)
-    const start = page.getByRole('button', { name: 'Personalize now' })
-    await start.press('Enter')
-    await expect(page.getByRole('button', { name: 'Quick', exact: true })).toBeVisible()
-    let release!: () => void
-    const held = new Promise<void>(resolve => { release = resolve })
-    await page.route('**/v1/me/personalization/attempts', async route => {
-      await held
-      await route.fallback()
+for (const outcome of ['draft', 'completed', 'declined', 'unavailable']) {
+  for (const move of [false, true]) {
+    test(`slow refresh · ${outcome} · ${move ? 'keep focus on Continue' : 'restore focus after Escape'}`, async ({ page }) => {
+      const { visit, calls, attempt, state } = fixture()
+      await visit(page)
+      const start = page.getByRole('button', { name: 'Personalize now' })
+      const next = page.getByRole('button', { name: proceed })
+      await start.press('Enter')
+      await expect(page.getByRole('button', { name: 'Quick', exact: true })).toBeVisible()
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      await page.route('**/v1/me/personalization/attempts', async route => {
+        await held
+        if (outcome === 'unavailable') return route.fulfill({ status: 503, json: {} })
+        if (outcome === 'completed') attempt.state = 'completed'
+        if (outcome === 'declined') state.setupOfferDeclined = true
+        await route.fallback()
+      })
+      try {
+        await page.keyboard.press('Escape')
+        await expect(start).toBeFocused()
+        await expect(start).toBeDisabled()
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(next).toBeEnabled()
+        if (move) {
+          await page.keyboard.press('Shift+Tab')
+          await expect(next).toBeFocused()
+        }
+      } finally {
+        release()
+      }
+      const resume = page.getByRole('button', { name: 'Resume setup' })
+      if (outcome === 'draft') await expect(resume).toBeEnabled()
+      else await expect(page.getByRole('button', { name: decline })).toHaveCount(0)
+      const fallback = outcome === 'draft' ? resume : page.getByRole('heading', { level: 1 })
+      await expect(move ? next : fallback).toBeFocused()
+      expect(calls.starts).toBe(1)
     })
-    try {
-      await page.keyboard.press('Escape')
-      await expect(start).toBeFocused()
-      await expect(start).toBeDisabled()
-      await page.keyboard.press('Enter')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-      if (move) await page.keyboard.press('Shift+Tab')
-    } finally {
-      release()
-    }
-    const resume = page.getByRole('button', { name: 'Resume setup' })
-    await expect(resume).toBeEnabled()
-    await expect(move ? page.getByRole('button', { name: proceed }) : resume).toBeFocused()
-    expect(calls.starts).toBe(1)
-  })
+  }
 }

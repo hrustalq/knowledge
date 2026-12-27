@@ -4,8 +4,31 @@
     "unknownError": "Something went wrong. Try again."
   },
   "admin": {
+    "ai": {
+      "title": "Onboarding → AI",
+      "scope": "Offer help choosing a goal before someone joins a workspace. Each send needs their approval. Workspace budgets stay separate.",
+      "on": "AI assistance is enabled",
+      "off": "AI assistance is off",
+      "summary": "{used} of {cap} US cents reserved this month (UTC) · {cost} cents per request · {rate} requests per minute across the platform",
+      "noKey": "Enter a new key before enabling assistance.",
+      "enable": "Enable",
+      "disable": "Disable",
+      "remove": "Remove key and disable",
+      "configure": "OpenAI-compatible provider",
+      "endpoint": "Public HTTPS base URL",
+      "model": "Model ID",
+      "key": "Dedicated API key",
+      "keyHint": "Leave blank to keep the saved key. A different URL needs a new key. The URL and model are visible to people using AI.",
+      "monthlyCents": "Monthly cap (US cents)",
+      "requestCents": "Maximum per request (US cents)",
+      "perMinute": "Requests per minute",
+      "costHint": "Set the maximum charged by your provider, within the monthly cap. Each attempt reserves that amount, even on timeout. Saving turns assistance off until you enable it.",
+      "save": "Save with AI off",
+      "failed": "Couldn’t confirm the settings. Check the URL, model, key and limits, then retry. The server needs an encryption key."
+    },
     "title": "Admin",
     "nav": {
+      "onboarding": "Onboarding",
       "label": "Console sections",
       "config": "Configuration",
       "monitoring": "Monitoring",

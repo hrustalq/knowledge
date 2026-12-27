@@ -6,6 +6,7 @@ import type { Locale, OnboardingQuestion } from '@knowledge/contracts'
 import { ensureLocaleMessages } from '@/shared/i18n'
 import { answerLabel, projection, sectionName, suggestedTools, type Draft } from '../model/questionnaire'
 import type { QuestionnaireSession } from '../model/use-questionnaire'
+import OnboardingAi from './OnboardingAi.vue'
 import QuestionnaireConflict from './QuestionnaireConflict.vue'
 import QuestionnaireField from './QuestionnaireField.vue'
 
@@ -209,6 +210,10 @@ async function edit(question: OnboardingQuestion) {
           <QuestionnaireField
             v-for="q in visible" :key="q.id" :question="q" :value="local.draft[q.id]" :error="error === q.id"
             @change="change(q, $event)"
+          />
+          <OnboardingAi
+            v-if="!local.workspaceId && section[0]?.key === 'goals'"
+            :attempt-id="local.id" :question="section[0]" :saving="saving || failed"
           />
         </div>
         <template v-else>

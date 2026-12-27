@@ -5,7 +5,7 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { evaluateQuestionnaire, QUESTIONNAIRE_STATES } from '@knowledge/contracts';
+import { BUILTIN_QUESTIONNAIRE_V1, evaluateQuestionnaire, QUESTIONNAIRE_STATES } from '@knowledge/contracts';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
@@ -44,6 +44,9 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   const start = (path = personal, user = alice) => http().post(path).set(as(user)).send({}).expect(200);
   const patch = (path: string, revision: string, edit: object = {}, user = alice) =>
     http().patch(path).set(as(user)).send({ revision, action: 'save', ...edit });
+  const legacy = readPublication({
+    form: BUILTIN_QUESTIONNAIRE_V1, quick: ['intentions', 'git-interest'], rules: [], presets: [],
+  }, 'person');
   const changes = { intentions: ['software-development'], 'git-interest': 'essential', 'git-level': 'expert', responsibilities: 'Writer' };
 
   beforeAll(async () => {
@@ -122,16 +125,14 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   });
 
   it('resumes the immutable old release across depth switches and uses the current one only for a new attempt', async () => {
+    const publications = app.get(QuestionnairePublications);
+    vi.spyOn(publications, 'current').mockReturnValueOnce(legacy);
     const { body: original } = await start(personal, waiting);
+    expect(original.form.version).toBe(1);
     await expect(db.questionnaireAttempt.update({
       where: { id: original.id }, data: { publication: { version: 99 } },
     })).rejects.toThrow(/immutable/);
     const path = personal + '/' + original.id;
-    const publications = app.get(QuestionnairePublications);
-    const release = publications.current('person');
-    const [goals, interest] = release.form.questions;
-    const form = { ...release.form, version: 2, questions: [goals, { ...interest, required: true }] };
-    vi.spyOn(publications, 'current').mockReturnValue(readPublication({ ...release, form }, 'person'));
     const saved = await patch(path, original.revision, { changes, cursor: 'git-level' }, waiting).expect(200);
     expect(saved.body.form).toEqual(original.form);
     const quick = await patch(path, saved.body.revision, { depth: 'quick' }, waiting).expect(200);
@@ -153,11 +154,44 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     expect(next.id).not.toBe(original.id);
     await patch(path, skipped.body.revision, { changes }, waiting).expect(409);
     const nextPath = personal + '/' + next.id;
-    await patch(nextPath, next.revision, { action: 'review', changes: { intentions: changes.intentions } }, waiting).expect(400);
-    await patch(nextPath, next.revision, { action: 'review', changes: { intentions: ['other'] } }, waiting).expect(200);
+    const guided = await patch(nextPath, next.revision, {
+      action: 'review', changes: { ...changes, theme: 'dark', ecosystem: ['files'], collaborators: 'team', collaboration: 'review' },
+    }, waiting).expect(200);
+    expect(guided.body.active).toEqual(expect.arrayContaining(['theme', 'ecosystem', 'git-level', 'collaboration']));
+    expect((await start(personal, waiting)).body).toEqual(guided.body);
+    const short = await patch(nextPath, guided.body.revision, { depth: 'quick' }, waiting).expect(200);
+    expect(short.body.active).toEqual(next.quick);
+    expect(short.body.draft).toEqual(guided.body.draft);
+    expect(evaluateQuestionnaire(short.body.form, short.body.draft, short.body)).toMatchObject({
+      answers: [{ key: 'goals', value: changes.intentions }, { key: 'interests.git-remote', value: 'essential' }],
+    });
+    await http().post(profile + '/answers/reuse').set(as(waiting)).send({ destination: 'provider' })
+      .expect(200, { scope: 'person', destination: 'provider', answers: [] });
     await http().get(path).set(as(waiting)).expect(200, skipped.body);
     expect(await db.personalProfile.count({ where: { userId: waiting } })).toBe(0);
     expect(await db.workspaceMember.count({ where: { userId: waiting } })).toBe(0);
+  });
+
+  it('lets a person with no membership Explore without creating anything beyond the private attempt', async () => {
+    const { body } = await start(personal, waiting);
+    expect(body.form.version).toBe(2);
+    const result = await patch(personal + '/' + body.id, body.revision, {
+      action: 'skip', depth: 'explore', cursor: null, changes: {},
+    }, waiting).expect(200);
+    expect(result.body).toMatchObject({ state: 'skipped', depth: 'explore', active: [], draft: {} });
+    expect(await db.personalProfile.count({ where: { userId: waiting } })).toBe(0);
+    expect(await db.workspaceMember.count({ where: { userId: waiting } })).toBe(0);
+    expect(await db.workspacePersonalization.count({ where: { userId: waiting } })).toBe(0);
+  });
+
+  it('refuses incomplete reviews on a pinned release with required questions', async () => {
+    const [goals, interest] = legacy.form.questions;
+    const form = { ...legacy.form, version: 3, questions: [goals, { ...interest, required: true }] };
+    vi.spyOn(app.get(QuestionnairePublications), 'current').mockReturnValueOnce(readPublication({ ...legacy, form }, 'person'));
+    const { body } = await start();
+    const path = personal + '/' + body.id;
+    await patch(path, body.revision, { action: 'review', changes: { intentions: changes.intentions } }).expect(400);
+    await patch(path, body.revision, { action: 'review', changes: { intentions: ['other'] } }).expect(200);
   });
 
   it('persists all eight states and reserves decision and execution transitions for trusted callers', async () => {
@@ -204,6 +238,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
       await patch(path, body.revision, { [field]: 'admin' }).expect(400);
     }
     for (const invalid of [
+      { changes: { theme: 'admin' } }, { changes: { ecosystem: ['secret'] } }, { changes: { collaboration: 'owner' } },
       { cursor: 'git-level' }, { depth: 'invalid' }, { changes: { unknown: null } }, { changes: { 'git-interest': 'invalid' } },
       { changes: { intentions: ['research', 'research'] } }, { changes: { responsibilities: '\0' } },
       { changes: { responsibilities: { value: 'owner' } } }, { changes: JSON.parse('{"__proto__":"x"}') },
@@ -214,6 +249,11 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   });
 
   it('isolates people, workspaces and projects and rechecks current visibility, features and membership', async () => {
+    const publications = app.get(QuestionnairePublications);
+    const localV1 = { version: 1, scope: 'person-in-workspace', questions: [{ ...legacy.form.questions[1], when: undefined }] };
+    vi.spyOn(publications, 'current').mockReturnValueOnce(readPublication({
+      ...legacy, form: localV1, quick: ['git-interest'],
+    }, 'person-in-workspace'));
     const { body } = await start(local(one));
     const path = local(one) + '/' + body.id;
     const query = '?projectId=' + project;
@@ -236,12 +276,6 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     await patch(path, body.revision, { changes }).expect(400);
     const edit = { changes: { 'git-interest': 'essential' } };
     const saved = await patch(path, body.revision, edit).expect(200);
-    // Simulate deployment between sessions. Current policy still applies to
-    // the old version, even if the new version would accept different edits.
-    const publications = app.get(QuestionnairePublications);
-    const release = publications.current('person-in-workspace');
-    const form = { ...release.form, version: 2, questions: [{ ...release.form.questions[0], id: 'renamed' }] };
-    vi.spyOn(publications, 'current').mockReturnValue(readPublication({ ...release, form, quick: ['renamed'] }, form.scope));
     expect(saved.body.active).toEqual(['git-interest']);
     await db.workspaceSettings.create({ data: { workspaceId: one, disabledFeatures: ['git'] } });
     const autosave = await patch(path, saved.body.revision, {
@@ -265,10 +299,16 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     await db.workspaceMember.create({ data: { workspaceId: one, userId: alice, role: 'viewer' } });
     await http().get(path).set(as(alice)).expect(200, hidden);
     expect((await start(local(one), 'second')).body.form.version).toBe(1);
-    expect((await start(local(one), bob)).body.form.version).toBe(2);
+    const upgraded = (await start(local(one), bob)).body;
+    expect(upgraded.form.version).toBe(2);
+    expect(upgraded.active).toContain('file-import-interest');
+    expect(upgraded.active).not.toContain('git-interest');
+    expect(upgraded.unavailable).toContain('git-interest');
+    await patch(local(one) + '/' + upgraded.id, upgraded.revision, { changes: { theme: 'dark' } }, bob).expect(400);
   });
 
   it('keeps a review intact when an erased answer is absent from its pinned form', async () => {
+    vi.spyOn(app.get(QuestionnairePublications), 'current').mockReturnValueOnce(legacy);
     const { body } = await start(personal, bob);
     const path = personal + '/' + body.id;
     const review = await patch(path, body.revision, { action: 'review', changes }, bob).expect(200);
@@ -288,7 +328,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     const publications = app.get(QuestionnairePublications);
     const release = publications.current('person');
     const questions = release.form.questions.map(q => q.id === 'git-level' ? { ...q, id: 'git-rating' } : q);
-    const form = { ...release.form, version: 2, questions };
+    const form = { ...release.form, version: 3, questions };
     const current = vi.spyOn(publications, 'current').mockReturnValue(readPublication({ ...release, form }, 'person'));
     const next = (await start()).body;
     current.mockRestore();

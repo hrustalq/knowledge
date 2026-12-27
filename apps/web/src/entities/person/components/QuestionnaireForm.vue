@@ -17,10 +17,16 @@ const failed = ref(false)
 const error = ref<HTMLElement>()
 let generation = 0
 
+function unresolved(session?: QuestionnaireSession) {
+  return !!session && (session.saving.value || session.failed.value || !!session.latest.value)
+}
+
+defineExpose({ hasUnsavedChanges: () => unresolved(editor.value) || suspended.size > 0 })
+
 async function load() {
   const current = ++generation
   const previous = editor.value
-  if (previous && (previous.saving.value || previous.failed.value || previous.latest.value)) {
+  if (previous && unresolved(previous)) {
     suspended.set(activeKey, previous)
   }
   editor.value = undefined

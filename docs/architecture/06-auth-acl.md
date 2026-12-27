@@ -1158,12 +1158,16 @@ Parse a definition before use. Invalid JSON shapes return `null`. Question
 IDs and mapped keys must each be unique. Render prompts and option labels
 as plain text in the selected locale. Conditions use stable option values.
 A `when` can only reference an earlier question by `questionId`, using
-`includes` for a multiselect or `equals` for a choice or scale. This excludes
-cycles, free-text comparisons and scripts.
+`includes` for a multiselect or `equals` for a choice, select or scale.
+A nonempty `whenAny` list can replace `when`. At least one condition must
+match an active answer. Both forms reject forward references, free-text
+comparisons and scripts.
 
 | Question type | Private answer key and value |
 | --- | --- |
 | Multiselect | `goals` in supplied order, primary first. An empty list clears the selection in the draft. |
+| Multiselect | `ecosystem` for existing tools and materials. Draft only, with no ranking or credential fields. |
+| Select | One of the published values for `preferredMethodology`, or a draft-only choice for `collaborators`, `collaboration`, `theme`, `density` or `guidance`. |
 | Choice | `interests.<capabilityId>` with one catalogue interest. Only this mapping is allowed for `person-in-workspace`. |
 | Scale | `experience.<domain>` with one of five ordered levels. |
 | Optional text | `responsibilities` or `preferredMethodology`, trimmed with the same limits as the profile API. |
@@ -1171,7 +1175,9 @@ cycles, free-text comparisons and scripts.
 Use a trusted definition for the current scope and version. Pass only that
 owner’s draft, keyed by question ID. On success, `active` lists applicable
 questions and `missing` lists unanswered required ones. Hidden edits stay in
-the input draft but cannot trigger branches or appear in `answers`. Treat
+the input draft but cannot trigger branches or appear in `answers`.
+Active draft-only fields can control branches and appear in review. The
+evaluator omits them from the profile projection in `answers`. Treat
 the entire result as private. It is a selection of answers, never a full
 profile replacement. The question’s `audience` defaults to `personal` and
 describes intended use before entry. [Consent checks](#answer-audiences-and-consent-2030)
@@ -1195,12 +1201,13 @@ from a different owner or context cannot retrieve, update or erase a draft.
 | `DELETE /attempts/:attemptId` | Send `{"revision":"<uuid>"}` to erase that attempt, including hidden edits. Returns 204. |
 
 Each new attempt stores a server-selected publication. The database protects
-the owner, context and publication from updates. The initial release uses
-the [built-in form](#onboarding-questionnaires-2031) for personal attempts
-and its interest question for workspace and project attempts. The snapshot
-contains the Quick question IDs and empty rules and presets until those
-features ship. Keep the reader for every deployed publication compatible
-with existing drafts. A new release affects only new attempts.
+the owner, context and publication from updates. Since #2034, new personal
+attempts use `BUILTIN_QUESTIONNAIRE_V2` from `@knowledge/contracts/onboarding/builtin`.
+Workspace and project attempts receive only its catalogue interest questions,
+subject to current feature exclusions. The snapshot includes Quick IDs and
+empty rules and presets. An open v1 attempt keeps its original questions
+and conditions, including the single workspace interest. Only a new attempt
+uses the new release. See the [web walkthroughs](11-web-modules.md#built-in-setup-2034).
 
 For an autosave, send the following body with the last acknowledged revision.
 
@@ -1258,6 +1265,11 @@ cascade and a revision trigger. Existing profiles and consents require
 no backfill. Check concurrent starts and stale writes with
 `test/questionnaire-attempt.e2e-spec.ts` on isolated PostgreSQL.
 
+Version 2 adds no migration. Keep the API and web readers that understand
+`select`, `ecosystem` and `whenAny` together when deploying or rolling back.
+A v1-only reader cannot safely open a pinned v2 attempt. Keep those attempts
+on compatible instances and retain their original publications.
+
 Leave the migration in place during rollback. Earlier images ignore the
 table and cannot resume drafts. As long as drafts exist, route profile and
 override replacements, answer erasure and workspace teardown only to
@@ -1279,7 +1291,7 @@ and the owner's choices once per request. No client grant, role, signal or
 questionnaire definition participates in this decision.
 
 `recommendationsV1` also accepts the active answer keys from a successful
-`evaluateQuestionnaire` for the trusted version 1 form. Supply server-resolved
+`evaluateQuestionnaire` for either trusted built-in form. Supply server-resolved
 availability for the same owner and context. The returned `version` identifies
 the built-in rules. Keep the response private, including its reasons.
 

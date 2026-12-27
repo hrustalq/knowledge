@@ -6,7 +6,7 @@ import { Button } from '@knowledge/ui/button'
 
 const props = defineProps<{ question: OnboardingQuestion; value?: string | string[]; error: boolean }>()
 const emit = defineEmits<{ change: [value: string | string[] | null] }>()
-const { t, locale } = useI18n()
+const { t, locale } = useI18n({ useScope: 'parent' })
 const lang = computed(() => locale.value as Locale)
 const name = useId()
 const goals = computed(() => Array.isArray(props.value) ? props.value : [])
@@ -75,7 +75,7 @@ function prioritize(goal: string) {
           {{ option.label[lang] }}
         </label>
       </div>
-      <fieldset v-if="question.type === 'multiselect' && goals.length > 1" class="min-w-0 border-t pt-3">
+      <fieldset v-if="question.key === 'goals' && goals.length > 1" class="min-w-0 border-t pt-3">
         <legend class="pt-3 font-medium">{{ t('questionnaire.priority') }}</legend>
         <label
           v-for="option in question.options.filter(o => goals.includes(o.value))" :key="option.value"

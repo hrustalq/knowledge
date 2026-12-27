@@ -1,6 +1,7 @@
 export { default as AgentIcon } from './components/AgentIcon.vue'
 export { default as AvatarPicker } from './components/AvatarPicker.vue'
 export { default as DisplayPreferences } from './components/DisplayPreferences.vue'
+export { default as PersonalQuestionnaire } from './components/PersonalQuestionnaire.vue'
 export { default as QuestionnaireForm } from './components/QuestionnaireForm.vue'
 export { default as UserAvatar } from './components/UserAvatar.vue'
 export { default as UserChip } from './components/UserChip.vue'

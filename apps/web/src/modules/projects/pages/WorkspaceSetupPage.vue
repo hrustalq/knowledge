@@ -6,7 +6,7 @@ import type { CreateWorkspaceResponse } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
 import { Input } from '@knowledge/ui/input'
-import { DisplayPreferences, WorkspaceDiscovery } from '@/entities/person'
+import { DisplayPreferences, PersonalQuestionnaire, WorkspaceDiscovery } from '@/entities/person'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -107,6 +107,7 @@ async function signOut() {
           @wizard="finish('/projects/new')"
         />
         <template v-else>
+          <PersonalQuestionnaire :disabled="busy" />
           <form v-if="canCreate" class="space-y-5" @submit.prevent="create">
             <div class="space-y-1.5">
               <label for="workspace-name" class="text-sm font-medium">{{ t('workspaceSetup.name') }}</label>

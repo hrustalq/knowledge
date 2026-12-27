@@ -26,7 +26,7 @@ export const settingsRoutes: RouteRecordRaw[] = [
   { path: 'general', component: () => import('./pages/GeneralSettingsPage.vue') },
   // Your own account: name, language, password, API key. Open to every
   // role — it takes no user id, so there is nobody else to act on.
-  { path: 'profile', component: () => import('./pages/ProfileSettingsPage.vue') },
+  { path: 'profile', meta: { personal: true }, component: () => import('./pages/ProfileSettingsPage.vue') },
   // Connect AI moved into /settings/ai as a section (issue #182). Kept
   // as a redirect: this URL is printed into every SKILL.md already
   // handed to a client. A string redirect keeps the query, so

@@ -394,3 +394,34 @@ export interface OnboardingRecommendationsResponse {
     | { kind: 'dependency'; capabilityId: CapabilityId; requires: CapabilityId }
   )[];
 }
+
+/** Dedicated OpenAI-compatible endpoint. All amounts are integer US cents. */
+export interface AdminOnboardingAiResponse {
+  revision: number;
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  keyStatus: 'none' | 'ok' | 'unreadable';
+  monthlyCents: number;
+  requestCents: number;
+  reservedCents: number;
+  perMinute: number;
+}
+
+export interface OnboardingAiOfferResponse {
+  provider: { baseUrl: string; model: string; revision: number } | null;
+  answers: PersonalizationAnswer[];
+}
+
+export interface OnboardingAiReviewResponse {
+  nonce: string;
+  baseUrl: string;
+  model: string;
+  /** Exact personal data in the untrusted user message. */
+  data: string;
+}
+
+export interface OnboardingAiResultResponse {
+  status: 'suggested' | 'unavailable' | 'budget' | 'rate';
+  goal?: CapabilityGoal | 'other';
+}

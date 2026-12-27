@@ -131,3 +131,26 @@ test('edits mapped choices and previews only local answers in the selected langu
   await expect(page.getByRole('radio', { name: 'Светлая тема' })).not.toBeChecked()
   expect(draft.questions[0]).toMatchObject({ type: 'select', key: 'theme' })
 })
+
+for (const locale of ['en', 'ru']) {
+  test('the Onboarding section links the working copy and separate AI settings · ' + locale, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.route('**/v1/me', route => route.fulfill({ json: { mode: 'session', locale, isAdmin: true } }))
+    await page.route('**/v1/admin/onboarding/questionnaire', route => route.fulfill({ json: initial }))
+    await page.route('**/v1/admin/onboarding/ai', route => route.fulfill({ json: {
+      revision: 1, enabled: false, keyStatus: 'none', baseUrl: '', model: '',
+      monthlyCents: 0, requestCents: 0, perMinute: 0, reservedCents: 0,
+    } }))
+    await page.goto(path)
+    const ai = page.getByRole('link', { name: /AI settings|Настройки ИИ/ })
+    const editor = page.getByRole('link', { name: /Questionnaire draft|Черновик анкеты/ })
+    await expect(editor).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('heading', { level: 3 }).first()).toBeFocused()
+    await ai.press('Enter')
+    await expect(ai).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('status')).toHaveText(/assistance is off|отключена/)
+    await editor.press('Enter')
+    await expect(page.locator('textarea[lang=en]').first()).toHaveValue('Goals?')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
+}

@@ -117,6 +117,46 @@ mappings and empty option lists can be saved for later work. Only
 [published definitions](../architecture/06-auth-acl.md#onboarding-questionnaires-2031)
 belong in the attempt service. This editor provides no publication action.
 
+## Onboarding → AI (#2057)
+
+Choose **Onboarding** → **AI settings** at `/admin/onboarding/ai` with a platform administrator session. Fresh
+installations and upgrades start with assistance off. The console never
+imports a workspace provider, model, credential or budget.
+
+1. Set the existing `SETTINGS_ENCRYPTION_KEY` consistently on all API
+   replicas. Use a dedicated provider account with its own billing limit.
+2. Enter the public HTTPS base URL of an OpenAI-compatible Chat Completions
+   endpoint, its model ID and a dedicated API key. People see the URL and
+   model before sending. Keep secrets out of both. Private hosts, URL
+   credentials, query strings and redirects are refused. Changing the URL
+   requires a new key. A key the server cannot decrypt makes AI unavailable.
+3. Set a monthly cap and the maximum charge per request in whole US cents,
+   and a platform-wide limit for any rolling 60 seconds. For example, a cap
+   of 100 cents and a reservation of 5 cents allow at most 20 attempts per
+   UTC calendar month. Use a provider with a known upper bound on the price
+   of a request. The API enforces the configured reservation total. It
+   cannot verify a vendor's invoice or protect against a price above the
+   configured maximum. Check pricing before changing models.
+4. **Save with AI off**, check the saved URL, model, limits and amount
+   already reserved, then choose **Enable**. Edits disable the provider
+   until you enable it again. Changing settings preserves earlier charges.
+
+The session-only `/v1/admin/onboarding/ai` endpoint reads the summary
+with GET, saves configuration with PUT and accepts `enable`, `disable`
+or `remove-key` with PATCH. Send the current revision on writes. Reload
+on 409. Settings and the credential-free `acl.onboarding_ai_updated` audit
+record commit together. Disable blocks new admissions. Removing the key
+also disables assistance. Neither action recalls an admitted request.
+
+Apply `20271227110000_onboarding_ai` before upgrading the API. For rollback,
+disable assistance, allow in-flight calls to finish and redeploy the previous
+images. Leave the additive tables in place. Older images ignore them.
+Remove the key and revoke it at the provider if retiring the integration.
+A redeploy preserves the last saved state, including its enablement.
+
+See [one-time data review](../architecture/06-auth-acl.md#one-time-onboarding-ai-review-2057)
+for the member flow and storage boundaries.
+
 ## Configuration
 
 `GET /v1/admin/config` answers `AdminConfigResponse`: every key of `envSchema`, in schema order, as **this

@@ -29,7 +29,7 @@ import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
 import { api } from '@/shared/api/queries'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Label } from '@knowledge/ui/label'
@@ -41,6 +41,7 @@ import VoiceProfileSection from '@/modules/access/components/VoiceProfileSection
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const personalOnly = usePersonalOnly()
 
 // --- display name --------------------------------------------------------
 
@@ -143,7 +144,7 @@ async function savePassword() {
               </p>
               <p class="mt-0.5 text-xs text-muted-foreground">
                 {{ t('profileSettings.name.email', { email: auth.me.email }) }}
-                <RouterLink to="/u" class="text-primary underline underline-offset-2">
+                <RouterLink v-if="!personalOnly" to="/u" class="text-primary underline underline-offset-2">
                   {{ t('profileSettings.name.viewProfile') }}
                 </RouterLink>
               </p>
@@ -239,7 +240,7 @@ async function savePassword() {
             </div>
           </li>
 
-          <li class="px-5 py-4">
+          <li v-if="!personalOnly" class="px-5 py-4">
             <div class="min-w-0">
               <h3 class="text-sm font-medium">{{ t('profileSettings.apiKey.title') }}</h3>
               <p class="mt-0.5 text-xs text-muted-foreground">{{ t('profileSettings.apiKey.hint') }}</p>
@@ -278,6 +279,6 @@ async function savePassword() {
       v-if="auth.me?.mode === 'session' && auth.me.emailVerified"
       class="max-w-lg border-t pt-5"
     />
-    <VoiceProfileSection />
+    <VoiceProfileSection v-if="!personalOnly" />
   </div>
 </template>

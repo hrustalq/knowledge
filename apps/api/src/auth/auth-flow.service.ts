@@ -31,6 +31,7 @@ import type { RequestMeta } from '../common/client-ip.js';
 import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { registrationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
+import { eligibleForDefault, enrollDirectSignup, type DefaultGrant } from './default-membership.js';
 import { AclEventsService } from '../permissions/acl-events.service.js';
 import { hashToken, mintToken } from './auth-tokens.js';
 import { OnboardingRequestsService } from './onboarding-requests.service.js';
@@ -56,8 +57,6 @@ function directSignup(policy: PlatformAccessPolicy, eligible: boolean, apply = f
   const decision = registrationDecision(policy, { via: 'direct', eligible, emailVerified: false });
   return decision.outcome === 'deny' ? null : decision;
 }
-
-type DefaultGrant = NonNullable<PlatformAccessPolicy['defaultMembership']>;
 
 /** How a session is being opened, beyond who for: what the session and its audit row record. */
 export interface IssueSessionOptions extends Pick<SessionMeta, 'providerId' | 'idpSessionId' | 'idpSubjectHash' | 'ttlHours'> {
@@ -163,24 +162,12 @@ export class AuthFlowService {
         return this.issueSession(user, meta, { authMethod: 'password', workspaceId: null, via: 'signup', application });
       }
       if (decision.outcome === 'allow' && decision.defaultMembership) {
-        await this.enroll(user.id, decision.defaultMembership);
+        await enrollDirectSignup(this.prisma, user.id, decision.defaultMembership, this.aclEvents);
       }
       return user;
     });
     if ('token' in created) return created;
     return this.issueSession(created, meta, { authMethod: 'password', workspaceId: null, via: 'signup' });
-  }
-
-  private async enroll(userId: string, grant: DefaultGrant): Promise<void> {
-    const { workspaceId, role } = grant;
-    const target = await this.prisma.workspace.findUnique({ where: { id: workspaceId, deletedAt: null }, select: { id: true } });
-    if (!target) return;
-    await this.prisma.workspaceMember.upsert({
-      where: { workspaceId_userId: { workspaceId, userId } },
-      update: {},
-      create: { workspaceId, userId, role },
-    });
-    this.aclEvents?.permissionsChanged(workspaceId, [userId]);
   }
 
   /** Only the transaction that first proves the address may finish a signup. */
@@ -194,14 +181,11 @@ export class AuthFlowService {
     const claimed = await this.prisma.emailVerificationToken.updateMany({
       where: {
         userId, email, pendingWorkspaceId: workspaceId, pendingRole: role,
-        user: {
-          disabledAt: null, email, isAdmin: false, identities: { none: {} }, scimRecords: { none: {} },
-          memberships: { none: {} }, passwordResets: { none: { purpose: 'invite' } },
-        },
+        user: { ...eligibleForDefault, email },
       },
       data: { pendingWorkspaceId: null, pendingRole: null },
     });
-    if (claimed.count) await this.enroll(userId, decision.defaultMembership);
+    if (claimed.count) await enrollDirectSignup(this.prisma, userId, decision.defaultMembership, this.aclEvents);
   }
 
   async login(email: string, password: string, meta?: RequestMeta): Promise<Issued<AuthSessionResponse>> {

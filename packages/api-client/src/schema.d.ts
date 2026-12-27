@@ -817,6 +817,57 @@ export interface paths {
         patch: operations["QuestionnaireAttemptController_workspaceEdit"];
         trace?: never;
     };
+    "/v1/me/onboarding-ai/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show the optional provider and my eligible personal answers before joining a workspace */
+        get: operations["OnboardingAiController_offer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/onboarding-ai/{attemptId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review exact data for five minutes without contacting a provider. Supersedes my previous review. */
+        post: operations["OnboardingAiController_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/onboarding-ai/{attemptId}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send one unchanged review and suggest a goal without applying any edits */
+        post: operations["OnboardingAiController_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sso/providers": {
         parameters: {
             query?: never;
@@ -1180,6 +1231,25 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/onboarding/ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read platform onboarding AI settings and reserved US cents this UTC month */
+        get: operations["AdminOnboardingAiController_read"];
+        /** Save a dedicated OpenAI-compatible provider and turn assistance off pending explicit enablement */
+        put: operations["AdminOnboardingAiController_configure"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enable the reviewed settings, disable assistance or remove its key */
+        patch: operations["AdminOnboardingAiController_switch"];
         trace?: never;
     };
     "/v1/admin/access-policy": {
@@ -15944,6 +16014,18 @@ export interface components {
                 costs: components["schemas"]["CostAmount"][];
             };
         };
+        AdminOnboardingAiResponse: {
+            revision: number;
+            enabled: boolean;
+            baseUrl: string;
+            model: string;
+            /** @enum {string} */
+            keyStatus: "none" | "ok" | "unreadable";
+            monthlyCents: number;
+            requestCents: number;
+            reservedCents: number;
+            perMinute: number;
+        };
         AdminProcess: {
             kind: components["schemas"]["OpsProcessKind"];
             expected: boolean;
@@ -21499,6 +21581,25 @@ export interface components {
             clientId: string;
             scopes: string[];
         };
+        OnboardingAiOfferResponse: {
+            provider: {
+                baseUrl: string;
+                model: string;
+                revision: number;
+            } | null;
+            answers: components["schemas"]["PersonalizationAnswer"][];
+        };
+        OnboardingAiResultResponse: {
+            /** @enum {string} */
+            status: "suggested" | "unavailable" | "budget" | "rate";
+            goal?: components["schemas"]["CapabilityGoal"] | "other";
+        };
+        OnboardingAiReviewResponse: {
+            nonce: string;
+            baseUrl: string;
+            model: string;
+            data: string;
+        };
         OnboardingCondition: {
             questionId: string;
             /** @enum {string} */
@@ -24748,7 +24849,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description One AUDIT_ACTIONS value */
-                action?: "graph.query" | "acl.platform_policy_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
+                action?: "graph.query" | "acl.platform_policy_updated" | "acl.onboarding_ai_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
                 /** @description Derived from the action (auditCategoryOf) */
                 category?: "sign-in" | "people" | "access" | "workspace" | "ai" | "integrations" | "content" | "memory" | "data";
                 /** @description users.id, or a synthetic actor such as "dev" or "anonymous" */
@@ -24808,7 +24909,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description One AUDIT_ACTIONS value */
-                action?: "graph.query" | "acl.platform_policy_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
+                action?: "graph.query" | "acl.platform_policy_updated" | "acl.onboarding_ai_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
                 /** @description Derived from the action (auditCategoryOf) */
                 category?: "sign-in" | "people" | "access" | "workspace" | "ai" | "integrations" | "content" | "memory" | "data";
                 /** @description users.id, or a synthetic actor such as "dev" or "anonymous" */
@@ -24863,7 +24964,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description One AUDIT_ACTIONS value */
-                action?: "graph.query" | "acl.platform_policy_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
+                action?: "graph.query" | "acl.platform_policy_updated" | "acl.onboarding_ai_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
                 /** @description Derived from the action (auditCategoryOf) */
                 category?: "sign-in" | "people" | "access" | "workspace" | "ai" | "integrations" | "content" | "memory" | "data";
                 /** @description users.id, or a synthetic actor such as "dev" or "anonymous" */
@@ -24922,7 +25023,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description One AUDIT_ACTIONS value */
-                action?: "graph.query" | "acl.platform_policy_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
+                action?: "graph.query" | "acl.platform_policy_updated" | "acl.onboarding_ai_updated" | "acl.bypass" | "acl.update" | "acl.request" | "acl.request.approve" | "acl.request.deny" | "ai-readable.llms-full" | "api.try" | "feedback.export" | "analytics.export" | "merge-request.lint-override" | "auth.login" | "auth.login_failed" | "auth.admin_link_issued" | "auth.admin_link_redeemed" | "auth.logout" | "auth.session_revoked" | "sso.provider_created" | "sso.provider_updated" | "sso.provider_deleted" | "sso.jit_user_created" | "sso.identity_linked" | "auth.account_claimed" | "sso.group_mapping_created" | "sso.group_mapping_deleted" | "role_sync.applied" | "role_sync.blocked_last_admin" | "sso.domain_claimed" | "sso.domain_verified" | "sso.domain_enforced" | "sso.domain_updated" | "sso.domain_removed" | "sso.policy_updated" | "auth.sso_bypassed" | "scim.user_created" | "scim.user_updated" | "scim.user_deactivated" | "scim.user_deleted" | "scim.group_created" | "scim.group_updated" | "scim.group_deleted" | "scim.token_created" | "scim.token_revoked" | "scim.settings_updated" | "chat.search_enabled" | "chat.search_disabled" | "chat.listen_enabled" | "chat.listen_disabled" | "chat.auto_harvest_enabled" | "chat.auto_harvest_disabled" | "member.capabilities_changed" | "workspace.deleted" | "workspace.renamed" | "workspace.discovery_updated" | "workspace.editing_policy_updated" | "memory.bank_created" | "memory.bank_deleted" | "memory.bank_updated" | "memory.retained" | "memory.memories_deleted" | "memory.observations_cleared" | "memory.consolidation_requested" | "memory.mental_model_changed" | "memory.directive_changed" | "memory.operation_cancelled" | "memory.promoted" | "user.created" | "user.renamed" | "user.admin_granted" | "user.admin_revoked" | "user.disabled" | "user.enabled" | "user.password_set" | "member.added" | "member.updated" | "member.removed" | "workspace.created" | "workspace.features_updated" | "workspace.purpose_updated" | "workspace.voice_profiles_updated" | "publishing.settings_updated" | "api-key.created" | "api-key.revoked" | "oauth.granted" | "oauth.revoked" | "audit.exported" | "ai.settings.updated" | "ai.provider.created" | "ai.provider.updated" | "ai.provider.deleted" | "ai.agent.created" | "ai.agent.updated" | "ai.agent.deleted" | "ai.agent.reset" | "ai.agent.trigger.created" | "ai.agent.trigger.updated" | "ai.agent.trigger.deleted" | "ai.agent.recipe.applied" | "ai.plugin.created" | "ai.plugin.updated" | "ai.plugin.deleted" | "ai.skill.created" | "ai.skill.updated" | "ai.skill.deleted" | "ai.skill.imported" | "ai.skill.install.confirmed" | "ai.skill.update.confirmed" | "ai.skill.install.disabled" | "ai.skill.install.enabled" | "ai.skill.script.policy" | "ai.skill.script.entry" | "ai.skill.script.granted" | "ai.skill.script.revoked" | "ai.skill.script.invocation" | "ai.skill.install.rolled_back" | "ai.skill.install.roles_changed" | "ai.skill.install.removed" | "ai.skill.install.review_requested" | "ai.styleguide.updated" | "ai.styleguide.deleted" | "ai.lint-policy.updated" | "connector.created" | "connector.updated" | "connector.deleted" | "connector.link.removed" | "workflow.created" | "workflow.updated" | "workflow.deleted" | "template.created" | "template.updated" | "template.archived" | "template.unarchived" | "template.reset" | "glossary.term.created" | "glossary.term.updated" | "glossary.term.deleted" | "voice.consent" | "voice.enrolled" | "voice.revoked" | "voice.matched";
                 /** @description Derived from the action (auditCategoryOf) */
                 category?: "sign-in" | "people" | "access" | "workspace" | "ai" | "integrations" | "content" | "memory" | "data";
                 /** @description users.id, or a synthetic actor such as "dev" or "anonymous" */
@@ -27010,6 +27111,152 @@ export interface operations {
             };
         };
     };
+    OnboardingAiController_offer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAiOfferResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    OnboardingAiController_review: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    text: string;
+                    keys: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAiReviewResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    OnboardingAiController_send: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    text: string;
+                    keys: string[];
+                    /** Format: uuid */
+                    nonce: string;
+                    /** @enum {boolean} */
+                    sendOnce: true;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAiResultResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     SsoProvidersController_providers: {
         parameters: {
             query?: {
@@ -28254,6 +28501,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RevokeSessionsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AdminOnboardingAiController_read: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOnboardingAiResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AdminOnboardingAiController_configure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    baseUrl: string;
+                    model: string;
+                    apiKey?: string;
+                    monthlyCents: number;
+                    requestCents: number;
+                    perMinute: number;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOnboardingAiResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AdminOnboardingAiController_switch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    /** @enum {string} */
+                    action: "enable" | "disable" | "remove-key";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOnboardingAiResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

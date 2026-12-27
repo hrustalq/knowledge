@@ -220,6 +220,7 @@ export const WORKSPACE_TEARDOWN = {
   SiteVersionPage: 'page',
 
   OnboardingRequestEvent: 'parent',
+  OnboardingAiReview: 'parent',
   AssistantMessage: 'parent',
   AssistantThreadShare: 'parent',
   ProjectCommitParent: 'parent',
@@ -250,6 +251,8 @@ export const WORKSPACE_TEARDOWN = {
   Workspace: 'platform',
   PlatformAccessPolicy: 'platform',
   AdminQuestionnaireDraft: 'platform',
+  OnboardingAi: 'platform',
+  OnboardingAiReservation: 'platform',
   User: 'platform',
   Session: 'platform',
   // OAuth for MCP (#1352): clients are global; a request is a minutes-long

@@ -1,6 +1,8 @@
 // Auth store: resolves /v1/me once per app instance (per SSR request / per
 // client load) and drives router guards + nav state. The session itself is an
 // HttpOnly cookie the API sets and clears (#650); nothing here can read it.
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { defineStore } from 'pinia'
 import type {
   AuthMethod,
@@ -107,19 +109,9 @@ export const useAuthStore = defineStore('auth', {
       const res = await api.post('/v1/auth/login', { body: { email, password } })
       this.adoptSession(res)
     },
-    /**
-     * The login page's SSO buttons (#75), or null when SSO is off on this
-     * instance — the page is then the plain password form it always was. The
-     * route says so with `enabled: false` (#645); a 404 is an older API.
-     */
-    async ssoProviders(workspaceId: string): Promise<SsoProvidersResponse | null> {
-      try {
-        const res = await api.get('/v1/auth/sso/providers', { query: { workspaceId } })
-        return res.enabled === false ? null : res
-      } catch (e) {
-        if (isApiRequestError(e) && e.status === 404) return null
-        throw e
-      }
+    /** Signup and verification policy still apply when SSO is off. */
+    loginOptions(workspaceId?: string): Promise<SsoProvidersResponse> {
+      return api.get('/v1/auth/sso/providers', { query: { workspaceId } })
     },
     /** Email-first sign-in: which providers assert this address's domain. */
     discover(email: string): Promise<SsoDiscoverResponse> {
@@ -200,3 +192,11 @@ export const useAuthStore = defineStore('auth', {
     },
   },
 })
+
+/** A profile refresh may reveal a new grant. Wait for navigation to resolve
+ * the workspace and run its guards before exposing workspace controls. */
+export function usePersonalOnly() {
+  const auth = useAuthStore()
+  const route = useRoute()
+  return computed(() => !!route.meta.personal && (auth.needsWorkspace || !route.meta.scope))
+}

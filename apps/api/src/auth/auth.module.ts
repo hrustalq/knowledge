@@ -24,6 +24,8 @@ import { PersonalizationController } from './personalization.controller.js';
 import { PersonalizationService } from './personalization.service.js';
 import { PlatformRequestsController } from './platform-requests.controller.js';
 import { PlatformRequestsService } from './platform-requests.service.js';
+import { OnboardingAiController } from './onboarding-ai.controller.js';
+import { OnboardingAiService } from './onboarding-ai.service.js';
 import { OnboardingRequestsService } from './onboarding-requests.service.js';
 import { QuestionnaireAttemptController } from './questionnaire-attempt.controller.js';
 import { QuestionnaireAttemptService } from './questionnaire-attempt.service.js';
@@ -49,7 +51,7 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
     PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule,
     NotesCoreModule, AgentCoreModule, AiCoreModule, PublishingCoreModule,
   ],
-  controllers: [AdminSetupController, PlatformRequestsController, AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController, QuestionnaireAttemptController],
+  controllers: [AdminSetupController, PlatformRequestsController, AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController, QuestionnaireAttemptController, OnboardingAiController],
   providers: [
     AdminSetupService,
     CapabilitiesService,
@@ -57,6 +59,7 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
     PersonalizationService,
     PlatformRequestsService,
     OnboardingRequestsService,
+    OnboardingAiService,
     QuestionnaireAttemptService,
     QuestionnairePublications,
     AnswerConsentService,

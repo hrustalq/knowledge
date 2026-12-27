@@ -59,7 +59,7 @@ export function createRouter() {
       // The merged notes/recordings page (#1596): one page over two modules'
       // libraries. Only app/ composes modules (docs/architecture/11), so the
       // record lives here while notes' routes.ts keeps `/notes/:id`.
-      { path: '/notes', component: () => import('@/app/shell/NotesMemosPage.vue') },
+      { path: '/notes', meta: { personal: true }, component: () => import('@/app/shell/NotesMemosPage.vue') },
       // The person's own library (#1452): a top-level route with no workspace,
       // beside the workspace-scoped lists rather than inside one.
       ...notes.routes,
@@ -143,7 +143,8 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
     if (resolved !== true) return resolved
     const features = useFeaturesStore(pinia)
     const permissions = usePermissionsStore(pinia)
-    await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
+    // Without a membership there is no tenant to ask, even on an independent route.
+    if (!auth.needsWorkspace) await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
     const redirect = refusal(to, auth, features, permissions)
     if (redirect && to.meta.scope && redirect.path !== '/403') {
       const { workspaceSlug } = to.meta.scope
@@ -156,8 +157,11 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
 
 /** The signup, sign-in and verification landings. Personal notes, OAuth and
  * other independent destinations must stay reachable without a workspace. */
-function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query'>, auth: ReturnType<typeof useAuthStore>) {
-  if (auth.verificationPending) return { path: '/verify-email' }
+function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query' | 'meta' | 'fullPath'>, auth: ReturnType<typeof useAuthStore>) {
+  if (auth.verificationPending) {
+    if (to.meta.personal) return { path: '/verify-email', query: { redirect: to.fullPath } }
+    return { path: '/verify-email' }
+  }
   const path = to.matched.at(-1)?.path
   if (path === projects.WORKSPACE_SETUP_PATH) {
     // A reader of an empty default workspace can also opt into setup.

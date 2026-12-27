@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test as base, type Page } from '@playwright/test'
 import {
@@ -5,23 +8,33 @@ import {
 } from '@knowledge/contracts/onboarding'
 
 // The production web server does not serve test modules. Mount the form
-// from source on a worker-local origin, outside the deployed application.
+// in a production build on a worker-local origin, outside the deployed application.
 const test = base.extend<object, { fixtureOrigin: string }>({
   fixtureOrigin: [async ({}, use) => {
-    const { createServer } = await import('vite')
-    const server = await createServer({
-      root: fileURLToPath(new URL('../', import.meta.url)),
-      logLevel: 'error',
-      optimizeDeps: { entries: ['e2e/fixtures/questionnaire.js'] },
-      server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
-    })
+    const { build, preview } = await import('vite')
+    const root = fileURLToPath(new URL('../', import.meta.url))
+    const outDir = await mkdtemp(join(tmpdir(), 'questionnaire-'))
+    const config = { root, logLevel: 'error' as const }
     try {
-      await server.listen()
-      const address = server.httpServer?.address()
-      if (!address || typeof address === 'string') throw new Error('Missing questionnaire fixture port')
-      await use('http://127.0.0.1:' + address.port)
+      await build({
+        ...config,
+        build: {
+          outDir, cssCodeSplit: false, rolldownOptions: {
+            input: join(root, 'e2e/fixtures/questionnaire.js'),
+            output: { entryFileNames: 'fixture.js', assetFileNames: '[name][extname]' },
+          },
+        },
+      })
+      const server = await preview({ ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0, proxy: {} } })
+      try {
+        const address = server.httpServer.address()
+        if (!address || typeof address === 'string') throw new Error('Missing questionnaire fixture port')
+        await use('http://127.0.0.1:' + address.port)
+      } finally {
+        await server.close()
+      }
     } finally {
-      await server.close()
+      await rm(outDir, { recursive: true, force: true })
     }
   }, { scope: 'worker' }],
   baseURL: async ({ fixtureOrigin }, use) => use(fixtureOrigin),
@@ -51,7 +64,7 @@ async function mount(page: Page, language = 'en', overrides: Partial<Attempt> = 
   let fail = false
   await page.route('**/questionnaire-test', route => route.fulfill({
     contentType: 'text/html',
-    body: `<!doctype html><html lang="${language}"><body><div id="form" data-scope="${attempt.workspaceId ?? ''}" data-project="${attempt.projectId ?? ''}"></div><script type="module" src="/e2e/fixtures/questionnaire.js"></script></body></html>`,
+    body: `<!doctype html><html lang="${language}"><body><div id="form" data-scope="${attempt.workspaceId ?? ''}" data-project="${attempt.projectId ?? ''}"></div><link rel="stylesheet" href="/style.css"><script type="module" src="/fixture.js"></script></body></html>`,
   }))
   const prefix = attempt.workspaceId ? '/workspaces/' + attempt.workspaceId : ''
   await page.route('**/v1/me/personalization/**', async route => {
@@ -86,6 +99,7 @@ async function mount(page: Page, language = 'en', overrides: Partial<Attempt> = 
     attempt.missing = projection.missing
     await route.fulfill({ json: attempt })
   })
+  await page.route('**/v1/me/onboarding-ai/*', route => route.fulfill({ json: { provider: null, answers: [] } }))
   await page.goto('/questionnaire-test')
   await expect(page.getByRole('heading')).toBeFocused()
   return { attempt, patches, failNext: () => { fail = true } }
@@ -431,3 +445,68 @@ test('switching context preserves failed edits and conflicts, subject to renewed
   await expect(field).toHaveCount(0)
   await expect(page.getByRole('button')).toHaveCount(0)
 })
+
+for (const locale of ['en', 'ru']) {
+  for (const width of [320, 1280]) {
+    test(`Optional AI · ${locale} · ${width}px · review, edit, decline and send exactly once`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      const { attempt } = await mount(page, locale)
+      const provider = { baseUrl: 'https://provider.example/v1', model: 'mock-model', revision: 7 }
+      const answers = [{ key: 'responsibilities', value: 'Editor' }]
+      const sends: object[] = []
+      await page.route('**/v1/me/onboarding-ai/one', route => route.fulfill({ json: { provider, answers } }))
+      await page.route('**/v1/me/onboarding-ai/one/review', route => {
+        const { text, keys } = route.request().postDataJSON()
+        const data = JSON.stringify({ text, answers: keys.length ? answers : [] })
+        return route.fulfill({ json: { ...provider, data, nonce: 'reviewed' } })
+      })
+      await page.route('**/v1/me/onboarding-ai/one/send', route => {
+        sends.push(route.request().postDataJSON())
+        return route.fulfill({ json: sends.length === 1 ? { status: 'budget' } : { status: 'suggested', goal: 'personal-knowledge' } })
+      })
+      const press = (name: RegExp) => page.getByRole('button', { name }).press('Enter')
+      const open = /Get help choosing|Помочь с выбором/
+      const preview = /Review data|Проверить данные/
+      const decline = /Continue without AI|Продолжить без ИИ/
+      const send = /Send once|Отправить один раз/
+      await press(/Guided|Подробно/)
+      await press(open)
+      const text = page.getByRole('textbox')
+      await expect(text).toBeFocused()
+      expect(await text.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid')
+      await text.fill('Draft 1')
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Space')
+      await press(preview)
+      await expect(page.locator('pre')).toHaveText(JSON.stringify({ text: 'Draft 1', answers }))
+      await expect(page.getByText(/provider.example.*mock-model/).last()).toBeVisible()
+      await press(/^(Edit|Редактировать)$/)
+      await expect(text).toBeFocused()
+      await text.fill('Changed')
+      await page.getByRole('checkbox', { name: /Editor/ }).uncheck()
+      await press(preview)
+      await expect(page.locator('pre')).toHaveText('{"text":"Changed","answers":[]}')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await press(decline)
+      await expect(page.getByRole('button', { name: open })).toBeFocused()
+      expect(sends).toEqual([])
+      await press(open)
+      await expect(text).toHaveValue('')
+      await text.fill('Send this')
+      await press(preview)
+      await press(send)
+      await expect(page.getByRole('alert')).toBeFocused()
+      await expect(page.getByRole('alert')).toHaveText(/budget|Бюджет/)
+      expect(sends).toEqual([{ text: 'Send this', keys: [], revision: 7, nonce: 'reviewed', sendOnce: true }])
+      await expect(page.getByRole('button', { name: send })).toHaveCount(0)
+      await press(preview)
+      await press(send)
+      await expect(page.getByText(/Suggested goal|Предложенная цель/)).toBeFocused()
+      expect(attempt.draft).toEqual({})
+      await page.getByRole('checkbox').first().press('Space')
+      await press(/^(Next|Вперёд)$/)
+      await expect(page.getByRole('heading')).toBeFocused()
+      expect(sends).toHaveLength(2)
+    })
+  }
+}

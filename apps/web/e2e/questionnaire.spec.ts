@@ -497,7 +497,7 @@ for (const locale of ['en', 'ru']) {
       await press(send)
       await expect(page.getByRole('alert')).toBeFocused()
       await expect(page.getByRole('alert')).toHaveText(/budget|Бюджет/)
-      expect(sends).toEqual([{ text: 'Send this', keys: [], revision: 7, nonce: 'reviewed', sendOnce: true }])
+      expect(sends).toEqual([{ text: 'Send this', keys: [], revision: 7, attemptRevision: attempt.revision, nonce: 'reviewed', sendOnce: true }])
       await expect(page.getByRole('button', { name: send })).toHaveCount(0)
       await press(preview)
       await press(send)

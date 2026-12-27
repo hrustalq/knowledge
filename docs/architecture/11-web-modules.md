@@ -367,10 +367,15 @@ Run `bun run --filter @knowledge/web test:e2e questionnaire.spec.ts`.
 The Playwright worker serves a production build on an isolated loopback
 port, mounts the public entity export and intercepts the attempt and
 [optional AI review](06-auth-acl.md#one-time-onboarding-ai-review-2057) APIs.
-The goals section shows help only when a personal attempt has a provider.
-Text entered for AI stays out of autosave and suggestions never edit the
-form. The dialogue uses the questionnaire's language even if it differs
-from the account preference.
+The goals step offers optional help when a provider is available.
+Inside a selected workspace the tools step can also suggest an interest.
+`OnboardingAi` uses the route's workspace or the local attempt's workspace.
+The panel shows the provider, model and exact selection before each send.
+Editing requires a new preview. Declining discards the text and selection.
+The text stays out of autosave. **Add to my draft** saves only the
+[confirmed proposal](06-auth-acl.md#accepting-a-proposal-2058) and resumes
+autosave with the returned revision. The dialog uses the questionnaire's
+language even if it differs from the account preference.
 
 ### Built-in setup (#2034)
 
@@ -395,7 +400,7 @@ Neither choice changes settings, creates shared content or starts a connection.
 | Capabilities | Up to three suggestions | Up to five suggestions |
 | Ecosystem | — | Existing content and tools, without credentials |
 | Collaboration | — | Team and meeting goals or working with others |
-| Display and guidance | — | Theme, spacing and help preferences for review only |
+| Display and guidance | — | Theme, spacing and help preferences for confirmation |
 | Review | Edit active answers | Edit active answers |
 
 Both paths retain answered tools in the short list. **Browse all tools**
@@ -441,8 +446,8 @@ After **Save for review**, Quick and Guided use the same page in the dialog.
 manual edits, except when you explicitly change the corresponding answer.
 Editing one ecosystem option preserves unrelated connection choices.
 Returning to the preview still requires fresh confirmation.
-**Close preview** or Escape discards preview choices and confirmations.
-Only the private questionnaire attempt persists.
+Before applying, **Close preview** or Escape discards preview choices and
+confirmations. Only the private questionnaire attempt persists.
 
 - **Personal changes** explains suggested shortcuts and display choices.
   Rejecting a change leaves the existing setting alone. Hiding a shortcut
@@ -455,7 +460,8 @@ Only the private questionnaire attempt persists.
 - **Project contents** shows the permitted starting points and localized
   page tree from [project setup](../features/73-project-scaffolding.md#choosing-a-methodology-2036).
   Choose Blank to omit the contents or skip the shared change to omit the
-  project. Confirm the name and contents together. Construction works without
+  project. Confirm starter pages and conventions separately from the shared
+  project. Construction works without
   Git remote access. A rejected tool stays out of the suggestions.
 - **External consent** explains what a connection could disclose. Each
   available connection starts unchecked. Checking a box and confirming
@@ -471,10 +477,33 @@ to evaluate the saved profile independently. The review reads again on
 window focus and before confirming each group. A changed snapshot clears
 confirmations. A failed check hides proposals and offers Retry.
 
-Confirmation state lives only in the mounted review. A future executor
-must check the attempt revision, owner, target, permissions, availability
-and exact reviewed blueprint again, require the relevant consents and
-record applied actions for replay. No application request is sent here.
+### Applying confirmed changes (#2038)
+
+Choose **Apply confirmed changes** after confirming the groups you want.
+Until then, confirmations live in the open dialog. The final check compares
+the review with the latest access, profile revisions and blueprint. The
+[application API](06-auth-acl.md#confirmed-actions-2038) saves only the
+selected changes. It creates a workspace or a project in an existing
+workspace. A project and its starter pages commit together. Blank,
+Freeform and Import create empty projects. Importing files is a later step.
+
+Tool preferences apply to this workspace when one is selected, otherwise
+to your personal defaults. Spacing and guidance apply to your personal
+questionnaire and its results. A theme applies in the confirming browser
+if the device preference is unchanged. When you reopen a saved result,
+you can explicitly apply the saved theme on this device. Connection results lead to separate setup and
+authorization. They never send your answers or issue credentials.
+
+The review stays open with a status for each change. Follow a result link
+to open it, or **Retry** or **Skip** an unfinished action. Reopen the
+personal questionnaire to check progress, even after losing workspace
+access. Opening or refocusing it checks current results without repeating
+work. The latest completed setup opens its results first. Choose **Start a
+new questionnaire** to begin again. If confirmation and the first status
+check both time out, retry the status check, then retry each pending action
+individually. If a choice changed in the meantime,
+skip that action and review the new choice in a fresh questionnaire. A
+completed action stays complete even if its destination becomes inaccessible.
 
 Run the production walkthroughs above for the English and Russian review,
 keyboard focus, changed access and unchanged resources. The HTTP fixtures

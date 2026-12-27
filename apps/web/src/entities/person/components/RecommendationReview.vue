@@ -6,13 +6,17 @@ import { useI18n } from 'vue-i18n'
 import { Button } from '@knowledge/ui/button'
 import { blueprintText, isMethodology, type CapabilityId, type Locale, type RecommendationReason } from '@knowledge/contracts'
 import { TOOL_LABELS } from '@knowledge/contracts/onboarding/tools'
+import { submission, type Submission } from '../model/confirmed-actions'
+import ActionResults from './ActionResults.vue'
 import { usePermission } from '@/stores/permissions'
 import { BlueprintTreePreview, type ProjectStart } from '@/entities/project'
 import { answerLabel, type Attempt } from '../model/questionnaire'
 import { readReview, reviewPlan, type ReviewAccess, type ReviewContext, type ReviewEdits } from '../model/recommendation-review'
 
 const props = defineProps<{ attempt: Attempt; context: ReviewContext; edits: ReviewEdits }>()
-defineEmits<{ back: []; done: [] }>()
+const emit = defineEmits<{ back: []; done: []; applying: [] }>()
+const submitted = shallowRef<Submission>()
+const applying = computed(() => !!submitted.value || props.attempt.state !== 'ready-for-review')
 const { t, locale } = useI18n({ useScope: 'parent' })
 const lang = computed(() => locale.value as Locale)
 const client = useQueryClient()
@@ -65,8 +69,7 @@ function reasonFor(id: CapabilityId, reason?: RecommendationReason) {
   return t(`reviewPlan.${reason.source}`, { goal })
 }
 
-// Confirmations are a review aid only. Keep exact selected values here, never
-// persist them as consent or hand the browser's access snapshot to a writer.
+// Only the final Apply submits these exact selections. No answers or access snapshots.
 const personal = computed(() => {
   const current = plan.value
   if (!current) return []
@@ -81,14 +84,16 @@ const shared = computed(() => {
 })
 const connections = computed(() => plan.value?.connections.filter(item => item.ready && edits.connections[item.id])
   .map(item => item.id) ?? [])
-type Group = 'personal' | 'shared' | 'connections'
+const contents = computed(() => blueprint.value && shared.value)
+type Group = 'personal' | 'shared' | 'contents' | 'connections'
 const confirmed = shallowRef<{
   personal?: typeof personal.value
   shared?: typeof shared.value
-  connections?: CapabilityId[]
+  contents?: typeof contents.value
+  connections?: typeof connections.value
 }>({})
 // Changing an unrelated proposal must not undo an independent confirmation.
-for (const [group, selection] of Object.entries({ personal, shared, connections })) {
+for (const [group, selection] of Object.entries({ personal, shared, contents, connections })) {
   watch(() => JSON.stringify(selection.value), () => {
     confirmed.value = { ...confirmed.value, [group]: undefined }
   })
@@ -98,9 +103,31 @@ watch(alert, el => el?.focus(), { flush: 'post' })
 
 let left = false
 onBeforeUnmount(() => { left = true })
-async function check(group?: Group) {
+const canApply = computed(() => {
+  const { shared, personal, connections, contents } = confirmed.value
+  if (shared?.start?.kind === 'blueprint' && !contents) return false
+  return !!(personal || shared || connections)
+})
+function confirmGroup(group: Group | 'apply', next: ReviewAccess) {
+  if (group === 'apply') {
+    if (!canApply.value) return
+    submitted.value = submission(props.attempt, next, confirmed.value)
+    emit('applying')
+    return
+  }
+  if (confirmed.value[group]) {
+    confirmed.value = { ...confirmed.value, [group]: undefined }
+    return
+  }
+  if (group === 'personal') confirmed.value = { ...confirmed.value, personal: personal.value }
+  if (group === 'contents') confirmed.value = { ...confirmed.value, contents: contents.value }
+  if (group === 'shared') confirmed.value = { ...confirmed.value, shared: shared.value }
+  if (group === 'connections') confirmed.value = { ...confirmed.value, connections: connections.value }
+}
+
+async function check(group?: Group | 'apply') {
   const trigger = document.activeElement
-  if (busy.value) return
+  if (busy.value || applying.value) return
   if (group === 'shared' && !edits.name.trim()) {
     problem.value = 'nameRequired'
     return
@@ -118,13 +145,7 @@ async function check(group?: Group) {
       return
     }
     if (!group) return
-    if (confirmed.value[group]) {
-      confirmed.value = { ...confirmed.value, [group]: undefined }
-      return
-    }
-    if (group === 'personal') confirmed.value = { ...confirmed.value, personal: personal.value }
-    if (group === 'shared') confirmed.value = { ...confirmed.value, shared: shared.value }
-    if (group === 'connections') confirmed.value = { ...confirmed.value, connections: connections.value }
+    confirmGroup(group, next)
   } catch {
     access.value = undefined
     confirmed.value = {}
@@ -143,7 +164,8 @@ useEventListener('focus', () => check())
 </script>
 
 <template>
-  <div class="min-w-0 space-y-5 text-sm">
+  <ActionResults v-if="applying" :attempt-id="attempt.id" :submission="submitted" @done="emit('done')" />
+  <div v-else class="min-w-0 space-y-5 text-sm">
     <p>{{ t('reviewPlan.intro') }}</p>
     <p v-if="workspace" class="font-medium">{{ t('reviewPlan.target', { workspace }) }}</p>
     <div v-if="problem" ref="alert" role="alert" tabindex="-1" class="space-y-2 rounded-sm text-destructive focus:outline-2 focus:outline-ring">
@@ -221,6 +243,10 @@ useEventListener('focus', () => check())
             <p v-if="blueprint.description">{{ blueprintText(blueprint.description, lang) }}</p>
             <p class="text-muted-foreground">{{ t(isMethodology(blueprint) ? 'projectMethod.linked' : 'projectMethod.copied') }}</p>
             <BlueprintTreePreview :tree="blueprint.tree" :locale="lang" wrap />
+            <Button type="button" variant="outline" :class="button" :disabled="!contents" :aria-pressed="!!confirmed.contents" @click="check('contents')">
+              {{ t('reviewPlan.confirmContents') }}
+            </Button>
+            <p v-if="confirmed.shared && !confirmed.contents" role="status">{{ t('reviewPlan.needContents') }}</p>
           </template>
           <p v-else-if="plan.start">{{ t(`reviewPlan.${plan.start.kind}`) }}</p>
         </template>
@@ -257,10 +283,11 @@ useEventListener('focus', () => check())
         </Button>
         <p v-if="confirmed.connections" role="status">{{ t('reviewPlan.checked', { count: confirmed.connections.length }) }}</p>
       </section>
+      <Button v-if="canApply" type="button" :class="button" @click="check('apply')">{{ t('reviewPlan.apply') }}</Button>
     </fieldset>
     <div class="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-between">
       <Button type="button" variant="outline" :class="button" @click="$emit('back')">{{ t('reviewPlan.back') }}</Button>
-      <Button type="button" :class="button" @click="$emit('done')">{{ t('reviewPlan.close') }}</Button>
+      <Button type="button" variant="outline" :class="button" @click="$emit('done')">{{ t('reviewPlan.close') }}</Button>
     </div>
   </div>
 </template>

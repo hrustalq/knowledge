@@ -5,7 +5,7 @@ import { Button } from '@knowledge/ui/button'
 import { useAuthStore } from '@/stores/auth'
 import { SUPPORTED_LOCALES, type Locale } from '@knowledge/contracts'
 import { clearLocale, getLocale, hasLocaleChoice, setLocale } from '@/shared/api/api'
-import { getThemePreference, setThemePreference, type ThemePreference } from '@/shared/utils/theme'
+import { setThemePreference, useThemePreference, type ThemePreference } from '@/shared/utils/theme'
 import { ensureLocaleMessages } from '@/shared/i18n'
 
 const i18n = useI18n()
@@ -52,16 +52,10 @@ async function chooseAutomaticLocale() {
 // stored in this browser. Read after mount, for the same reason as above.
 
 const THEMES: ThemePreference[] = ['system', 'light', 'dark']
-const theme = ref<ThemePreference | null>(null)
-
-function chooseTheme(pref: ThemePreference) {
-  theme.value = pref
-  setThemePreference(pref)
-}
+const theme = useThemePreference()
 
 onMounted(() => {
   localeAutomatic.value = !hasLocaleChoice()
-  theme.value = getThemePreference()
 })
 </script>
 
@@ -105,7 +99,7 @@ onMounted(() => {
         :variant="pref === theme ? 'default' : 'outline'"
         size="sm"
         :aria-pressed="pref === theme"
-        @click="chooseTheme(pref)"
+        @click="setThemePreference(pref)"
       >{{ t(`profileSettings.theme.${pref}`) }}</Button>
     </div>
   </li>

@@ -2132,6 +2132,16 @@
     },
     {
       "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/confirm",
+      "tag": "auth",
+      "summary": "Accept one current suggestion into my private draft",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/me/onboarding-ai/{attemptId}/review",
       "tag": "auth",
       "summary": "Review exact data for five minutes without contacting a provider. Supersedes my previous review.",
@@ -2147,6 +2157,46 @@
       "summary": "Send one unchanged review and suggest a goal without applying any edits",
       "role": null,
       "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}",
+      "tag": "auth",
+      "summary": "Show this workspace’s provider and my eligible answers",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/confirm",
+      "tag": "auth",
+      "summary": "Recheck this workspace’s policy and accept one proposal into my draft",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/review",
+      "tag": "auth",
+      "summary": "Review the exact data for this workspace’s provider",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/send",
+      "tag": "auth",
+      "summary": "Send once to this workspace’s provider for a goal or tool proposal",
+      "role": "viewer",
+      "source": "workspace",
       "public": false,
       "platformAdmin": false
     },
@@ -2234,7 +2284,7 @@
       "method": "POST",
       "path": "/v1/me/personalization/attempts",
       "tag": "auth",
-      "summary": "Start or resume my open attempt",
+      "summary": "Resume my open attempt or optionally recover its latest completed results before starting again",
       "role": null,
       "source": null,
       "public": false,
@@ -2265,6 +2315,36 @@
       "path": "/v1/me/personalization/attempts/{attemptId}",
       "tag": "auth",
       "summary": "Save, review or skip my attempt at the supplied revision",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/personalization/attempts/{attemptId}/actions",
+      "tag": "auth",
+      "summary": "Recover my confirmed actions and currently accessible results",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/personalization/attempts/{attemptId}/actions",
+      "tag": "auth",
+      "summary": "Lock the confirmed choices for my reviewed attempt, or replay the same submission",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/personalization/attempts/{attemptId}/actions/step",
+      "tag": "auth",
+      "summary": "Run, retry or skip one confirmed action at the current revision",
       "role": null,
       "source": null,
       "public": false,
@@ -8425,6 +8505,26 @@
       "path": "/v1/workspaces/{id}/members/{userId}",
       "tag": "workspaces",
       "summary": "Change a member role / trusted-operator flag / capabilities (workspace admin)",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/{id}/onboarding",
+      "tag": "workspaces",
+      "summary": "Preview the published questionnaire and this workspace’s draft additions",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/{id}/onboarding",
+      "tag": "workspaces",
+      "summary": "Replace local additions without publishing. Use null on first save. Stale revisions return 409.",
       "role": "admin",
       "source": "workspace",
       "public": false,

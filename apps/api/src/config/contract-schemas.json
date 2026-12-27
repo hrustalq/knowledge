@@ -10606,6 +10606,86 @@
       "stale"
     ]
   },
+  "ConfirmedActionsResponse": {
+    "type": "object",
+    "properties": {
+      "display": {
+        "$ref": "#/components/schemas/SetupDisplayPreferences"
+      },
+      "attemptId": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "applying",
+          "needs-attention",
+          "completed",
+          "skipped"
+        ]
+      },
+      "actions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "$ref": "#/components/schemas/SetupAction"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "blocked",
+                "changed",
+                "failed",
+                "succeeded",
+                "skipped"
+              ]
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "workspaceSlug": {
+                  "type": "string"
+                },
+                "projectSlug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "status"
+          ]
+        }
+      },
+      "applyTheme": {
+        "type": "string",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ]
+      }
+    },
+    "required": [
+      "attemptId",
+      "revision",
+      "state",
+      "actions"
+    ]
+  },
   "ConflictCodeRef": {
     "type": "object",
     "properties": {
@@ -21492,6 +21572,9 @@
       "workspace:admin": {
         "type": "boolean"
       },
+      "workspace:local-admin": {
+        "type": "boolean"
+      },
       "workspace:history": {
         "type": "boolean"
       },
@@ -21517,6 +21600,7 @@
       "workspace:view",
       "workspace:contribute",
       "workspace:admin",
+      "workspace:local-admin",
       "workspace:history",
       "workspace:publish-direct",
       "api-test-suites:generate",
@@ -26014,6 +26098,9 @@
             ]
           }
         ]
+      },
+      "capabilityId": {
+        "$ref": "#/components/schemas/CapabilityId"
       }
     },
     "required": [
@@ -30031,6 +30118,29 @@
         "type": "string",
         "nullable": true
       },
+      "hasActions": {
+        "type": "boolean"
+      },
+      "setupDisplay": {
+        "type": "object",
+        "properties": {
+          "density": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "spacious"
+            ]
+          },
+          "guidance": {
+            "type": "string",
+            "enum": [
+              "steps",
+              "hints",
+              "minimal"
+            ]
+          }
+        }
+      },
       "form": {
         "$ref": "#/components/schemas/OnboardingQuestionnaire"
       },
@@ -32345,6 +32455,45 @@
     "required": [
       "feedback"
     ]
+  },
+  "SetupAction": {
+    "type": "string",
+    "enum": [
+      "workspace",
+      "personal",
+      "project",
+      "connected-clients",
+      "repository-import",
+      "web-sources"
+    ]
+  },
+  "SetupDisplayPreferences": {
+    "type": "object",
+    "properties": {
+      "theme": {
+        "type": "string",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ]
+      },
+      "density": {
+        "type": "string",
+        "enum": [
+          "compact",
+          "spacious"
+        ]
+      },
+      "guidance": {
+        "type": "string",
+        "enum": [
+          "steps",
+          "hints",
+          "minimal"
+        ]
+      }
+    }
   },
   "ShareLinkListResponse": {
     "type": "object",
@@ -38249,6 +38398,203 @@
       "trustedOperator",
       "capabilities",
       "source"
+    ]
+  },
+  "WorkspaceOnboardingContent": {
+    "type": "object",
+    "properties": {
+      "welcome": {
+        "type": "object",
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "ru": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "ru"
+        ]
+      },
+      "resources": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "ru": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "en",
+                "ru"
+              ]
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "url"
+          ]
+        }
+      },
+      "tasks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "ru": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "en",
+                "ru"
+              ]
+            },
+            "capabilityId": {
+              "$ref": "#/components/schemas/CapabilityId"
+            }
+          },
+          "required": [
+            "label",
+            "capabilityId"
+          ]
+        }
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "ru": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "en",
+                "ru"
+              ]
+            }
+          },
+          "required": [
+            "label"
+          ]
+        }
+      }
+    },
+    "required": [
+      "welcome",
+      "resources",
+      "tasks",
+      "questions"
+    ]
+  },
+  "WorkspaceOnboardingResponse": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "content": {
+        "$ref": "#/components/schemas/WorkspaceOnboardingContent"
+      },
+      "capabilities": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityId"
+        }
+      },
+      "inherited": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "prompt": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                },
+                "audience": {
+                  "$ref": "#/components/schemas/AnswerAudience"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "en": {
+                        "type": "string"
+                      },
+                      "ru": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "en",
+                      "ru"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "prompt",
+                "audience",
+                "options"
+              ]
+            }
+          }
+        },
+        "required": [
+          "version",
+          "questions"
+        ]
+      }
+    },
+    "required": [
+      "revision",
+      "content",
+      "capabilities",
+      "inherited"
     ]
   },
   "WorkspacePersonalizationResponse": {

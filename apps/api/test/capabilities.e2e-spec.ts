@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CAPABILITY_IDS, type CapabilityAvailabilityResponse, type CapabilityId } from '@knowledge/contracts';
+import { CAPABILITY_IDS, type CapabilityAvailabilityResponse, type CapabilityId, type QuestionnaireAttemptResponse } from '@knowledge/contracts';
 import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
 import { WorkspaceDiscoveryController } from '../src/workspaces/workspace-discovery.controller.js';
 import { ActivityService } from '../src/activity/activity.service.js';
@@ -17,6 +17,7 @@ import { AiReadableService } from '../src/ai-readable/ai-readable.service.js';
 import { AnalyticsRecorder } from '../src/analytics/analytics.recorder.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
+import { AuditService } from '../src/auth/audit.service.js';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import { mintToken } from '../src/auth/auth-tokens.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
@@ -28,6 +29,12 @@ import { FeaturesService } from '../src/auth/features.service.js';
 import { PersonalizationController } from '../src/auth/personalization.controller.js';
 import { PersonalizationService } from '../src/auth/personalization.service.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
+import { OnboardingRequestsService } from '../src/auth/onboarding-requests.service.js';
+import { QuestionnaireAttemptService } from '../src/auth/questionnaire-attempt.service.js';
+import { QuestionnaireAttemptController } from '../src/auth/questionnaire-attempt.controller.js';
+import { QuestionnairePublications } from '../src/auth/questionnaire-publication.js';
+import { WorkspaceOnboardingController } from '../src/auth/workspace-onboarding.controller.js';
+import { WorkspaceOnboardingService } from '../src/auth/workspace-onboarding.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { HttpCacheInterceptor } from '../src/common/http-cache.js';
@@ -38,7 +45,7 @@ import { AccessPoliciesService } from '../src/permissions/access-policies.servic
 import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
 import { PermissionsResolver } from '../src/permissions/permissions.resolver.js';
-import { PrismaService } from '../src/prisma/prisma.service.js';
+import { createPrismaService, PrismaService } from '../src/prisma/prisma.service.js';
 import { PublishingSettingsService } from '../src/publishing/publishing-settings.service.js';
 import { WorkflowProducer } from '../src/workflows/workflow.producer.js';
 import { WorkflowsController } from '../src/workflows/workflows.controller.js';
@@ -48,13 +55,16 @@ import { platformPolicy } from './auth-policy-fakes.js';
 // Only PostgreSQL. The same workspace, person, workflow and feature switch drive the
 // private answers, direct REST requests and an already connected MCP client.
 describe('capability availability (#2028)', () => {
-  const db = new PrismaService();
+  const db = createPrismaService();
   const [alice, bob, waiting, admin] = Array.from({ length: 4 }, () => randomUUID());
   const people = [alice, bob, waiting, admin];
   const [one, two, project, other, page] = Array.from({ length: 5 }, () => randomUUID());
   const workflowSpace = randomUUID();
   const ssoSpace = randomUUID();
-  const spaces = [one, two, workflowSpace, ssoSpace];
+  const draftSpaces = [randomUUID(), randomUUID()];
+  const lockSpace = randomUUID();
+  const policySpace = randomUUID();
+  const spaces = [policySpace, lockSpace, ...draftSpaces, one, two, workflowSpace, ssoSpace];
   const sessions = new Map<string, string>();
   const { token, tokenHash } = mintToken('kn_');
   const base = '/v1/me/personalization';
@@ -74,7 +84,7 @@ describe('capability availability (#2028)', () => {
 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
-      controllers: [WorkspacesController, WorkspaceDiscoveryController, CapabilitiesController, PersonalizationController, WorkflowsController],
+      controllers: [QuestionnaireAttemptController, WorkspaceOnboardingController, WorkspacesController, WorkspaceDiscoveryController, CapabilitiesController, PersonalizationController, WorkflowsController],
       providers: [
         { provide: PrismaService, useValue: db },
         { provide: ConfigService, useValue: new ConfigService({
@@ -88,9 +98,11 @@ describe('capability availability (#2028)', () => {
           resolveFor: async () => ({ enabled: false }),
         } },
         { provide: AiReadableService, useValue: { enabled: () => false } },
+        { provide: AuditService, useValue: { record: vi.fn() } },
         { provide: ActivityService, useValue: { record: vi.fn() } },
         { provide: WorkflowProducer, useValue: { enqueue: vi.fn() } },
-        AccessPoliciesService, AccessPolicyRegistry,
+        AccessPoliciesService, AccessPolicyRegistry, WorkspaceOnboardingService, QuestionnairePublications,
+        QuestionnaireAttemptService, OnboardingRequestsService,
         { provide: AnalyticsRecorder, useValue: { toolCall: vi.fn() } },
         AgentRegistryService, PersonalizationService, CapabilitiesService, CapabilityResources, NoteSettingsService,
         TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService,
@@ -129,6 +141,8 @@ describe('capability availability (#2028)', () => {
     await db.document.deleteMany({ where: workspaces });
     await db.project.deleteMany({ where: workspaces });
     await db.publishingSettings.deleteMany({ where: workspaces });
+    await db.questionnaireAttempt.deleteMany({ where: workspaces });
+    await db.workspaceOnboardingDraft.deleteMany({ where: workspaces });
     await db.workspaceSettings.deleteMany({ where: workspaces });
     await db.workspacePersonalization.deleteMany({ where });
     await db.personalProfile.deleteMany({ where });
@@ -139,6 +153,158 @@ describe('capability availability (#2028)', () => {
     await db.workspace.deleteMany({ where: { id: { in: spaces } } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app?.close();
+  });
+
+  it('isolates workspace onboarding edits and rechecks both admin membership and capability ceilings (#2054)', async () => {
+    const [a, b] = draftSpaces;
+    const url = (id: string) => '/v1/workspaces/' + id + '/onboarding';
+    const read = (id: string) => http().get(url(id)).set(as(alice)).expect('Cache-Control', 'no-store').expect(200);
+    const save = (id: string, body: object) => http().put(url(id)).set(as(alice)).send(body);
+    for (const user of [admin, waiting, alice, bob, token]) {
+      const refusal = user === token ? 403 : 404;
+      await http().get(url(a)).set(as(user)).expect(refusal);
+      await http().put(url(a)).set(as(user)).send({}).expect(refusal);
+    }
+    await db.workspaceMember.updateMany({ where: { userId: alice, workspaceId: { in: draftSpaces } }, data: { role: 'admin' } });
+    await http().get(url(a)).set(as(token)).expect(403);
+    await http().put(local(a)).set(as(bob)).send({ interests: [{ capabilityId: 'search', interest: 'essential' }] }).expect(200);
+    const start = (user: string) => http().post(local(a) + '/attempts').set(as(user)).send({}).expect(200);
+    const before: QuestionnaireAttemptResponse = (await start(bob)).body;
+    const inherited = ({ form, active }: QuestionnaireAttemptResponse) => ({
+      version: form.version,
+      questions: form.questions.flatMap(q => q.type === 'choice' && active.includes(q.id)
+        ? [{ prompt: q.prompt, audience: q.audience, options: q.options.map(o => o.label) }] : []),
+    });
+    const profiles = vi.spyOn(app.get(PersonalizationService), 'profile');
+    const overrides = vi.spyOn(app.get(PersonalizationService), 'workspace');
+    try {
+      const first = (await read(a)).body;
+      expect(first.revision).toBeNull();
+      expect(first.inherited).toEqual(inherited(before));
+      for (const id of ['connected-clients', 'personal-notes']) {
+        const question = before.form.questions.find(q => q.key === 'interests.' + id);
+        expect(before.active).toContain(question?.id);
+        expect(first.capabilities).not.toContain(id);
+      }
+      expect(first.capabilities).toContain('git-remote');
+      expect(await db.workspaceOnboardingDraft.count({ where: { workspaceId: a } })).toBe(0);
+      const label = { en: 'A only', ru: 'Только А' };
+      const content = {
+        welcome: label, resources: [{ label, url: 'https://a.example.test/guide' }],
+        questions: [{ label }], tasks: [{ label, capabilityId: 'git-remote' }],
+      };
+      const edit = { revision: null, content };
+      for (const extra of [{ workspaceId: b }, { inherited: {} }, { rules: [] }, { answers: [] }]) {
+        await save(a, { ...edit, ...extra }).expect(400);
+      }
+      await save(a, { ...edit, content: { ...content, questions: [{ label, audience: 'workspace' }] } }).expect(400);
+      for (const capabilityId of ['web-sources', 'published-sites', 'personal-notes']) {
+        expect(first.capabilities).not.toContain(capabilityId);
+        await save(a, { ...edit, content: { ...content, tasks: [{ label, capabilityId }] } }).expect(400);
+      }
+      const create = await Promise.all([save(a, edit), save(a, edit)]);
+      expect(create.map(r => r.status).sort()).toEqual([200, 409]);
+      const saved = create.find(r => r.status === 200)!.body;
+      expect(saved).toEqual({ ...first, revision: expect.any(String), content });
+      expect((await read(a)).body).toEqual(saved);
+      expect((await start(bob)).body).toEqual(before);
+      expect((await start(alice)).body.form).toEqual(before.form);
+      const update = { ...edit, revision: saved.revision };
+      await save(b, update).expect(409);
+      expect((await read(b)).body).toEqual(first);
+      const race = await Promise.all([save(a, update), save(a, update)]);
+      expect(race.map(r => r.status).sort()).toEqual([200, 409]);
+      const revision = race.find(r => r.status === 200)!.body.revision;
+      await db.workspaceSettings.create({ data: { workspaceId: a, disabledFeatures: ['git'] } });
+      await save(a, { revision, content }).expect(400);
+      const restricted = (await read(a)).body;
+      expect(restricted.capabilities).not.toContain('git-remote');
+      expect(restricted.inherited).toEqual(inherited((await start(bob)).body));
+      expect(restricted.inherited.questions.length).toBeLessThan(first.inherited.questions.length);
+      expect(restricted.revision).toBe(revision);
+      await save(a, { revision, content: first.content }).expect(200);
+      expect(profiles).not.toHaveBeenCalled();
+      expect(overrides).not.toHaveBeenCalled();
+      await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: a, userId: alice } } });
+      await http().get(url(a)).set(as(alice)).expect(404);
+      await save(a, edit).expect(404);
+      expect((await read(b)).body).toEqual(first);
+    } finally {
+      profiles.mockRestore();
+      overrides.mockRestore();
+    }
+  });
+
+  it('uses one feature snapshot when Git is disabled during a draft save (#2054)', async () => {
+    const workspaceId = policySpace;
+    await db.workspaceMember.update({
+      where: { workspaceId_userId: { workspaceId, userId: alice } }, data: { role: 'admin' },
+    });
+    const url = '/v1/workspaces/' + workspaceId + '/onboarding';
+    const read = async () => (await http().get(url).set(as(alice)).expect(200)).body;
+    const before = await read();
+    expect(before.capabilities).toContain('git-remote');
+    const tasks = [{ capabilityId: 'git-remote', label: { en: 'Git', ru: 'Git' } }];
+    const content = { ...before.content, tasks };
+    const service = app.get(CapabilitiesService);
+    const options = service.workspaceOptions.bind(service);
+    const flip = vi.spyOn(service, 'workspaceOptions').mockImplementationOnce(async (actor, id) => {
+      const snapshot = await options(actor, id);
+      // Commit the policy change independently before inherited questions render.
+      await db.$transaction(tx => tx.workspaceSettings.create({ data: { workspaceId, disabledFeatures: ['git'] } }));
+      return snapshot;
+    });
+    try {
+      const { body: saved } = await http().put(url).set(as(alice)).send({ revision: null, content }).expect(200);
+      expect(saved.capabilities).toEqual(before.capabilities);
+      expect(saved.inherited).toEqual(before.inherited);
+      const after = await read();
+      expect(after.capabilities).not.toContain('git-remote');
+      expect(after.inherited.questions.length).toBeLessThan(saved.inherited.questions.length);
+      await http().put(url).set(as(alice)).send({ revision: saved.revision, content }).expect(400);
+    } finally {
+      flip.mockRestore();
+    }
+  });
+
+  it('holds membership and session through the draft write and rolls back atomically (#2054)', async () => {
+    const workspaceId = lockSpace;
+    const member = { workspaceId, userId: alice };
+    await db.workspaceMember.update({ where: { workspaceId_userId: member }, data: { role: 'admin' } });
+    const { token, session } = await app.get(SessionsService).create(alice);
+    const actor = await app.get(TokenAuthService).resolve(token);
+    const service = app.get(WorkspaceOnboardingService);
+    const edit = { revision: null, content: (await service.read(actor, workspaceId)).content };
+    const rollback = new Error('abort after writing');
+    const revocations: Promise<unknown>[] = [];
+    // Pause the service's own transaction immediately before commit.
+    const transact = db.withTransaction.bind(db);
+    const boundary = vi.spyOn(db, 'withTransaction').mockImplementationOnce(fn =>
+      transact(async () => {
+        await fn();
+        expect(await db.workspaceOnboardingDraft.findUnique({ where: { workspaceId } })).not.toBeNull();
+        // Independent connections must wait on this exact transaction, even after the write.
+        revocations.push(
+          db.$transaction(tx => tx.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } })),
+          db.$transaction(tx => tx.workspaceMember.delete({ where: { workspaceId_userId: member } })),
+        );
+        await vi.waitFor(async () => {
+          const blocked = await db.$queryRaw`
+            SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          `;
+          expect(blocked).toHaveLength(2);
+        }, { timeout: 3000 });
+        throw rollback;
+      }),
+    );
+    try {
+      await expect(service.save(actor, workspaceId, edit)).rejects.toBe(rollback);
+    } finally {
+      boundary.mockRestore();
+      await Promise.all(revocations);
+    }
+    await expect(service.save(actor, workspaceId, edit)).rejects.toMatchObject({ status: 403 });
+    expect(await db.workspaceOnboardingDraft.findUnique({ where: { workspaceId } })).toBeNull();
   });
 
   it('hides private workspace existence and SSO settings from nonmembers on both route families', async () => {
@@ -317,8 +483,22 @@ describe('capability availability (#2028)', () => {
     };
     expect(await git(alice)).toMatchObject({ status: 'unavailable', reason: 'workspace-policy', actions: ['learn'] });
     expect((await git(admin)).status).toBe('enabled');
+
+    // A local admin who also has the platform bypass may personally use Git,
+    // but cannot add it to the shared draft while keys are disabled.
+    await db.workspaceMember.create({ data: { workspaceId, userId: admin, role: 'admin' } });
+    await db.workspaceMember.update({ where: { workspaceId_userId: { workspaceId, userId: alice } }, data: { role: 'admin' } });
+    const path = '/v1/workspaces/' + workspaceId + '/onboarding';
+    const label = { en: 'Clone', ru: '' };
+    const { token } = await app.get(SessionsService).create(alice, { authMethod: 'oidc', providerId: provider.id });
+    const shared = (await http().get(path).set(as(token)).expect(200)).body;
+    expect(shared.capabilities).not.toContain('git-remote');
+    expect((await http().get(path).set(as(admin)).expect(200)).body).toEqual(shared);
+    const body = { revision: null, content: { ...shared.content, tasks: [{ label, capabilityId: 'git-remote' }] } };
+    await http().put(path).set(as(admin)).send(body).expect(400);
     await db.workspaceSettings.update({ where: { workspaceId }, data: { allowApiKeys: true } });
     expect((await git(alice)).status).toBe('enabled');
+    await http().put(path).set(as(admin)).send(body).expect(200);
   });
 
   it('checks enabled workflow scopes in bulk and keeps a fallback behind a disabled namesake', async () => {

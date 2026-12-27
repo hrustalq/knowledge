@@ -25,6 +25,12 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Optional AI can suggest a goal or a workspace tool in the setup
+  questionnaire. Review the provider, model and data before sending.
+  **Add to my draft** rechecks access and saves just that answer.
+  Workspace requests use the workspace’s own AI policy and budget.
+  You can finish manually if help is unavailable. (#2058)
+
 - Platform admins can require approval independently for registration and
   workspace creation. Registration & Access previews automatic enrollment
   as Viewer, Editor or workspace Admin and lets admins turn it off.
@@ -34,6 +40,10 @@ in the pull request that introduces them — see
   **Onboarding**. Save incomplete translations, conditions, mappings and
   answer audiences, then resume in either language. Drafts leave new and
   ongoing journeys unchanged. (#2052)
+- Workspace admins can draft a bilingual welcome, resources, tasks and
+  optional private questions under **Workspace settings → Onboarding**.
+  Compare local additions with the published questionnaire and review
+  competing edits before saving. Live journeys stay unchanged. (#2054)
 - Platform administrators can configure a separate provider, model and
   spending and rate limits in Onboarding → AI. Assistance starts off.
   The personal questionnaire can suggest a goal after a one-time review
@@ -112,6 +122,9 @@ in the pull request that introduces them — see
   project contents and external connections together. Edit or reject
   suggestions and check each audience separately. Closing keeps the private
   answers and discards the preview without applying changes. (#2037)
+- Apply confirmed setup changes from the review. Reopen permitted results
+  after an interruption and retry or skip unfinished actions. Connections
+  still require separate authorization. (#2038)
 
 ### Changed
 
@@ -135,9 +148,16 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply `20271227140000_confirmed_actions` before upgrading. Keep the
+  nullable column on rollback and follow the [recovery steps](docs/architecture/06-auth-acl.md#confirmed-actions-2038)
+  for pending attempts. (#2038)
+
 - Apply `20271227120000_admin_questionnaire_draft` before upgrading the API.
   Keep the [draft table](docs/features/83-admin-console.md#onboarding-questionnaire-drafts-2052)
   on rollback. Older versions ignore it. (#2052)
+- Apply `20271227160000_workspace_onboarding` before upgrading the API.
+  Leave the draft table in place on rollback. Earlier releases ignore it.
+  (#2054)
 - Apply `20271227110000_onboarding_ai` before upgrading. Configure a dedicated
   key and a conservative per-call reservation before enabling assistance.
   Disable it before rollback and retain the additive tables. See the

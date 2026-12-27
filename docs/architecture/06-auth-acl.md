@@ -1420,46 +1420,63 @@ targeting that workspace while keeping the personal answers.
 
 ### One-time onboarding AI review (#2057)
 
-The [console provider](../features/83-admin-console.md#onboarding--ai-2057)
-is optional. The session-only `/v1/me/onboarding-ai/:attemptId` routes
-require a personal, editable attempt owned by the caller and no membership
-in a live workspace. No workspace or project context can be supplied.
-They return `Cache-Control: no-store`.
+The session-only `/v1/me/onboarding-ai/:attemptId` routes require an
+editable attempt owned by the caller. Every response uses
+`Cache-Control: no-store`. The choice of endpoint determines who pays.
 
-- GET returns the provider URL, model and settings revision plus eligible
-  personal answers. A null provider leaves the questionnaire unchanged.
-- POST `/review` with that revision, up to 12 selected answer keys and up
-  to 500 characters of new text. The API constructs the exact JSON from
-  the text and currently permitted answers. The response includes this
-  JSON, provider, model and a nonce. Review never calls the provider.
-- **Continue without AI** discards the selection and nonce locally.
-  **Send once** posts the same selection with the nonce and `sendOnce: true`
-  to `/send`. Every new send needs a review. The only possible suggestion
-  is a goal ID. The person can choose it manually in the existing form.
-  A stale review clears the selected answers and refreshes the provider
-  and available choices. Sending again requires a new review.
+- Before selection, the [console provider](../features/83-admin-console.md#onboarding--ai-2057)
+  is available only for a personal attempt with no live workspace membership.
+  It can propose a goal. Admission serializes on the platform row, checks
+  the rolling minute and UTC month, and reserves the configured cents before
+  HTTP. Only the ID, timestamp and reserved cents enter the ledger. There
+  are no workspace usage rows, retries or refunds on ambiguous failures.
+- After selection, append `/workspaces/:id` to the base path, including
+  for a personal attempt opened in workspace settings. A local attempt
+  must match that workspace and retain project access. The API checks
+  membership, sign-in policy, the assistant switch, AI chat availability
+  and the current chat route. An unavailable routed model disables help.
+  Workspace and user token budgets apply through `AiUsageService`. The
+  workspace records the call as `suggest` even for a refusal. This path
+  never reads the platform provider, reserves its funds or retries there.
 
-The latest review for an attempt expires in five minutes. Only a digest
-and expiry are stored against the attempt, which deletes the review on
-erasure. The digest binds the nonce, user, session, attempt and revision,
-personal profile revision, provider settings and data. The API locks
-the profile and attempt and reads `AnswerConsentService.providerSelection`
-again on admission. A changed or withdrawn answer, stale settings, a
-different session or replay fails closed. No draft, identity or workspace
-data enters the request. The provider receives the reviewed JSON wrapped
-as untrusted input and a fixed list of goal IDs. Its retention policy
-applies to data already sent.
+GET returns the provider URL, model, revision and eligible answers from
+the attempt's own profile scope. POST `/review` with the provider revision
+and the last acknowledged draft revision (`attemptRevision`). A stale
+draft requires comparison before continuing. Include up to 12 selected
+keys, up to 500 characters of text and optionally
+`kind: 'tool'` in a workspace. Review returns the exact JSON, provider,
+model and nonce without contacting a provider. **Continue without AI**
+discards the selection and nonce locally. **Send once** posts the same
+selection with the nonce and `sendOnce: true` to `/send`. The provider
+receives the reviewed JSON wrapped as untrusted input and a fixed public
+vocabulary. The prompt omits drafts, identities and permission decisions.
+The provider's retention policy applies to data already sent.
 
-Admission serializes on the platform row across API processes. It consumes
-the review, checks both limits and commits a reservation before making one
-bounded HTTP request. It updates the current UTC month's reserved total
-in the same transaction without changing the settings revision. The
-rolling minute counts recent ledger entries across month boundaries.
-The ledger retains only a random ID, timestamp and
-reserved cents. There are no retries or refunds on ambiguous failures.
-No workspace usage rows are written. Refusal, invalid output, timeout or
-exhaustion leaves the deterministic form usable. Workspace AI policy and
-the full recommendation flow are separate (#2058).
+The latest review expires in five minutes. Only a digest and expiry are
+stored on the attempt's review row. The digest binds the nonce, session,
+owner, attempt revision, profile revision, destination, kind and data.
+Admission locks the profile and attempt, rereads consent and consumes
+the review before making a single bounded request outside the transaction.
+A pending digest prevents replay and keeps a slow reply from replacing a
+newer review. Erasing an attempt removes the row.
+
+### Accepting a proposal (#2058)
+
+The provider may return one goal ID or, on the tools step, one capability
+ID. Refusals, tool calls, extra fields, unknown IDs, truncated and malformed
+replies yield no proposal. The server checks the pinned active question
+and the live catalogue when the response arrives and again at acceptance.
+A tool must be enabled, visible and unanswered. The server fixes the tool
+answer to `interested` and appends a goal after existing choices.
+
+Only **Add to my draft** posts `accept: true`, the nonce and the proposed
+ID to `/confirm`. The server checks the proposal digest against current
+consent, session, destination and attempt, then consumes it and saves one
+draft answer in the same transaction. This grants no permission, shares
+no answers and runs no setup action. The ordinary preview and confirmation
+still govern application. A changed provider, withdrawn consent, stale
+draft or revoked permission requires a fresh review. The manual form stays
+available without provider access.
 
 ### Onboarding questionnaires (#2031)
 
@@ -1568,8 +1585,8 @@ active required answers and moves it to `ready-for-review`. Skip closes it
 as `skipped`, including an Explore exit with no answers. Only server callers
 can record an approval wait (`awaiting-approval`), resume after approval,
 begin confirmed execution (`applying`) or record success (`completed`) or
-failure (`needs-attention`). A failed attempt can be edited and reviewed
-again. A 409 with reason `state` rejects an invalid transition. Completed
+failure (`needs-attention`). A failed attempt without confirmed actions can
+be edited and reviewed again. A 409 with reason `state` rejects an invalid transition. Completed
 and skipped attempts stay closed. Starting again creates a fresh draft.
 
 Drafts are outside answer reuse and consent. Erasing a profile answer also
@@ -1579,6 +1596,65 @@ reset to an empty profile also clears unsaved profile choices held in drafts.
 Workspace erasure includes its project drafts. These changes invalidate
 outstanding draft revisions in the same transaction. Project deletion
 cascades to its attempts. Workspace teardown sweeps its own attempts only.
+
+### Confirmed actions (#2038)
+
+A verified session subject to current registration policy owns
+`/v1/me/personalization/attempts/:attemptId/actions`. This is the personal
+questionnaire, including when reviewed in a workspace. Keys and workspace
+or project attempts cannot use this route. All responses are private and
+uncached.
+
+1. POST the reviewed `revision`, target `workspaceId` (null before selection)
+   and only the confirmed groups. A new workspace takes a name. A project
+   takes a name and start. A blueprint start also requires `contents` with
+   the exact reviewed blueprint, key and locale. Personal choices carry
+   both revisions from the corresponding `/answers` reads (null if absent).
+   Connections are catalogue IDs. Unknown fields are rejected. This locks
+   the plan, moves the attempt to `applying` and returns its new revision.
+   An identical original request returns current results. Different inputs
+   conflict, including a different target or original revision.
+2. POST `/actions/step` with the returned revision, optional workspace ID, action and
+   operation (`run` or `skip`). Each request checks the session again. Each
+   run resolves fresh access and calls the existing workspace, project or
+   scaffold writer or conditionally merges the private interests. The
+   scaffold checks the fingerprint and then compares the server blueprint
+   again under lock. No step accepts connection credentials or grants.
+3. GET `/actions` to recover current results. Both reads and steps can omit
+   the workspace ID. The owner can still check progress or skip a pending
+   change after losing membership. Execution always uses the saved target.
+   An explicit ID must match the original or newly created workspace.
+   Each result rechecks current access and project visibility before
+   returning IDs and slugs. A successful display-only change references
+   its attempt. Only the original successful step can return `applyTheme`.
+
+POST `/v1/me/personalization/attempts?resumeResults=true` opens the current
+draft first. If the latest attempt completed with a receipt, it returns that
+attempt before creating a new one. Omit the flag to start again. Personal
+setup uses the latest successful spacing and guidance choices per setting.
+The completed display choices stay separate from pending interests. They
+survive deletion of one answer and loss of workspace membership. A full
+personal profile reset clears them. Workspace override results still require
+current membership. Each run takes a key-share lock on the user before
+locking the attempt, so creating the founding membership follows the same
+order as AI admission. Personal interest writes also acquire the destination
+profile lock before the attempt, in the same order as erasure. A scoped
+advisory lock serializes first writes.
+
+The attempt row lock serializes changes. The existing ambient transaction
+commits each effect and its receipt together. After a rollback a second
+transaction records a safe failure reason at the same revision. A competing
+commit wins. Only unfinished items can run or be skipped. All skipped
+closes as `skipped`, otherwise the last resolved action closes as `completed`.
+Erasing a profile invalidates pending personal choices. Erasing an attempt
+removes the plan and receipts and leaves the created resources intact.
+
+Deploy `20271227140000_confirmed_actions` before the API and web app. It
+adds one nullable JSONB column with no backfill. Keep it on rollback.
+Pause application and route recovery and privacy edits to a compatible API
+until outstanding attempts are resolved. Older images cannot resume these
+actions. Exercise replay and revocation with `test/confirmed-actions.e2e-spec.ts`
+on isolated PostgreSQL.
 
 ### Questionnaire migration and rollback
 

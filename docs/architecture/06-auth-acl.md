@@ -355,11 +355,27 @@ The HTTP guard, live and collaboration sockets and browser-bound OAuth
 callbacks check the same rule. Live credentials are checked again on the
 periodic connection check. API keys retain their own scope restrictions.
 
-After verification, the web router sends a non-admin session with no
+After any required verification, the web router sends a non-admin session with no
 memberships from home or Pages to `/setup/workspace` before reading workspace
-permissions or features. The welcome screen uses `me.canCreateWorkspace`
-and lets a user waiting for access refresh `/v1/me`. A reader of an empty
-workspace can opt in via `/setup/workspace?create=1` when creation is open.
+permissions or features. The welcome screen shows creation only when
+`me.canCreateWorkspace` is true. Otherwise it explains who can grant access
+and how to use an invitation. **Check access** refreshes `/v1/me` and the
+discovery list. A new membership starts a fresh load at Home with the same
+session. A failed check or unconfirmed sign-out can be retried.
+
+Profile and enabled personal Notes are reachable from setup. The router
+uses `meta.personal` to render these pages without the workspace rail, tree,
+recordings or settings navigation when the session has no memberships.
+`me.notesEnabled` must be explicitly true to offer Notes. A verified account
+can also discover workspaces. If verification is optional, setup offers
+the confirmation page before discovery becomes available. Signup and required
+verification preserve an unscoped personal return path. **Check access** on
+the verification page lets the original tab resume after a different tab
+confirms the address. A membership discovered on Profile takes effect in
+the workspace shell only after navigation runs the workspace guards.
+
+A reader of an empty workspace can opt in via `/setup/workspace?create=1`
+when creation is open.
 The creator can add a first project before switching workspace. The switch
 reloads the session and lets the [purpose wizard](../features/77-workspace-purpose.md)
 run with the new workspace's permissions.
@@ -396,6 +412,12 @@ recheck the provider version and eligibility under a shared lock through
 account resolution and role synchronization.
 Exchange also checks that the provider is still enabled.
 
+The login page and a direct visit to `/signup` both check the public options.
+With SSO enabled, signup checks the email through discovery before asking
+for a name and password. A failed check offers a retry. Invited signup
+checks the invitation's own `signupAllowed` with the token held in the tab.
+A query parameter alone cannot open that form.
+
 `GET /v1/auth/sso/providers` reports `signupEnabled` and
 `emailVerificationRequired` even with SSO disabled. The first flag describes
 public password signup. `POST /v1/auth/sso/discover` checks the password ceiling,
@@ -407,8 +429,9 @@ registration, direct `POST /v1/auth/signup` stays closed and applicants use
 the separate request endpoint below. In creation approval mode only
 platform admins can create directly.
 
-Only an eligible uninvited open signup can currently receive a configured default. With
-optional verification the grant commits with signup. When proof is required,
+Eligible, uninvited applicants receive the default in effect at approval.
+For open signup with optional verification the grant commits with signup.
+When open signup requires proof,
 the initial verification row records the selected workspace and role along
 with the account and address. Existing links have no pending grant. A resend
 or a password reset can also prove the address. Only the first transition to
@@ -508,7 +531,9 @@ leaves personal tools and preferences available.
 Approval rechecks the current policy and active accounts within the decision
 transaction. Registration also checks password eligibility, enforced domains
 and required verification. Approval admits the existing session on its next
-request. Default enrollment for approved applicants is separate work (#2024).
+request. The same transaction applies the default workspace and role in
+force at approval. A managed identity, an invitation grant or an existing
+membership takes priority. A later sign-in never replays enrollment.
 Creation uses the server-generated request UUID as the new workspace ID.
 The founding admin and trusted operator grant goes to the applicant. The
 workspace, grant, audit record and decision all commit together. The request
@@ -1137,6 +1162,49 @@ decision in the replaced scope. A single-answer edit preserves decisions
 for other answers. Each write rotates the revision. Erasing and re-entering
 a value always starts private. Workspace teardown also deletes decisions
 targeting that workspace while keeping the personal answers.
+
+### One-time onboarding AI review (#2057)
+
+The [console provider](../features/83-admin-console.md#onboarding--ai-2057)
+is optional. The session-only `/v1/me/onboarding-ai/:attemptId` routes
+require a personal, editable attempt owned by the caller and no membership
+in a live workspace. No workspace or project context can be supplied.
+They return `Cache-Control: no-store`.
+
+- GET returns the provider URL, model and settings revision plus eligible
+  personal answers. A null provider leaves the questionnaire unchanged.
+- POST `/review` with that revision, up to 12 selected answer keys and up
+  to 500 characters of new text. The API constructs the exact JSON from
+  the text and currently permitted answers. The response includes this
+  JSON, provider, model and a nonce. Review never calls the provider.
+- **Continue without AI** discards the selection and nonce locally.
+  **Send once** posts the same selection with the nonce and `sendOnce: true`
+  to `/send`. Every new send needs a review. The only possible suggestion
+  is a goal ID. The person can choose it manually in the existing form.
+  A stale review clears the selected answers and refreshes the provider
+  and available choices. Sending again requires a new review.
+
+The latest review for an attempt expires in five minutes. Only a digest
+and expiry are stored against the attempt, which deletes the review on
+erasure. The digest binds the nonce, user, session, attempt and revision,
+personal profile revision, provider settings and data. The API locks
+the profile and attempt and reads `AnswerConsentService.providerSelection`
+again on admission. A changed or withdrawn answer, stale settings, a
+different session or replay fails closed. No draft, identity or workspace
+data enters the request. The provider receives the reviewed JSON wrapped
+as untrusted input and a fixed list of goal IDs. Its retention policy
+applies to data already sent.
+
+Admission serializes on the platform row across API processes. It consumes
+the review, checks both limits and commits a reservation before making one
+bounded HTTP request. It updates the current UTC month's reserved total
+in the same transaction without changing the settings revision. The
+rolling minute counts recent ledger entries across month boundaries.
+The ledger retains only a random ID, timestamp and
+reserved cents. There are no retries or refunds on ambiguous failures.
+No workspace usage rows are written. Refusal, invalid output, timeout or
+exhaustion leaves the deterministic form usable. Workspace AI policy and
+the full recommendation flow are separate (#2058).
 
 ### Onboarding questionnaires (#2031)
 

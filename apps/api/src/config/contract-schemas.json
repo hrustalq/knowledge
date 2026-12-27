@@ -1447,6 +1447,54 @@
       "spend"
     ]
   },
+  "AdminOnboardingAiResponse": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "number"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "baseUrl": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "keyStatus": {
+        "type": "string",
+        "enum": [
+          "none",
+          "ok",
+          "unreadable"
+        ]
+      },
+      "monthlyCents": {
+        "type": "number"
+      },
+      "requestCents": {
+        "type": "number"
+      },
+      "reservedCents": {
+        "type": "number"
+      },
+      "perMinute": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "revision",
+      "enabled",
+      "baseUrl",
+      "model",
+      "keyStatus",
+      "monthlyCents",
+      "requestCents",
+      "reservedCents",
+      "perMinute"
+    ]
+  },
   "AdminProcess": {
     "type": "object",
     "properties": {
@@ -25791,6 +25839,98 @@
       "issuer",
       "clientId",
       "scopes"
+    ]
+  },
+  "OnboardingAiOfferResponse": {
+    "type": "object",
+    "properties": {
+      "provider": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "baseUrl": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "baseUrl",
+              "model",
+              "revision"
+            ]
+          }
+        ],
+        "nullable": true
+      },
+      "answers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PersonalizationAnswer"
+        }
+      }
+    },
+    "required": [
+      "provider",
+      "answers"
+    ]
+  },
+  "OnboardingAiResultResponse": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "suggested",
+          "unavailable",
+          "budget",
+          "rate"
+        ]
+      },
+      "goal": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CapabilityGoal"
+          },
+          {
+            "type": "string",
+            "enum": [
+              "other"
+            ]
+          }
+        ]
+      }
+    },
+    "required": [
+      "status"
+    ]
+  },
+  "OnboardingAiReviewResponse": {
+    "type": "object",
+    "properties": {
+      "nonce": {
+        "type": "string"
+      },
+      "baseUrl": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "data": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "nonce",
+      "baseUrl",
+      "model",
+      "data"
     ]
   },
   "OnboardingCondition": {

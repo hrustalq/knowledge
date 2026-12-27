@@ -696,3 +696,82 @@ test('a saved hidden choice wins over a preset and a stale draft invalidates con
   await expect(entry).toBeFocused()
   expect(writes).toEqual([])
 })
+
+test('personal AI follows the interview language and refreshes consent before a new send', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 })
+  const { entry, attempt, writes } = await visit(page, 'en')
+  const dialog = page.getByRole('dialog')
+  const endpoint = '**/v1/me/onboarding-ai/personal'
+  let offers = 0
+  let sends = 0
+  const saved = { key: 'responsibilities', value: 'Editor' }
+  await page.route(endpoint, route => {
+    const revision = ++offers
+    const provider = { baseUrl: 'https://provider.example/v1', model: 'model-' + revision, revision }
+    return route.fulfill({ json: { provider, answers: revision === 1 ? [saved] : [] } })
+  })
+  await page.route(endpoint + '/review', route => {
+    const { revision, text, keys } = route.request().postDataJSON()
+    expect(keys).toEqual(revision === 1 ? [saved.key] : [])
+    const data = JSON.stringify({ text, answers: revision === 1 ? [saved] : [] })
+    return route.fulfill({ json: { nonce: 'nonce-' + revision, data, baseUrl: 'https://provider.example/v1', model: 'model-' + revision } })
+  })
+  await page.route(endpoint + '/send', route => {
+    const revision = ++sends
+    expect(route.request().postDataJSON()).toMatchObject({ revision, nonce: 'nonce-' + revision, sendOnce: true })
+    if (revision === 1) return route.fulfill({ status: 409, json: {} })
+    return route.fulfill({ json: { status: 'suggested', goal: 'personal-knowledge' } })
+  })
+  const press = (name: string) => button(page, name).press('Enter')
+  await entry.press('Enter')
+  await press('Русский')
+  await press('Подробно (рекомендуем)')
+  await press('Помочь с выбором цели')
+  await dialog.getByRole('textbox').fill('Планы')
+  await dialog.getByRole('checkbox', { name: /Editor/ }).press('Space')
+  await press('Проверить данные')
+  await expect(dialog.locator('pre')).toContainText('Editor')
+  await press('Отправить один раз')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(dialog.getByText(/model-2/)).toBeVisible()
+  await expect(dialog.getByText(/Editor/)).toHaveCount(0)
+  await expect(button(page, 'Отправить один раз')).toHaveCount(0)
+  await press('Проверить данные')
+  await expect(dialog.locator('pre')).toHaveText('{"text":"Планы","answers":[]}')
+  expect(sends).toBe(1)
+  await press('Отправить один раз')
+  await expect(dialog.getByText(/Предложенная цель · Упорядочить свои заметки/)).toBeFocused()
+  expect(attempt.draft).toEqual({})
+  for (const step of ['Как вы работаете', 'Стиль работы', 'Выбор инструментов', 'Ваши инструменты и материалы']) {
+    await press('Вперёд')
+    await expect(heading(page)).toHaveText(step)
+  }
+  await expect(question(page, 'ecosystem')).toBeVisible()
+  await expect(button(page, 'Помочь с выбором цели')).toHaveCount(0)
+  expect(offers).toBe(2)
+  expect(sends).toBe(2)
+  expect(writes).toEqual([])
+})
+
+test('a disabled provider retires the offer without blocking Quick setup', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  const endpoint = '**/v1/me/onboarding-ai/personal'
+  const provider = { baseUrl: 'https://provider.example/v1', model: 'demo', revision: 1 }
+  await page.route(endpoint, route => route.fulfill({ json: { provider: null, answers: [] } }))
+  await page.route(endpoint, route => route.fulfill({ json: { provider, answers: [] } }), { times: 1 })
+  await page.route(endpoint + '/review', route => route.fulfill({ status: 409, json: {} }))
+  await entry.press('Enter')
+  await button(page, 'Quick').press('Enter')
+  await button(page, 'Get help choosing a goal').press('Enter')
+  await page.getByRole('dialog').getByRole('textbox').fill('Draft')
+  await button(page, 'Review data').press('Enter')
+  const alert = page.getByRole('dialog').getByRole('alert')
+  await expect(alert).toBeFocused()
+  await expect(alert).toContainText('No suggestion available')
+  await expect(button(page, 'Review data')).toHaveCount(0)
+  await expect(button(page, 'Send once')).toHaveCount(0)
+  await button(page, 'Next').press('Enter')
+  await expect(heading(page)).toHaveText('Tool preferences')
+  expect(attempt.draft).toEqual({})
+  expect(writes).toEqual([])
+})

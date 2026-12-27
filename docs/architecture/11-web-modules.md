@@ -364,8 +364,13 @@ before showing any answers. A missing attempt ends recovery. Drafts stay
 out of browser storage and the shared query cache.
 
 Run `bun run --filter @knowledge/web test:e2e questionnaire.spec.ts`.
-The Playwright worker starts a loopback Vite server, mounts the public
-entity export in a test document and intercepts the attempt API.
+The Playwright worker serves a production build on an isolated loopback
+port, mounts the public entity export and intercepts the attempt and
+[optional AI review](06-auth-acl.md#one-time-onboarding-ai-review-2057) APIs.
+The goals section shows help only when a personal attempt has a provider.
+Text entered for AI stays out of autosave and suggestions never edit the
+form. The dialogue uses the questionnaire's language even if it differs
+from the account preference.
 
 ### Built-in setup (#2034)
 

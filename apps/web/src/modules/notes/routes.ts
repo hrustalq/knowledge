@@ -16,7 +16,7 @@ import type { RouteRecordRaw } from 'vue-router'
  * state rather than letting the query fail.
  */
 export const routes: RouteRecordRaw[] = [
-  { path: '/notes/:id', component: () => import('./pages/NoteDetailPage.vue') },
+  { path: '/notes/:id', meta: { personal: true }, component: () => import('./pages/NoteDetailPage.vue') },
 ]
 
 export const settingsRoutes: RouteRecordRaw[] = [

@@ -12,6 +12,7 @@ import { secretSlot, type SecretSlot } from './secret-box.js';
 type Row = { id: string; workspaceId: string };
 
 export const slots = {
+  onboardingAi: secretSlot('onboarding_ai', 'api_key_cipher', null, '1'),
   aiSettingsKey: (workspaceId: string): SecretSlot => secretSlot('ai_settings', 'api_key_cipher', workspaceId, workspaceId),
   aiProviderKey: (row: Row): SecretSlot => secretSlot('ai_providers', 'api_key_cipher', row.workspaceId, row.id),
   aiPluginAuth: (row: Row): SecretSlot => secretSlot('ai_plugins', 'auth_value_cipher', row.workspaceId, row.id),

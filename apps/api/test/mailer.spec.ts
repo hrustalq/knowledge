@@ -27,6 +27,16 @@ const { EventsPublisher } = await import('../src/events/events.publisher.js');
 const { AuthFlowService } = await import('../src/auth/auth-flow.service.js');
 const { TokenAuthService } = await import('../src/auth/token-auth.service.js');
 
+it('frees the request job ID for the next lease after exhausted attempts', async () => {
+  const { MailProducer } = await import('../src/mail/mail.producer.js');
+  const add = vi.fn();
+  const job = { template: 'request-update', notificationId: 'notice' } as const;
+  await new MailProducer({ add } as never).enqueue(job);
+  expect(add).toHaveBeenCalledWith(job.template, job, expect.objectContaining({
+    jobId: 'request-update-notice', removeOnFail: true, removeOnComplete: true,
+  }));
+});
+
 const moduleRef = await Test.createTestingModule({
   imports: [
     I18nModule.forRoot({
@@ -53,6 +63,14 @@ const config = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe('mail templates', () => {
+  it.each(['en', 'ru'] as const)('localizes request notices without free text (%s)', locale => {
+    for (const status of ['pending', 'approved', 'rejected', 'withdrawn', 'expired']) {
+      const message = templates.requestUpdateMail(locale, status, true, 'https://example.test/');
+      expect(JSON.stringify(message)).not.toContain('mail.request.');
+      expect(message.text).toContain('https://example.test/');
+    }
+  });
+
   const ada = (locale: 'en' | 'ru') => ({ displayName: 'Ada <script>', locale });
 
   it.each(['en', 'ru'] as const)('renders every message translated, with its link (%s)', (locale) => {

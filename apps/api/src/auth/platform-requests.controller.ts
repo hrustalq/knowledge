@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe, vmsg } from '../common/validation.js';
@@ -10,6 +10,12 @@ import { PlatformRequestsService } from './platform-requests.service.js';
 import type { Principal } from './principal.js';
 
 class WorkspaceRequestDto extends CreateWorkspaceDto {
+  @ApiPropertyOptional({ minimum: 0, description: 'Number of previous applications by this owner for the same trimmed name, including closed requests.' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedCount?: number;
+
   @ApiPropertyOptional({ maxLength: 2000 })
   @IsOptional()
   @IsString()
@@ -40,7 +46,24 @@ export class PlatformRequestsController {
   @Returns('PlatformRequestResponse')
   @ApiOperation({ summary: 'Request a new workspace as its founding admin' })
   create(@CurrentPrincipal() actor: Principal, @Body() dto: WorkspaceRequestDto) {
-    return this.requests.submit(actor, dto.name, dto.justification);
+    return this.requests.submit(actor, dto.name, dto.justification, dto.expectedCount);
+  }
+
+  @Get()
+  @PlatformAdmin()
+  @Returns('RequestInboxResponse')
+  @ApiOperation({ summary: 'Registration and creation review queue with decision history' })
+  list(@CurrentPrincipal() actor: Principal) {
+    return this.requests.list(actor);
+  }
+
+  @Get('registration')
+  @UnverifiedOk()
+  @ApplicantOk()
+  @Returns('PlatformRequestResponse')
+  @ApiOperation({ summary: 'Resume my latest registration status after reloading a restricted session' })
+  registration(@CurrentPrincipal() actor: Principal) {
+    return this.requests.registration(actor);
   }
 
   @Get(':id')

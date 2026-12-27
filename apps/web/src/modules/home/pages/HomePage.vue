@@ -8,6 +8,7 @@ import { HOME_WIDGETS, type HomeWidget as Widget, type HomeSize } from '@knowled
 import { Button } from '@knowledge/ui/button'
 import { PageLayout, PageState } from '@knowledge/ui/layout'
 import { usePermission } from '@/stores/permissions'
+import { PersonalRequests } from '@/entities/person'
 import { ActivityFeed } from '@/entities/document'
 import HomeWidget from '../components/HomeWidget.vue'
 import HomeMetrics from '../components/HomeMetrics.vue'
@@ -168,6 +169,7 @@ async function toggle(w: Widget) {
         <Settings2 aria-hidden="true" /> {{ t('home.customize.start') }}
       </Button>
     </template>
+    <PersonalRequests class="mb-4 max-w-2xl" />
     <PageState v-if="query.isError.value && !data" state="error" :error="query.error.value" />
     <PageState v-else-if="!data" state="loading" :rows="3" row-class="h-24" />
     <template v-else>

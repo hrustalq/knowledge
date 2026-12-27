@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { newAccessContext, runInAccessContext } from './access-context.js';
 import { AuthPolicyService } from './auth-policy.service.js';
+import { requestInbox, type InboxScope } from './request-inbox.js';
 import type { Principal } from './principal.js';
 
 const workspaceGrant = {
@@ -100,6 +101,19 @@ export class OnboardingRequestsService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException();
       throw error;
     }
+  }
+
+  inbox(actor: Principal, scope: InboxScope) {
+    requireSession(actor);
+    return this.prisma.withTransaction(async () => {
+      if (scope.type === 'workspace') await this.lockWorkspaceAdmin(actor, scope.workspaceId);
+      else {
+        const user = await this.lockUser(actor);
+        if (scope.type === 'platform' && !user.isAdmin) throw new ForbiddenException();
+      }
+      await this.lockSession(actor);
+      return requestInbox(this.prisma, scope, actor.userId);
+    });
   }
 
   async history(actor: Principal, id: string) {

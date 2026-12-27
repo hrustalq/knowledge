@@ -69,6 +69,7 @@ import { useAuthStore } from '@/stores/auth'
 import WorkspaceInvitations from '../components/WorkspaceInvitations.vue'
 import AccessRoles from '@/modules/access/components/AccessRoles.vue'
 import AccessGroups from '@/modules/access/components/AccessGroups.vue'
+import WorkspaceRequestQueue from '../components/WorkspaceRequestQueue.vue'
 import AccessRequests from '@/modules/access/components/AccessRequests.vue'
 
 const { t } = useI18n()
@@ -508,8 +509,10 @@ const tab = usePageTabs(tabs, 'members')
         :can-manage="canManage"
       />
 
-      <!-- Requests: access asked for, decided by whoever manages the page. -->
-      <AccessRequests v-else-if="tab === 'requests'" :workspace-id="selected" />
+      <template v-else-if="tab === 'requests'">
+        <WorkspaceRequestQueue v-if="canManage && auth.me?.mode === 'session'" :key="selected" :workspace-id="selected" />
+        <AccessRequests :workspace-id="selected" />
+      </template>
     </div>
 
     <Dialog v-model:open="addOpen">

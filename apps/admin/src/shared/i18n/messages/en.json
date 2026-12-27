@@ -27,6 +27,7 @@
       "failed": "Couldn’t confirm the settings. Check the URL, model, key and limits, then retry. The server needs an encryption key."
     },
     "title": "Admin",
+    "requestSession": "Sign in with a platform administrator account to review requests.",
     "nav": {
       "onboarding": "Onboarding",
       "label": "Console sections",
@@ -34,6 +35,7 @@
       "monitoring": "Monitoring",
       "users": "Users",
       "errors": "Errors",
+      "requests": "Access requests",
       "access": "Registration & Access"
     },
     "backToApp": "Back to the app",

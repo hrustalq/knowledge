@@ -1,6 +1,6 @@
 import { memberCapabilitiesOf, membershipSourceOf, type MeResponse, type WorkspaceRole } from '@knowledge/contracts';
 import type { WorkspaceMember } from '@prisma/client';
-import type { PlatformAccessPolicy } from './platform-access-policy.js';
+import { workspaceCreationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
 import type { Principal } from './principal.js';
 import { workspaceCreationRefusal } from './workspace-creation.js';
 
@@ -27,6 +27,7 @@ export function toMeResponse(
     emailVerified: principal.emailVerified ?? (principal.mode !== 'session'),
     emailVerificationRequired: policy.requireVerifiedEmail,
     canCreateWorkspace: workspaceCreationRefusal(principal, policy) === null,
+    canRequestWorkspace: principal.mode === 'session' && workspaceCreationDecision(policy, principal, true) === 'approval-required',
     notesEnabled,
     memberships: memberships.map((m) => ({
       workspaceId: m.workspaceId,

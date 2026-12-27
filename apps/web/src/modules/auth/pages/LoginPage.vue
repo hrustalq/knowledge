@@ -69,6 +69,7 @@ const buttons = ref<SsoLoginProvider[] | null>(null)
 const probing = ref(true)
 const probeFailed = ref(false)
 const signupOpen = ref(false)
+const applying = ref(false)
 const domainSignup = ref(false)
 /**
  * `email`: asking for the address; `password`: the address may use one; `sso`:
@@ -98,7 +99,8 @@ async function loadOptions() {
     } else {
       const options = await auth.loginOptions(providersFor.value)
       buttons.value = options.enabled ? options.providers : null
-      signupOpen.value = options.signupEnabled === true
+      applying.value = options.registrationRequestEnabled === true
+      signupOpen.value = applying.value || options.signupEnabled === true
     }
   } catch {
     probeFailed.value = true
@@ -141,7 +143,7 @@ async function submit() {
         focusField('email')
         return
       }
-      domainSignup.value = found.signupEnabled === true && found.passwordAllowed
+      domainSignup.value = (applying.value ? found.registrationRequestEnabled === true : found.signupEnabled === true) && found.passwordAllowed
       matched.value = found.providers
       passwordAllowed.value = found.passwordAllowed
       domainEnforced.value = found.enforced
@@ -337,7 +339,7 @@ async function submitLdap() {
             v-if="invitation || canSignUp"
             class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             :to="invitation ? invitationPath : signup"
-          >{{ t(invitation ? 'invitation.title' : 'auth.createAccount') }}</RouterLink>
+          >{{ t(invitation ? 'invitation.title' : applying ? 'auth.applications.apply' : 'auth.createAccount') }}</RouterLink>
         </div>
         <div v-if="!invitation && probeFailed" class="mt-3 space-y-2 text-sm">
           <p role="alert" class="text-destructive">{{ t('auth.optionsFailed') }}</p>

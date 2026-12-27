@@ -41,8 +41,8 @@ async function redeem() {
     await api.post('/v1/auth/verify-email', { body: { token: link } })
     if (link !== token.value) return
     // A consumed link cannot be retried. Only the account read can.
-    state.value = auth.authenticated ? 'refresh' : 'done'
-    if (auth.authenticated) await checkVerification()
+    state.value = auth.authenticated && !auth.registration ? 'refresh' : 'done'
+    if (state.value === 'refresh') await checkVerification()
   } catch (e) {
     if (link !== token.value) return
     state.value = isApiRequestError(e) && e.status === 400 ? 'failed' : 'retry'
@@ -127,8 +127,9 @@ async function signOut() {
             <p role="alert" class="text-destructive">{{ t('auth.verifyRetry') }}</p>
             <Button class="w-full" :disabled="busy" @click="redeem">{{ t('common.retry') }}</Button>
           </template>
-          <Button v-if="state !== 'checking' && state !== 'refresh' && !auth.verificationPending" class="w-full" as-child>
-            <RouterLink :to="auth.authenticated ? destination : '/login'">
+          <Button v-if="state !== 'checking' && state !== 'refresh' && (auth.registration || !auth.verificationPending)" class="w-full" as-child>
+            <RouterLink v-if="auth.registration" to="/auth/registration">{{ t('auth.registration.title') }}</RouterLink>
+            <RouterLink v-else :to="auth.authenticated ? destination : '/login'">
               {{ auth.authenticated ? t('auth.verifyContinue') : t('auth.backToLogin') }}
             </RouterLink>
           </Button>
@@ -160,7 +161,7 @@ async function signOut() {
             <RouterLink to="/login">{{ t('auth.backToLogin') }}</RouterLink>
           </Button>
         </template>
-        <Button v-if="(auth.verificationPending || state === 'refresh') && (!token || state !== 'checking')" class="w-full" variant="outline" :disabled="busy" @click="checkVerification">
+        <Button v-if="!auth.registration && (auth.verificationPending || state === 'refresh') && (!token || state !== 'checking')" class="w-full" variant="outline" :disabled="busy" @click="checkVerification">
           {{ t('workspaceSetup.check') }}
         </Button>
         <Button v-if="auth.authenticated && !auth.me?.emailVerified && (!token || state !== 'checking')" class="w-full" variant="ghost" :disabled="busy" @click="signOut">{{ t('auth.verifySignOut') }}</Button>

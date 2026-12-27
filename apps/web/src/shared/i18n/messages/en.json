@@ -800,8 +800,20 @@
     "waiting": "You haven’t been added to a workspace yet."
   },
   "auth": {
+    "applications": {
+      "apply": "Apply for registration",
+      "submit": "Submit application",
+      "create": "Request a workspace",
+      "createHint": "You can request a workspace or ask to join an existing one.",
+      "alreadyPending": "A request for this workspace name is already pending.",
+      "requestFailed": "Could not confirm submission. Check your requests before trying again.",
+      "creation": "If approved, you will administer this workspace.",
+      "visibility": "Platform administrators review this request. Only share information they need.",
+      "check": "Check my requests"
+    },
     "registration": {
       "title": "Registration status",
+      "notification": "New notification",
       "choice": "What would you like to do?",
       "signOutFirst": "Sign out of the current account to use this link. Your link will still work after you sign out.",
       "choiceHint": "This link works once. Either choice sets a new password and signs out your other sessions.",

@@ -22,7 +22,12 @@ interface Candidate {
   source: string | null;
 }
 
-function availableRoles({ role, source }: Candidate): RequestedWorkspaceRole[] {
+function domainOf(email: string) {
+  const at = email.lastIndexOf('@');
+  return at > 0 ? normalizeDomain(email.slice(at + 1)) : null;
+}
+
+function availableRoles({ role, source }: Pick<Candidate, 'role' | 'source'>): RequestedWorkspaceRole[] {
   if (!role) return [...DEFAULT_MEMBERSHIP_ROLES];
   if (source !== 'manual') return [];
   return DEFAULT_MEMBERSHIP_ROLES.filter(next => ROLE_ORDER[next] > ROLE_ORDER[role]);
@@ -65,8 +70,7 @@ export class WorkspaceDiscoveryService {
         AND disabled_at IS NULL AND email_verified_at IS NOT NULL ${lock}
     `;
     if (!user) throw new ForbiddenException();
-    const at = user.email.lastIndexOf('@');
-    const domain = at > 0 ? normalizeDomain(user.email.slice(at + 1)) : null;
+    const domain = domainOf(user.email);
     return this.db.$queryRaw<Candidate[]>`
       SELECT w.id AS "workspaceId", w.slug, w.name, m.role, m.source
       FROM workspaces w
@@ -93,6 +97,71 @@ export class WorkspaceDiscoveryService {
       WHERE r.owner_id = ${ownerId}::uuid AND r.workspace_id = ANY(${ids}::uuid[])
       ORDER BY r.workspace_id, r.created_at DESC, r.id DESC
     `;
+  }
+
+  async mine(actor: Principal) {
+    const inbox = await this.requests.inbox(actor, { type: 'personal' });
+    // Never reveal a renamed or now-private workspace through old history.
+    if (actor.emailVerified && inbox.items.some(item => item.workspaceId)) {
+      const visible = await this.candidates(actor.userId);
+      const names = new Map(visible.map(item => [item.workspaceId, item.name + ' (/' + item.slug + ')']));
+      for (const item of inbox.items) {
+        if (item.workspaceId) item.workspaceName = names.get(item.workspaceId) ?? null;
+      }
+    }
+    return inbox;
+  }
+
+  async queue(actor: Principal, workspaceId: string) {
+    return this.db.withTransaction(async () => {
+      const inbox = await this.requests.inbox(actor, { type: 'workspace', workspaceId });
+      const pending = inbox.items.filter(item => item.canApprove);
+      if (!pending.length) return inbox;
+
+      // Show a stale role, managed membership or closed discovery as
+      // unavailable. The grant still checks the locked candidate again.
+      const { mode } = await this.settings(workspaceId);
+      const domains = new Set<string | null>();
+      if (mode === 'domain') {
+        const proofs = await this.db.ssoDomain.findMany({ where: { workspaceId, verifiedAt: { not: null } }, select: { domain: true } });
+        for (const proof of proofs) domains.add(proof.domain);
+      }
+      const members = await this.db.workspaceMember.findMany({
+        where: { workspaceId, user: { email: { in: pending.map(item => item.applicant!) } } },
+        select: { role: true, source: true, user: { select: { email: true } } },
+      });
+      const current = new Map(members.map(member => [member.user.email, member]));
+      for (const item of pending) {
+        const email = item.applicant!;
+        const member = current.get(email);
+        const eligible = mode === 'verified' || (mode === 'domain' && domains.has(domainOf(email)));
+        const roles = availableRoles({ role: (member?.role as WorkspaceRole) ?? null, source: member?.source ?? null });
+        item.canApprove = eligible && (!!member === (item.kind === 'elevation')) && roles.includes(item.requestedRole!);
+      }
+      return inbox;
+    });
+  }
+
+  async read(actor: Principal, id: string) {
+    return this.db.withTransaction(async () => {
+      await this.requests.lockSession(actor);
+      await this.db.requestNotification.updateMany({
+        where: { id, userId: actor.userId, readAt: null }, data: { readAt: new Date() },
+      });
+      return { read: true };
+    });
+  }
+
+  async withdraw(actor: Principal, id: string): Promise<WorkspaceRequestResponse> {
+    const row = await this.db.onboardingRequest.findFirst({
+      where: { id, ownerId: actor.userId, workspaceId: { not: null } },
+    });
+    if (!row) throw new NotFoundException();
+    const event = await this.requests.withdraw(actor, id);
+    return {
+      id, status: event.status as WorkspaceRequestResponse['status'],
+      requestedRole: row.requestedRole as RequestedWorkspaceRole, reason: event.reason,
+    };
   }
 
   list(actor: Principal): Promise<WorkspaceDiscoveryResponse> {

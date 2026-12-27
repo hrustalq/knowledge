@@ -247,6 +247,118 @@
         ]
       }
     },
+    "/v1/platform-requests": {
+      "get": {
+        "operationId": "PlatformRequestsController_list",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestInboxResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Registration and creation review queue with decision history",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/platform-requests/registration": {
+      "get": {
+        "operationId": "PlatformRequestsController_registration",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Resume my latest registration status after reloading a restricted session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/platform-requests/{id}": {
       "get": {
         "operationId": "PlatformRequestsController_status",
@@ -9980,6 +10092,254 @@
           }
         },
         "summary": "Accept the stored role once and resolve the currently permitted destination",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/me/requests": {
+      "get": {
+        "operationId": "WorkspaceDiscoveryController_mine",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestInboxResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "My application history, including requests for workspaces no longer discoverable",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/me/request-notifications/{id}/read": {
+      "post": {
+        "operationId": "WorkspaceDiscoveryController_read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestNotificationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Dismiss one of my request notifications",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/me/workspace-discovery/requests/{id}/withdraw": {
+      "post": {
+        "operationId": "WorkspaceDiscoveryController_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Withdraw my pending membership or elevation request, even after discovery closes",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/{id}/requests": {
+      "get": {
+        "operationId": "WorkspaceDiscoveryController_queue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestInboxResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Membership and elevation review queue with decision history (local admin)",
         "tags": [
           "workspaces"
         ]
@@ -61387,6 +61747,11 @@
             "type": "string",
             "example": "Platform Team"
           },
+          "expectedCount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Number of previous applications by this owner for the same trimmed name, including closed requests."
+          },
           "justification": {
             "type": "string",
             "maxLength": 2000
@@ -94345,6 +94710,9 @@
           "canCreateWorkspace": {
             "type": "boolean"
           },
+          "canRequestWorkspace": {
+            "type": "boolean"
+          },
           "notesEnabled": {
             "type": "boolean"
           },
@@ -99452,6 +99820,15 @@
           "conflicts"
         ]
       },
+      "OnboardingRequestKind": {
+        "type": "string",
+        "enum": [
+          "registration",
+          "workspace-creation",
+          "membership",
+          "elevation"
+        ]
+      },
       "OnboardingRequestStatus": {
         "type": "string",
         "enum": [
@@ -99868,6 +100245,17 @@
             "nullable": true
           },
           "createdWorkspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "emailVerified": {
+            "type": "boolean"
+          },
+          "notificationId": {
             "type": "string",
             "nullable": true
           },
@@ -103533,6 +103921,111 @@
         "required": [
           "issue",
           "deduplicated"
+        ]
+      },
+      "RequestInboxItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OnboardingRequestKind"
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "workspaceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedRole": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestedWorkspaceRole"
+              }
+            ],
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/OnboardingRequestStatus"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "justification": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "applicant": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "notificationId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "workspaceId",
+          "workspaceName",
+          "requestedRole",
+          "status",
+          "createdAt",
+          "expiresAt",
+          "closedAt",
+          "justification",
+          "reason",
+          "applicant",
+          "reviewerId",
+          "canApprove",
+          "notificationId"
+        ]
+      },
+      "RequestInboxResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestInboxItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "RequestNotificationResponse": {
+        "type": "object",
+        "properties": {
+          "read": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "read"
         ]
       },
       "RequestableAccessLevel": {
@@ -107647,6 +108140,9 @@
           "signupEnabled": {
             "type": "boolean"
           },
+          "registrationRequestEnabled": {
+            "type": "boolean"
+          },
           "emailVerificationRequired": {
             "type": "boolean"
           }
@@ -107772,6 +108268,9 @@
             "type": "boolean"
           },
           "signupEnabled": {
+            "type": "boolean"
+          },
+          "registrationRequestEnabled": {
             "type": "boolean"
           },
           "emailVerificationRequired": {

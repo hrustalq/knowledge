@@ -21,6 +21,11 @@ in the pull request that introduces them — see
   spending and rate limits in Onboarding → AI. Assistance starts off.
   The personal questionnaire can suggest a goal after a one-time review
   of exactly what will be sent. Declining leaves the form usable. (#2057)
+- Applicants can track requests, read reasons and withdraw from their
+  personal landing page. Platform and workspace administrators have
+  separate review queues. In-app and email updates omit private answers.
+  (#2025)
+
 - The API accepts registration and workspace creation applications under
   approval-required policy. Applicants can check status and withdraw.
   Platform admins must give a reason for each decision. Registration
@@ -113,6 +118,10 @@ in the pull request that introduces them — see
   key and a conservative per-call reservation before enabling assistance.
   Disable it before rollback and retain the additive tables. See the
   [operator steps](docs/features/83-admin-console.md#onboarding--ai-2057). (#2057)
+- Apply `20271227130000_request_notifications` and upgrade mail workers
+  before the API. For rollback, stop the producer and drain new jobs
+  before downgrading workers. Keep the additive table and trigger.
+  See [request mail](docs/features/41-mail.md#access-request-updates-2025). (#2025)
 
 - Apply `20271226110000_admin_setup_links` before deploying the API and
   console. A trusted operator can [set up or recover the first administrator](docs/architecture/06-auth-acl.md#first-administrator-and-recovery-2016)

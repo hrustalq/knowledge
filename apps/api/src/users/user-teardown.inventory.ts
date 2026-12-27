@@ -32,6 +32,7 @@ export const USER_TEARDOWN = {
 
   // User-scoped, no cascade: an account route must delete each one explicitly.
   OnboardingRequest: 'delete', // Includes justifications and decisions through the event FK.
+  RequestNotification: 'delete',
   Session: 'delete',
   PasswordResetToken: 'delete',
   AdminSetupLink: 'delete',

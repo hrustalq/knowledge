@@ -11,6 +11,12 @@ const me = {
   emailVerified: true, emailVerificationRequired: true, memberships: [], canCreateWorkspace: false,
 }
 const session = { me, registrationRequestId: id }
+const restrictedMe = {
+  status: 403, json: {
+    path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN',
+    details: { reason: 'registrationRequired' },
+  },
+}
 const password = 'new-password'
 
 async function setup(page: Page) {
@@ -309,12 +315,7 @@ for (const restricted of [false, true]) {
     const locale = restricted ? 'ru' : 'en'
     await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
     await page.setViewportSize({ width: 320, height: 720 })
-    await page.route('**/v1/me', route => route.fulfill(restricted ? {
-      status: 403, json: {
-        path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN',
-        details: { reason: 'registrationRequired' },
-      },
-    } : { json: { ...me, userId: 'other', email: 'other@example.test' } }))
+    await page.route('**/v1/me', route => route.fulfill(restricted ? restrictedMe : { json: { ...me, userId: 'other', email: 'other@example.test' } }))
     await page.route('**/v1/auth/logout', route => route.abort(), { times: 1 })
     await page.goto(recovery)
     const signOut = page.getByRole('button', { name: restricted ? 'Выйти' : 'Sign out' })
@@ -359,6 +360,8 @@ test('a failed session lookup cannot bypass account separation', async ({ page }
 })
 
 for (const locale of ['en', 'ru']) {
+  const notification = locale === 'en' ? 'New notification' : 'Новое уведомление'
+
   test(`initial application and restricted reload retain the decision and justification, ${locale}`, async ({ page, baseURL }) => {
     const calls = await setup(page)
     await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
@@ -366,20 +369,18 @@ for (const locale of ['en', 'ru']) {
     let submitted = false
     await page.route('**/v1/me', route => {
       if (!submitted) return route.fallback()
-      return route.fulfill({ status: 403, json: {
-        path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN', details: { reason: 'registrationRequired' },
-      } })
+      return route.fulfill(restrictedMe)
     })
     await page.route('**/v1/auth/sso/providers', route => route.fulfill({ json: { enabled: false, registrationRequestEnabled: true } }))
     await page.route('**/v1/auth/registration-requests', route => {
       expect(route.request().postDataJSON()).toEqual({ email: me.email, displayName: me.displayName, password, justification: 'Research' })
       submitted = true
-      return route.fulfill({ json: session })
+      return route.fulfill({ json: { ...session, me: { ...me, emailVerified: false } } })
     })
-    const current = { id, justification: 'Research', emailVerified: true, status: 'pending' }
+    const current = { id, justification: 'Research', emailVerified: false, status: 'pending', notificationId: null }
     await page.route('**/v1/platform-requests/' + id, route => route.fulfill({ json: current }))
     await page.route('**/v1/platform-requests/registration', route => route.fulfill({ json: {
-      ...current, status: 'rejected', reason: 'Contact the team', closedAt: '2026-12-27',
+      ...current, status: 'rejected', reason: 'Contact the team', closedAt: '2026-12-27', notificationId: 'rejection',
     } }))
     await page.goto('/signup')
     await hydrated(page)
@@ -392,8 +393,11 @@ for (const locale of ['en', 'ru']) {
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
     await expect(page.getByRole('status')).toContainText(/pending approval|на рассмотрении/)
+    await expect(page.getByText(notification)).toHaveCount(0)
     await expect(page.getByText(/Platform administrators|администраторы платформы/)).toBeVisible()
     await page.reload()
+    await expect(page.getByRole('status')).toContainText(notification)
+    await expect(page.getByRole('status')).toContainText(/rejected|отклонили/)
     await expect(page.getByText(/Contact the team/)).toBeVisible()
     await expect(page.getByText(/Research/)).toBeVisible()
     await expect(page.getByRole('button')).toHaveCount(1)
@@ -401,4 +405,74 @@ for (const locale of ['en', 'ru']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
     expect(calls).toEqual([])
   })
+
+  test(`unverified applicant can cancel and confirm withdrawal by keyboard, ${locale}`, async ({ page, baseURL }) => {
+    const calls = await setup(page)
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.route('**/v1/me', route => route.fulfill(restrictedMe))
+    const current = { id, status: 'pending', emailVerified: false, notificationId: null }
+    await page.route('**/v1/platform-requests/registration', route => route.fulfill({ json: current }))
+    let withdrawals = 0
+    await page.route('**/v1/platform-requests/' + id + '/withdraw', route => {
+      expect(route.request().method()).toBe('POST')
+      withdrawals++
+      return route.fulfill({ json: { ...current, status: 'withdrawn', notificationId: 'withdrawal' } })
+    })
+    await page.goto('/auth/registration')
+    const withdraw = page.getByRole('button', { name: /Withdraw application|Отозвать заявку/ })
+    const prompt = page.getByRole('alert')
+    await withdraw.press('Enter')
+    await expect(prompt).toBeFocused()
+    expect(await prompt.evaluate(el => el.matches(':focus-visible'))).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(withdraw).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: /Cancel|Отмена/ })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(withdraw).toBeFocused()
+    expect(withdrawals).toBe(0)
+    await page.keyboard.press('Enter')
+    await expect(prompt).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('status')).toContainText(/withdrew|отозвали/)
+    await expect(page.getByRole('status')).toContainText(notification)
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+    await expect(page.getByRole('button')).toHaveCount(1)
+    expect(withdrawals).toBe(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    expect(calls).toEqual([])
+  })
+
+  for (const outcome of ['approved', 'expired']) {
+    test(`reload after registration is ${outcome} shows the current notification, ${locale}`, async ({ page, baseURL }) => {
+      const calls = await setup(page)
+      await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+      await page.setViewportSize({ width: 320, height: 720 })
+      const approved = outcome === 'approved'
+      let decided = false
+      await page.route('**/v1/me', route => route.fulfill(decided && approved ? { json: me } : restrictedMe))
+      await page.route('**/v1/platform-requests/registration', route => route.fulfill({ json: {
+        id, status: decided ? outcome : 'pending', emailVerified: approved,
+        notificationId: decided ? outcome : null, reason: decided && approved ? 'Reviewed' : null,
+        expiresAt: '2026-12-27',
+      } }))
+      await page.goto('/auth/registration')
+      await expect(page.getByRole('status')).toContainText(/pending approval|на рассмотрении/)
+      decided = true
+      await page.reload()
+      await expect(page.getByRole('status')).toContainText(notification)
+      await expect(page.getByRole('status')).toContainText(approved ? /was approved|одобрили/ : /expired|истёк/)
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+      await page.keyboard.press('Tab')
+      const link = page.getByRole('link')
+      await expect(link).toBeFocused()
+      await expect(link).toHaveAttribute('href', approved ? '/' : '/forgot-password')
+      if (approved) await expect(page.getByText(/Reviewed/)).toBeVisible()
+      await expect(page.getByRole('button')).toHaveText([locale === 'en' ? 'Sign out' : 'Выйти'])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+      expect(calls).toEqual([])
+    })
+  }
 }

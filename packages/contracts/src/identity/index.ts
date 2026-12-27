@@ -78,6 +78,8 @@ export interface PlatformRequestResponse {
   createdWorkspaceId: string | null;
   closedAt?: string | null;
   emailVerified?: boolean;
+  /** Registration owner only. The unread notification for the current event, if any. */
+  notificationId?: string | null;
   status: OnboardingRequestStatus;
   createdAt: string;
   expiresAt: string;

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { PlatformRequestResponse } from '@knowledge/contracts'
 import { RequestDetails } from '@knowledge/ui/request-inbox'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
-import { api } from '@/shared/api/queries'
+import { api, isApiRequestError } from '@/shared/api/queries'
 import { formatDateTime } from '@/shared/utils/format'
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -16,6 +16,8 @@ const router = useRouter()
 const { t } = useI18n()
 const heading = ref<HTMLElement>()
 const alert = ref<HTMLElement>()
+const withdrawalId = useId()
+const hasSession = computed(() => !!auth.registration || auth.authenticated)
 const application = ref<PlatformRequestResponse>()
 const status = computed(() => application.value?.status)
 const verified = computed(() => application.value?.emailVerified ?? auth.me?.emailVerified)
@@ -31,7 +33,7 @@ async function read(id?: string) {
 
 async function check(withdraw = false) {
   const id = auth.registration?.id
-  if (!auth.registration || busy.value || (withdraw && !id)) return
+  if (!hasSession.value || busy.value || (withdraw && !id)) return
   busy.value = true
   confirming.value = false
   error.value = ''
@@ -40,8 +42,13 @@ async function check(withdraw = false) {
       ? await api.post('/v1/platform-requests/{id}/withdraw', { path: { id } })
       : await read(id)
     application.value = request
-    auth.registration = { id: request.id ?? id }
-  } catch {
+    // A successful /me after approval has already cleared the restriction.
+    if (auth.registration) auth.registration.id = request.id
+  } catch (e) {
+    if (!auth.registration && isApiRequestError(e) && e.status === 404) {
+      await router.replace('/')
+      return
+    }
     // A lost withdrawal reply may already have closed the request.
     application.value = undefined
     error.value = t('auth.registration.unconfirmed')
@@ -51,6 +58,12 @@ async function check(withdraw = false) {
     if (alert.value) alert.value.focus()
     else heading.value?.focus()
   }
+}
+
+async function confirmWithdrawal(show: boolean) {
+  confirming.value = show
+  await nextTick()
+  document.getElementById(withdrawalId)?.focus()
 }
 
 async function resend() {
@@ -83,7 +96,10 @@ async function signOut() {
   alert.value?.focus()
 }
 
-onMounted(() => check())
+onMounted(() => {
+  if (auth.me && auth.me.mode !== 'session') return router.replace('/')
+  return check()
+})
 </script>
 
 <template>
@@ -97,14 +113,17 @@ onMounted(() => check())
       </CardHeader>
       <CardContent class="space-y-3 text-sm">
         <p v-if="error" ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2 focus-visible:outline-offset-4">{{ error }}</p>
-        <template v-if="!auth.registration">
+        <template v-if="!hasSession">
           <p>{{ t('auth.registration.login') }}</p>
           <Button class="min-h-11 w-full" as-child>
             <RouterLink to="/login">{{ t('auth.logIn') }}</RouterLink>
           </Button>
         </template>
         <template v-else>
-          <p v-if="status" role="status">{{ t(`auth.registration.status.${status}`) }}</p>
+          <p v-if="status" role="status">
+            <span v-if="application?.notificationId" class="block font-medium text-primary">{{ t('auth.registration.notification') }}</span>
+            {{ t(`auth.registration.status.${status}`) }}
+          </p>
           <p v-else-if="busy" role="status">{{ t('auth.registration.checking') }}</p>
           <RequestDetails v-if="application" :request="application" :date="formatDateTime" />
           <Button v-if="status === 'approved'" class="min-h-11 w-full" as-child>
@@ -117,9 +136,9 @@ onMounted(() => check())
             </Button>
           </template>
           <template v-else-if="confirming">
-            <p role="alert">{{ t('auth.registration.confirm') }}</p>
+            <p :id="withdrawalId" role="alert" tabindex="-1" class="focus-visible:outline-2 focus-visible:outline-offset-4">{{ t('auth.registration.confirm') }}</p>
             <Button class="min-h-11 w-full" variant="destructive" @click="check(true)">{{ t('auth.registration.withdraw') }}</Button>
-            <Button class="min-h-11 w-full" variant="outline" @click="confirming = false">{{ t('common.cancel') }}</Button>
+            <Button class="min-h-11 w-full" variant="outline" @click="confirmWithdrawal(false)">{{ t('common.cancel') }}</Button>
           </template>
           <template v-else>
             <template v-if="status === 'pending' && !verified">
@@ -130,12 +149,12 @@ onMounted(() => check())
               </template>
             </template>
             <Button class="min-h-11 w-full" :disabled="busy" @click="check()">{{ t('auth.registration.check') }}</Button>
-            <Button v-if="status === 'pending'" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="confirming = true">
+            <Button v-if="status === 'pending'" :id="withdrawalId" class="min-h-11 w-full" variant="outline" :disabled="busy" @click="confirmWithdrawal(true)">
               {{ t('auth.registration.withdraw') }}
             </Button>
           </template>
         </template>
-        <Button v-if="auth.registration" class="min-h-11 w-full" variant="ghost" :disabled="busy" @click="signOut">
+        <Button v-if="hasSession" class="min-h-11 w-full" variant="ghost" :disabled="busy" @click="signOut">
           {{ t('auth.verifySignOut') }}
         </Button>
       </CardContent>

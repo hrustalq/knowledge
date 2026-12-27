@@ -102,6 +102,7 @@ async function refresh(focus = true) {
 }
 onMounted(() => refresh(false))
 defineExpose({
+  snapshot: () => items.value,
   refresh(focus = true) {
     history.value = false
     return refresh(focus)

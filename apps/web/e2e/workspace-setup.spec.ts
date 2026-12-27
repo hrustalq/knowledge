@@ -665,3 +665,52 @@ for (const locale of ['en', 'ru']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   })
 }
+
+for (const committed of [true, false]) {
+  test('a lost workspace request reply checks history before retry, committed: ' + committed, async ({ page }) => {
+    await setup(page, { ...account, canCreateWorkspace: false })
+    await page.route('**/v1/me', route => route.fulfill({ json: { ...account, canCreateWorkspace: false, canRequestWorkspace: true } }))
+    const older = {
+      id: 'older', kind: 'workspace-creation', workspaceName: 'Design', status: 'rejected',
+      createdAt: '2026-12-01', expiresAt: '2026-12-31', closedAt: '2026-12-02',
+    }
+    let posts = 0
+    let checks = 0
+    await page.route('**/v1/me/requests', route => {
+      if (posts && ++checks === 1) return route.fulfill({ status: 503, json: {} })
+      const approved = { ...older, id: 'new', status: 'approved', notificationId: 'notice' }
+      return route.fulfill({ json: { items: posts && committed ? [approved, older] : [older] } })
+    })
+    await page.route('**/v1/platform-requests/workspace-creation', route => {
+      posts++
+      return route.fulfill({ status: 503, json: {} })
+    })
+    await page.goto('/')
+    await hydrated(page)
+    await expect(page.getByRole('button', { name: /History/ })).toBeVisible()
+    const open = page.getByText('Request a workspace', { exact: true })
+    await open.press('Enter')
+    const form = page.locator('details form')
+    await form.locator('input').fill('Design')
+    await form.locator('textarea').fill('Proposal')
+    await form.locator('textarea').press('Tab')
+    await page.keyboard.press('Enter')
+    const check = form.getByRole('button', { name: 'Check my requests' })
+    await check.press('Enter')
+    await expect(check).toBeEnabled()
+    await check.press('Enter')
+    await expect(check).toHaveCount(0)
+    if (committed) {
+      await expect(page.getByRole('article')).toContainText('Approved')
+      await expect(form).toBeHidden()
+      await open.press('Enter')
+      await expect(form.locator('input')).toHaveValue('')
+      await expect(form.locator('button')).toBeDisabled()
+    } else {
+      await expect(form.locator('input')).toHaveValue('Design')
+      await expect(form.locator('textarea')).toHaveValue('Proposal')
+      await expect(form.locator('button')).toBeEnabled()
+    }
+    expect(posts).toBe(1)
+  })
+}

@@ -794,6 +794,7 @@
     },
     "registration": {
       "title": "Registration status",
+      "notification": "New notification",
       "choice": "What would you like to do?",
       "signOutFirst": "Sign out of the current account to use this link. Your link will still work after you sign out.",
       "choiceHint": "This link works once. Either choice sets a new password and signs out your other sessions.",

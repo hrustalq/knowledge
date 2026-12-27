@@ -21795,6 +21795,7 @@ export interface components {
             createdWorkspaceId: string | null;
             closedAt?: string | null;
             emailVerified?: boolean;
+            notificationId?: string | null;
             status: components["schemas"]["OnboardingRequestStatus"];
             createdAt: string;
             expiresAt: string;

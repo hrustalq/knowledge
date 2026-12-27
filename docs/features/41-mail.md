@@ -64,12 +64,15 @@ The applicant and current reviewers receive updates. Reviewers who made
 the decision are excluded. Only the current state appears as unread.
 Deleting a request cascades through its events and notifications.
 
-Every 30 seconds the API settles overdue requests and leases up to 100
-current notifications for five minutes. A missed enqueue becomes eligible
+Every 30 seconds the API settles overdue requests independently of mail
+delivery, including while a Redis enqueue is stalled. It leases up to 100
+eligible notifications for five minutes. A missed enqueue becomes eligible
 again. BullMQ removes exhausted jobs to free their IDs for the next lease.
 Jobs contain just the template and notification ID. The
-worker checks the current event, active verified recipient, local or
-platform reviewer authority and workspace directed-email preference.
+producer and worker both check the current event, active verified recipient,
+local or platform reviewer authority and workspace directed-email preference.
+After reapplication or admission by invitation, a delayed decision email for
+an older registration cannot reach the applicant.
 `MAIL_NOTIFICATIONS_ENABLED=false` stops dispatch. A message gives the
 state and a link. Justifications, decision reasons and questionnaire
 answers stay out of the job and email.

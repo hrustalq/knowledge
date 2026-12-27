@@ -39,16 +39,24 @@ function refresh() {
 }
 defineExpose({ refresh })
 
+// Keep the pre-submit snapshot through failed refreshes. Approval may already
+// have moved the submitted request into history before its response was lost.
+let previous = new Set<string>()
+function clearForm() {
+  name.value = ''
+  justification.value = ''
+  if (form.value) form.value.open = false
+}
+
 async function submit() {
   if (busy.value || !name.value.trim() || failed.value) return
+  previous = new Set(inbox.value?.snapshot().map(item => item.id))
   setBusy(true)
   try {
     await api.post('/v1/platform-requests/workspace-creation', {
       body: { name: name.value.trim(), justification: justification.value.trim() || undefined },
     })
-    name.value = ''
-    justification.value = ''
-    if (form.value) form.value.open = false
+    clearForm()
     await inbox.value?.refresh()
   } catch {
     failed.value = true
@@ -63,7 +71,13 @@ async function check() {
   setBusy(true)
   try {
     await auth.reload()
-    if (await inbox.value?.refresh()) failed.value = false
+    const current = inbox.value
+    if (!current || !await current.refresh()) return
+    const found = current.snapshot().some(item =>
+      item.kind === 'workspace-creation' && item.workspaceName === name.value.trim() &&
+      (item.status === 'pending' || !previous.has(item.id)))
+    if (found) clearForm()
+    failed.value = false
   } finally {
     setBusy(false)
   }

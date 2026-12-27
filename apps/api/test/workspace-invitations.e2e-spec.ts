@@ -31,6 +31,7 @@ import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { UrlTicketsService } from '../src/auth/url-tickets.service.js';
 import * as http from '../src/common/safe-fetch.js';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
+import { deliverRequestUpdate } from '../src/mail/request-update.js';
 import { MailProducer } from '../src/mail/mail.producer.js';
 import { AccessCacheService } from '../src/permissions/access-cache.service.js';
 import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
@@ -460,6 +461,10 @@ describe('workspace invitations (#2023)', () => {
     await expect(auth.resolve(initial.token)).rejects.toMatchObject({ status: 401 });
     await expect(flow.login(email, 'original password')).rejects.toMatchObject({ status: 401 });
     expect(await db.onboardingRequest.findUnique({ where: { id } })).toMatchObject({ status: 'withdrawn' });
+    const obsolete = await db.requestNotification.findFirstOrThrow({ where: { requestId: id, userId, status: 'withdrawn' } });
+    const send = vi.fn();
+    await deliverRequestUpdate(db, { send } as never, obsolete.id, 'https://example.test/');
+    expect(send).not.toHaveBeenCalled();
     expect(await db.onboardingRequestEvent.count({ where: { requestId: id } })).toBe(2);
     expect(await db.onboardingRequest.count({ where: { ownerId: userId, status: 'pending' } })).toBe(0);
     await db.workspaceInvitation.delete({ where: { id: invitationId } });

@@ -150,17 +150,31 @@ export class PlatformRequestsService {
   }
 
   private async view(actor: Principal, id: string): Promise<PlatformRequestResponse> {
-    const row = await this.requests.history(actor, id);
-    if (row.kind !== 'registration' && row.kind !== 'workspace-creation') throw new NotFoundException();
-    return {
-      id, ownerId: row.ownerId, kind: row.kind, workspaceName: row.workspaceName,
-      createdWorkspaceId: row.kind === 'workspace-creation' && row.status === 'approved' ? row.id : null,
-      createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(),
-      status: row.status as PlatformRequestResponse['status'],
-      closedAt: row.events.find(event => event.status !== 'pending')?.occurredAt.toISOString() ?? null,
-      emailVerified: row.kind === 'registration' && row.ownerId === actor.userId ? actor.emailVerified : undefined,
-      justification: row.events.find(event => event.status === 'pending')?.reason ?? null,
-      reason: row.events.find(event => event.status !== 'pending')?.reason ?? null,
-    };
+    // Keep history's request and owner locks through the notification lookup.
+    return this.db.withTransaction(async () => {
+      const row = await this.requests.history(actor, id);
+      if (row.kind !== 'registration' && row.kind !== 'workspace-creation') throw new NotFoundException();
+      const closed = row.events.find(event => event.status !== 'pending');
+      const response: PlatformRequestResponse = {
+        id, ownerId: row.ownerId, kind: row.kind, workspaceName: row.workspaceName,
+        createdWorkspaceId: row.kind === 'workspace-creation' && row.status === 'approved' ? row.id : null,
+        createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(),
+        status: row.status as PlatformRequestResponse['status'],
+        closedAt: closed?.occurredAt.toISOString() ?? null,
+        justification: row.events.find(event => event.status === 'pending')?.reason ?? null,
+        reason: closed?.reason ?? null,
+      };
+      if (row.kind !== 'registration' || row.ownerId !== actor.userId) return response;
+      response.emailVerified = actor.emailVerified;
+      response.notificationId = null;
+      const latest = await latestRegistration(this.db, actor.userId);
+      if (latest?.id !== row.id) return response;
+      const notification = await this.db.requestNotification.findFirst({
+        where: { requestId: row.id, status: row.status, userId: actor.userId, readAt: null },
+        select: { id: true },
+      });
+      response.notificationId = notification?.id ?? null;
+      return response;
+    });
   }
 }

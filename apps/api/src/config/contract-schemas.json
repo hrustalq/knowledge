@@ -26869,6 +26869,10 @@
       "emailVerified": {
         "type": "boolean"
       },
+      "notificationId": {
+        "type": "string",
+        "nullable": true
+      },
       "status": {
         "$ref": "#/components/schemas/OnboardingRequestStatus"
       },

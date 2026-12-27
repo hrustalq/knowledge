@@ -6,10 +6,14 @@ import type { Locale, OnboardingQuestion } from '@knowledge/contracts'
 import { ensureLocaleMessages } from '@/shared/i18n'
 import { answerLabel, projection, sectionName, suggestedTools, type Draft } from '../model/questionnaire'
 import type { QuestionnaireSession } from '../model/use-questionnaire'
+import { reconcileEdits, reviewEdits, type ReviewContext } from '../model/recommendation-review'
+import RecommendationReview from './RecommendationReview.vue'
 import QuestionnaireConflict from './QuestionnaireConflict.vue'
 import QuestionnaireField from './QuestionnaireField.vue'
 
-const props = defineProps<{ session: QuestionnaireSession }>()
+const props = defineProps<{ session: QuestionnaireSession; preview?: ReviewContext }>()
+defineEmits<{ done: [] }>()
+const edits = reviewEdits()
 // Language here is local to the interview. Changing it must never update
 // the account, browser preferences or the page behind the dialog.
 const app = useI18n()
@@ -31,6 +35,13 @@ async function switchLanguage() {
 }
 const lang = computed(() => locale.value as Locale)
 const { local, view, latest, saving, failed, closed, finished, action, save, retry, resolve } = props.session
+const previewing = computed(() => props.preview && finished.value?.state === 'ready-for-review')
+let lastReview: typeof finished.value
+watch(finished, result => {
+  if (!result || result.state !== 'ready-for-review') return
+  if (lastReview) reconcileEdits(edits, lastReview, result)
+  lastReview = result
+})
 const welcome = ref((local.value.state === 'not-started' && !local.value.cursor) || local.value.depth === 'explore')
 const retryButton = ref<HTMLElement>()
 const browse = ref(false)
@@ -53,6 +64,7 @@ const visible = computed(() => {
   return suggestedTools(current, Array.isArray(values) ? values : [], local.value.draft, local.value.depth === 'guided' ? 5 : 3)
 })
 const step = computed(() => {
+  if (previewing.value) return 'recommendations'
   if (closed.value) return finished.value ? 'finished' : 'closed'
   if (latest.value) return 'conflict'
   if (welcome.value) return 'welcome'
@@ -172,7 +184,11 @@ async function edit(question: OnboardingQuestion) {
     <h2 ref="heading" tabindex="-1" class="rounded-sm text-xl font-semibold focus:outline-2 focus:outline-offset-4 focus:outline-primary">
       {{ t(`questionnaire.step.${step}`) }}
     </h2>
-    <QuestionnaireConflict v-if="latest" :local="local" :latest="latest" @resolve="resolve" />
+    <RecommendationReview
+      v-if="previewing && finished && preview" :attempt="finished" :context="preview" :edits="edits"
+      @back="session.editReview" @done="$emit('done')"
+    />
+    <QuestionnaireConflict v-else-if="latest" :local="local" :latest="latest" @resolve="resolve" />
     <fieldset v-else-if="!closed" :disabled="action !== 'save'" class="min-w-0 space-y-5">
       <p class="text-sm text-muted-foreground">{{ t('questionnaire.privacy') }}</p>
       <div v-if="welcome" class="grid gap-3">

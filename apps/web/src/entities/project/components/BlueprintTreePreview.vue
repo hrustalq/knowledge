@@ -9,7 +9,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Layers } from 'lucide-vue-next'
 import { blueprintText, type BlueprintNode, type Locale } from '@knowledge/contracts'
-import { itemTitles } from '@/modules/projects/model/blueprint-tree'
+import { itemTitles } from '../model/item-titles'
 
 const props = withDefaults(
   defineProps<{
@@ -25,7 +25,7 @@ const props = withDefaults(
   { max: Infinity, parent: null, nested: false },
 )
 
-const { t } = useI18n()
+const { t } = useI18n({ useScope: 'parent' })
 
 interface Row {
   key: string

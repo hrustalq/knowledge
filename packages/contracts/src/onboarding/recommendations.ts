@@ -1,8 +1,9 @@
 import {
-  BUILTIN_QUESTIONNAIRE_V1, CAPABILITY_CATALOGUE, CAPABILITY_GOALS, CAPABILITY_IDS, EXPERIENCE_DOMAINS, EXPERIENCE_LEVELS,
-  type CapabilityAvailabilityResponse, type CapabilityGoal, type CapabilityId, type OnboardingRecommendationsResponse,
-  type PersonalizationAnswer, type RecommendationReason,
-} from '@knowledge/contracts';
+  CAPABILITY_CATALOGUE, CAPABILITY_GOALS, CAPABILITY_IDS,
+  type CapabilityAvailabilityResponse, type CapabilityGoal, type CapabilityId,
+} from '@knowledge/contracts/capabilities';
+import { EXPERIENCE_DOMAINS, EXPERIENCE_LEVELS, type PersonalizationAnswer } from '@knowledge/contracts/identity';
+import { BUILTIN_QUESTIONNAIRE_V1, type OnboardingRecommendationsResponse, type RecommendationReason } from '@knowledge/contracts/onboarding';
 
 // Ordered starting points, deliberately narrower than all the catalogue's related tools.
 const goals: Record<CapabilityGoal, readonly CapabilityId[]> = {

@@ -5,7 +5,7 @@ import {
 } from '@knowledge/contracts';
 import { BUILTIN_QUESTIONNAIRE_V2 as form } from '@knowledge/contracts/onboarding/builtin';
 import { QuestionnairePublications } from '../src/auth/questionnaire-publication.js';
-import { recommendationsV1 } from '../src/auth/onboarding-recommendations.js';
+import { recommendationsV1 } from '@knowledge/contracts/onboarding/recommendations';
 
 const publications = new QuestionnairePublications();
 const { quick } = publications.current('person');

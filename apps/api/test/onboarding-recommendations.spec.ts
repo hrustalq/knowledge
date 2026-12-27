@@ -3,7 +3,7 @@ import {
   BUILTIN_QUESTIONNAIRE_V1, CAPABILITY_CATALOGUE, CAPABILITY_GOALS, CAPABILITY_IDS, evaluateQuestionnaire,
   type CapabilityAvailabilityResponse, type CapabilityId,
 } from '@knowledge/contracts';
-import { recommendationsV1 } from '../src/auth/onboarding-recommendations.js';
+import { recommendationsV1 } from '@knowledge/contracts/onboarding/recommendations';
 import { listedAnswers } from '../src/auth/personalization-answers.js';
 
 function enabled(): CapabilityAvailabilityResponse {

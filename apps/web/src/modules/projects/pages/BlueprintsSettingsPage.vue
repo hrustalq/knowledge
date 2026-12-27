@@ -26,7 +26,7 @@ import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { confirm } from '@knowledge/ui/confirm'
-import BlueprintTreePreview from '@/modules/projects/components/BlueprintTreePreview.vue'
+import { BlueprintTreePreview } from '@/entities/project'
 import { countPages } from '@/modules/projects/model/blueprint-tree'
 import { revealStackedPane } from '@/shared/utils/reveal-pane'
 

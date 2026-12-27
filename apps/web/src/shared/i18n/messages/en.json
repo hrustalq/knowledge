@@ -1,5 +1,9 @@
 {
   "questionnaire": {
+    "downloadFailed": "Could not load the questionnaire. Reloading the page will clear unsaved fields on this page.",
+    "reload": "Reload page",
+    "closeUnsaved": "Close with unsaved changes?",
+    "closeHint": "You may lose recent edits. Cancel to stay and check the save status.",
     "title": "Setup questionnaire",
     "privacy": "Your draft is private. Sharing an answer requires your permission.",
     "audience": {

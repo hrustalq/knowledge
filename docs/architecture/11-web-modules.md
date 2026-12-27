@@ -434,6 +434,8 @@ still need validation with readers in each language.
 After **Save for review**, Quick and Guided use the same page in the dialog.
 **Edit answers** returns to the saved answers. Revisiting the preview keeps
 manual edits, except when you explicitly change the corresponding answer.
+Editing one ecosystem option preserves unrelated connection choices.
+Returning to the preview still requires fresh confirmation.
 **Close preview** or Escape discards preview choices and confirmations.
 Only the private questionnaire attempt persists.
 
@@ -443,7 +445,8 @@ Only the private questionnaire attempt persists.
   a service. A manually chosen browser theme takes precedence by default.
 - **Shared changes** lets you name or skip a workspace before joining one,
   or a project in the current workspace. Availability and grants control
-  which proposal you can confirm. No workspace switches change.
+  which proposal you can confirm. The creator is the first member. Platform
+  administrators can access a workspace without joining it.
 - **Project contents** shows the permitted starting points and localized
   page tree from [project setup](../features/73-project-scaffolding.md#choosing-a-methodology-2036).
   Choose Blank to omit the contents or skip the shared change to omit the

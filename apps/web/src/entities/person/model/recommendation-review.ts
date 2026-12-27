@@ -69,7 +69,15 @@ export function reconcileEdits(edits: ReviewEdits, before: Attempt, after: Attem
   for (const q of after.form.questions) {
     if (JSON.stringify(before.draft[q.id]) === JSON.stringify(after.draft[q.id])) continue
     if (q.key === 'preferredMethodology') edits.start = undefined
-    if (q.key === 'ecosystem') edits.connections = {}
+    if (q.key === 'ecosystem') {
+      const previous = before.draft[q.id]
+      const current = after.draft[q.id]
+      for (const [source, id] of Object.entries(integrations)) {
+        const wasSelected = Array.isArray(previous) && previous.includes(source)
+        const selected = Array.isArray(current) && current.includes(source)
+        if (wasSelected !== selected) delete edits.connections[id]
+      }
+    }
     if (q.type === 'select') delete edits.display[q.key]
     if (q.type !== 'choice') continue
     const id = q.key.slice('interests.'.length)
@@ -136,7 +144,10 @@ export function reviewPlan(attempt: Attempt, access: ReviewAccess, edits: Review
     const manual = q.key === 'theme' && access.theme !== 'system' && access.theme !== value
     return [{ q, value, manual, choice: edits.display[q.key] ?? (manual ? 'omit' : value) }]
   })
+  // A saved methodology can fall back to Freeform or Blank. Only the
+  // project actually included in the preview can have project conflicts.
   const conflicts = advice.conflicts.filter(conflict => conflict.kind === 'optional')
+    .filter(conflict => !edits.skip && conflict.methodology === start?.key)
   return { tools, connections, display, conflicts, start, suggestion }
 }
 

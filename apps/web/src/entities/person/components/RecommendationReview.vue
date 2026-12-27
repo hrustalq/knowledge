@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@knowledge/ui/button'
 import { blueprintText, isMethodology, type CapabilityId, type Locale, type RecommendationReason } from '@knowledge/contracts'
+import { TOOL_LABELS } from '@knowledge/contracts/onboarding/tools'
 import { usePermission } from '@/stores/permissions'
 import { BlueprintTreePreview, type ProjectStart } from '@/entities/project'
 import { answerLabel, type Attempt } from '../model/questionnaire'
@@ -20,6 +21,13 @@ const contribute = usePermission('workspace:contribute', () => props.context.wor
 const access = shallowRef<ReviewAccess>()
 const allowed = computed(() => access.value?.allowed && (!props.context.workspaceId || contribute.value))
 const plan = computed(() => access.value && reviewPlan(props.attempt, access.value, edits))
+// Keep keyed controls in place while priority edits change the ranking.
+// Newly suggested tools follow the rows the person is already editing.
+const tools = computed<ReturnType<typeof reviewPlan>['tools']>((previous = []) => {
+  const rows = plan.value?.tools ?? []
+  const order = new Map(previous.map((row, index) => [row.id, index]))
+  return [...rows].sort((a, b) => (order.get(a.id) ?? previous.length) - (order.get(b.id) ?? previous.length))
+})
 const blueprint = computed(() => plan.value?.start?.kind === 'blueprint' ? plan.value.start.entry.blueprint : undefined)
 const workspace = props.context.workspaceSlug
 const busy = ref(false)
@@ -32,7 +40,7 @@ const field = 'block min-h-11 w-full min-w-0 max-w-full rounded-md border bg-bac
 const button = 'min-h-11 h-auto max-w-full whitespace-normal'
 
 function toolName(id: CapabilityId) {
-  return questions.find(q => q.key === 'interests.' + id)?.prompt[lang.value] ?? id
+  return questions.find(q => q.key === 'interests.' + id)?.prompt[lang.value] ?? TOOL_LABELS[id][lang.value]
 }
 
 function startName(start: ProjectStart) {
@@ -147,7 +155,7 @@ useEventListener('focus', () => check())
         <h3 id="review-personal" ref="personalHeading" tabindex="-1" class="text-base font-semibold focus-visible:outline-2 focus-visible:outline-ring">{{ t('reviewPlan.personal') }}</h3>
         <p class="text-muted-foreground">{{ t('reviewPlan.private') }}</p>
         <p v-if="!plan.tools.length && !plan.display.length">{{ t('reviewPlan.none') }}</p>
-        <div v-for="tool in plan.tools" :key="tool.id" class="space-y-2 border-t pt-3" :data-tool="tool.id">
+        <div v-for="tool in tools" :key="tool.id" class="space-y-2 border-t pt-3" :data-tool="tool.id">
           <label class="block space-y-1">
             <span class="font-medium">{{ toolName(tool.id) }}</span>
             <select v-if="!tool.availability?.hidden" :class="field" :value="tool.choice" @change="edits.tools[tool.id] = ($event.target as HTMLSelectElement).value">

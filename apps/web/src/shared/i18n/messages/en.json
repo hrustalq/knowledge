@@ -95,7 +95,7 @@
     "checked": "Confirmed in this preview · {count}",
     "shared": "Shared changes",
     "newProject": "Start a project for your work. Its name and starter pages will be visible to workspace members.",
-    "newWorkspace": "Workspace tools need a workspace. Only you will have access to a new one until others join.",
+    "newWorkspace": "You’ll be the first member of the new workspace. Platform administrators can access it without joining.",
     "rejectShared": "Skip this shared change",
     "workspaceName": "Workspace name",
     "project": "Project contents",

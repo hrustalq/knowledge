@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { App } from 'vue'
 import { CAPABILITY_CATALOGUE, CAPABILITY_IDS } from '@knowledge/contracts/capabilities'
-import { evaluateQuestionnaire, type QuestionnaireAttemptResponse } from '@knowledge/contracts/onboarding'
+import { BUILTIN_QUESTIONNAIRE_V1, evaluateQuestionnaire, type QuestionnaireAttemptResponse } from '@knowledge/contracts/onboarding'
 import { BUILTIN_QUESTIONNAIRE_V2 as form } from '@knowledge/contracts/onboarding/builtin'
 import { hydrated } from './fixtures/editor-ai-panel'
 
@@ -93,7 +93,7 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
       if (!member) expect(path).not.toMatch(/^(workspaces|projects|me\/permissions)/)
       return route.fulfill({ json: replies[path] ?? { items: [], sessions: [], projects: [], counts: {}, entries: [], unread: 0 } })
     }
-    const view = evaluateQuestionnaire(form, attempt.draft, attempt)
+    const view = evaluateQuestionnaire(attempt.form, attempt.draft, attempt)
     if (!view.ok) throw Error('Invalid draft')
     expect(attempt.cursor === null || view.active.includes(attempt.cursor)).toBeTruthy()
     attempt.active = view.active
@@ -586,6 +586,85 @@ test('Quick review rejects a shared proposal and recovers from a failed permissi
   await button(page, 'Закрыть предпросмотр').press('Enter')
   await expect(entry).toBeFocused()
   expect(attempt.draft['file-import-interest']).toBe('essential')
+  expect(writes).toEqual([])
+})
+
+test('external selections survive unrelated answers but need fresh confirmation', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  attempt.state = 'in-progress'
+  attempt.draft = { ecosystem: ['clients'], intentions: ['ai-agents'] }
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const clients = dialog.getByRole('checkbox', { name: /Include “Connect AI clients”/ })
+  const consent = button(page, 'Confirm selected connections')
+  await clients.press('Space')
+  await consent.press('Enter')
+  await expect(consent).toHaveAttribute('aria-pressed', 'true')
+  async function changeEcosystem(label: string) {
+    await button(page, 'Edit answers').press('Enter')
+    await dialog.getByRole('button', { name: /Edit answer to “What do you already use/ }).press('Enter')
+    await question(page, 'ecosystem').getByRole('checkbox', { name: label }).press('Space')
+    await button(page, 'Next').press('Enter')
+    await button(page, 'Next').press('Enter')
+    await button(page, 'Save for review').press('Enter')
+  }
+  await changeEcosystem('Documents and files')
+  await expect(clients).toBeChecked()
+  await expect(consent).toHaveAttribute('aria-pressed', 'false')
+  await changeEcosystem('AI clients')
+  await expect(clients).not.toBeChecked()
+  await expect(consent).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
+test('editing priority preserves keyboard focus and proposal order', async ({ page }) => {
+  const { entry, attempt } = await visit(page, 'en', true)
+  attempt.state = 'in-progress'
+  attempt.draft = {
+    'search-interest': 'interested', 'project-blueprints-interest': 'interested', 'personal-notes-interest': 'interested',
+  }
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const rows = page.getByRole('dialog').locator('[data-tool]')
+  const notes = rows.locator('select').last()
+  await expect(rows.last()).toHaveAttribute('data-tool', 'personal-notes')
+  await notes.press('Home')
+  await expect(rows.last()).toHaveAttribute('data-tool', 'personal-notes')
+  await expect(notes).toHaveValue('essential')
+  await expect(notes).toBeFocused()
+})
+
+test('only the selected project shows methodology conflicts', async ({ page }) => {
+  const { entry, attempt, grants } = await visit(page, 'en', true)
+  grants['workspace:contribute'] = true
+  attempt.state = 'in-progress'
+  attempt.draft = { style: 'construction', 'git-interest': 'not-relevant', 'project-blueprints-interest': 'later' }
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const project = dialog.getByRole('region', { name: 'Project contents' })
+  const choice = project.getByRole('combobox')
+  await expect(choice).toHaveValue('freeform')
+  await expect(project).not.toContainText('Construction works without')
+  await choice.selectOption('construction')
+  await expect(project).toContainText('Construction works without')
+  await dialog.getByRole('checkbox', { name: 'Skip this shared change' }).press('Space')
+  await expect(project).toContainText('No project or pages included')
+  await expect(project).not.toContainText('Construction works without')
+})
+
+test('a pinned older form still explains recommendations and workspace visibility in Russian', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'ru')
+  attempt.form = BUILTIN_QUESTIONNAIRE_V1
+  attempt.quick = ['intentions', 'git-interest']
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['personal-knowledge'] }
+  await entry.press('Enter')
+  await button(page, 'Сохранить для проверки').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('[data-tool="personal-notes"]')).toContainText('Личные заметки')
+  await expect(dialog).toContainText(/администратор[ыа] платформы/i)
   expect(writes).toEqual([])
 })
 

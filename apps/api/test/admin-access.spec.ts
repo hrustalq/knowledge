@@ -47,7 +47,7 @@ async function fixture(freshInstall = true) {
     onboardingRequest: { findFirst: vi.fn(async (): Promise<{ status: string } | null> => null) },
     user: { findUnique: async () => user, findMany: async () => [user] },
     session: { findUnique: async () => session },
-    workspace: { findUnique: vi.fn(async (): Promise<{ name: string } | null> => ({ name: 'Support' })) },
+    workspace: { findUnique: vi.fn(async (): Promise<{ id: string; name: string } | null> => ({ id: grant.workspaceId, name: 'Support' })) },
     auditLog: { create: audit },
     platformAccessPolicy: {
       findUniqueOrThrow: async () => ({ ...row }),
@@ -128,11 +128,48 @@ describe('Registration & Access (#2018)', () => {
     expect((await http.get(path)).body).toMatchObject({ workspaceName: null, policy: next });
   });
 
-  it('rejects unsupported modes, enrollment writes and multi-section overwrites', async () => {
+  it('confirms both approval modes, switches roles and clears enrollment independently', async () => {
+    const { save, audit, row } = await fixture();
+    const policy = {
+      registration: 'approval-required', workspaceCreation: 'approval-required', requireVerifiedEmail: false,
+      defaultMembership: grant,
+    };
+    await save({ revision: 1, ...policy, requireVerifiedEmail: undefined }).expect(400);
+    const result = await save({ revision: 1, ...policy }).expect(200);
+    expect(result.body).toMatchObject({ firstRun: false, policy, workspaceName: 'Support' });
+    for (const role of ['viewer', 'editor', 'admin']) {
+      const defaultMembership = { ...grant, role };
+      await save({ revision: row.revision, defaultMembership }).expect(200);
+      expect(row.policy).toEqual({ ...policy, defaultMembership });
+    }
+    const off = await save({ revision: row.revision, defaultMembership: null }).expect(200);
+    expect(off.body).toMatchObject({ workspaceName: null, policy: { ...policy, defaultMembership: null } });
+    await save({ revision: row.revision, registration: 'invitation-only' }).expect(200);
+    await save({ revision: row.revision, workspaceCreation: 'admin-only' }).expect(200);
+    expect(audit).toHaveBeenCalledTimes(7);
+  });
+
+  it('refuses a deleted target without blocking a different section or clearing an imported grant', async () => {
+    const { save, audit, row, prisma } = await fixture(false);
+    prisma.workspace.findUnique.mockResolvedValue(null);
+    const failed = await save({ revision: 1, defaultMembership: grant }).expect(400);
+    expect(failed.body.details).toEqual({ reason: 'workspaceUnavailable' });
+    expect(prisma.workspace.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: grant.workspaceId, deletedAt: null },
+    }));
+    expect(audit).not.toHaveBeenCalled();
+    await save({ revision: 1, registration: 'approval-required' }).expect(200);
+    expect(row.policy.defaultMembership).toEqual(grant);
+    await save({ revision: 2, defaultMembership: null }).expect(200);
+    expect(row.policy.defaultMembership).toBeNull();
+  });
+
+  it('rejects unsupported modes, malformed grants and multi-section overwrites', async () => {
     const { save, audit, row } = await fixture(false);
     for (const patch of [
-      {}, { registration: 'approval-required' }, { workspaceCreation: 'approval-required' },
-      { defaultMembership: null, registration: 'open' }, { defaultMembership: grant },
+      {}, { registration: 'unknown' }, { workspaceCreation: 'open' }, { extra: true },
+      { defaultMembership: null, registration: 'open' }, { defaultMembership: { ...grant, role: 'guest' } },
+      { defaultMembership: { ...grant, workspaceId: 'missing' } }, { defaultMembership: { ...grant, trustedOperator: true } },
       { requireVerifiedEmail: null }, { requireVerifiedEmail: 'false' }, { workspaceCreation: 'self-service', registration: 'open' },
     ]) await save({ revision: 1, ...patch }).expect(400);
     expect(row.revision).toBe(1);

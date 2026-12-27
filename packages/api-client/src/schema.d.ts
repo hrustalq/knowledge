@@ -1300,7 +1300,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Confirm all three settings on first run or save one section. Reload on stale revision (409). */
+        /** Confirm access settings on first run or save one section. Reload on stale revision (409). */
         patch: operations["AdminAccessController_save"];
         trace?: never;
     };
@@ -21890,6 +21890,7 @@ export interface components {
         /** @enum {string} */
         PipelineSteeringWarningCode: "unknown-id" | "not-selected" | "plugin-not-allowed" | "built-in-version" | "plugin-version" | "plugin-version-locked" | "duplicate";
         PlatformRequestResponse: {
+            currentMemberships?: components["schemas"]["RegistrationMembership"][];
             id: string;
             /** @enum {string} */
             kind: "registration" | "workspace-creation";
@@ -22632,6 +22633,11 @@ export interface components {
         RegenerateWikiResponse: {
             runId: string;
         };
+        RegistrationMembership: {
+            workspaceId: string;
+            name: string;
+            role: components["schemas"]["WorkspaceRole"];
+        };
         ReindexResponse: {
             workspaceId: string;
             enqueued: number;
@@ -22755,6 +22761,7 @@ export interface components {
             suggestionIgnored?: boolean;
         };
         RequestInboxItem: {
+            currentMemberships?: components["schemas"]["RegistrationMembership"][];
             id: string;
             kind: components["schemas"]["OnboardingRequestKind"];
             workspaceId: string | null;
@@ -28891,9 +28898,16 @@ export interface operations {
                 "application/json": {
                     revision: number;
                     /** @enum {string} */
-                    registration?: "open" | "invitation-only";
+                    registration?: "open" | "approval-required" | "invitation-only";
                     /** @enum {string} */
-                    workspaceCreation?: "self-service" | "admin-only";
+                    workspaceCreation?: "self-service" | "approval-required" | "admin-only";
+                    /** @description Active workspace for eligible uninvited signups. Send null to disable enrollment. */
+                    defaultMembership?: {
+                        /** Format: uuid */
+                        workspaceId: string;
+                        /** @enum {string} */
+                        role: "viewer" | "editor" | "admin";
+                    } | null;
                     requireVerifiedEmail?: boolean;
                 };
             };

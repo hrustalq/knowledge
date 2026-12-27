@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform admins can require approval independently for registration and
+  workspace creation. Registration & Access previews automatic enrollment
+  as Viewer, Editor or workspace Admin and lets admins turn it off.
+  Applicants and reviewers can see current memberships after approval. (#2026)
+
 - Platform administrators can configure a separate provider, model and
   spending and rate limits in Onboarding → AI. Assistance starts off.
   The personal questionnaire can suggest a goal after a one-time review

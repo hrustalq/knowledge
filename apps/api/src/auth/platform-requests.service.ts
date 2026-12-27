@@ -13,7 +13,7 @@ import { passwordAllowedFor } from './password-policy.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { registrationDecision, workspaceCreationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
 import type { Principal } from './principal.js';
-import { applicationDeadline, latestRegistration, unapprovedRegistration } from './registration.js';
+import { applicationDeadline, attachRegistrationMemberships, latestRegistration, unapprovedRegistration } from './registration.js';
 import { createWorkspace } from './workspace-creation.js';
 
 interface Applicant {
@@ -183,7 +183,11 @@ export class PlatformRequestsService {
         justification: row.events.find(event => event.status === 'pending')?.reason ?? null,
         reason: closed?.reason ?? null,
       };
-      if (row.kind !== 'registration' || row.ownerId !== actor.userId) return response;
+      if (row.kind !== 'registration') return response;
+      if (row.status === 'approved' && (actor.emailVerified || !(await this.platform.read()).policy.requireVerifiedEmail)) {
+        await attachRegistrationMemberships(this.db, [response]);
+      }
+      if (row.ownerId !== actor.userId) return response;
       response.emailVerified = actor.emailVerified;
       response.notificationId = null;
       const latest = await latestRegistration(this.db, actor.userId);

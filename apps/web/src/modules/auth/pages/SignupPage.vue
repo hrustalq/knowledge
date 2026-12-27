@@ -116,7 +116,7 @@ async function submit() {
     if (applying.value) {
       const body = { email: email.value, displayName: displayName.value, password: password.value, justification: justification.value.trim() || undefined }
       auth.adoptSession(await api.post('/v1/auth/registration-requests', { body }))
-      await router.replace('/auth/registration')
+      await router.replace({ path: '/auth/registration', query: { redirect: destination } })
       return
     }
     await auth.signup(email.value, displayName.value, password.value)

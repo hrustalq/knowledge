@@ -7985,6 +7985,7 @@
                     "type": "string",
                     "enum": [
                       "open",
+                      "approval-required",
                       "invitation-only"
                     ]
                   },
@@ -7992,8 +7993,33 @@
                     "type": "string",
                     "enum": [
                       "self-service",
+                      "approval-required",
                       "admin-only"
                     ]
+                  },
+                  "defaultMembership": {
+                    "type": "object",
+                    "nullable": true,
+                    "additionalProperties": false,
+                    "required": [
+                      "workspaceId",
+                      "role"
+                    ],
+                    "description": "Active workspace for eligible uninvited signups. Send null to disable enrollment.",
+                    "properties": {
+                      "workspaceId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "viewer",
+                          "editor",
+                          "admin"
+                        ]
+                      }
+                    }
                   },
                   "requireVerifiedEmail": {
                     "type": "boolean"
@@ -8035,7 +8061,7 @@
             }
           }
         },
-        "summary": "Confirm all three settings on first run or save one section. Reload on stale revision (409).",
+        "summary": "Confirm access settings on first run or save one section. Reload on stale revision (409).",
         "tags": [
           "admin"
         ]
@@ -100227,6 +100253,12 @@
       "PlatformRequestResponse": {
         "type": "object",
         "properties": {
+          "currentMemberships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegistrationMembership"
+            }
+          },
           "id": {
             "type": "string"
           },
@@ -103431,6 +103463,25 @@
           "runId"
         ]
       },
+      "RegistrationMembership": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "name",
+          "role"
+        ]
+      },
       "ReindexResponse": {
         "type": "object",
         "properties": {
@@ -103926,6 +103977,12 @@
       "RequestInboxItem": {
         "type": "object",
         "properties": {
+          "currentMemberships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegistrationMembership"
+            }
+          },
           "id": {
             "type": "string"
           },

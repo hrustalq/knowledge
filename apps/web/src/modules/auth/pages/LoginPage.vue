@@ -71,6 +71,7 @@ const probeFailed = ref(false)
 const signupOpen = ref(false)
 const applying = ref(false)
 const domainSignup = ref(false)
+const domainApplying = ref(false)
 /**
  * `email`: asking for the address; `password`: the address may use one; `sso`:
  * its domain belongs to a provider; `ldap`: directory credentials for `ldapProvider`.
@@ -118,6 +119,7 @@ const canSignUp = computed(() => {
   if (step.value === 'email') return signupOpen.value && !email.value
   return signupOpen.value && domainSignup.value
 })
+const offerApplication = computed(() => step.value === 'email' ? applying.value : domainApplying.value)
 const showPassword = computed(() => !invitationSso.value && (!emailFirst.value || step.value === 'password'))
 
 /**
@@ -143,7 +145,9 @@ async function submit() {
         focusField('email')
         return
       }
-      domainSignup.value = (applying.value ? found.registrationRequestEnabled === true : found.signupEnabled === true) && found.passwordAllowed
+      // The instance mode may have changed since the initial probe.
+      domainApplying.value = found.registrationRequestEnabled === true
+      domainSignup.value = (domainApplying.value || found.signupEnabled === true) && found.passwordAllowed
       matched.value = found.providers
       passwordAllowed.value = found.passwordAllowed
       domainEnforced.value = found.enforced
@@ -158,6 +162,11 @@ async function submit() {
       formError.value = (e as Error).message
       passwordInvalid.value = true
       focusField('password')
+      return
+    }
+    if (auth.registration && !invitation.value) {
+      const target = personalReturn(router, redirect.value)
+      await router.replace({ path: '/auth/registration', query: { redirect: target } })
       return
     }
     await follow(redirect.value)
@@ -339,7 +348,7 @@ async function submitLdap() {
             v-if="invitation || canSignUp"
             class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
             :to="invitation ? invitationPath : signup"
-          >{{ t(invitation ? 'invitation.title' : applying ? 'auth.applications.apply' : 'auth.createAccount') }}</RouterLink>
+          >{{ t(invitation ? 'invitation.title' : offerApplication ? 'auth.applications.apply' : 'auth.createAccount') }}</RouterLink>
         </div>
         <div v-if="!invitation && probeFailed" class="mt-3 space-y-2 text-sm">
           <p role="alert" class="text-destructive">{{ t('auth.optionsFailed') }}</p>

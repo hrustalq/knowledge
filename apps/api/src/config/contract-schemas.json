@@ -26981,6 +26981,12 @@
   "PlatformRequestResponse": {
     "type": "object",
     "properties": {
+      "currentMemberships": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RegistrationMembership"
+        }
+      },
       "id": {
         "type": "string"
       },
@@ -30185,6 +30191,25 @@
       "runId"
     ]
   },
+  "RegistrationMembership": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "role": {
+        "$ref": "#/components/schemas/WorkspaceRole"
+      }
+    },
+    "required": [
+      "workspaceId",
+      "name",
+      "role"
+    ]
+  },
   "ReindexResponse": {
     "type": "object",
     "properties": {
@@ -30680,6 +30705,12 @@
   "RequestInboxItem": {
     "type": "object",
     "properties": {
+      "currentMemberships": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RegistrationMembership"
+        }
+      },
       "id": {
         "type": "string"
       },

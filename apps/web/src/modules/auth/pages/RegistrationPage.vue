@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { PlatformRequestResponse } from '@knowledge/contracts'
 import { RequestDetails } from '@knowledge/ui/request-inbox'
@@ -10,10 +10,18 @@ import { api, isApiRequestError } from '@/shared/api/queries'
 import { formatDateTime } from '@/shared/utils/format'
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
+import { personalReturn } from '../model/personal-return'
 
 const auth = useAuthStore()
+const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const destination = computed(() => {
+  const path = personalReturn(router, route.query.redirect)
+  if (!path) return '/'
+  if (router.resolve(path).path.startsWith('/notes') && !auth.me?.notesEnabled) return '/'
+  return path
+})
 const heading = ref<HTMLElement>()
 const alert = ref<HTMLElement>()
 const withdrawalId = useId()
@@ -41,8 +49,14 @@ async function check(withdraw = false) {
     const request = withdraw && id
       ? await api.post('/v1/platform-requests/{id}/withdraw', { path: { id } })
       : await read(id)
+    // A valid session can resume without another login. A failed or mismatched
+    // identity read must never open a destination using an old membership.
+    if (request.status === 'approved') {
+      const me = await api.get('/v1/me')
+      if (me.userId !== request.ownerId) throw new Error('Registration owner changed')
+      auth.adopt(me)
+    }
     application.value = request
-    // A successful /me after approval has already cleared the restriction.
     if (auth.registration) auth.registration.id = request.id
   } catch (e) {
     if (!auth.registration && isApiRequestError(e) && e.status === 404) {
@@ -127,7 +141,7 @@ onMounted(() => {
           <p v-else-if="busy" role="status">{{ t('auth.registration.checking') }}</p>
           <RequestDetails v-if="application" :request="application" :date="formatDateTime" />
           <Button v-if="status === 'approved'" class="min-h-11 w-full" as-child>
-            <a href="/">{{ t('common.continue') }}</a>
+            <a :href="destination">{{ t('common.continue') }}</a>
           </Button>
           <template v-else-if="status && status !== 'pending'">
             <p>{{ t('auth.registration.closed') }}</p>

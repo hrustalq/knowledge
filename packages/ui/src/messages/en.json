@@ -22,7 +22,8 @@
       "roles": {
         "viewer": "Viewer",
         "editor": "Editor",
-        "admin": "Admin"
+        "admin": "Admin",
+        "guest": "Guest"
       },
       "refresh": "Refresh requests",
       "loading": "Loading requests…",
@@ -53,7 +54,9 @@
       "optional": "Reason for the applicant (optional)",
       "approve": "Approve",
       "reject": "Reject",
-      "blocked": "Approval is unavailable. Check account eligibility, email verification and current policy."
+      "blocked": "Approval is unavailable. Check account eligibility, email verification and current policy.",
+      "current": "Current workspace membership — {workspace} · {role}",
+      "noMemberships": "No current workspace memberships."
     },
     "common": {
       "cancel": "Cancel",

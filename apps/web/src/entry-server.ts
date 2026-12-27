@@ -61,7 +61,7 @@ async function prefetchShell(router: Router, pinia: Pinia, queryClient: QueryCli
   const auth = useAuthStore(pinia)
   // The same test app/App.vue makes between the signed-out card and the shell.
   const { meta } = router.currentRoute.value
-  if (meta.public || meta.authCard || !auth.authenticated || auth.verificationPending) return
+  if (meta.public || meta.authCard || !auth.authenticated || auth.verificationPending || auth.needsWorkspace) return
 
   // The guard has resolved both rosters and the path before any scoped read.
   const documents = useDocumentsStore(pinia)

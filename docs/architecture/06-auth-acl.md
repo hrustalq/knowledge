@@ -355,11 +355,27 @@ The HTTP guard, live and collaboration sockets and browser-bound OAuth
 callbacks check the same rule. Live credentials are checked again on the
 periodic connection check. API keys retain their own scope restrictions.
 
-After verification, the web router sends a non-admin session with no
+After any required verification, the web router sends a non-admin session with no
 memberships from home or Pages to `/setup/workspace` before reading workspace
-permissions or features. The welcome screen uses `me.canCreateWorkspace`
-and lets a user waiting for access refresh `/v1/me`. A reader of an empty
-workspace can opt in via `/setup/workspace?create=1` when creation is open.
+permissions or features. The welcome screen shows creation only when
+`me.canCreateWorkspace` is true. Otherwise it explains who can grant access
+and how to use an invitation. **Check access** refreshes `/v1/me` and the
+discovery list. A new membership starts a fresh load at Home with the same
+session. A failed check or unconfirmed sign-out can be retried.
+
+Profile and enabled personal Notes are reachable from setup. The router
+uses `meta.personal` to render these pages without the workspace rail, tree,
+recordings or settings navigation when the session has no memberships.
+`me.notesEnabled` must be explicitly true to offer Notes. A verified account
+can also discover workspaces. If verification is optional, setup offers
+the confirmation page before discovery becomes available. Signup and required
+verification preserve an unscoped personal return path. **Check access** on
+the verification page lets the original tab resume after a different tab
+confirms the address. A membership discovered on Profile takes effect in
+the workspace shell only after navigation runs the workspace guards.
+
+A reader of an empty workspace can opt in via `/setup/workspace?create=1`
+when creation is open.
 The creator can add a first project before switching workspace. The switch
 reloads the session and lets the [purpose wizard](../features/77-workspace-purpose.md)
 run with the new workspace's permissions.
@@ -395,6 +411,12 @@ address linking and JIT. After external authentication, LDAP, OIDC and SAML
 recheck the provider version and eligibility under a shared lock through
 account resolution and role synchronization.
 Exchange also checks that the provider is still enabled.
+
+The login page and a direct visit to `/signup` both check the public options.
+With SSO enabled, signup checks the email through discovery before asking
+for a name and password. A failed check offers a retry. Invited signup
+checks the invitation's own `signupAllowed` with the token held in the tab.
+A query parameter alone cannot open that form.
 
 `GET /v1/auth/sso/providers` reports `signupEnabled` and
 `emailVerificationRequired` even with SSO disabled. The first flag describes

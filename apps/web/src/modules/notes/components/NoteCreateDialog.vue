@@ -32,7 +32,7 @@ import { request } from '@/shared/api/client'
 import { errorMessage } from '@/shared/api/errors'
 import { isApiRequestError } from '@/shared/api/queries'
 import { presignedPut } from '@/shared/api/presigned-put'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
 import { Input } from '@knowledge/ui/input'
@@ -49,6 +49,7 @@ const { t } = useI18n()
 const router = useRouter()
 const queryClient = useQueryClient()
 const auth = useAuthStore()
+const personalOnly = usePersonalOnly()
 
 /* ---------------------------------------------------------------- the form */
 
@@ -180,7 +181,7 @@ async function submit() {
           <p class="text-muted-foreground text-xs">{{ t('notes.create.occurredHint') }}</p>
         </div>
 
-        <NoteFilingPicker v-model="filing" id-prefix="note-create-filing" :disabled="busy" />
+        <NoteFilingPicker v-if="!personalOnly" v-model="filing" id-prefix="note-create-filing" :disabled="busy" />
 
         <!-- The source: one strip, one panel, and the form above untouched by
              which one is open. -->

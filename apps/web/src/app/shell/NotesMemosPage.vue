@@ -31,19 +31,20 @@ import { useI18n } from 'vue-i18n'
 import { Plus } from 'lucide-vue-next'
 import { Button } from '@knowledge/ui/button'
 import { PageLayout, PageTabs, panelId, tabId, usePageTabs, type PageTab } from '@knowledge/ui/layout'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { useFeaturesStore } from '@/stores/features'
 import { MemoLibrary } from '@/modules/memos'
 import { NotesLibrary } from '@/modules/notes'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const personalOnly = usePersonalOnly()
 const features = useFeaturesStore()
 
 /** The person's switch, read exactly as `/me` reports it. */
 const notesOn = computed(() => auth.me?.notesEnabled === true)
 /** The workspace's recordings switch — the same read the rail makes. */
-const memosOn = computed(() => features.isOn('memos'))
+const memosOn = computed(() => !personalOnly.value && features.isOn('memos'))
 const both = computed(() => notesOn.value && memosOn.value)
 
 type TabKey = 'notes' | 'memos'

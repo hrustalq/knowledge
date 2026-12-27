@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { CreateWorkspaceResponse } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
@@ -24,14 +24,14 @@ const name = ref('')
 const roles = ['developer', 'writer', 'lead', 'support', 'other'] as const
 const role = ref<typeof roles[number] | null>(null)
 const workspace = ref<CreateWorkspaceResponse | null>(null)
-const denied = ref(false)
-const canCreate = computed(() => auth.me?.canCreateWorkspace === true && !denied.value)
+const canCreate = computed(() => auth.me?.canCreateWorkspace === true)
 const pending = ref<'create' | 'check' | 'signOut' | null>(null)
 const discovery = ref<InstanceType<typeof WorkspaceDiscovery>>()
 const requesting = ref(false)
 const busy = computed(() => pending.value !== null || requesting.value)
 const error = ref('')
 const checked = ref(false)
+const heading = ref<HTMLElement>()
 
 async function create() {
   const trimmed = name.value.trim()
@@ -44,8 +44,12 @@ async function create() {
   } catch (e) {
     // The operator may have closed creation since sign-in.
     if (isApiRequestError(e) && e.status === 403) {
-      if (auth.needsWorkspace) denied.value = true
-      else error.value = t('nav.noWorkspacePermission')
+      if (auth.needsWorkspace) {
+        // Keep the denial across visits to personal tools until /me refreshes it.
+        if (auth.me) auth.me = { ...auth.me, canCreateWorkspace: false }
+        await nextTick()
+        heading.value?.focus()
+      } else error.value = t('nav.noWorkspacePermission')
     } else error.value = errorMessage(e, t)
   } finally {
     pending.value = null
@@ -69,28 +73,33 @@ async function checkAccess() {
       window.location.replace('/')
       return
     }
-    denied.value = false
     await discovery.value?.refresh()
     checked.value = true
-  } catch (e) {
-    error.value = errorMessage(e, t)
+  } catch {
+    error.value = t('workspaceSetup.checkFailed')
   } finally {
     pending.value = null
   }
 }
 
 async function signOut() {
+  if (busy.value) return
   pending.value = 'signOut'
-  await auth.logout()
-  await router.replace('/login')
+  checked.value = false
+  error.value = ''
+  if (await auth.logout({ requireConfirmation: true })) await router.replace('/login')
+  else {
+    error.value = t('auth.signOutFailed')
+    pending.value = null
+  }
 }
 </script>
 
 <template>
   <div class="w-full max-w-md [overflow-wrap:anywhere]">
-    <Card>
+    <Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-sm">
       <CardHeader>
-        <h1 data-slot="card-title" class="text-xl font-semibold">
+        <h1 ref="heading" tabindex="-1" data-slot="card-title" class="text-xl font-semibold focus-visible:ring-2 focus-visible:ring-ring">
           {{ workspace ? t('workspaceSetup.created', { name: workspace.name }) : t('workspaceSetup.welcome', { name: auth.me?.displayName }) }}
         </h1>
         <CardDescription v-if="workspace">{{ t('nav.firstProjectHint') }} {{ t('workspaceSetup.next') }}</CardDescription>
@@ -145,6 +154,24 @@ async function signOut() {
             </Button>
           </form>
 
+          <section v-if="auth.needsWorkspace" aria-labelledby="personal-title" :inert="busy" class="space-y-3 text-sm inert:opacity-50" :class="{ 'border-t pt-4': canCreate }">
+            <h2 id="personal-title" class="font-semibold">{{ t('workspaceSetup.personal') }}</h2>
+            <p v-if="auth.me?.emailVerified" class="text-muted-foreground">{{ t('auth.verifyDone') }}</p>
+            <template v-else>
+              <p class="text-muted-foreground">{{ t('workspaceSetup.verifyHint') }}</p>
+              <Button as-child variant="outline" class="min-h-11 w-full">
+                <RouterLink to="/verify-email">{{ t('auth.verifyTitle') }}</RouterLink>
+              </Button>
+            </template>
+            <div class="grid gap-2 sm:grid-flow-col sm:auto-cols-fr">
+              <Button as-child variant="outline" class="min-h-11">
+                <RouterLink to="/settings/profile">{{ t('nav.profile') }}</RouterLink>
+              </Button>
+              <Button v-if="auth.me?.notesEnabled === true" as-child variant="outline" class="min-h-11">
+                <RouterLink to="/notes">{{ t('nav.notes') }}</RouterLink>
+              </Button>
+            </div>
+          </section>
           <WorkspaceDiscovery
             v-if="auth.needsWorkspace && auth.me?.mode === 'session' && auth.me.emailVerified"
             ref="discovery"
@@ -156,13 +183,15 @@ async function signOut() {
           <Button v-if="!auth.needsWorkspace" class="w-full" type="button" variant="ghost" :disabled="busy" @click="router.replace('/documents')">
             {{ t('common.cancel') }}
           </Button>
-          <div v-else class="space-y-2 text-sm" :class="{ 'border-t pt-4': canCreate }">
-            <p v-if="canCreate" class="font-medium">{{ t('workspaceSetup.join') }}</p>
+          <div v-else class="space-y-2 border-t pt-4 text-sm">
+            <h2 class="font-semibold">{{ t('workspaceSetup.join') }}</h2>
             <p class="text-muted-foreground">{{ t('workspaceSetup.ask', { email: auth.me?.email }) }}</p>
             <p v-if="checked" role="status">{{ t('workspaceSetup.waiting') }}</p>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <Button variant="outline" type="button" :disabled="busy" @click="checkAccess">{{ t('workspaceSetup.check') }}</Button>
-              <Button variant="ghost" type="button" :disabled="busy" @click="signOut">{{ t('auth.verifySignOut') }}</Button>
+            <div class="flex flex-col justify-between gap-2 sm:flex-row">
+              <Button class="min-h-11" :variant="canCreate ? 'outline' : 'default'" type="button" :aria-disabled="busy" @click="checkAccess">
+                {{ t(pending === 'check' ? 'auth.sso.checking' : 'workspaceSetup.check') }}
+              </Button>
+              <Button class="min-h-11" variant="ghost" type="button" :aria-disabled="busy" @click="signOut">{{ t('auth.verifySignOut') }}</Button>
             </div>
           </div>
         </template>

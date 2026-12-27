@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -35,5 +35,34 @@ describe('env-to-github secret classifier', () => {
       WEB_BASE_URL: 'variable',
       LOG_LEVEL: 'variable',
     });
+  });
+});
+
+// Exercise both paths with synthetic inputs only. The renderer filters old
+// settings before checking for collisions between GitHub variables and secrets.
+describe('retired signup flag (#2064)', () => {
+  it('omits legacy entries including lowercase exported names', () => {
+    const template = readFileSync(join(import.meta.dirname, '../../../.env.production.example'), 'utf8');
+    const keys = Array.from(template.matchAll(/^([A-Z][A-Z0-9_]*)=.+$/gm), m => m[1]);
+    const input = [...keys.map(key => key + '=fixture'), 'AUTH_SIGNUP_ENABLED=true', 'export auth_signup_enabled="false"'].join('\n');
+    const run = spawnSync(process.execPath, [SCRIPT, '-'], { input, encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain('AUTH_MODE');
+    expect(run.stdout).not.toContain('AUTH_SIGNUP_ENABLED');
+  });
+
+  it.skipIf(spawnSync('jq', ['--version']).error?.code === 'ENOENT')('excludes inherited variables and secrets from deploy.env', () => {
+    const workflow = readFileSync(join(import.meta.dirname, '../../../.github/workflows/deploy.yml'), 'utf8');
+    const filter = workflow.match(/jq -rn '([^']+)' > "\$RUNNER_TEMP\/deploy\.env"/)?.[1];
+    expect(filter).toBeDefined();
+    const run = spawnSync('jq', ['-rn', filter!], {
+      encoding: 'utf8',
+      env: {
+        ENV_VARS: JSON.stringify({ AUTH_SIGNUP_ENABLED: 'true', AUTH_MODE: 'api-key' }),
+        ENV_SECRETS: JSON.stringify({ AUTH_SIGNUP_ENABLED: 'false', GH_CLIENT_SECRET: 'fixture' }),
+      },
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.trim().split('\n')).toEqual(["AUTH_MODE='api-key'", "GITHUB_CLIENT_SECRET='fixture'"]);
   });
 });

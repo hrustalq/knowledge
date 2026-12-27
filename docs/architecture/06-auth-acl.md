@@ -920,7 +920,9 @@ TAG=access-import docker compose -f docker-compose.prod.yml run --rm -T --no-dep
    After preserving the old configuration, remove `AUTH_SIGNUP_ENABLED`
    from GitHub **Settings → Environments → production**. Check both variables
    and secrets, including any repository or organization defaults inherited
-   by this deployment. Keep the restricted rollback file offline. Do not
+   by this deployment. Provisioning and deployment both ignore the retired
+   key, even if it remains set as a variable or secret. Neither step deletes
+   existing GitHub settings. Keep the restricted rollback file offline. Do not
    upload it as a new production configuration. The release operator can now tag
    that same promoted commit. The workflow's migration step will find the
    migrations applied. Before restoring traffic verify the new API's policy

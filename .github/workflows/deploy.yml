@@ -212,7 +212,7 @@ jobs:
           jq -rn '
             def named: with_entries(select(.key | test("^[A-Z][A-Z0-9_]*$"))
               | select(.key | startswith("DEPLOY_") | not)
-              | select(.key != "TAG")
+              | select(.key != "TAG" and .key != "AUTH_SIGNUP_ENABLED")
               | .key |= (if startswith("GH_") then "GITHUB_" + .[3:] else . end));
             ($ENV.ENV_VARS | fromjson | named) as $v
             | ($ENV.ENV_SECRETS | fromjson | named) as $s

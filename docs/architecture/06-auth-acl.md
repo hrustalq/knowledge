@@ -757,25 +757,25 @@ notification ID. See [mail delivery and retries](../features/41-mail.md#access-r
 #### Before replacing an environment-controlled API (#2064)
 
 Keep a database backup and the old image and configuration. **Before removing
-any old settings**, capture the effective values from each old API. Run this
-in the old API working directory with the exact environment it used, including
-`NODE_ENV` and any env files. For a checkout using dotenv, add
-`--env-file=.env` to the Node invocation. Use a private, writable directory
-for the output and transfer the file securely to the migration host.
+any old settings**, capture the four effective values from every old API.
+Use the [offline exporter](../../scripts/export-legacy-access.mjs) from the
+new checkout with the **old** API's compiled validator and dependencies.
+The old process environment wins, then `apps/api/.env`, then the repository
+root `.env`. With a checkout, use the same working directory and process
+environment as the old API, including `NODE_ENV`. Never export from a new
+template. Loading only the API file can silently drop a root-only refusal.
+
+For a built checkout, set `PROMOTED` to the absolute path of the new source
+tree and run the following from the old `apps/api` directory. Use a new
+private output directory and transfer the result securely.
 
 ```sh
 umask 077
-node --input-type=module -e '
-  import { validateEnv } from "./dist/config/env.js";
-  const old = validateEnv(process.env);
-  console.log(JSON.stringify({
-    signupEnabled: old.AUTH_SIGNUP_ENABLED,
-    requireVerifiedEmail: old.AUTH_REQUIRE_VERIFIED_EMAIL,
-    workspaceId: old.AUTH_DEFAULT_WORKSPACE_ID,
-    role: old.AUTH_DEFAULT_ROLE
-  }));
-' > access-before.json
+node "$PROMOTED/scripts/export-legacy-access.mjs" > access-before.json
 ```
+
+For the production Compose deployment use the running container instead.
+Follow the [pre-tag procedure](#production-compose-before-tagging) below.
 
 Check the four values against the running installation. Resolve any differences
 between replicas before proceeding. The old validator resolves boolean spellings
@@ -853,6 +853,78 @@ Start the new API privately and verify Registration & Access, the public
 signup options and actual signup and creation decisions before admitting
 traffic. Keep the old configuration offline for rollback.
 
+#### Production Compose before tagging
+
+The tag workflow replaces `.env`, migrates and starts Compose without a
+pause. For the first upgrade from environment-controlled registration,
+complete the import **after promotion to main and before pushing the tag**.
+Schedule downtime. Keep the external ingress in maintenance mode through
+verification. Use the production host's active Docker context and deployment
+directory. Never start the development stack there.
+
+1. Prepare a clean source tree of the exact promoted commit outside the live
+   deployment directory. Set `PROMOTED` to its absolute path. From the live
+   deployment directory build a temporary migration image and export the
+   running old API's settings. The running API and deployment environment
+   must refer to the same database. Preserve a restricted backup of the old
+   environment separately from the deployment workflow's rotating backup.
+
+```sh
+set -eu
+umask 077
+cd "$HOME/Homelab/infra/knowledge"
+snapshot=$(mktemp -d "$HOME/knowledge-upgrade.XXXXXX")
+cp .env "$snapshot/previous.env"
+chmod 600 "$snapshot/previous.env"
+docker buildx build --load --platform linux/amd64 --target runtime \
+  -f "$PROMOTED/Dockerfile.api" -t knowledge-api:access-import "$PROMOTED"
+docker compose -f docker-compose.prod.yml exec -T api node --input-type=module \
+  < "$PROMOTED/scripts/export-legacy-access.mjs" > "$snapshot/access-before.json"
+cat "$snapshot/access-before.json"
+```
+
+2. Verify the export against the old settings. Drain traffic and all writers.
+   Stop the application services, including optional Git and learner instances
+   when enabled. Keep the data stores running. Take a restorable backup.
+   The commands assume the existing deployment's owner and application roles
+   are provisioned and the owner URL is a direct connection. Use the trusted
+   deployment file in a subshell and keep shell tracing off.
+
+```sh
+docker compose -f docker-compose.prod.yml --profile git --profile learner \
+  stop web worker git learner api
+(
+  set -a
+  . ./.env
+  set +a
+  : "${DATABASE_OWNER_URL:?direct owner connection required}"
+  TAG=access-import DATABASE_URL="$DATABASE_OWNER_URL" \
+    docker compose -f docker-compose.prod.yml run --rm -T --no-deps \
+    -e DATABASE_URL api npx prisma migrate deploy
+)
+docker compose -f docker-compose.prod.yml exec -T postgres sh -c \
+  'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -c "SELECT fresh_install, revision, policy FROM platform_access_policy WHERE id = 1"'
+```
+
+3. Follow the [marker decision](#decide-from-the-migration-marker). Only for
+   **false and revision zero**, run the importer with the application role.
+
+```sh
+TAG=access-import docker compose -f docker-compose.prod.yml run --rm -T --no-deps \
+  api node dist/scripts/import-access-policy.main.js < "$snapshot/access-before.json"
+```
+
+4. Repeat the SQL read and compare the positive revision and policy to the
+   expected settings. Resolve any discrepancy with traffic still stopped.
+   Remove the retired variable from the GitHub production environment only
+   after preserving the old configuration. The release operator can now tag
+   that same promoted commit. The workflow's migration step will find the
+   migrations applied. Before restoring traffic verify the new API's policy
+   and effective access decisions. Allow the deployment's health and version
+   probes during maintenance. If rollout fails, follow the rollback steps
+   below before restarting any old image.
+
 #### Mixed versions
 
 Each API with the #2017 guards advertises `accessPolicy: enforced-v1`
@@ -895,6 +967,24 @@ AUTH_REQUIRE_VERIFIED_EMAIL=true
 AUTH_DEFAULT_WORKSPACE_ID=
 ```
 
+For Compose, prepare a private copy of the old environment with these
+three values explicitly replaced. Keep one entry per key, preserve current
+database credentials and apply it as the deployment directory's `.env`
+with mode 600 **before** starting old services. A shell export or
+`--env-file` alone cannot replace the services' explicit `env_file: [.env]`.
+Keep the post-upgrade environment separately for redeployment. Validate
+the restricted file with the old image's validator while traffic is drained.
+With `PROMOTED` pointing to the new source and `ROLLBACK_TAG` set to the old
+version, run this in the deployment directory before bringing the stack up.
+
+```sh
+TAG="${ROLLBACK_TAG:?set the old version}" docker compose -f docker-compose.prod.yml \
+  run --rm -T --no-deps api node --input-type=module \
+  < "$PROMOTED/scripts/export-legacy-access.mjs"
+```
+
+Require `signupEnabled` to be false, `requireVerifiedEmail` to be true and
+`workspaceId` to be empty. If any check fails, leave the stack stopped.
 Keep `AUTH_MODE=api-key` and existing provider and key restrictions. These
 settings can temporarily deny allowed actions. Keep the target offline if
 any access would widen, including for unapproved registrations that old

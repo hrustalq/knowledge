@@ -217,6 +217,9 @@ git fetch origin
 gh pr create --base main --head dev --title "chore(release): promote vX.Y.Z" \
   --body "Promotes vX.Y.Z to main. Tag follows."
 
+# Before step 5, complete the one-time access policy import below when
+# upgrading an environment-controlled API. The tag workflow cannot pause.
+
 # 5. Tag the commit that LANDED ON MAIN. This is the deploy.
 #    deploy.yml refuses a tag that is not an ancestor of origin/main, so a tag cut
 #    from dev — or from your local release commit, whose SHA the squash rewrote —
@@ -226,6 +229,12 @@ git tag -l 'v*'                                    # confirm it does not exist
 git tag -a vX.Y.Z "$(git rev-parse origin/main)" -m "vX.Y.Z"
 git push origin vX.Y.Z
 ```
+
+**First upgrade from the signup environment switch (#2064).** Before
+step 5, follow the [pre-tag Compose procedure](docs/architecture/06-auth-acl.md#production-compose-before-tagging)
+using the promoted commit. Export effective settings from the running old
+API, drain writers, migrate and import once. Confirm a positive policy
+revision before pushing the tag. Skip import on subsequent deployments.
 
 Nothing is merged back afterwards: step 4's merge commit already put `dev`'s exact
 tree on `main`. Do not merge features into `dev` between steps 4 and 5 — the tag
@@ -279,7 +288,17 @@ provenance attestation on the package page.
 
 ### Rollback
 
-Code rolls back by retag; **the database does not roll back at all**.
+Code rolls back by retag. **The database stays at its current revision.**
+
+**Before starting an environment-controlled release such as v0.85.0**,
+drain traffic and follow the [access rollback checks](docs/architecture/06-auth-acl.md#rollback-without-broadening-access).
+Restore the restricted old-image configuration to the deployment directory's
+`.env` with mode 600. Explicitly set `AUTH_SIGNUP_ENABLED=false`,
+`AUTH_REQUIRE_VERIFIED_EMAIL=true` and an empty `AUTH_DEFAULT_WORKSPACE_ID`.
+The new deployment file omits the signup flag, which defaults to **open**
+in the old image. Changing only `TAG` can reopen registration. Keep the old
+image offline if it cannot preserve current restrictions, including pending
+applicant restrictions. Verify access before restoring traffic.
 
 ```bash
 ssh macmini

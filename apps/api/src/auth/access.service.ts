@@ -27,11 +27,15 @@ export class AccessService {
   /** Hide even the existence of a private workspace from discovery probes. */
   async requireLocalAdmin(principal: Principal, workspaceId: string): Promise<void> {
     if (principal.mode !== 'session' || !principal.sessionId) throw new ForbiddenException();
-    const member = await this.prisma.workspaceMember.findFirst({
+    if (!await this.hasLocalAdminSession(principal, workspaceId)) throw new NotFoundException();
+  }
+
+  async hasLocalAdminSession(principal: Principal, workspaceId: string): Promise<boolean> {
+    if (principal.mode !== 'session' || !principal.sessionId) return false;
+    return !!await this.prisma.workspaceMember.findFirst({
       where: { workspaceId, userId: principal.userId, role: 'admin', workspace: { deletedAt: null } },
       select: { userId: true },
     });
-    if (!member) throw new NotFoundException();
   }
 
   async requireRole(

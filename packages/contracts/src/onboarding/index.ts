@@ -78,6 +78,39 @@ export interface AdminQuestionnaireDraftResponse {
   questions: DraftQuestion[];
 }
 
+// A workspace can append copy, never rules, answer mappings or permission grants.
+export const WORKSPACE_ONBOARDING_LIMITS = {
+  welcome: 1000, label: 200, url: 1024, resources: 10, tasks: 10, questions: 10,
+} as const;
+
+export interface WorkspaceOnboardingContent {
+  welcome: Record<Locale, string>;
+  resources: { label: Record<Locale, string>; url: string }[];
+  tasks: { label: Record<Locale, string>; capabilityId: CapabilityId }[];
+  /** Optional private text prompts. No field or audience is configurable. */
+  questions: { label: Record<Locale, string> }[];
+}
+
+export interface WorkspaceOnboardingResponse {
+  revision: string | null;
+  content: WorkspaceOnboardingContent;
+  capabilities: CapabilityId[];
+  inherited: {
+    version: number;
+    questions: { prompt: Localized; audience: AnswerAudience; options: Localized[] }[];
+  };
+}
+
+export function isOnboardingResource(value: string): boolean {
+  if (!isProfileText(value) || !/^https:\/\/[^/]/i.test(value) || /[\\\s]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 export const DRAFT_MAPPINGS: Record<DraftQuestion['type'], readonly string[]> = {
   select: Object.keys(selections),
   multiselect: ['goals', 'ecosystem'],

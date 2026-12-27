@@ -30,6 +30,8 @@ import { OnboardingRequestsService } from './onboarding-requests.service.js';
 import { QuestionnaireAttemptController } from './questionnaire-attempt.controller.js';
 import { QuestionnaireAttemptService } from './questionnaire-attempt.service.js';
 import { QuestionnairePublications } from './questionnaire-publication.js';
+import { WorkspaceOnboardingController } from './workspace-onboarding.controller.js';
+import { WorkspaceOnboardingService } from './workspace-onboarding.service.js';
 import { MeController } from './me.controller.js';
 import { AuthTokensModule } from './auth-tokens.module.js';
 import { PublicRateLimiter } from '../public/public-rate-limit.js';
@@ -51,7 +53,7 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
     PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule,
     NotesCoreModule, AgentCoreModule, AiCoreModule, PublishingCoreModule,
   ],
-  controllers: [AdminSetupController, PlatformRequestsController, AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController, QuestionnaireAttemptController, OnboardingAiController],
+  controllers: [AdminSetupController, PlatformRequestsController, AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController, QuestionnaireAttemptController, WorkspaceOnboardingController, OnboardingAiController],
   providers: [
     AdminSetupService,
     CapabilitiesService,
@@ -62,6 +64,7 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
     OnboardingAiService,
     QuestionnaireAttemptService,
     QuestionnairePublications,
+    WorkspaceOnboardingService,
     AnswerConsentService,
     ApiKeysService,
     AuthFlowService,

@@ -17,12 +17,13 @@ const { t } = useI18n()
 const route = useRoute()
 const personalOnly = usePersonalOnly()
 const isWorkspaceAdmin = usePermission('workspace:admin')
+const localAdmin = usePermission('workspace:local-admin')
 const features = useFeaturesStore()
 
 // The rows live in settings-links.ts (#1602): the ⌘P quick navigator offers
 // the same sections as destinations, so feature and role filtering happens
 // once there rather than twice in two surfaces.
-const links = computed(() => settingsLinks(t, { workspaceAdmin: isWorkspaceAdmin.value, features }))
+const links = computed(() => settingsLinks(t, { workspaceAdmin: isWorkspaceAdmin.value, localAdmin: localAdmin.value, features }))
 
 // A segment match, not a prefix: /settings/connect was a prefix of
 // /settings/connectors, and both rows lit up at once.

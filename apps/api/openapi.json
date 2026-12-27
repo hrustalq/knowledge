@@ -5382,6 +5382,320 @@
         ]
       }
     },
+    "/v1/workspaces/{id}/onboarding": {
+      "get": {
+        "operationId": "WorkspaceOnboardingController_read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOnboardingResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Preview the published questionnaire and this workspace’s draft additions",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "put": {
+        "operationId": "WorkspaceOnboardingController_save",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "content": {
+                    "type": "object",
+                    "properties": {
+                      "welcome": {
+                        "type": "object",
+                        "properties": {
+                          "en": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "ru": {
+                            "type": "string",
+                            "maxLength": 1000
+                          }
+                        },
+                        "required": [
+                          "en",
+                          "ru"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "resources": {
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "object",
+                              "properties": {
+                                "en": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "ru": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "en",
+                                "ru"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "url": {
+                              "type": "string",
+                              "maxLength": 1024
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "url"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "tasks": {
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "object",
+                              "properties": {
+                                "en": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "ru": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "en",
+                                "ru"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "capabilityId": {
+                              "type": "string",
+                              "enum": [
+                                "page-writing",
+                                "page-templates",
+                                "project-blueprints",
+                                "file-import",
+                                "web-sources",
+                                "search",
+                                "knowledge-graph",
+                                "assisted-research",
+                                "decision-capture",
+                                "git-remote",
+                                "repository-import",
+                                "architecture-diagrams",
+                                "api-reference",
+                                "api-testing",
+                                "test-fixtures",
+                                "page-comments",
+                                "merge-review",
+                                "knowledge-health",
+                                "conflict-resolution",
+                                "ai-chat",
+                                "connected-clients",
+                                "agent-runs",
+                                "agent-memory",
+                                "workflows",
+                                "personal-notes",
+                                "workspace-recordings",
+                                "share-links",
+                                "published-sites",
+                                "export",
+                                "usage-analytics",
+                                "search-gaps"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "label",
+                            "capabilityId"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "questions": {
+                        "maxItems": 10,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "object",
+                              "properties": {
+                                "en": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                },
+                                "ru": {
+                                  "type": "string",
+                                  "maxLength": 200
+                                }
+                              },
+                              "required": [
+                                "en",
+                                "ru"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "label"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "welcome",
+                      "resources",
+                      "tasks",
+                      "questions"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "revision",
+                  "content"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOnboardingResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replace local additions without publishing. Use null on first save. Stale revisions return 409.",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/v1/me/onboarding-ai/{attemptId}": {
       "get": {
         "operationId": "OnboardingAiController_offer",
@@ -95576,6 +95890,9 @@
           "workspace:admin": {
             "type": "boolean"
           },
+          "workspace:local-admin": {
+            "type": "boolean"
+          },
           "workspace:history": {
             "type": "boolean"
           },
@@ -95601,6 +95918,7 @@
           "workspace:view",
           "workspace:contribute",
           "workspace:admin",
+          "workspace:local-admin",
           "workspace:history",
           "workspace:publish-direct",
           "api-test-suites:generate",
@@ -112395,6 +112713,203 @@
           "trustedOperator",
           "capabilities",
           "source"
+        ]
+      },
+      "WorkspaceOnboardingContent": {
+        "type": "object",
+        "properties": {
+          "welcome": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "ru": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "ru"
+            ]
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "url"
+              ]
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                },
+                "capabilityId": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                }
+              },
+              "required": [
+                "label",
+                "capabilityId"
+              ]
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                }
+              },
+              "required": [
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "welcome",
+          "resources",
+          "tasks",
+          "questions"
+        ]
+      },
+      "WorkspaceOnboardingResponse": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "content": {
+            "$ref": "#/components/schemas/WorkspaceOnboardingContent"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityId"
+            }
+          },
+          "inherited": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "number"
+              },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prompt": {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        },
+                        "ru": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en",
+                        "ru"
+                      ]
+                    },
+                    "audience": {
+                      "$ref": "#/components/schemas/AnswerAudience"
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "en": {
+                            "type": "string"
+                          },
+                          "ru": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "en",
+                          "ru"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "prompt",
+                    "audience",
+                    "options"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "version",
+              "questions"
+            ]
+          }
+        },
+        "required": [
+          "revision",
+          "content",
+          "capabilities",
+          "inherited"
         ]
       },
       "WorkspacePersonalizationResponse": {

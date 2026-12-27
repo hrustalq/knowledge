@@ -138,6 +138,7 @@ export class PermissionsResolver {
       capability: rule.capability,
     });
     if (!(await allowed(role))) return false;
+    if (rule.localAdmin) return this.access.hasLocalAdminSession(principal, workspaceId);
     if (rule.writeKey && principal.apiKey && principal.apiKey.scope !== 'write') return false;
     if (rule.special === 'history') return allowed(this.permissions.requireHistoryAs(principal, workspaceId));
     if (rule.special === 'publish-direct') return this.permissions.mayPublishDirect(principal, workspaceId);

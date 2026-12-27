@@ -21,6 +21,7 @@ export type PermissionRule =
    */
   | {
       role: WorkspaceRole;
+      localAdmin?: true;
       operator?: true;
       guests?: true;
       capability?: MemberCapability;
@@ -51,6 +52,8 @@ export const PERMISSION_ACTIONS = {
   'workspace:contribute': { role: 'editor' },
   /** The workspace's settings, members and gates. */
   'workspace:admin': { role: 'admin' },
+  /** A live session with an explicit admin membership, as required by workspace onboarding. */
+  'workspace:local-admin': { role: 'admin', localAdmin: true },
   /** Page history with no single page (as-of reads); a page's own history is its level (#958). */
   'workspace:history': { role: 'viewer', guests: true, special: 'history' },
   /** Writes a published page's default branch without a merge request (#958). */

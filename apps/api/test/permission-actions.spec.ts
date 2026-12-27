@@ -12,6 +12,7 @@ import {
 } from '@knowledge/contracts';
 import { ACCESS_META, PLATFORM_ADMIN_META, POLICY_META, type AccessSpec } from '../src/auth/access.decorator.js';
 import { CACHE_POLICY_META } from '../src/common/http-cache.js';
+import { WorkspaceOnboardingController } from '../src/auth/workspace-onboarding.controller.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { Reflector } from '@nestjs/core';
 import { AiController } from '../src/ai/ai.controller.js';
@@ -75,6 +76,7 @@ const ROUTES: Record<
   'workspace:view': () => GlossaryController.prototype.list,
   'workspace:contribute': () => ProjectsController.prototype.create,
   'workspace:admin': () => WorkspacesController.prototype.setFeatures,
+  'workspace:local-admin': () => WorkspaceOnboardingController.prototype.save,
   // SearchService asks requireHistory when the search names asOf or knownAt (history-audience.spec.ts).
   'workspace:history': () => SearchController.prototype.run,
   // assertMayWrite asks mayPublishDirect on every revision it creates (direct-write.spec.ts).
@@ -89,6 +91,7 @@ describe('each action agrees with its route', () => {
       const rule = PERMISSION_ACTIONS[action];
       const spec = Reflect.getMetadata(ACCESS_META, handler() as object) as AccessSpec;
       expect(spec, `${action}: route has no @Access`).toBeDefined();
+      expect(spec.localAdmin === true).toBe('localAdmin' in rule);
       expect({ role: spec.role, operator: spec.operator, guests: spec.guests === true, capability: spec.capability }).toEqual({
         role: rule.role,
         operator: 'operator' in rule,
@@ -162,7 +165,7 @@ describe('each resource action agrees with its route', () => {
 
 type Member = { role: WorkspaceRole; trustedOperator?: boolean; capabilities?: MemberCapability[] };
 const person = (over: Partial<Principal> = {}): Principal =>
-  ({ userId: 'u1', email: 'u@x', displayName: 'U', avatarUrl: null, mode: 'session', isAdmin: false, locale: 'en', ...over }) as Principal;
+  ({ userId: 'u1', email: 'u@x', displayName: 'U', avatarUrl: null, mode: 'session', sessionId: 'session', isAdmin: false, locale: 'en', ...over }) as Principal;
 const DEV = person({ mode: 'dev' });
 const PLATFORM = person({ isAdmin: true });
 const readKey = person({ mode: 'api-key', apiKey: { scope: 'read', workspaceId: null } as never });
@@ -173,7 +176,10 @@ function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct';
   const row = member && { role: member.role, trustedOperator: member.trustedOperator ?? false, capabilities: member.capabilities ?? [] };
   const prisma = {
     workspace: { findUnique: vi.fn(async () => ({ id: WS, deletedAt: null })) },
-    workspaceMember: { findUnique: vi.fn(async () => row) },
+    workspaceMember: {
+      findUnique: vi.fn(async () => row),
+      findFirst: vi.fn(async () => row?.role === 'admin' ? row : null),
+    },
     userGroupMember: { findMany: vi.fn(async () => []) },
     accessGrant: { findMany: vi.fn(async () => []) },
     document: { findMany: vi.fn(async () => []) },
@@ -238,10 +244,17 @@ describe('PermissionsResolver', () => {
     );
   });
 
-  it('a workspace admin holds everything in it; a platform admin and the dev principal everything', async () => {
-    expect(await rig({ role: 'admin' }).grants()).toEqual(only(...ALL_BUT_PLATFORM));
-    expect(await rig(null).grants(PLATFORM)).toEqual(only(...WORKSPACE_ACTIONS));
-    expect(await rig(null).grants(DEV)).toEqual(only(...WORKSPACE_ACTIONS));
+  it('only an explicit admin session can edit workspace onboarding', async () => {
+    const local = rig({ role: 'admin' });
+    expect(await local.grants()).toEqual(only(...ALL_BUT_PLATFORM));
+    expect(await local.grants(PLATFORM)).toEqual(only(...WORKSPACE_ACTIONS));
+    const implicit = only(...WORKSPACE_ACTIONS.filter(a => a !== 'workspace:local-admin'));
+    expect(await rig(null).grants(PLATFORM)).toEqual(implicit);
+    expect(await rig({ role: 'viewer' }).grants(PLATFORM)).toEqual(implicit);
+    expect(await local.grants(DEV)).toEqual(implicit);
+    for (const principal of [writeKey, person({ sessionId: undefined })]) {
+      expect((await local.grants(principal))['workspace:local-admin']).toBe(false);
+    }
   });
 
   it('a read-only key on an admin writes nothing', async () => {

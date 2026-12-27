@@ -140,7 +140,7 @@ export class SsoFlowService {
   async loginProviders(workspaceId?: string, token?: string): Promise<SsoProvidersResponse> {
     // Admission can revoke an earlier claimant's session atomically. Read
     // the policy, session, registration and buttons from one snapshot.
-    if (typeof workspaceId === 'string' && UUID_RE.test(workspaceId) && token?.startsWith('ks_')) {
+    if (ssoEnabled(this.config) && typeof workspaceId === 'string' && UUID_RE.test(workspaceId) && token?.startsWith('ks_')) {
       return this.prisma.withTransaction(() => this.providersFor({ workspaceId, token }), { isolationLevel: 'RepeatableRead' });
     }
     return this.providersFor();

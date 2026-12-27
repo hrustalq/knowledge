@@ -60,8 +60,10 @@ async function submit() {
       const { nonce } = review.value
       review.value = undefined
       const result = await api.post(`${url}/send`, { path, body: { ...body, nonce, sendOnce: true } })
-      goal.value = result.goal ?? ''
-      if (!label.value) error.value = t('questionnaire.ai.' + (result.status === 'suggested' ? 'unavailable' : result.status))
+      goal.value = result.status === 'suggested' ? result.goal ?? '' : ''
+      if (result.status === 'budget') error.value = t('questionnaire.ai.budget')
+      else if (result.status === 'rate') error.value = t('questionnaire.ai.rate')
+      else if (!label.value) error.value = t('questionnaire.ai.unavailable')
     }
   } catch {
     error.value = t('questionnaire.ai.failed')

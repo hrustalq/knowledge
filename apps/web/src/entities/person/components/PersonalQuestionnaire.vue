@@ -17,9 +17,13 @@ const form = ref<InstanceType<Form>>()
 const open = ref(false)
 const reviewed = ref(false)
 
+let lifetime: AbortController | undefined
 watch(() => auth.me?.userId, () => finish(false))
-watch(open, async visible => {
+watch(open, async (visible, _, onCleanup) => {
   if (!visible) return
+  const controller = new AbortController()
+  lifetime = controller
+  onCleanup(() => controller.abort())
   reviewed.value = false
   if (QuestionnaireForm.value || loadFailed.value) return
   try {
@@ -42,7 +46,7 @@ async function changeOpen(visible: boolean) {
       description: t('questionnaire.closeHint'),
       action: t('common.close'),
       destructive: true,
-    })
+    }, lifetime?.signal)
     if (!leave || current !== form.value) return
   }
   open.value = visible

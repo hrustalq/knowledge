@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { App } from 'vue'
 import { CAPABILITY_IDS } from '@knowledge/contracts/capabilities'
 import { evaluateQuestionnaire, type QuestionnaireAttemptResponse } from '@knowledge/contracts/onboarding'
 import { BUILTIN_QUESTIONNAIRE_V2 as form } from '@knowledge/contracts/onboarding/builtin'
@@ -386,4 +387,51 @@ test('a missing questionnaire chunk offers a page reload and allows a safe exit'
   await page.keyboard.press('Escape')
   await expect(entry).toBeFocused()
   expect(writes).toEqual([])
+})
+
+for (const action of ['Save for review', 'Explore on my own']) {
+  test(`${action} dismisses a pending close warning and restores keyboard focus`, async ({ page }) => {
+    const { entry, attempt } = await visit(page, 'en')
+    await entry.press('Enter')
+    if (action === 'Save for review') {
+      await button(page, 'Quick').press('Enter')
+      await question(page, 'intentions').getByRole('checkbox').first().press('Space')
+      await button(page, 'Next').press('Enter')
+      await button(page, 'Next').press('Enter')
+      await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved')
+    }
+    const pending = holdResponse()
+    await page.route('**/attempts/personal', async route => {
+      await pending.promise
+      await route.fallback()
+    }, { times: 1 })
+    try {
+      await button(page, action).press('Enter')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+    } finally {
+      pending.release()
+    }
+    await expect.poll(() => attempt.state).toBe(action === 'Save for review' ? 'ready-for-review' : 'skipped')
+    await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
+    await expect(entry).toBeFocused()
+  })
+}
+
+test('switching accounts dismisses the previous person’s close warning', async ({ page }) => {
+  const { entry } = await visit(page, 'en')
+  await entry.press('Enter')
+  await page.route('**/attempts/personal', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await button(page, 'Explore on my own').press('Enter')
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('retry')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.evaluate(() => {
+    // Simulate a session refresh without navigating or unmounting the page.
+    const app = (document.querySelector('#app') as HTMLElement & { __vue_app__: App }).__vue_app__
+    const auth = app.config.globalProperties.$pinia.state.value.auth
+    auth.me = { ...auth.me, userId: 'second' }
+  })
+  await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
+  await expect(entry).toBeVisible()
 })

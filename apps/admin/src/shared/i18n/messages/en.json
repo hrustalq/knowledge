@@ -485,7 +485,7 @@
       },
       "include": "Include capability groups",
       "direct": "Include individual capabilities",
-      "orderHint": "Priority orders tools within each recommendation source. Explicit choices come first. A priority cannot grant access.",
+      "orderHint": "Priority sets the order of tools within each recommendation tier. Explicit choices come first. Priority cannot grant access.",
       "tool": "Capability",
       "priority": "Priority",
       "rank": {

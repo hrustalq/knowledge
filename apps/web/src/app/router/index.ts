@@ -59,7 +59,7 @@ export function createRouter() {
       // The merged notes/recordings page (#1596): one page over two modules'
       // libraries. Only app/ composes modules (docs/architecture/11), so the
       // record lives here while notes' routes.ts keeps `/notes/:id`.
-      { path: '/notes', component: () => import('@/app/shell/NotesMemosPage.vue') },
+      { path: '/notes', meta: { personal: true }, component: () => import('@/app/shell/NotesMemosPage.vue') },
       // The person's own library (#1452): a top-level route with no workspace,
       // beside the workspace-scoped lists rather than inside one.
       ...notes.routes,
@@ -140,7 +140,8 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
     if (resolved !== true) return resolved
     const features = useFeaturesStore(pinia)
     const permissions = usePermissionsStore(pinia)
-    await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
+    // Without a membership there is no tenant to ask, even on an independent route.
+    if (!auth.needsWorkspace) await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
     const redirect = refusal(to, auth, features, permissions)
     if (redirect && to.meta.scope && redirect.path !== '/403') {
       const { workspaceSlug } = to.meta.scope

@@ -143,7 +143,7 @@ async function savePassword() {
               </p>
               <p class="mt-0.5 text-xs text-muted-foreground">
                 {{ t('profileSettings.name.email', { email: auth.me.email }) }}
-                <RouterLink to="/u" class="text-primary underline underline-offset-2">
+                <RouterLink v-if="!auth.needsWorkspace" to="/u" class="text-primary underline underline-offset-2">
                   {{ t('profileSettings.name.viewProfile') }}
                 </RouterLink>
               </p>
@@ -238,7 +238,7 @@ async function savePassword() {
             </div>
           </li>
 
-          <li class="px-5 py-4">
+          <li v-if="!auth.needsWorkspace" class="px-5 py-4">
             <div class="min-w-0">
               <h3 class="text-sm font-medium">{{ t('profileSettings.apiKey.title') }}</h3>
               <p class="mt-0.5 text-xs text-muted-foreground">{{ t('profileSettings.apiKey.hint') }}</p>
@@ -277,6 +277,6 @@ async function savePassword() {
       v-if="auth.me?.mode === 'session' && auth.me.emailVerified"
       class="max-w-lg border-t pt-5"
     />
-    <VoiceProfileSection />
+    <VoiceProfileSection v-if="!auth.needsWorkspace" />
   </div>
 </template>

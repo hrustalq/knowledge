@@ -10,7 +10,6 @@
 import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { toast } from 'vue-sonner'
 import { api } from '@/shared/api/queries'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
@@ -25,6 +24,8 @@ const token = computed(() => (typeof route.query.token === 'string' ? route.quer
 /** Only meaningful with a token; the redeem runs after hydration, never during SSR. */
 const state = ref<'checking' | 'done' | 'failed'>('checking')
 const busy = ref(false)
+const error = ref('')
+const status = ref('')
 const debugToken = ref<string | null>(null)
 
 onMounted(async () => {
@@ -39,31 +40,40 @@ onMounted(async () => {
 })
 
 async function resend() {
+  if (busy.value) return
   busy.value = true
+  error.value = ''
+  status.value = ''
   try {
     const res = await api.post('/v1/auth/resend-verification')
     if (res.alreadyVerified) {
-      toast.success(t('auth.verifyAlready'))
-      await auth.reload()
+      auth.adopt(await api.get('/v1/me'))
+      if (token.value) state.value = 'done'
     } else {
-      toast.success(t('auth.verifyResent'))
+      status.value = t('auth.verifyResent')
       debugToken.value = res.debugToken ?? null
     }
   } catch (e) {
-    toast.error((e as Error).message)
+    error.value = (e as Error).message
   } finally {
     busy.value = false
   }
 }
 
 async function signOut() {
-  await auth.logout()
-  await router.push('/login')
+  if (busy.value) return
+  busy.value = true
+  status.value = ''
+  if (await auth.logout({ requireConfirmation: true })) await router.replace('/login')
+  else {
+    error.value = t('auth.signOutFailed')
+    busy.value = false
+  }
 }
 </script>
 
 <template>
-  <div class="w-full max-w-[25rem]">
+  <div class="w-full max-w-[25rem] [overflow-wrap:anywhere]">
     <Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-sm">
       <CardHeader class="text-center">
         <h1 data-slot="card-title" class="leading-none font-semibold">{{ t('auth.verifyTitle') }}</h1>
@@ -72,6 +82,8 @@ async function signOut() {
         </CardDescription>
       </CardHeader>
       <CardContent class="space-y-4 text-sm">
+        <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
+        <p v-if="status && !auth.me?.emailVerified" role="status">{{ status }}</p>
         <template v-if="token">
           <p v-if="state === 'checking'" class="text-muted-foreground" aria-live="polite">{{ t('auth.verifyChecking') }}</p>
           <p v-else-if="state === 'done'" aria-live="polite">{{ t('auth.verifyDone') }}</p>
@@ -95,11 +107,14 @@ async function signOut() {
             {{ t('auth.devModeToken') }}
             <RouterLink class="underline" :to="{ path: '/verify-email', query: { token: debugToken } }">{{ t('auth.useItNow') }}</RouterLink>
           </p>
-          <Button class="w-full" variant="ghost" @click="signOut">{{ t('auth.verifySignOut') }}</Button>
+          <Button v-if="!auth.verificationPending" class="w-full" variant="outline" as-child>
+            <RouterLink to="/documents">{{ t('auth.verifyContinue') }}</RouterLink>
+          </Button>
+          <Button class="w-full" variant="ghost" :disabled="busy" @click="signOut">{{ t('auth.verifySignOut') }}</Button>
         </template>
 
         <template v-else-if="auth.authenticated">
-          <p>{{ t('auth.verifyAlready') }}</p>
+          <p role="status">{{ t('auth.verifyAlready') }}</p>
           <Button class="w-full" as-child>
             <RouterLink to="/documents">{{ t('auth.verifyContinue') }}</RouterLink>
           </Button>

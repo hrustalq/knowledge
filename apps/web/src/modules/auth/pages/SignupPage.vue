@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { api } from '@/shared/api/queries'
-import { invitationPath, invitationToken } from '../model/invitation'
+import { api, isApiRequestError } from '@/shared/api/queries'
+import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
@@ -22,9 +22,72 @@ const password = ref('')
 const confirm = ref('')
 const busy = ref(false)
 
+// Never draw a password form from the URL alone, including during SSR.
+const step = ref<'loading' | 'failed' | 'closed' | 'email' | 'blocked' | 'form'>('loading')
+const emailFirst = ref(false)
+const verificationRequired = ref(false)
+
+function focusField(id: string) {
+  void nextTick(() => document.getElementById(id)?.focus())
+}
+
+async function loadOptions() {
+  step.value = 'loading'
+  error.value = ''
+  try {
+    if (invited) {
+      const token = invitationToken()
+      if (!token || !(await invitationEntry(token, false)).signupAllowed) {
+        await router.replace(invitationPath)
+        return
+      }
+      step.value = 'form'
+    } else {
+      const options = await auth.loginOptions()
+      emailFirst.value = options.enabled
+      verificationRequired.value = options.emailVerificationRequired
+      if (options.signupEnabled !== true) step.value = 'closed'
+      else step.value = emailFirst.value ? 'email' : 'form'
+    }
+  } catch {
+    step.value = 'failed'
+  }
+  if (step.value === 'form') focusField('name')
+  else if (step.value === 'email') focusField('email')
+  else focusField('signup-recovery')
+}
+onMounted(loadOptions)
+
+function changeEmail() {
+  step.value = 'email'
+  password.value = ''
+  confirm.value = ''
+  error.value = ''
+  focusField('email')
+}
+
+async function checkEmail() {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const found = await auth.discover(email.value)
+    verificationRequired.value = found.emailVerificationRequired
+    step.value = found.signupEnabled === true && found.passwordAllowed ? 'form' : 'blocked'
+    focusField(step.value === 'form' ? 'name' : 'signup-recovery')
+  } catch {
+    error.value = t('auth.optionsFailed')
+    focusField('email')
+  } finally {
+    busy.value = false
+  }
+}
+
 async function submit() {
+  if (busy.value || step.value !== 'form') return
   if (password.value !== confirm.value) {
     error.value = t('auth.passwordsDoNotMatch')
+    focusField('confirm')
     return
   }
   busy.value = true
@@ -39,6 +102,14 @@ async function submit() {
     await auth.signup(email.value, displayName.value, password.value)
     await router.push('/documents')
   } catch (e) {
+    if (isApiRequestError(e) && e.status === 403) {
+      if (invited) await router.replace(invitationPath)
+      else {
+        step.value = e.details?.reason === 'ssoRequiredForDomain' ? 'blocked' : 'closed'
+        focusField('signup-recovery')
+      }
+      return
+    }
     error.value = (e as Error).message
   } finally {
     busy.value = false
@@ -47,21 +118,43 @@ async function submit() {
 </script>
 
 <template>
-  <div class="w-full max-w-[25rem]">
+  <div class="w-full max-w-[25rem] [overflow-wrap:anywhere]">
     <Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-sm">
       <CardHeader class="text-center">
-        <h1 data-slot="card-title" class="leading-none font-semibold">{{ t('auth.createAccount') }}</h1>
-        <CardDescription>{{ t('auth.signUpJoinHint') }}</CardDescription>
+        <h1 data-slot="card-title" class="leading-none font-semibold">{{ t(step === 'closed' || step === 'blocked' ? 'auth.signupUnavailable' : 'auth.createAccount') }}</h1>
+        <CardDescription v-if="step === 'email' || step === 'form'">
+          {{ t('auth.signUpJoinHint') }}
+          {{ verificationRequired ? t('auth.verifyRequiredHint') : '' }}
+        </CardDescription>
       </CardHeader>
       <CardContent>
-        <form class="space-y-3" @submit.prevent="submit">
+        <p v-if="step === 'loading'" role="status" class="text-sm">{{ t('auth.sso.checking') }}</p>
+        <div v-else-if="step === 'failed'" class="space-y-3">
+          <p role="alert" class="text-sm text-destructive">{{ t('auth.optionsFailed') }}</p>
+          <Button id="signup-recovery" class="min-h-11 w-full" @click="loadOptions">{{ t('common.retry') }}</Button>
+        </div>
+        <div v-else-if="step === 'closed' || step === 'blocked'" class="space-y-3">
+          <p role="alert" class="text-sm">{{ t(step === 'closed' ? 'auth.signupClosed' : 'auth.signupBlocked') }}</p>
+          <Button id="signup-recovery" as-child class="min-h-11 w-full"><RouterLink to="/login">{{ t('auth.backToLogin') }}</RouterLink></Button>
+          <Button v-if="step === 'blocked'" variant="outline" class="min-h-11 w-full" @click="changeEmail">{{ t('auth.sso.changeEmail') }}</Button>
+        </div>
+        <form v-else-if="step === 'email'" class="space-y-3" @submit.prevent="checkEmail">
+          <label class="block space-y-1 text-sm font-medium" for="email">
+            {{ t('auth.email') }}
+            <Input id="email" v-model="email" type="email" required autocomplete="email" :readonly="busy" />
+          </label>
+          <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+          <Button class="min-h-11 w-full" type="submit" :disabled="busy">{{ t(busy ? 'auth.sso.checking' : 'auth.sso.continue') }}</Button>
+        </form>
+        <form v-else class="space-y-3" @submit.prevent="submit">
           <div class="space-y-1">
             <label class="text-sm font-medium" for="name">{{ t('auth.displayName') }}</label>
             <Input id="name" v-model="displayName" required autocomplete="name" :placeholder="t('auth.namePlaceholder')" />
           </div>
           <div class="space-y-1">
             <label class="text-sm font-medium" for="email">{{ t('auth.email') }}</label>
-            <Input id="email" v-model="email" type="email" required autocomplete="email" placeholder="you@example.com" />
+            <Input id="email" v-model="email" type="email" required autocomplete="email" placeholder="you@example.com" :readonly="emailFirst" />
+            <Button v-if="emailFirst" type="button" variant="link" :disabled="busy" @click="changeEmail">{{ t('auth.sso.changeEmail') }}</Button>
           </div>
           <!-- The rule rides the label row rather than sitting under the field:
                it is a condition of typing, so it has to be readable before you
@@ -79,11 +172,11 @@ async function submit() {
             <Input id="confirm" v-model="confirm" type="password" required autocomplete="new-password" />
           </div>
           <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-          <Button class="w-full" type="submit" :disabled="busy">{{ busy ? t('auth.creating') : t('auth.signUp') }}</Button>
+          <Button class="min-h-11 w-full" type="submit" :disabled="busy">{{ busy ? t('auth.creating') : t('auth.signUp') }}</Button>
         </form>
-        <p class="mt-3 text-center text-sm text-muted-foreground">
+        <p v-if="step !== 'closed' && step !== 'blocked'" class="mt-3 text-center text-sm text-muted-foreground">
           {{ t('auth.alreadyHaveAccount') }}
-          <RouterLink class="inline-block py-1 hover:text-foreground hover:underline" :to="invited ? invitationPath : '/login'">{{ t('auth.logIn') }}</RouterLink>
+          <RouterLink class="inline-flex min-h-11 items-center underline focus-visible:ring-2 focus-visible:ring-ring" :to="invited ? invitationPath : '/login'">{{ t('auth.logIn') }}</RouterLink>
         </p>
       </CardContent>
     </Card>

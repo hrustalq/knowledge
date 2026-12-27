@@ -8,12 +8,14 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { PageLayout, PageSubRail } from '@knowledge/ui/layout'
 import { revealCurrentLink } from '@/shared/utils/reveal-pane'
 import { usePermission } from '@/stores/permissions'
+import { useAuthStore } from '@/stores/auth'
 import { useFeaturesStore } from '@/stores/features'
 import { settingsLinks } from './settings-links'
 
 const { t } = useI18n()
 
 const route = useRoute()
+const auth = useAuthStore()
 const isWorkspaceAdmin = usePermission('workspace:admin')
 const features = useFeaturesStore()
 
@@ -48,7 +50,8 @@ watch(current, revealCurrent, { flush: 'post' })
     travel — which is exactly what naming the pane instead of <main> buys. The
     attribute reaches the column through PageLayout's attribute forwarding.
   -->
-  <PageLayout variant="list" data-kn-pane="2">
+  <RouterView v-if="auth.needsWorkspace && route.meta.personal" />
+  <PageLayout v-else variant="list" data-kn-pane="2">
     <template #sub-rail>
       <PageSubRail :label="t('nav.settings')" permanent>
         <ul ref="strip" class="flex gap-1 overflow-x-auto px-2 py-2 max-lg:relative max-lg:kn-scroll-strip lg:block lg:space-y-px lg:overflow-visible lg:p-0">

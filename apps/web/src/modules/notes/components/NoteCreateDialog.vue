@@ -180,7 +180,7 @@ async function submit() {
           <p class="text-muted-foreground text-xs">{{ t('notes.create.occurredHint') }}</p>
         </div>
 
-        <NoteFilingPicker v-model="filing" id-prefix="note-create-filing" :disabled="busy" />
+        <NoteFilingPicker v-if="!auth.needsWorkspace" v-model="filing" id-prefix="note-create-filing" :disabled="busy" />
 
         <!-- The source: one strip, one panel, and the form above untouched by
              which one is open. -->

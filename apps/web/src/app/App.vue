@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, provide, ref, watch, watchEffect } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { Library } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
 import { Toaster } from '@knowledge/ui/sonner'
@@ -94,6 +94,14 @@ watch(
     <Toaster />
   </div>
 
+  <!-- The regular rail, search and tree all need a selected workspace. -->
+  <main v-else-if="auth.needsWorkspace && route.meta.personal" data-kn-pane="1" class="mx-auto max-w-5xl space-y-4 px-4 py-6 [overflow-wrap:anywhere]">
+    <RouterLink to="/setup/workspace" class="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring">
+      {{ t('workspaceSetup.access') }}
+    </RouterLink>
+    <RouterView />
+    <Toaster />
+  </main>
   <AppShell v-else />
   <!-- Once, for both shells: every `confirm()` draws here. -->
   <ConfirmDialog />

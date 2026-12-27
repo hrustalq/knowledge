@@ -184,10 +184,10 @@ async function remove() {
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="w-52">
-      <DropdownMenuItem @select="startFiling">
+      <DropdownMenuItem v-if="!auth.needsWorkspace" @select="startFiling">
         <FolderInput class="size-3.5" aria-hidden="true" />{{ t('notes.actions.file') }}
       </DropdownMenuItem>
-      <DropdownMenuSeparator />
+      <DropdownMenuSeparator v-if="!auth.needsWorkspace" />
       <DropdownMenuItem variant="destructive" @select="remove">
         <Trash2 class="size-3.5" aria-hidden="true" />{{ t('notes.actions.delete') }}
       </DropdownMenuItem>

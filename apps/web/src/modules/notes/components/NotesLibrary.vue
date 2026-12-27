@@ -122,6 +122,7 @@ function clearFilters() {
   >
     <template #actions>
       <RouterLink
+        v-if="!auth.needsWorkspace"
         to="/settings/features"
         class="text-primary text-sm font-medium underline-offset-4 hover:underline"
       >

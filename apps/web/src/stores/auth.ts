@@ -98,19 +98,9 @@ export const useAuthStore = defineStore('auth', {
       const res = await api.post('/v1/auth/login', { body: { email, password } })
       this.adoptSession(res)
     },
-    /**
-     * The login page's SSO buttons (#75), or null when SSO is off on this
-     * instance — the page is then the plain password form it always was. The
-     * route says so with `enabled: false` (#645); a 404 is an older API.
-     */
-    async ssoProviders(workspaceId: string): Promise<SsoProvidersResponse | null> {
-      try {
-        const res = await api.get('/v1/auth/sso/providers', { query: { workspaceId } })
-        return res.enabled === false ? null : res
-      } catch (e) {
-        if (isApiRequestError(e) && e.status === 404) return null
-        throw e
-      }
+    /** Signup and verification policy still apply when SSO is off. */
+    loginOptions(workspaceId?: string): Promise<SsoProvidersResponse> {
+      return api.get('/v1/auth/sso/providers', { query: { workspaceId } })
     },
     /** Email-first sign-in: which providers assert this address's domain. */
     discover(email: string): Promise<SsoDiscoverResponse> {
@@ -134,11 +124,14 @@ export const useAuthStore = defineStore('auth', {
       const res = await api.post('/v1/auth/signup', { body: { email, displayName, password } })
       this.adoptSession(res)
     },
-    async logout() {
+    async logout({ requireConfirmation = false } = {}) {
       try {
-        await api.post('/v1/auth/logout')
-      } catch {
-        /* revoking a dead session is fine */
+        const result = await api.post('/v1/auth/logout')
+        if (requireConfirmation && result?.ok !== true) return false
+      } catch (e) {
+        // A lost reply can leave a live HttpOnly cookie. A 401 on retry
+        // confirms the session is gone, even if the original reply was lost.
+        if (requireConfirmation && !(isApiRequestError(e) && e.status === 401)) return false
       }
       this.me = null
       // Nothing the signed-out session read may answer for the next one.
@@ -147,6 +140,7 @@ export const useAuthStore = defineStore('auth', {
       // wizard drafts and try-it credentials (#1142).
       forgetSignedInStorage()
       await clearPwaCaches().catch(() => undefined)
+      return true
     },
     /** The response set the session cookie; only the identity is left to take. */
     adoptSession(res: AuthSessionResponse) {

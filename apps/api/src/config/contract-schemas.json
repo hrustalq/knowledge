@@ -1560,11 +1560,15 @@
         "items": {
           "$ref": "#/components/schemas/DraftQuestion"
         }
+      },
+      "rules": {
+        "$ref": "#/components/schemas/DraftRecommendationRules"
       }
     },
     "required": [
       "revision",
-      "questions"
+      "questions",
+      "rules"
     ]
   },
   "AdminQueue": {
@@ -8732,6 +8736,23 @@
       "capabilities"
     ]
   },
+  "CapabilityFamily": {
+    "type": "string",
+    "enum": [
+      "writing-and-organization",
+      "knowledge-discovery",
+      "research-and-decisions",
+      "software-engineering",
+      "api-development",
+      "collaboration",
+      "quality-and-governance",
+      "ai-and-automation",
+      "personal-productivity",
+      "integrations",
+      "publishing-and-distribution",
+      "analytics"
+    ]
+  },
   "CapabilityGoal": {
     "type": "string",
     "enum": [
@@ -15607,6 +15628,114 @@
       "required",
       "options",
       "whenAny"
+    ]
+  },
+  "DraftRecommendationRules": {
+    "type": "object",
+    "properties": {
+      "groups": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "family": {
+              "$ref": "#/components/schemas/CapabilityFamily"
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CapabilityId"
+              }
+            }
+          },
+          "required": [
+            "family",
+            "capabilities"
+          ]
+        }
+      },
+      "presets": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "default"
+                  ]
+                },
+                {
+                  "$ref": "#/components/schemas/CapabilityGoal"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "other"
+                  ]
+                }
+              ]
+            },
+            "groups": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CapabilityFamily"
+              }
+            },
+            "capabilities": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/CapabilityId"
+              }
+            },
+            "methodology": {
+              "type": "string",
+              "enum": [
+                "discovery",
+                "construction",
+                null
+              ],
+              "nullable": true
+            }
+          },
+          "required": [
+            "key",
+            "groups",
+            "capabilities",
+            "methodology"
+          ]
+        }
+      },
+      "priorities": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "capabilityId": {
+              "$ref": "#/components/schemas/CapabilityId"
+            },
+            "priority": {
+              "type": "string",
+              "enum": [
+                "high",
+                "normal",
+                "low"
+              ]
+            }
+          },
+          "required": [
+            "capabilityId",
+            "priority"
+          ]
+        }
+      }
+    },
+    "required": [
+      "groups",
+      "presets",
+      "priorities"
     ]
   },
   "DraftWorkflowResponse": {

@@ -1,13 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import {
   ANSWER_AUDIENCES, DRAFT_MAPPINGS, DRAFT_QUESTION_TYPES, draftOptionValues, isProfileText,
   type AdminQuestionnaireDraftResponse, type DraftQuestion,
 } from '@knowledge/contracts';
 import { BUILTIN_QUESTIONNAIRE_V2 } from '@knowledge/contracts/onboarding/builtin';
+import { initialRecommendationRules } from '@knowledge/contracts/onboarding/recommendations';
+import { lockAdminLogins } from '../auth/admin-login.js';
+import { AuditService } from '../auth/audit.service.js';
 import { answers } from '../auth/personalization.dto.js';
+import { isPlatformAdmin, type Principal } from '../auth/principal.js';
+import { TokenAuthService } from '../auth/token-auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { editRecommendationRules } from './admin-recommendation-rules.dto.js';
 
 const copy = z.string().max(1000).refine(value => !value || isProfileText(value));
 const localized = z.strictObject({ en: copy, ru: copy });
@@ -35,6 +41,7 @@ function validMapping(q: DraftQuestion) {
 // dangling references. Publication will also require complete, unique mappings.
 export const editQuestionnaire = z.strictObject({
   revision: z.uuid().nullable(),
+  rules: editRecommendationRules.optional(),
   questions: z.array(question).max(100).refine(questions => {
     const earlier = new Map<string, DraftQuestion>();
     for (const q of questions) {
@@ -50,9 +57,14 @@ export const editQuestionnaire = z.strictObject({
   }),
 });
 
+const storedDraft = editQuestionnaire.extend({
+  rules: editRecommendationRules.nullable().transform(rules => rules ?? initialRecommendationRules()),
+});
+
 function initialDraft(): AdminQuestionnaireDraftResponse {
   return {
     revision: null,
+    rules: initialRecommendationRules(),
     questions: BUILTIN_QUESTIONNAIRE_V2.questions.map(q => ({
       id: q.id, type: q.type, key: q.key, audience: q.audience, required: q.required ?? false,
       prompt: { ...q.prompt }, options: q.type === 'text' ? [] : structuredClone([...q.options]),
@@ -63,24 +75,38 @@ function initialDraft(): AdminQuestionnaireDraftResponse {
 
 @Injectable()
 export class AdminQuestionnaireService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly tokens: TokenAuthService,
+  ) {}
 
   async read(): Promise<AdminQuestionnaireDraftResponse> {
     const row = await this.prisma.adminQuestionnaireDraft.findUnique({
-      where: { id: 1 }, select: { questions: true, revision: true },
+      where: { id: 1 }, select: { questions: true, revision: true, rules: true },
     });
-    return row ? editQuestionnaire.parse(row) : initialDraft();
+    return row ? storedDraft.parse(row) : initialDraft();
   }
 
-  async save(updatedBy: string, body: unknown): Promise<AdminQuestionnaireDraftResponse> {
-    const { revision, questions } = answers(editQuestionnaire, body);
-    const data = { revision: randomUUID(), questions, updatedBy };
-    const drafts = this.prisma.adminQuestionnaireDraft;
-    // One statement even on first save, when two editors may both have null.
-    const result = revision === null
-      ? await drafts.createMany({ data: [{ id: 1, ...data }], skipDuplicates: true })
-      : await drafts.updateMany({ where: { id: 1, revision }, data });
-    if (!result.count) throw new ConflictException();
-    return { revision: data.revision, questions };
+  async save(actor: Principal, body: unknown, ip: string): Promise<AdminQuestionnaireDraftResponse> {
+    const { revision, questions, rules } = answers(editQuestionnaire, body);
+    return this.prisma.withTransaction(async () => {
+      await lockAdminLogins(this.prisma);
+      if (!isPlatformAdmin(actor) || actor.mode === 'api-key' || !(await this.tokens.isCurrent(actor))) throw new ForbiddenException();
+
+      // An older editor sends questions only. Omit the column from its write
+      // and return the full copy while we still hold the row lock.
+      const data = { revision: randomUUID(), questions, rules, updatedBy: actor.userId };
+      const drafts = this.prisma.adminQuestionnaireDraft;
+      const result = revision === null
+        ? await drafts.createMany({ data: [{ id: 1, ...data }], skipDuplicates: true })
+        : await drafts.updateMany({ where: { id: 1, revision }, data });
+      if (!result.count) throw new ConflictException();
+      await this.audit.recordRequired({
+        workspaceId: null, actor: actor.userId, ip, ok: true, action: 'acl.onboarding_draft_saved',
+        params: { from: revision, to: data.revision, questionCount: questions.length, rulesIncluded: rules !== undefined },
+      });
+      return this.read();
+    });
   }
 }

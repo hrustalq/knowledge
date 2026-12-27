@@ -1,8 +1,10 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Controller, Get, Put, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { CurrentPrincipal, PlatformAdmin, SessionOnly } from '../auth/access.decorator.js';
-import { AnswersBody } from '../auth/personalization.dto.js';
+import { AnswersBody, AnswersInput } from '../auth/personalization.dto.js';
 import type { Principal } from '../auth/principal.js';
+import { clientIp } from '../common/client-ip.js';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
 import { AdminQuestionnaireService, editQuestionnaire } from './admin-questionnaire.service.js';
@@ -17,7 +19,7 @@ export class AdminQuestionnaireController {
 
   @Get()
   @Returns('AdminQuestionnaireDraftResponse')
-  @ApiOperation({ summary: 'Read the platform questionnaire draft or the initial built-in copy' })
+  @ApiOperation({ summary: 'Read draft questions and recommendation rules with built-in defaults' })
   read() {
     return this.drafts.read();
   }
@@ -25,8 +27,8 @@ export class AdminQuestionnaireController {
   @Put()
   @Returns('AdminQuestionnaireDraftResponse')
   @AnswersBody(editQuestionnaire)
-  @ApiOperation({ summary: 'Save the working copy without publishing. Use null for the first revision. Stale edits return 409.' })
-  save(@CurrentPrincipal() actor: Principal, @Body() body: unknown) {
-    return this.drafts.save(actor.userId, body);
+  @ApiOperation({ summary: 'Save without publishing. Omit rules to preserve them. Use null for the first revision. Stale edits return 409.' })
+  save(@CurrentPrincipal() actor: Principal, @AnswersInput() body: unknown, @Req() req: Request) {
+    return this.drafts.save(actor, body, clientIp(req));
   }
 }

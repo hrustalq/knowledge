@@ -1,7 +1,7 @@
 // Data only (#2031). The browser and server parse the same versioned JSON.
 // Unlike code-defined question flows, this format never accepts a predicate.
 import {
-  CAPABILITY_GOALS, CAPABILITY_IDS, type CapabilityAvailability, type CapabilityGoal, type CapabilityId,
+  CAPABILITY_GOALS, CAPABILITY_IDS, type CapabilityAvailability, type CapabilityFamily, type CapabilityGoal, type CapabilityId,
 } from '@knowledge/contracts/capabilities';
 import { SUPPORTED_LOCALES, type Locale } from '@knowledge/contracts/core';
 import {
@@ -76,6 +76,24 @@ export interface DraftQuestion {
 export interface AdminQuestionnaireDraftResponse {
   revision: string | null;
   questions: DraftQuestion[];
+  rules: DraftRecommendationRules;
+}
+
+// One working copy, never a member publication or a permission decision.
+export const DRAFT_PRESET_KEYS = ['default', ...PROFILE_GOALS] as const;
+export const DRAFT_METHODOLOGIES = ['discovery', 'construction'] as const;
+export const DRAFT_PRIORITIES = ['high', 'normal', 'low'] as const;
+
+export interface DraftRecommendationRules {
+  groups: { family: CapabilityFamily; capabilities: CapabilityId[] }[];
+  presets: {
+    key: 'default' | CapabilityGoal | 'other';
+    groups: CapabilityFamily[];
+    capabilities: CapabilityId[];
+    /** An unanswered goal preset inherits the default suggestion. */
+    methodology: typeof DRAFT_METHODOLOGIES[number] | null;
+  }[];
+  priorities: { capabilityId: CapabilityId; priority: typeof DRAFT_PRIORITIES[number] }[];
 }
 
 // A workspace can append copy, never rules, answer mappings or permission grants.

@@ -1,9 +1,13 @@
 import {
-  CAPABILITY_CATALOGUE, CAPABILITY_GOALS, CAPABILITY_IDS,
+  CAPABILITY_CATALOGUE, CAPABILITY_FAMILIES, CAPABILITY_GOALS, CAPABILITY_IDS, capabilitiesInFamily,
+  type CapabilityAvailability, type CapabilityFamily,
   type CapabilityAvailabilityResponse, type CapabilityGoal, type CapabilityId,
 } from '@knowledge/contracts/capabilities';
 import { EXPERIENCE_DOMAINS, EXPERIENCE_LEVELS, type PersonalizationAnswer } from '@knowledge/contracts/identity';
-import { BUILTIN_QUESTIONNAIRE_V1, type OnboardingRecommendationsResponse, type RecommendationReason } from '@knowledge/contracts/onboarding';
+import {
+  BUILTIN_QUESTIONNAIRE_V1, DRAFT_METHODOLOGIES, DRAFT_PRESET_KEYS, DRAFT_PRIORITIES,
+  type DraftRecommendationRules, type OnboardingRecommendationsResponse, type RecommendationReason,
+} from '@knowledge/contracts/onboarding';
 
 // Ordered starting points, deliberately narrower than all the catalogue's related tools.
 const goals: Record<CapabilityGoal, readonly CapabilityId[]> = {
@@ -34,6 +38,11 @@ const experience: Record<typeof EXPERIENCE_DOMAINS[number], readonly [Capability
   publishing: ['share-links', 'published-sites'],
   collaboration: ['page-comments', 'merge-review'],
 };
+
+function experienceTool(domain: typeof EXPERIENCE_DOMAINS[number], level: typeof EXPERIENCE_LEVELS[number]) {
+  const advanced = level === 'advanced' || level === 'expert';
+  return experience[domain][advanced ? 1 : 0];
+}
 
 /** Private V1 evaluation over server-resolved access and validated #2031 answer keys.
  * Later entries override earlier ones (person, then workspace). Usage is an
@@ -110,8 +119,7 @@ export function recommendationsV1(
   for (const domain of EXPERIENCE_DOMAINS) {
     const level = EXPERIENCE_LEVELS.find(item => item === values.get('experience.' + domain));
     if (!level) continue;
-    const advanced = level === 'advanced' || level === 'expert';
-    offer(experience[domain][advanced ? 1 : 0], { source: 'experience', domain, level });
+    offer(experienceTool(domain, level), { source: 'experience', domain, level });
   }
   if (usage?.consented === true) {
     for (const id of CAPABILITY_IDS) {
@@ -119,5 +127,118 @@ export function recommendationsV1(
     }
   }
   for (const [capabilityId, reason] of ranked) result.suggestions.push({ capabilityId, action: 'setup', reason });
+  return result;
+}
+
+/** Fresh arrays for every editor. Editing a family never mutates the global catalogue. */
+export function initialRecommendationRules(): DraftRecommendationRules {
+  return {
+    groups: CAPABILITY_FAMILIES.map(family => ({ family, capabilities: capabilitiesInFamily(family) })),
+    presets: DRAFT_PRESET_KEYS.map(key => ({
+      key, groups: [], methodology: null,
+      capabilities: key === 'default' || key === 'other' ? [] : [...goals[key]],
+    })),
+    priorities: CAPABILITY_IDS.map(capabilityId => ({ capabilityId, priority: 'normal' })),
+  };
+}
+
+type Method = typeof DRAFT_METHODOLOGIES[number];
+type Source = 'essential' | 'interested' | 'primary' | 'methodology' | 'secondary' | 'experience' | 'default' | 'group';
+type Exclusion = NonNullable<CapabilityAvailability['reason']> | 'later' | 'not-relevant' | 'hidden' | 'unavailable';
+
+export interface RulePreview {
+  methodology: Method | null;
+  methodSource: 'explicit' | 'primary' | 'default';
+  unavailableMethod: Method | null;
+  suggestions: { capabilityId: CapabilityId; source: Source }[];
+  excluded: { capabilityId: CapabilityId; reason: Exclusion; requires?: CapabilityId; dependencyReason?: Exclusion }[];
+}
+
+/** Pure draft evaluation. Access decisions and available blueprints are inputs,
+ * never fields in editable rules. A selected group is an extra simulated match. */
+export function previewRecommendationRules(
+  rules: DraftRecommendationRules,
+  answers: readonly PersonalizationAnswer[],
+  access: readonly CapabilityAvailability[],
+  availableMethods: readonly Method[],
+  group?: CapabilityFamily,
+): RulePreview {
+  const values = new Map(answers.map(({ key, value }) => [key, value]));
+  const rows = new Map(access.map(row => [row.capabilityId, row]));
+  const interest = (id: CapabilityId) => values.get('interests.' + id);
+  function exclusion(id: CapabilityId): Exclusion | undefined {
+    const row = rows.get(id);
+    if (!row || row.status !== 'enabled' || !row.actions.includes('setup')) return row?.reason ?? 'unavailable';
+    if (row.hidden) return 'hidden';
+    const choice = interest(id);
+    if (choice === 'later' || choice === 'not-relevant') return choice;
+    return undefined;
+  }
+
+  const presetFor = (key: string | undefined) => rules.presets.find(p => p.key !== 'default' && p.key === key);
+  const groups = new Map(rules.groups.map(g => [g.family, g.capabilities]));
+  const intentions = values.get('goals');
+  const selected = Array.isArray(intentions) ? intentions : [];
+  const primary = presetFor(selected[0]);
+  const defaults = rules.presets.find(p => p.key === 'default')!;
+  const explicit = values.get('preferredMethodology');
+  const result: RulePreview = {
+    methodology: null, methodSource: 'default', unavailableMethod: null, suggestions: [], excluded: [],
+  };
+  let method = defaults.methodology;
+  if (primary?.methodology) {
+    method = primary.methodology;
+    result.methodSource = 'primary';
+  }
+  // Blank, Skip and other explicit styles must not silently select a preset.
+  if (typeof explicit === 'string' && explicit.trim()) {
+    method = DRAFT_METHODOLOGIES.find(item => item === explicit.trim().toLowerCase()) ?? null;
+    result.methodSource = 'explicit';
+  }
+  if (method) {
+    if (availableMethods.includes(method) && !exclusion('project-blueprints')) result.methodology = method;
+    else result.unavailableMethod = method;
+  }
+
+  const candidates = new Map<CapabilityId, Source>();
+  function add(ids: readonly CapabilityId[], source: Source) {
+    for (const id of ids) if (!candidates.has(id)) candidates.set(id, source);
+  }
+  function match(preset: DraftRecommendationRules['presets'][number], source: Source) {
+    add(preset.capabilities, source);
+    for (const family of preset.groups) add(groups.get(family) ?? [], source);
+  }
+
+  for (const choice of ['essential', 'interested'] as const) {
+    add(CAPABILITY_IDS.filter(id => interest(id) === choice), choice);
+  }
+  if (primary) match(primary, 'primary');
+  if (group) add(groups.get(group) ?? [], 'group');
+  if (result.methodology) add(methodologies[result.methodology], 'methodology');
+  for (const key of selected.slice(1)) {
+    const preset = presetFor(key);
+    if (preset) match(preset, 'secondary');
+  }
+  for (const domain of EXPERIENCE_DOMAINS) {
+    const level = EXPERIENCE_LEVELS.find(item => item === values.get('experience.' + domain));
+    if (level) add([experienceTool(domain, level)], 'experience');
+  }
+  match(defaults, 'default');
+  if (method && exclusion('project-blueprints')) add(['project-blueprints'], 'methodology');
+  for (const [capabilityId, source] of candidates) {
+    const reason = exclusion(capabilityId);
+    // A missing resource and an explicit choice about a dependency can
+    // both block the same tool. Keep both explanations in a single row.
+    const requires = rows.get(capabilityId)?.blockedBy ?? CAPABILITY_CATALOGUE[capabilityId].dependencies.find(exclusion);
+    if (requires) {
+      result.excluded.push({ capabilityId, reason: reason ?? 'dependency', requires, dependencyReason: exclusion(requires) });
+    } else if (reason) result.excluded.push({ capabilityId, reason });
+    else result.suggestions.push({ capabilityId, source });
+  }
+  // Stable ties keep preset order. Priorities cannot raise an inference above a choice.
+  const tier = { essential: 0, interested: 1, primary: 2, group: 2, methodology: 2, secondary: 3, experience: 3, default: 4 };
+  const priority = new Map(rules.priorities.map(p => [p.capabilityId, DRAFT_PRIORITIES.indexOf(p.priority)]));
+  result.suggestions.sort((a, b) => tier[a.source] - tier[b.source]
+    || priority.get(a.capabilityId)! - priority.get(b.capabilityId)!);
   return result;
 }

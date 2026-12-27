@@ -407,7 +407,7 @@
       "refreshTargets": "Refresh workspaces"
     },
     "draft": {
-      "leave": "Leave without saving your questionnaire changes?",
+      "leave": "Leave without saving your draft changes?",
       "discard": "Discard changes",
       "stay": "Keep editing",
       "title": "Questionnaire draft",
@@ -468,7 +468,117 @@
       "previewHint": "Try answers to check the branches. Preview answers stay on this screen and are discarded when you leave this step.",
       "language": "Preview language",
       "reset": "Clear preview answers",
-      "noChoices": "No choices yet"
+      "noChoices": "No choices yet",
+      "presets": "Presets",
+      "rules": "Rules"
+    },
+    "rules": {
+      "duplicate": "Two visible questions use the same answer field. Choose unique mappings to preview recommendations.",
+      "preset": "Preset by goal",
+      "presetHint": "The first goal sets the methodology suggestion. Other goals add tools. Defaults come last and never override a personal choice.",
+      "method": "Suggested methodology",
+      "none": "None",
+      "inherit": "Use default",
+      "methodName": {
+        "discovery": "Discovery",
+        "construction": "Construction"
+      },
+      "include": "Include capability groups",
+      "direct": "Include individual capabilities",
+      "orderHint": "Priority sets the order of tools within each recommendation tier. Explicit choices come first. Priority cannot grant access.",
+      "tool": "Capability",
+      "priority": "Priority",
+      "rank": {
+        "high": "High",
+        "normal": "Normal",
+        "low": "Low"
+      },
+      "group": "Capability group",
+      "groupHint": "Changes apply to every preset using this group. A tool can belong to several groups and appears only once in the result.",
+      "members": "Group members",
+      "result": "Recommendations",
+      "simulate": "Simulate choices and access",
+      "simulateHint": "Start with all tools available. Choose a goal or add a group, then set limits for individual tools. Answers below take precedence. No member data is used.",
+      "goalChoice": "Simulated primary goal",
+      "extra": "Additional group",
+      "methods": "Available methodologies",
+      "choice": "Simulated preference",
+      "unanswered": "Unanswered",
+      "interest": {
+        "essential": "Essential",
+        "interested": "Interested",
+        "later": "Later",
+        "not-relevant": "Not relevant"
+      },
+      "access": "Availability",
+      "ready": "Available",
+      "unavailableMethod": "Unavailable for this selection",
+      "noMethod": "No methodology suggested",
+      "empty": "No tools suggested",
+      "excluded": "Conflicts and unmet requirements",
+      "source": {
+        "primary": "Primary goal",
+        "secondary": "Other goal",
+        "default": "Default",
+        "explicit": "Personal choice",
+        "group": "Additional group",
+        "methodology": "Methodology",
+        "essential": "Essential",
+        "interested": "Interested",
+        "experience": "Experience"
+      },
+      "reason": {
+        "later": "Deferred by the person",
+        "not-relevant": "Rejected by the person",
+        "hidden": "Hidden by the person",
+        "unavailable": "Unavailable",
+        "platform": "Disabled by platform",
+        "workspace-policy": "Disabled by workspace",
+        "permission": "Permission denied",
+        "project-edit": "Project editing permission needed",
+        "dependency": "Requires another capability",
+        "workspace": "Workspace needed",
+        "project": "Project needed",
+        "page": "Page needed",
+        "ai-provider": "AI provider needed",
+        "http-operation": "HTTP operation needed",
+        "merge-request": "Merge request needed",
+        "open-conflict": "Open conflict needed",
+        "workflow": "Workflow needed",
+        "git-service": "Git service needed",
+        "transcription": "Transcription needed",
+        "notes-enabled": "Enable notes first",
+        "public-sharing": "Public sharing needed",
+        "site-publishing": "Site publishing needed"
+      },
+      "goal": {
+        "default": "Defaults",
+        "personal-knowledge": "Personal knowledge",
+        "team-knowledge": "Team knowledge",
+        "research": "Research",
+        "software-development": "Software development",
+        "system-documentation": "System documentation",
+        "api-contracts": "API contracts",
+        "meetings": "Meetings",
+        "publication": "Publication",
+        "ai-agents": "AI agents",
+        "exploration": "Exploration",
+        "other": "Other goal"
+      },
+      "family": {
+        "writing-and-organization": "Writing and organization",
+        "knowledge-discovery": "Knowledge discovery",
+        "research-and-decisions": "Research and decisions",
+        "software-engineering": "Software engineering",
+        "api-development": "API development",
+        "collaboration": "Collaboration",
+        "quality-and-governance": "Quality and governance",
+        "ai-and-automation": "AI and automation",
+        "personal-productivity": "Personal productivity",
+        "integrations": "Integrations",
+        "publishing-and-distribution": "Publishing and distribution",
+        "analytics": "Analytics"
+      }
     }
   }
 }

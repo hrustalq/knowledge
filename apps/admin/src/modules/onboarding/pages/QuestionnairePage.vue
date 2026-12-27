@@ -12,11 +12,12 @@ import { api, isApiRequestError } from '@/shared/api/queries'
 import { changeMapping, missingLanguages, newQuestion } from '../model/questions'
 import QuestionConditions from './QuestionConditions.vue'
 import QuestionFields from './QuestionFields.vue'
+import RuleEditor from './RuleEditor.vue'
 import QuestionnairePreview from './QuestionnairePreview.vue'
 
 const { t, locale } = useI18n()
 const path = '/v1/admin/onboarding/questionnaire'
-const steps = ['questions', 'conditions', 'mappings', 'audiences', 'preview'] as const
+const steps = ['questions', 'conditions', 'mappings', 'audiences', 'presets', 'rules', 'preview'] as const
 const step = ref(0)
 const current = computed(() => steps[step.value])
 const draft = ref<AdminQuestionnaireDraftResponse>()
@@ -38,7 +39,7 @@ watch(draft, () => { saved.value = false }, { deep: true })
 // Compare only when leaving. A preview answer is never part of this snapshot.
 let baseline = ''
 function hasEdits() {
-  return draft.value && JSON.stringify(draft.value.questions) !== baseline
+  return draft.value && JSON.stringify(draft.value) !== baseline
 }
 onBeforeRouteLeave(() => {
   if (!hasEdits()) return true
@@ -89,7 +90,7 @@ async function load() {
   error.value = ''
   try {
     draft.value = await api.get(path)
-    baseline = JSON.stringify(draft.value.questions)
+    baseline = JSON.stringify(draft.value)
     index.value = 0
     stale.value = false
     await move(0, true)
@@ -109,9 +110,8 @@ async function save() {
   saved.value = false
   error.value = ''
   try {
-    const result = await api.put(path, { body: draft.value })
-    draft.value.revision = result.revision
-    baseline = JSON.stringify(draft.value.questions)
+    draft.value = await api.put(path, { body: draft.value })
+    baseline = JSON.stringify(draft.value)
     await nextTick()
     saved.value = true
   } catch (e) {
@@ -141,7 +141,7 @@ async function save() {
           <h2 class="font-display text-lg font-semibold">{{ t('admin.draft.title') }}</h2>
           <Button :disabled="busy || stale" @click="save">{{ t('admin.draft.save') }}</Button>
         </div>
-        <ol class="grid gap-1 sm:grid-cols-5">
+        <ol class="grid gap-1 sm:grid-cols-4 lg:grid-cols-7">
           <li v-for="(name, i) in steps" :key="name">
             <button
               class="h-full w-full rounded-md px-2 py-2 text-left hover:bg-muted sm:text-center"
@@ -158,7 +158,8 @@ async function save() {
           <h3 ref="heading" tabindex="-1" class="font-display text-base font-semibold">
             {{ t(`admin.draft.${current}`) }}
           </h3>
-          <QuestionnairePreview v-if="current === 'preview'" :questions="questions" />
+          <QuestionnairePreview v-if="current === 'preview'" :questions="questions" :rules="draft.rules" />
+          <RuleEditor v-else-if="current === 'presets' || current === 'rules'" v-model="draft.rules" :step="current" />
           <template v-else>
             <label v-if="questions.length" class="block">
               {{ t('admin.draft.question') }}

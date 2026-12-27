@@ -30,6 +30,33 @@ type Transition =
   | { status: 'rejected' | 'withdrawn'; actor: Principal; reason?: string }
   | { status: 'expired' };
 
+type Deadline = Pick<OnboardingRequest, 'id' | 'status' | 'expiresAt'>;
+
+async function recordTransition(db: Prisma.TransactionClient, id: string, action: Transition) {
+  // The guarded UPDATE arbitrates every race, including withdrawal and
+  // expiry. An overdue decision becomes a system expiry, never a grant.
+  const [claimed] = await db.$queryRaw<{ status: Exclude<OnboardingRequestStatus, 'pending'> }[]>`
+    UPDATE onboarding_requests
+       SET status = CASE WHEN expires_at <= clock_timestamp() THEN 'expired' ELSE ${action.status} END
+     WHERE id = ${id}::uuid AND status = 'pending'
+       AND (${action.status} <> 'expired' OR expires_at <= clock_timestamp())
+    RETURNING status
+  `;
+  if (!claimed) return null;
+  const { status } = claimed;
+  const human = status !== 'expired' && action.status !== 'expired' ? action : null;
+  return db.onboardingRequestEvent.create({
+    data: { requestId: id, status, actorId: human?.actor.userId, reason: blankToNull(human?.reason) },
+  });
+}
+
+/** Also used by credential resolution, which has no reviewer or policy service.
+ * A competing decision or a deadline still in the future changes nothing. */
+export async function expireRequestIfDue(db: PrismaService, request: Deadline | null) {
+  if (request?.status !== 'pending' || request.expiresAt > new Date()) return;
+  await db.withTransaction(() => recordTransition(db, request.id, { status: 'expired' }));
+}
+
 function requireSession(actor: Principal): void {
   if (actor.mode !== 'session' || !actor.sessionId || actor.apiKey) throw new ForbiddenException();
 }
@@ -102,12 +129,18 @@ export class OnboardingRequestsService {
     return this.finish(id, { status: 'withdrawn', actor, reason });
   }
 
+  /** Recovery cannot depend on the original claimant coming back to check status. */
+  expireIfDue(request: Deadline | null) {
+    return expireRequestIfDue(this.prisma, request);
+  }
+
   /** Trusted system action. The database decides when a request is due. */
   expire(id: string) {
     return this.finish(id, { status: 'expired' });
   }
 
-  private async lockRequest(id: string, mode: 'read' | 'write') {
+  /** Lock before reading account eligibility inside a decision transaction. */
+  async lockRequest(id: string, mode: 'read' | 'write') {
     const lock = mode === 'write' ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`;
     const [row] = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT id FROM onboarding_requests WHERE id = ${id}::uuid ${lock}
@@ -133,22 +166,9 @@ export class OnboardingRequestsService {
 
       if (action.status !== 'expired') await this.lockSession(action.actor);
 
-      // The guarded UPDATE arbitrates every race, including withdrawal and
-      // expiry. An overdue decision becomes a system expiry, never a grant.
-      const [claimed] = await this.prisma.$queryRaw<{ status: Exclude<OnboardingRequestStatus, 'pending'> }[]>`
-        UPDATE onboarding_requests
-           SET status = CASE WHEN expires_at <= clock_timestamp() THEN 'expired' ELSE ${action.status} END
-         WHERE id = ${id}::uuid AND status = 'pending'
-           AND (${action.status} <> 'expired' OR expires_at <= clock_timestamp())
-        RETURNING status
-      `;
-      if (!claimed) throw new ConflictException();
-      const { status } = claimed;
-      const human = status !== 'expired' && action.status !== 'expired' ? action : null;
-      const event = await this.prisma.onboardingRequestEvent.create({
-        data: { requestId: id, status, actorId: human?.actor.userId, reason: blankToNull(human?.reason) },
-      });
-      if (status === 'approved' && action.status === 'approved') await action.grant(this.prisma, request);
+      const event = await recordTransition(this.prisma, id, action);
+      if (!event) throw new ConflictException();
+      if (event.status === 'approved' && action.status === 'approved') await action.grant(this.prisma, request);
       return event;
     });
   }

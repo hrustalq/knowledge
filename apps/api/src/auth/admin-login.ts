@@ -3,6 +3,7 @@ import type { IdentityProvider, Prisma } from '@prisma/client';
 import { isEmail } from 'class-validator';
 import { parseKey } from '../ai/secret-box.js';
 import { isPrivateAddress } from '../common/safe-url.js';
+import { unapprovedRegistration } from './registration.js';
 import { t } from '../i18n/t.js';
 import { platformAccessPolicySchema } from './platform-access-policy.js';
 import { breakGlassEmails, enforcedDomainFor, passwordAllowedFor, type ConfigReader } from './password-policy.js';
@@ -86,6 +87,7 @@ export async function workingAdminIds(tx: Db, config: ConfigReader, limit: numbe
   const ids: string[] = [];
   for (const admin of admins) {
     if (verifiedOnly && !admin.emailVerifiedAt) continue;
+    if (await unapprovedRegistration(tx, admin.id)) continue;
     const password = !!admin.passwordHash && admin.email === admin.email.trim().toLowerCase();
     if (password && await adminPasswordAllowed(tx, config, admin.email)) {
       ids.push(admin.id);

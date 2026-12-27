@@ -61,7 +61,7 @@ const config = (overrides: Record<string, unknown> = {}) => ({
 
 function tokenAuthFor(store: FakeStore, mode = 'api-key') {
   const tickets = new UrlTicketsService(config({ AUTH_MODE: mode }) as never, { client: store } as never);
-  const auth = new TokenAuthService(config({ AUTH_MODE: mode }) as never, {} as never, {} as never, tickets);
+  const auth = new TokenAuthService(config({ AUTH_MODE: mode }) as never, { onboardingRequest: { findFirst: async () => null } } as never, {} as never, tickets);
   // Header and session resolution are TokenAuthService's existing, separately
   // covered paths; stub them to fixed principals so this spec is about URLs.
   const internals = auth as unknown as Record<string, unknown>;

@@ -47,6 +47,7 @@ function world(values: Record<string, unknown>) {
   const db = { users: [] as Row[], members: [] as Row[], sessions: [] as Row[], resets: [] as Row[], keys: [] as Row[] };
   const byWhere = (rows: Row[], where: Row) => rows.find((r) => Object.entries(where).every(([k, v]) => r[k] === v)) ?? null;
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
     $queryRaw: async (_sql: TemplateStringsArray, id: string) => db.users.filter(user => user.id === id),
     onCommit: (fn: () => Promise<unknown>) => void fn(),

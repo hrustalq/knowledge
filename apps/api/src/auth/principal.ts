@@ -115,6 +115,6 @@ export const ROLE_ORDER: Record<WorkspaceRole, number> = { guest: -1, viewer: 0,
 export const WORKSPACE_READER = { role: { not: 'guest' } } as const;
 
 /** What `@PlatformAdmin()` admits: a platform admin, or the dev principal. */
-export function isPlatformAdmin(principal: Principal): boolean {
+export function isPlatformAdmin(principal: Pick<Principal, 'mode' | 'isAdmin'>): boolean {
   return principal.mode === 'dev' || principal.isAdmin;
 }

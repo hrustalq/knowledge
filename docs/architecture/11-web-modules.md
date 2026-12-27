@@ -345,8 +345,8 @@ to start or resume the pinned publication. The component emits
 after Explore closes the attempt. Neither event passes answers or applies
 settings. The host owns navigation after either event.
 
-The renderer follows publication order, grouping adjacent active tool
-questions. The first selected goal is the priority until the person picks
+The renderer follows publication order and groups adjacent questions
+in each section. The first selected goal is the priority until the person picks
 another. The short list uses catalogue relevance, retains required and
 answered tools, and expands to all tools on the active path. Review and
 validation use the shared evaluator. Only the private draft and conflict
@@ -368,8 +368,69 @@ port, mounts the public entity export and intercepts the attempt and
 [optional AI review](06-auth-acl.md#one-time-onboarding-ai-review-2057) APIs.
 The goals section shows help only when a personal attempt has a provider.
 Text entered for AI stays out of autosave and suggestions never edit the
-form. The built-in
-journeys, entry point and timed walkthroughs belong to #2034.
+form. The dialogue uses the questionnaire's language even if it differs
+from the account preference.
+
+### Built-in setup (#2034)
+
+Choose **Personal setup questionnaire** in Settings → Profile or on the
+workspace setup screen, even when workspace creation is unavailable.
+`PersonalQuestionnaire` opens the personal form only on request, after the
+session and verification guards. The dialog keeps the underlying page,
+URL, selected workspace and unsent workspace name intact. Closing returns
+focus to the opener. Wait for **Saved** before leaving to resume on another
+device. **Save for review** leaves an editable private attempt. **Explore on
+my own** closes it as skipped, including when every question is unanswered.
+Neither choice changes settings, creates shared content or starts a connection.
+
+| Section | Quick | Guided |
+| --- | --- | --- |
+| Welcome | Choose the interview language and depth | Recommended, with the same local language switch |
+| Intentions | Multiple goals, one priority | Same |
+| Context | — | Collaborators and optional responsibilities |
+| Experience | — | Relevant domains only, five concrete levels per domain |
+| Working style | — | Discovery, Construction, freeform, import or blank |
+| Capabilities | Up to three suggestions | Up to five suggestions |
+| Ecosystem | — | Existing content and tools, without credentials |
+| Collaboration | — | Team and meeting goals or working with others |
+| Display and guidance | — | Theme, spacing and help preferences for review only |
+| Review | Edit active answers | Edit active answers |
+
+Both paths retain answered tools in the short list. **Browse all tools**
+includes a name filter. Clearing a preference leaves it unanswered. The
+priority goal comes first in the review and in the ordered goals answer.
+Switching the interview language leaves the account language untouched.
+
+Run `bun run --filter @knowledge/web test:e2e builtin-questionnaire.spec.ts`
+against the production web build. The tests use the real routes and pinned
+question data with intercepted session and attempt HTTP. Keyboard checks
+include focus, one-column phone choices, editable review, retry, explicit
+conflict comparison and returning to the original screen.
+
+**Walkthrough evidence, 2026-12-27.** One headless Chromium run per cell
+on the production build, measured by Playwright from activating the entry
+through focus returning after review. Times include assertions and mock HTTP.
+The script selects controls directly by accessible name or question ID and
+uses keyboard input. It spends no time reading or deciding.
+
+| Journey | English, 320 px | English, 1280 px | Russian, 320 px | Russian, 1280 px | Human design target |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Quick, independent writer | 1107 ms | 885 ms | 810 ms | 908 ms | About 1 minute |
+| Guided, software team | 1583 ms | 1468 ms | 756 ms | 603 ms | 3–5 minutes |
+
+Quick prioritizes personal notes over publication, requests file import
+and rejects Git. Guided prioritizes software development over team knowledge,
+rates five domains, chooses Discovery and describes team review. A separate
+Guided writer check sees writing and publishing, skips team questions and
+restores a rating after switching depths. Explore preserves the unsent
+workspace name and returns with an empty draft.
+
+Finding one preference could require scanning up to 31 tools. Search now
+narrows that list, and review omits unanswered tools while keeping an edit
+button. Switching from Quick tools to Guided could bypass new questions
+above the cursor. It now starts at the first newly available section.
+No people were timed or interviewed. The human targets and prompt clarity
+still need validation with readers in each language.
 
 ## The module map
 

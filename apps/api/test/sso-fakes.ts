@@ -58,13 +58,30 @@ export function fakePrisma() {
       if (v === undefined) return true;
       if (k === 'kind' && v && typeof v === 'object' && 'in' in v) return (v.in as string[]).includes(row.kind);
       if (k === 'allowedDomains' && v && typeof v === 'object') return row.allowedDomains.includes(v.has);
+      if (k === 'userId' && v && typeof v === 'object' && 'not' in v) return row.userId !== v.not;
       if (k === 'OR') return (v as Row[]).some((w) => match(row, w));
       return row[k] === v;
     });
   const prisma = {
+    onboardingRequest: { findFirst: async (): Promise<{ id: string } | null> => null },
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
     onCommit: (fn: () => Promise<unknown>) => void fn(),
-    $queryRaw: vi.fn(async (_sql: TemplateStringsArray, id: string) => db.providers.filter((p) => p.id === id).map((p) => ({ id: p.id }))),
+    $queryRaw: vi.fn(async (sql: TemplateStringsArray, id: string, providerId: string, keys: string[]) => {
+      if (sql[0].includes('FROM sso_auth_requests')) {
+        const state = db.requests.find(r => r.id === id && r.providerId === providerId);
+        if (!state || state.expiresAt <= new Date()) return [];
+        if (db.requests.some(r => keys.includes(r.stateHash) && r.consumedAt >= state.createdAt)) return [];
+        return [{ id }];
+      }
+      return db.providers.filter((p) => p.id === id).map((p) => ({ id: p.id }));
+    }),
+    $executeRaw: vi.fn(async (_sql: TemplateStringsArray, providerId: string, stateHash: string, returnTo: string, ttl: number) => {
+      const marker = db.requests.find(r => r.stateHash === stateHash);
+      const dates = { consumedAt: new Date(), expiresAt: new Date(Date.now() + ttl * 1000) };
+      if (marker) Object.assign(marker, dates);
+      else db.requests.push({ providerId, stateHash, returnTo, userId: null, ...dates });
+      return 1;
+    }),
     idpGroupMapping: { findMany: vi.fn(async () => []) },
     ssoDomain: {
       findMany: vi.fn(async ({ where }: Row) =>
@@ -80,12 +97,12 @@ export function fakePrisma() {
         if (db.requests.some((r) => r.stateHash === data.stateHash)) {
           throw new Prisma.PrismaClientKnownRequestError('unique', { code: 'P2002', clientVersion: 'test' });
         }
-        const row = { id: randomUUID(), consumedAt: null, exchangeCodeHash: null, userId: null, idpSessionId: null, createdAt: new Date(), ...data };
+        const row = { id: randomUUID(), consumedAt: null, exchangeCodeHash: null, userId: null, idpSessionId: null, idpSubjectHash: null, createdAt: new Date(), ...data };
         db.requests.push(row);
         return row;
       }),
       findUnique: vi.fn(async ({ where }: Row) => {
-        const row = db.requests.find((r) => (where.stateHash ? r.stateHash === where.stateHash : r.exchangeCodeHash === where.exchangeCodeHash));
+        const row = db.requests.find((r) => match(r, where));
         return row ? { ...row, provider: db.providers.find((p) => p.id === row.providerId) } : null;
       }),
       updateMany: vi.fn(async ({ where, data }: Row) => {

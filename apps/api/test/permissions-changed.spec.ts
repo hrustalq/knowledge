@@ -77,7 +77,7 @@ describe('EventsSubscriber.stream', () => {
 });
 
 describe('UsersService.update', () => {
-  function users(isAdmin: boolean) {
+  function users(isAdmin: boolean, applicant = false) {
     const permissionsChanged = vi.fn();
     // The person-wide drop (#1652): the cached scope carries `bypass` for a
     // platform admin in workspaces they hold no membership in.
@@ -86,6 +86,7 @@ describe('UsersService.update', () => {
     const prisma = {
       $executeRaw: vi.fn(),
       user: { findMany: async () => [], findUnique: vi.fn(async () => row), update: vi.fn(async ({ data }: { data: object }) => ({ ...row, ...data })) },
+      onboardingRequest: { findFirst: async () => applicant ? { id: ADA, status: 'pending' } : null },
       session: { findFirst: vi.fn(async () => null) },
       withTransaction: async (fn: () => Promise<unknown>) => fn(),
     };
@@ -93,6 +94,12 @@ describe('UsersService.update', () => {
     Object.assign(service, { toSummary: () => ({}) });
     return { service, permissionsChanged, platformAdminChanged };
   }
+
+  it('does not promote an applicant to an administrator who cannot sign in', async () => {
+    const { service, platformAdminChanged } = users(false, true);
+    await expect(service.update({ userId: BOB } as never, ADA, { isAdmin: true })).rejects.toMatchObject({ status: 409 });
+    expect(platformAdminChanged).not.toHaveBeenCalled();
+  });
 
   it('a platform-admin flip drops that person everywhere and tells every workspace they belong to', async () => {
     const flipped = users(true);

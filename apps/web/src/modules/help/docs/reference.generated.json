@@ -1932,6 +1932,16 @@
     },
     {
       "method": "POST",
+      "path": "/v1/auth/registration-requests",
+      "tag": "auth",
+      "summary": "Apply under approval-required registration and open a restricted session",
+      "role": null,
+      "source": null,
+      "public": true,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/auth/resend-verification",
       "tag": "auth",
       "summary": "Mail a fresh confirmation link to the caller's address (at most one a minute). 429 past 3/min per account or 10/min per IP",
@@ -2405,6 +2415,56 @@
       "path": "/v1/me/sessions/{sessionId}",
       "tag": "auth",
       "summary": "Revoke one of the caller's sessions; its token gets 401 from the next request",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform-requests/{id}",
+      "tag": "auth",
+      "summary": "Read your own registration or workspace creation request",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/platform-requests/{id}/decision",
+      "tag": "auth",
+      "summary": "Approve or reject a platform request with a reason",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform-requests/{id}/review",
+      "tag": "auth",
+      "summary": "Review a registration or workspace creation request as a platform admin",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/platform-requests/{id}/withdraw",
+      "tag": "auth",
+      "summary": "Withdraw your own pending platform request",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/platform-requests/workspace-creation",
+      "tag": "auth",
+      "summary": "Request a new workspace as its founding admin",
       "role": null,
       "source": null,
       "public": false,

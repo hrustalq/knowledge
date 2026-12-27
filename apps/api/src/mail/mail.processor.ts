@@ -84,11 +84,19 @@ export class MailProcessor extends WorkerHost implements OnModuleInit, OnModuleD
           return this.transport.send(user.email, verifyEmailMail(to, this.link(`/verify-email?token=${data.token}`), hours));
         }
         if (data.template === 'password-reset') {
+          const reset = await this.prisma.passwordResetToken.findUnique({
+            where: { tokenHash: hashToken(data.token), userId: user.id, usedAt: null, expiresAt: { gt: new Date() } },
+            select: { purpose: true },
+          });
+          if (!reset) return;
+          // Only the API can spend the proof. The flag lets the owner choose
+          // before doing so, without putting request or address data in the URL.
+          const recovery = reset.purpose.startsWith('registration:');
+          if (recovery && !reset.purpose.endsWith(':' + hashToken(user.email))) return;
+          // A recovery proof must never reach SSR, access logs or same-origin referrers.
+          const url = this.link(recovery ? `/reset-password?registration=1#${data.token}` : `/reset-password?token=${data.token}`);
           const minutes = this.config.get('AUTH_RESET_TTL_MIN', { infer: true });
-          return this.transport.send(
-            user.email,
-            passwordResetMail(to, this.link(`/reset-password?token=${data.token}`), minutes),
-          );
+          return this.transport.send(user.email, passwordResetMail(to, url, minutes));
         }
         if (data.template === 'invite') {
           const hours = this.config.get('AUTH_INVITE_TTL_HOURS', { infer: true });

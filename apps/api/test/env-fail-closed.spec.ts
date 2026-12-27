@@ -58,6 +58,7 @@ describe('env (#1093): production refuses what fails open', () => {
 function flow(values: Record<string, unknown>) {
   const user = { id: 'u1', email: 'ada@example.com', disabledAt: null };
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
     onCommit: () => undefined,
     user: { findUnique: vi.fn(async () => user) },

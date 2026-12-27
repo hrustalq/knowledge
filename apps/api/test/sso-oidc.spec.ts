@@ -181,10 +181,14 @@ describe('OIDC sign-in', () => {
     expect(res.returnTo).toBe('/documents/abc');
     expect(res.me.authMethod).toBe('oidc');
     expect(res.token).toMatch(/^ks_/);
+    const { idpSubjectHash } = h.db.requests[0];
+    expect(idpSubjectHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify([res, redirect, h.audit.record.mock.calls])).not.toContain(idpSubjectHash);
     expect(h.sessions.create).toHaveBeenCalledWith(h.db.users[0].id, {
       authMethod: 'oidc',
       providerId: p.id,
       idpSessionId: 'idp-sess-1',
+      idpSubjectHash,
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
@@ -748,7 +752,7 @@ describe('OIDC back-channel logout', () => {
     const other = h.provider({ name: 'Other' });
     h.db.users.push({ id: 'u-ada', email: 'ada@corp.example' }, { id: 'u-bob', email: 'bob@corp.example' });
     h.db.identities.push({ id: randomUUID(), providerId: p.id, subject: 'kc-1', userId: 'u-ada' });
-    const session = (id: string, over: Row) => h.db.sessions.push({ id, providerId: p.id, userId: 'u-ada', idpSessionId: null, revokedAt: null, ...over });
+    const session = (id: string, over: Row) => h.db.sessions.push({ id, providerId: p.id, userId: 'u-ada', idpSessionId: null, idpSubjectHash: null, revokedAt: null, ...over });
     session('ada-1', { idpSessionId: 'idp-sess-1' });
     session('ada-2', { idpSessionId: 'idp-sess-2' });
     session('bob-1', { userId: 'u-bob', idpSessionId: 'idp-sess-9' });
@@ -756,6 +760,55 @@ describe('OIDC back-channel logout', () => {
     const revoked = () => h.db.sessions.filter((s) => s.revokedAt).map((s) => s.id).sort();
     return { h, p, revoked };
   }
+
+  it.each([
+    ['rename', { name: 'Renamed' }, true],
+    ['JIT toggle', { jitEnabled: false }, true],
+    ['issuer change', { config: { issuer: 'https://other.example', clientId: 'knowledge' } }, false],
+    ['audience change', { config: { clientId: 'other' } }, false],
+    ['preset change', { preset: 'yandex' }, false],
+    ['disable', { enabled: false }, false],
+  ] as const)('rechecks logout trust after a concurrent %s', async (_edit, change, accepted) => {
+    const { h, p, revoked } = setup();
+    const verify = h.oidc.logoutClaims.bind(h.oidc);
+    vi.spyOn(h.oidc, 'logoutClaims').mockImplementationOnce(async (...args) => {
+      const claims = await verify(...args);
+      const config = 'config' in change ? { ...p.config, ...change.config } : p.config;
+      h.db.providers[0] = { ...p, ...change, config, updatedAt: new Date(p.updatedAt.getTime() + 1) };
+      return claims;
+    });
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken(), meta)).toBe(accepted);
+    expect(revoked()).toEqual(accepted ? ['ada-1'] : []);
+    if (!accepted) expect(h.db.requests).toHaveLength(0);
+  });
+
+  it('refuses a signed-out callback without a jti before linking or claiming an account', async () => {
+    const h = harness();
+    const p = h.provider();
+    const complete = h.oidc.complete.bind(h.oidc);
+    vi.spyOn(h.oidc, 'complete').mockImplementationOnce(async (...args) => {
+      const claims = await complete(...args);
+      expect(await h.sso.backchannelLogout(p.id, await logoutToken({ jti: undefined }), meta)).toBe(true);
+      return claims;
+    });
+    expect(await signIn(h, p.id, person())).toBe(`${WEB}/login?error=invalid-state`);
+    expect(h.db.users).toHaveLength(0);
+    expect(h.db.members).toHaveLength(0);
+    expect(h.db.identities).toHaveLength(0);
+    expect(h.db.requests[0]).toMatchObject({ userId: null, exchangeCodeHash: null });
+    expect(JSON.stringify(h.audit.record.mock.calls)).not.toContain(h.db.requests[1].stateHash);
+  });
+
+  it('keeps simultaneous callbacks at other providers and requires a sid when logout supplies one', async () => {
+    const h = harness();
+    const p = h.provider();
+    const other = h.provider();
+    const foreign = authorize(await h.sso.start(other.id, undefined, BROWSER), person());
+    const noSid = authorize(await h.sso.start(p.id, undefined, BROWSER), person({ sid: undefined }));
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken(), meta)).toBe(true);
+    expect(fragmentCode(await h.sso.callback(other.id, foreign, meta))).toBeTruthy();
+    expect(fragmentCode(await h.sso.callback(p.id, noSid, meta))).toBeTruthy();
+  });
 
   it('a sid revokes the sessions that IdP session opened, through this provider only', async () => {
     const { h, p, revoked } = setup();
@@ -777,6 +830,43 @@ describe('OIDC back-channel logout', () => {
     expect(revoked()).toEqual([]);
   });
 
+  it('requires both claims on bound sessions and grants, even when another subject links to the same account', async () => {
+    const h = harness();
+    const p = h.provider();
+    const other = h.provider();
+    for (const [provider, claims] of [
+      [p, person()], [p, person({ sid: 'other-sid' })], [p, person({ sub: 'other-sub' })], [other, person()],
+    ] as const) {
+      await signIn(h, provider.id, claims);
+    }
+    const grants = [...h.db.requests];
+    expect(grants).toHaveLength(4);
+    expect(grants[0].idpSubjectHash).not.toEqual(grants[3].idpSubjectHash);
+    for (const grant of grants) {
+      expect(grant.userId).toBe(h.db.users[0].id);
+      h.db.sessions.push({ ...grant, revokedAt: null });
+    }
+    const revoked = () => h.db.sessions.map(s => !!s.revokedAt);
+    const withdrawn = () => grants.map(g => !g.exchangeCodeHash && !g.userId);
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken(), meta)).toBe(true);
+    expect(revoked()).toEqual([true, false, false, false]);
+    expect(withdrawn()).toEqual(revoked());
+    h.db.identities.length = 0;
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken({ sid: undefined }), meta)).toBe(true);
+    expect(revoked()).toEqual([true, true, false, false]);
+    expect(withdrawn()).toEqual(revoked());
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken({ sub: undefined }), meta)).toBe(true);
+    expect(revoked()).toEqual([true, true, true, false]);
+    expect(withdrawn()).toEqual(revoked());
+  });
+
+  it('uses sid alone on legacy rows without a link and keeps foreign sessions', async () => {
+    const { h, p, revoked } = setup();
+    h.db.identities.length = 0;
+    expect(await h.sso.backchannelLogout(p.id, await logoutToken(), meta)).toBe(true);
+    expect(revoked()).toEqual(['ada-1']);
+  });
+
   it('a token is spent once by its jti', async () => {
     const { h, p } = setup();
     const token = await logoutToken({ jti: 'jti-1' });
@@ -789,6 +879,8 @@ describe('OIDC back-channel logout', () => {
     ['a nonce (an id_token replayed as a logout token)', { nonce: 'n' }, {}],
     ['no logout event', { events: undefined }, {}],
     ['a different event', { events: { 'urn:other': {} } }, {}],
+    ['a malformed sid alongside sub', { sid: ' ' }, {}],
+    ['a malformed sub alongside sid', { sub: 42 }, {}],
     ['neither sid nor sub', { sid: undefined, sub: undefined }, {}],
     ['an old iat', {}, { iat: Math.floor(Date.now() / 1000) - 3600 }],
   ])('refuses %s, revoking nothing', async (_label, over, opts) => {

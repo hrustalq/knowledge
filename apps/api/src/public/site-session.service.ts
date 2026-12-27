@@ -1,3 +1,4 @@
+import { unapprovedRegistration } from '../auth/registration.js';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -175,7 +176,7 @@ export class SiteSessionService {
    */
   private async isMember(workspaceId: string, userId: string): Promise<boolean> {
     if (this.config.get('AUTH_MODE', { infer: true }) === 'none') return true;
-    if (userId === AUTHOR_ID_STUB) return false;
+    if (userId === AUTHOR_ID_STUB || await unapprovedRegistration(this.prisma, userId)) return false;
     const member = await this.prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
       select: { role: true, user: { select: { disabledAt: true } } },

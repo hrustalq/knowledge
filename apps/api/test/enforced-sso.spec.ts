@@ -317,6 +317,7 @@ async function loginWorld(opts: { admin?: boolean; allowPasswordForAdmins?: bool
     emailVerifiedAt: new Date(), avatarKey: null, avatarUpdatedAt: null, passwordHash: await hashPassword('correct horse'),
   };
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     withTransaction: async (fn: () => Promise<unknown>) => fn(),
     $queryRaw: async () => [{ id: user.id }],
     user: { findUnique: vi.fn(async ({ where }: { where: { email?: string; id?: string } }) =>

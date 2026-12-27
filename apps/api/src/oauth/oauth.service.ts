@@ -1,3 +1,4 @@
+import { unapprovedRegistration } from '../auth/registration.js';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
@@ -312,7 +313,7 @@ export class OAuthService implements OAuthServerProvider, OAuthRegisteredClients
   private async issue(apiKeyId: string): Promise<OAuthTokens> {
     const grant = await this.prisma.apiKey.findUnique({ where: { id: apiKeyId }, include: { user: { select: { disabledAt: true } } } });
     const now = Date.now();
-    if (!grant?.oauthClientId || grant.revokedAt || grant.user.disabledAt || !grant.expiresAt || grant.expiresAt.getTime() <= now) {
+    if (!grant?.oauthClientId || grant.revokedAt || grant.user.disabledAt || !grant.expiresAt || grant.expiresAt.getTime() <= now || await unapprovedRegistration(this.prisma, grant.userId)) {
       throw new InvalidGrantError('The grant has ended');
     }
     const accessExpires = Math.min(now + ACCESS_TTL_MS, grant.expiresAt.getTime());

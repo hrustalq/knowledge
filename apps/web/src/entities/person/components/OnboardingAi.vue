@@ -6,7 +6,7 @@ import type { Locale, OnboardingAiOfferResponse, OnboardingAiReviewResponse, Onb
 import { api } from '@/shared/api/queries'
 
 const props = defineProps<{ attemptId: string; question: OnboardingQuestion; saving: boolean }>()
-const { t, locale } = useI18n()
+const { t, locale } = useI18n({ useScope: 'parent' })
 const url = '/v1/me/onboarding-ai/{attemptId}'
 const path = { attemptId: props.attemptId }
 const offer = ref<OnboardingAiOfferResponse>()

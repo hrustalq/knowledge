@@ -42,6 +42,20 @@ export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
 export const ONBOARDING_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'expired'] as const;
 export type OnboardingRequestStatus = (typeof ONBOARDING_REQUEST_STATUSES)[number];
 
+/** Platform admission only. Workspace-local requests have a different reviewer. */
+export interface PlatformRequestResponse {
+  id: string;
+  kind: 'registration' | 'workspace-creation';
+  ownerId: string;
+  workspaceName: string | null;
+  createdWorkspaceId: string | null;
+  status: OnboardingRequestStatus;
+  createdAt: string;
+  expiresAt: string;
+  justification: string | null;
+  reason: string | null;
+}
+
 /** Workspace discovery (#2022). Domain mode requires a proven workspace domain. */
 export const WORKSPACE_DISCOVERY_MODES = ['private', 'verified', 'domain'] as const;
 export type WorkspaceDiscoveryMode = (typeof WORKSPACE_DISCOVERY_MODES)[number];
@@ -1042,6 +1056,8 @@ export const CSRF_HEADER = { 'X-Requested-With': 'knowledge' } as const;
  * `kn_token` cookie set on the same response (#650); the body never carries it.
  */
 export interface AuthSessionResponse {
+  /** Present while the caller has only an applicant session. */
+  registrationRequestId?: string;
   expiresAt: string;
   me: MeResponse;
 }
@@ -2456,6 +2472,8 @@ export interface InvitationEntryResponse {
 }
 
 export interface InvitationReviewResponse {
+  /** Echo on acceptance when supplied. Bound to this session, invitation and closed registration. */
+  reviewId?: string;
   workspace: { id: string; name: string; slug: string };
   role: InvitationRole;
   destination: { projectSlug: string; documentSlug: string | null; title: string } | null;

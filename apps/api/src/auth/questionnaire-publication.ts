@@ -1,14 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { BUILTIN_QUESTIONNAIRE_V1, parseQuestionnaire, type OnboardingQuestionnaire } from '@knowledge/contracts/onboarding';
+import { parseQuestionnaire, type OnboardingQuestionnaire } from '@knowledge/contracts/onboarding';
+import { BUILTIN_QUESTIONNAIRE_V2 } from '@knowledge/contracts/onboarding/builtin';
 import { z } from 'zod';
 
 // No admin editor yet. The local form can only ask about local interests (#2030).
 const local = parseQuestionnaire({
   scope: 'person-in-workspace',
-  version: 1,
-  questions: BUILTIN_QUESTIONNAIRE_V1.questions
-    .filter(q => q.type === 'choice')
-    .map(q => ({ ...q, when: undefined })),
+  version: BUILTIN_QUESTIONNAIRE_V2.version,
+  questions: BUILTIN_QUESTIONNAIRE_V2.questions.filter(q => q.type === 'choice'),
 });
 if (!local) throw new Error('Invalid workspace questionnaire');
 const workspaceForm = local;
@@ -33,8 +32,8 @@ export function readPublication(raw: unknown, scope: OnboardingQuestionnaire['sc
 @Injectable()
 export class QuestionnairePublications {
   current(scope: OnboardingQuestionnaire['scope']) {
-    const form = scope === 'person' ? BUILTIN_QUESTIONNAIRE_V1 : workspaceForm;
-    const quick = form.questions.filter(q => q.type === 'multiselect' || q.type === 'choice').map(q => q.id);
+    const form = scope === 'person' ? BUILTIN_QUESTIONNAIRE_V2 : workspaceForm;
+    const quick = form.questions.filter(q => q.key === 'goals' || q.type === 'choice').map(q => q.id);
     return readPublication({ form, quick, rules: [], presets: [] }, scope);
   }
 }

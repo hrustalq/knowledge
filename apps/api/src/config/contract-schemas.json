@@ -8102,6 +8102,9 @@
   "AuthSessionResponse": {
     "type": "object",
     "properties": {
+      "registrationRequestId": {
+        "type": "string"
+      },
       "expiresAt": {
         "type": "string"
       },
@@ -18449,6 +18452,9 @@
   "InvitationReviewResponse": {
     "type": "object",
     "properties": {
+      "reviewId": {
+        "type": "string"
+      },
       "workspace": {
         "type": "object",
         "properties": {
@@ -25964,7 +25970,8 @@
           "key": {
             "type": "string",
             "enum": [
-              "goals"
+              "goals",
+              "ecosystem"
             ]
           },
           "options": {
@@ -26023,6 +26030,105 @@
           },
           "when": {
             "$ref": "#/components/schemas/OnboardingCondition"
+          },
+          "whenAny": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCondition"
+            }
+          }
+        },
+        "required": [
+          "audience",
+          "id",
+          "key",
+          "options",
+          "prompt",
+          "type"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "select"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "enum": [
+              "collaborators",
+              "preferredMethodology",
+              "collaboration",
+              "theme",
+              "density",
+              "guidance"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "ru": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "ru"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnswerAudience"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/OnboardingCondition"
+          },
+          "whenAny": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCondition"
+            }
           }
         },
         "required": [
@@ -26135,6 +26241,12 @@
           },
           "when": {
             "$ref": "#/components/schemas/OnboardingCondition"
+          },
+          "whenAny": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCondition"
+            }
           }
         },
         "required": [
@@ -26223,6 +26335,12 @@
           },
           "when": {
             "$ref": "#/components/schemas/OnboardingCondition"
+          },
+          "whenAny": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCondition"
+            }
           }
         },
         "required": [
@@ -26276,6 +26394,12 @@
           },
           "when": {
             "$ref": "#/components/schemas/OnboardingCondition"
+          },
+          "whenAny": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCondition"
+            }
           }
         },
         "required": [
@@ -26840,6 +26964,61 @@
       "plugin-version",
       "plugin-version-locked",
       "duplicate"
+    ]
+  },
+  "PlatformRequestResponse": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "registration",
+          "workspace-creation"
+        ]
+      },
+      "ownerId": {
+        "type": "string"
+      },
+      "workspaceName": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdWorkspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/OnboardingRequestStatus"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "justification": {
+        "type": "string",
+        "nullable": true
+      },
+      "reason": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "ownerId",
+      "workspaceName",
+      "createdWorkspaceId",
+      "status",
+      "createdAt",
+      "expiresAt",
+      "justification",
+      "reason"
     ]
   },
   "PlaudAuthorizeResponse": {
@@ -34654,6 +34833,9 @@
   "SsoExchangeResponse": {
     "type": "object",
     "properties": {
+      "registrationRequestId": {
+        "type": "string"
+      },
       "expiresAt": {
         "type": "string"
       },

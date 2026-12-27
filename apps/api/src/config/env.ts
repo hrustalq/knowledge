@@ -25,6 +25,8 @@ const boolish = (fallback: boolean) =>
     ])
     .default(fallback);
 
+export const MAX_SSO_STATE_TTL_SEC = 3600;
+
 export const envSchema = z.object({
   /**
    * The default is `development`, so the production refusals in `validateEnv`
@@ -153,7 +155,7 @@ export const envSchema = z.object({
   /** Issuer / discovery / token endpoints on private ranges — an on-prem Keycloak. Mirrors AI_PLUGINS_ALLOW_PRIVATE_URLS. */
   AUTH_SSO_ALLOW_PRIVATE_URLS: boolish(false),
   /** Lifetime of one SSO login transaction (start → IdP → callback). */
-  AUTH_SSO_STATE_TTL_SEC: z.coerce.number().int().min(60).max(3600).default(600),
+  AUTH_SSO_STATE_TTL_SEC: z.coerce.number().int().min(60).max(MAX_SSO_STATE_TTL_SEC).default(600),
   /**
    * Instance ceiling on password sign-in. False: login, signup and forgot-password
    * refuse every address but AUTH_BREAK_GLASS_EMAILS, and the login page offers SSO only.

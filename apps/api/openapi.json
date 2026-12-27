@@ -181,6 +181,338 @@
         ]
       }
     },
+    "/v1/platform-requests/workspace-creation": {
+      "post": {
+        "operationId": "PlatformRequestsController_create",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Request a new workspace as its founding admin",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/platform-requests/{id}": {
+      "get": {
+        "operationId": "PlatformRequestsController_status",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read your own registration or workspace creation request",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/platform-requests/{id}/withdraw": {
+      "post": {
+        "operationId": "PlatformRequestsController_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Withdraw your own pending platform request",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/platform-requests/{id}/review": {
+      "get": {
+        "operationId": "PlatformRequestsController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Review a registration or workspace creation request as a platform admin",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/platform-requests/{id}/decision": {
+      "post": {
+        "operationId": "PlatformRequestsController_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve or reject a platform request with a reason",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/me": {
       "get": {
         "operationId": "AuthController_me",
@@ -1544,6 +1876,72 @@
           }
         },
         "summary": "Create an account with email + password; sets the HttpOnly kn_token session cookie. 429 past 10/min per IP or 3/min per address",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/registration-requests": {
+      "post": {
+        "operationId": "AuthFlowController_register",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Apply under approval-required registration and open a restricted session",
         "tags": [
           "auth"
         ]
@@ -9544,7 +9942,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/InvitationTokenDto"
+                "$ref": "#/components/schemas/AcceptInvitationDto"
               }
             }
           }
@@ -60982,6 +61380,42 @@
           "password"
         ]
       },
+      "WorkspaceRequestDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Platform Team"
+          },
+          "justification": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "PlatformDecisionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "rejected"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "decision",
+          "reason"
+        ]
+      },
       "SignupDto": {
         "type": "object",
         "properties": {
@@ -60996,6 +61430,36 @@
           "password": {
             "type": "string",
             "minLength": 8
+          }
+        },
+        "required": [
+          "email",
+          "displayName",
+          "password"
+        ]
+      },
+      "RegistrationRequestDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "you@example.com"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "Ada Lovelace"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8
+          },
+          "resetToken": {
+            "type": "string",
+            "description": "Fresh kr_ password-reset link for a closed registration. Sets a new password and reapplies atomically."
+          },
+          "justification": {
+            "type": "string",
+            "maxLength": 2000
           }
         },
         "required": [
@@ -61954,6 +62418,21 @@
           "email",
           "displayName",
           "password",
+          "token"
+        ]
+      },
+      "AcceptInvitationDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "reviewId": {
+            "type": "string",
+            "description": "Confirmation returned by review for a closed registration"
+          }
+        },
+        "required": [
           "token"
         ]
       },
@@ -80504,6 +80983,9 @@
       "AuthSessionResponse": {
         "type": "object",
         "properties": {
+          "registrationRequestId": {
+            "type": "string"
+          },
           "expiresAt": {
             "type": "string"
           },
@@ -90851,6 +91333,9 @@
       "InvitationReviewResponse": {
         "type": "object",
         "properties": {
+          "reviewId": {
+            "type": "string"
+          },
           "workspace": {
             "type": "object",
             "properties": {
@@ -98366,7 +98851,8 @@
               "key": {
                 "type": "string",
                 "enum": [
-                  "goals"
+                  "goals",
+                  "ecosystem"
                 ]
               },
               "options": {
@@ -98425,6 +98911,105 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
+              }
+            },
+            "required": [
+              "audience",
+              "id",
+              "key",
+              "options",
+              "prompt",
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "select"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "enum": [
+                  "collaborators",
+                  "preferredMethodology",
+                  "collaboration",
+                  "theme",
+                  "density",
+                  "guidance"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        },
+                        "ru": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en",
+                        "ru"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  },
+                  "ru": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en",
+                  "ru"
+                ]
+              },
+              "audience": {
+                "$ref": "#/components/schemas/AnswerAudience"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "when": {
+                "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [
@@ -98537,6 +99122,12 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [
@@ -98625,6 +99216,12 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [
@@ -98678,6 +99275,12 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [
@@ -99242,6 +99845,61 @@
           "plugin-version",
           "plugin-version-locked",
           "duplicate"
+        ]
+      },
+      "PlatformRequestResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "registration",
+              "workspace-creation"
+            ]
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "workspaceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdWorkspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/OnboardingRequestStatus"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "justification": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "ownerId",
+          "workspaceName",
+          "createdWorkspaceId",
+          "status",
+          "createdAt",
+          "expiresAt",
+          "justification",
+          "reason"
         ]
       },
       "PlaudAuthorizeResponse": {
@@ -107056,6 +107714,9 @@
       "SsoExchangeResponse": {
         "type": "object",
         "properties": {
+          "registrationRequestId": {
+            "type": "string"
+          },
           "expiresAt": {
             "type": "string"
           },

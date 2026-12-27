@@ -7,7 +7,7 @@ import { answerLabel, differences, type Attempt, type Draft } from '../model/que
 
 const props = defineProps<{ local: Attempt; latest: Attempt }>()
 const emit = defineEmits<{ resolve: [draft: Draft, depth: Attempt['depth']] }>()
-const { t, locale } = useI18n()
+const { t, locale } = useI18n({ useScope: 'parent' })
 const name = useId()
 const sides = ['local', 'latest'] as const
 const selected = ref<Record<string, typeof sides[number]>>({})

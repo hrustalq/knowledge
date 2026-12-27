@@ -46,7 +46,7 @@ const config = (mode = 'api-key') => ({ get: (k: string) => ({ AUTH_MODE: mode, 
 function authWith(prisma: unknown = {}, mode = 'api-key', platform = platformPolicy()) {
   const store = new FakeStore();
   const tickets = new UrlTicketsService(config(mode) as never, { client: store } as never);
-  return { auth: new TokenAuthService(config(mode) as never, prisma as never, {} as never, tickets, platform), tickets, store };
+  return { auth: new TokenAuthService(config(mode) as never, { onboardingRequest: { findFirst: async () => null }, ...prisma as object } as never, {} as never, tickets, platform), tickets, store };
 }
 
 describe('TokenAuthService.resolveTicket', () => {

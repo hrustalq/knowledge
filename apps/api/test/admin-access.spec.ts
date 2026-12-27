@@ -44,6 +44,7 @@ async function fixture(freshInstall = true) {
   const audit = vi.fn(async () => ({}));
   const session = { revokedAt: null as Date | null, expiresAt: new Date(Date.now() + 60000) };
   const prisma = {
+    onboardingRequest: { findFirst: vi.fn(async (): Promise<{ status: string } | null> => null) },
     user: { findUnique: async () => user, findMany: async () => [user] },
     session: { findUnique: async () => session },
     workspace: { findUnique: vi.fn(async (): Promise<{ name: string } | null> => ({ name: 'Support' })) },
@@ -139,7 +140,7 @@ describe('Registration & Access (#2018)', () => {
   });
 
   it('requires a platform admin session and checks it again after taking the policy lock', async () => {
-    const { http, save, actor, user, session, audit } = await fixture();
+    const { http, save, actor, user, session, audit, prisma } = await fixture();
     actor.isAdmin = false;
     await http.get(path).expect(403);
     await save(confirmation).expect(403);
@@ -151,6 +152,8 @@ describe('Registration & Access (#2018)', () => {
     user.isAdmin = false;
     await save(confirmation).expect(403);
     user.isAdmin = true;
+    prisma.onboardingRequest.findFirst.mockResolvedValueOnce({ status: 'pending' });
+    await save(confirmation).expect(403);
     session.revokedAt = new Date();
     await save(confirmation).expect(403);
     expect(audit).not.toHaveBeenCalled();

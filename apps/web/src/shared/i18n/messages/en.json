@@ -16,6 +16,10 @@
       "budget": "This month’s AI budget is used up. Choose a goal yourself.",
       "failed": "Couldn’t confirm this request. Check your selection or continue without AI."
     },
+    "downloadFailed": "Could not load the questionnaire. Reloading the page will clear unsaved fields on this page.",
+    "reload": "Reload page",
+    "closeUnsaved": "Close with unsaved changes?",
+    "closeHint": "You may lose recent edits. Cancel to stay and check the save status.",
     "title": "Setup questionnaire",
     "privacy": "Your draft is private. Sharing an answer requires your permission.",
     "audience": {
@@ -32,14 +36,18 @@
       "review": "Review your answers",
       "conflict": "Choose which edits to keep",
       "closed": "This draft is no longer editable",
-      "finished": "Your choice is saved"
+      "finished": "Your choice is saved",
+      "style": "Working style",
+      "ecosystem": "Your existing tools and materials",
+      "collaboration": "Collaboration",
+      "display": "Display and guidance"
     },
     "guided": "Guided",
     "recommended": "Guided (recommended)",
     "quick": "Quick",
     "explore": "Explore on my own",
     "invalidText": "This edit contains unsupported text. Your previous answer is unchanged.",
-    "pathHint": "Quick covers the basics. Guided adds follow-up questions. Explore closes this draft without applying any changes.",
+    "pathHint": "Quick takes about a minute. Allow 3–5 minutes for Guided. Explore closes this draft without applying changes.",
     "depth": "Questionnaire length",
     "switch": "Change path",
     "loadFailed": "Couldn’t open your draft. Try again.",
@@ -56,7 +64,17 @@
     "compare": "Your draft changed elsewhere. Choose one version of each answer before continuing. This includes answers from inactive sections.",
     "same": "Your answers match the saved draft. Continue from the latest version.",
     "local": "This device",
-    "latest": "Latest saved version"
+    "latest": "Latest saved version",
+    "entry": "Personal setup questionnaire",
+    "reviewed": "Answers saved for review. No settings changed.",
+    "languageFailed": "Couldn’t load the language. Try again.",
+    "toolHint": "Choose how important each tool is to you. Leave it unanswered if you’re unsure.",
+    "displayHint": "These are preferences for review. Your current language and theme will stay as they are.",
+    "reviewHint": "Your priority goal is listed first. You can edit any answer. Saving keeps this draft private and leaves your settings unchanged.",
+    "otherLanguage": "Русский",
+    "searchTools": "Find a tool",
+    "noTools": "No matching tools. Try a different name.",
+    "editTools": "Edit tool preferences"
   },
   "scriptAccess": {
     "mcp": "MCP",
@@ -712,6 +730,8 @@
     "saveFailed": "Couldn’t save discovery settings. Try again."
   },
   "invitation": {
+    "registrationRequired": "This account has a pending registration. Check its status or switch accounts to use the invitation.",
+    "recovery": "Accepting signs out other sessions and clears the previous password. To sign in again, use your organization’s sign-in or reset your password.",
     "title": "Workspace invitation",
     "accepted": "Invitation accepted",
     "checking": "Checking access…",
@@ -775,6 +795,36 @@
     "waiting": "You haven’t been added to a workspace yet."
   },
   "auth": {
+    "registration": {
+      "title": "Registration status",
+      "choice": "What would you like to do?",
+      "signOutFirst": "Sign out of the current account to use this link. Your link will still work after you sign out.",
+      "choiceHint": "This link works once. Either choice sets a new password and signs out your other sessions.",
+      "apply": "Apply again",
+      "applyHint": "Send a new registration request for approval. You can’t accept an invitation while it’s pending.",
+      "reset": "Only reset my password",
+      "resetHint": "Choose this if you have an invitation. Open it after signing in to review and accept it.",
+      "email": "Email that received the link",
+      "justification": "Why do you need access? (optional)",
+      "invalid": "Check the email address if you entered one. If this link expired or was already used, request a new link or sign in with your new password.",
+      "uncertain": "We couldn’t confirm the change. Try signing in with your new password before submitting again.",
+      "newLink": "Request a new reset link",
+      "login": "Sign in again to check your registration status.",
+      "checking": "Checking your registration…",
+      "check": "Check status",
+      "unconfirmed": "We couldn’t confirm your registration status. Check again before taking another action.",
+      "withdraw": "Withdraw application",
+      "confirm": "Withdraw this application? You’ll need a new email link to apply again.",
+      "verify": "Open the confirmation link in your email to verify your address.",
+      "status": {
+        "pending": "Your application is pending approval.",
+        "approved": "Your application was approved.",
+        "withdrawn": "You withdrew this application.",
+        "expired": "This application expired.",
+        "rejected": "This application was rejected."
+      },
+      "closed": "To apply again, request a new password reset link. If you have a workspace invitation, open it to review the offer."
+    },
     "logIn": "Log in",
     "logInSubtitle": "Sign in to the knowledge platform",
     "signingIn": "Signing in…",
@@ -800,7 +850,7 @@
     "confirmPassword": "Confirm password",
     "creating": "Creating…",
     "sending": "Sending…",
-    "forgotIssueHint": "We'll issue a reset link for your account",
+    "forgotIssueHint": "Enter your email to reset your password. If a previous registration was closed, the link also lets you apply again.",
     "chooseNewPassword": "Choose a new password",
     "resetSignsOutEverywhere": "Sessions on all devices will be signed out",
     "passwordUpdated": "Password updated — log in with your new password",
@@ -826,6 +876,7 @@
     "verifyAlready": "Your email is already confirmed",
     "verifyContinue": "Continue",
     "verifySignOut": "Sign out",
+    "signOutFailed": "We couldn’t confirm you signed out. Try signing out again.",
     "verifyBanner": "Confirm your email address — we sent a link to {email}.",
     "verifyBannerDismiss": "Dismiss",
     "sso": {

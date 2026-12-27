@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpStatus, Injectable, UnauthorizedException, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { SESSION_COOKIE } from '@knowledge/contracts';
-import { INSTALL_KEY_OK_META, MCP_KEY_OK_META, PUBLIC_META, QUERY_TOKEN_OK_META, UNVERIFIED_OK_META } from './access.decorator.js';
+import { APPLICANT_OK_META, INSTALL_KEY_OK_META, MCP_KEY_OK_META, PUBLIC_META, QUERY_TOKEN_OK_META, UNVERIFIED_OK_META } from './access.decorator.js';
 import { readCookie } from '../common/cookies.js';
 import { requestedLocale } from '../i18n/locale.js';
 import { t } from '../i18n/t.js';
@@ -53,13 +53,14 @@ export class AuthGuard implements CanActivate {
     const mcp = this.reflector.getAllAndOverride<boolean>(MCP_KEY_OK_META, [ctx.getHandler(), ctx.getClass()]) === true;
     // And only the installers admit a setup key (#1371).
     const install = this.reflector.getAllAndOverride<boolean>(INSTALL_KEY_OK_META, [ctx.getHandler()]) === true;
+    const applicant = this.reflector.getAllAndOverride<true | 'closed'>(APPLICANT_OK_META, [ctx.getHandler()]);
     try {
       req.principal = bearer
-        ? await this.tokenAuth.resolve(bearer, { mcp, install })
+        ? await this.tokenAuth.resolve(bearer, { mcp, install, applicant })
         : queryToken
           ? await this.tokenAuth.resolveTicket(queryToken)
           : cookieToken
-            ? await this.tokenAuth.resolveSessionCookie(cookieToken)
+            ? await this.tokenAuth.resolveSessionCookie(cookieToken, applicant)
             : await this.tokenAuth.resolve(undefined);
     } catch (err) {
       // RFC 9728 (#1352): a 401 from the MCP endpoint points an OAuth-capable

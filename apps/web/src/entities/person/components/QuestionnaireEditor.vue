@@ -3,19 +3,39 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@knowledge/ui/button'
 import type { Locale, OnboardingQuestion } from '@knowledge/contracts'
-import { answerLabel, projection, suggestedTools, type Draft } from '../model/questionnaire'
+import { ensureLocaleMessages } from '@/shared/i18n'
+import { answerLabel, projection, sectionName, suggestedTools, type Draft } from '../model/questionnaire'
 import type { QuestionnaireSession } from '../model/use-questionnaire'
 import OnboardingAi from './OnboardingAi.vue'
 import QuestionnaireConflict from './QuestionnaireConflict.vue'
 import QuestionnaireField from './QuestionnaireField.vue'
 
 const props = defineProps<{ session: QuestionnaireSession }>()
-const { t, locale } = useI18n()
+// Language here is local to the interview. Changing it must never update
+// the account, browser preferences or the page behind the dialog.
+const app = useI18n()
+const i18n = useI18n({
+  useScope: 'local', inheritLocale: false, locale: app.locale.value,
+  messages: { [app.locale.value]: app.getLocaleMessage(app.locale.value) },
+})
+const { t, locale } = i18n
+const languageError = ref(false)
+async function switchLanguage() {
+  const next = locale.value === 'en' ? 'ru' : 'en'
+  try {
+    await ensureLocaleMessages(i18n, next)
+    locale.value = next
+    languageError.value = false
+  } catch {
+    languageError.value = true
+  }
+}
 const lang = computed(() => locale.value as Locale)
 const { local, view, latest, saving, failed, closed, finished, action, save, retry, resolve } = props.session
 const welcome = ref((local.value.state === 'not-started' && !local.value.cursor) || local.value.depth === 'explore')
 const retryButton = ref<HTMLElement>()
 const browse = ref(false)
+const toolSearch = ref('')
 const heading = ref<HTMLElement>()
 const fields = ref<HTMLElement>()
 const error = ref<string>()
@@ -24,22 +44,30 @@ const section = computed(() => view.value.sections[index.value])
 const tools = computed(() => section.value?.[0]?.type === 'choice')
 const visible = computed(() => {
   const current = section.value ?? []
-  if (!tools.value || browse.value) return current
+  if (!tools.value) return current
+  if (browse.value) {
+    const query = toolSearch.value.trim().toLowerCase()
+    return current.filter(q => q.prompt[lang.value].toLowerCase().includes(query))
+  }
   const goal = view.value.active.find(q => q.key === 'goals')
   const values = goal && local.value.draft[goal.id]
-  return suggestedTools(current, Array.isArray(values) ? values : [], local.value.draft)
+  return suggestedTools(current, Array.isArray(values) ? values : [], local.value.draft, local.value.depth === 'guided' ? 5 : 3)
 })
 const step = computed(() => {
   if (closed.value) return finished.value ? 'finished' : 'closed'
   if (latest.value) return 'conflict'
   if (welcome.value) return 'welcome'
   if (!section.value) return 'review'
-  if (tools.value) return 'tools'
-  return section.value[0]!.type
+  return sectionName(section.value[0]!)
 })
+
+// Don't make a person scroll through the entire unanswered catalogue to finish.
+const review = computed(() => view.value.active.filter(q => q.type !== 'choice' || q.required || local.value.draft[q.id]))
+const firstTool = computed(() => view.value.active.find(q => q.type === 'choice'))
 
 function focusStep() {
   heading.value?.focus()
+  heading.value?.scrollIntoView({ block: 'nearest' })
 }
 function focusRetry() {
   retryButton.value?.querySelector('button')?.focus()
@@ -61,6 +89,7 @@ function retrySave() {
 
 watch([step, index], () => {
   browse.value = false
+  toolSearch.value = ''
   error.value = undefined
   focusStep()
 }, { flush: 'post' })
@@ -70,7 +99,12 @@ function start(depth: 'quick' | 'guided') {
   // The depth switch can remove both the current section and its prerequisites.
   const previous = local.value.cursor
   const path = projection({ ...local.value, depth })
-  const cursor = path.active.find(q => q.id === previous)?.id ?? path.active[0]?.id ?? null
+  // Moving from Quick tools to Guided should include the newly available
+  // questions before tools, even though the original cursor still exists.
+  const added = depth === 'guided' && local.value.depth === 'quick' && previous
+    ? path.active.find(q => q.id === previous || !view.value.active.includes(q))
+    : undefined
+  const cursor = added?.id ?? path.active.find(q => q.id === previous)?.id ?? path.active[0]?.id ?? null
   save({ depth, cursor })
 }
 
@@ -86,6 +120,7 @@ function change(question: OnboardingQuestion, raw: Draft[string] | null) {
 }
 
 function toggleTools() {
+  toolSearch.value = ''
   browse.value = !browse.value
   // If every tool now has an answer, the toggle itself disappears.
   if (!browse.value && visible.value.length === section.value?.length) focusStep()
@@ -100,6 +135,7 @@ function back() {
 async function advance() {
   const missing = view.value.missing.find(id => !section.value || section.value.some(q => q.id === id))
   if (missing) {
+    toolSearch.value = ''
     if (!section.value) save({ cursor: missing })
     await nextTick()
     error.value = missing
@@ -114,81 +150,98 @@ async function advance() {
 async function edit(question: OnboardingQuestion) {
   save({ cursor: question.id })
   await nextTick()
-  if (tools.value) browse.value = true
-  await nextTick()
-  fields.value?.querySelector<HTMLElement>(`[data-question="${question.id}"] input, textarea`)?.focus()
+  fields.value?.querySelector<HTMLElement>(`[data-question="${question.id}"] :is(input, textarea)`)?.focus()
 }
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-    <span v-if="!welcome && !latest && !closed">
-      {{ t('questionnaire.progress', { current: section ? index + 1 : view.sections.length + 1, total: view.sections.length + 1 }) }}
-    </span>
-    <span role="status">
-      <template v-if="!failed && !latest && !closed && (saving || local.state !== 'not-started')">
-        {{ saving ? t('common.saving') : t('questionnaire.saved') }}
-      </template>
-    </span>
-  </div>
-  <div v-if="failed" ref="retryButton" class="space-y-2">
-    <p role="alert" class="text-destructive">{{ t('questionnaire.saveFailed') }}</p>
-    <Button type="button" variant="outline" @click="retrySave">{{ t('common.retry') }}</Button>
-  </div>
-  <h2 ref="heading" tabindex="-1" class="rounded-sm text-xl font-semibold focus:outline-2 focus:outline-offset-4 focus:outline-primary">
-    {{ t(`questionnaire.step.${step}`) }}
-  </h2>
-  <QuestionnaireConflict v-if="latest" :local="local" :latest="latest" @resolve="resolve" />
-  <fieldset v-else-if="!closed" :disabled="action !== 'save'" class="min-w-0 space-y-5">
-    <p class="text-sm text-muted-foreground">{{ t('questionnaire.privacy') }}</p>
-    <div v-if="welcome" class="grid gap-3">
-      <Button type="button" class="h-auto min-h-11 whitespace-normal" @click="start('guided')">
-        {{ t('questionnaire.recommended') }}
-      </Button>
-      <Button type="button" variant="outline" class="h-auto min-h-11 whitespace-normal" @click="start('quick')">
-        {{ t('questionnaire.quick') }}
-      </Button>
-      <Button type="button" variant="ghost" class="h-auto min-h-11 whitespace-normal" @click="save({}, 'skip')">
-        {{ t('questionnaire.explore') }}
-      </Button>
-      <p class="text-sm text-muted-foreground">{{ t('questionnaire.pathHint') }}</p>
+  <div :lang="lang" class="space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+      <span v-if="!welcome && !latest && !closed">
+        {{ t('questionnaire.progress', { current: section ? index + 1 : view.sections.length + 1, total: view.sections.length + 1 }) }}
+      </span>
+      <span role="status">
+        <template v-if="!failed && !latest && !closed && (saving || local.state !== 'not-started')">
+          {{ saving ? t('common.saving') : t('questionnaire.saved') }}
+        </template>
+      </span>
     </div>
-    <template v-else>
-      <Button type="button" variant="outline" class="h-auto min-h-10 whitespace-normal" @click="welcome = true">
-        {{ t(`questionnaire.${local.depth}`) }} · {{ t('questionnaire.switch') }}
-      </Button>
-      <div v-if="section" ref="fields" class="space-y-5">
-        <Button v-if="tools && (browse || visible.length < section.length)" type="button" variant="outline" :aria-expanded="browse" @click="toggleTools">
-          {{ browse ? t('common.showFewer') : t('questionnaire.browse') }}
+    <div v-if="failed" ref="retryButton" class="space-y-2">
+      <p role="alert" class="text-destructive">{{ t('questionnaire.saveFailed') }}</p>
+      <Button type="button" variant="outline" @click="retrySave">{{ t('common.retry') }}</Button>
+    </div>
+    <h2 ref="heading" tabindex="-1" class="rounded-sm text-xl font-semibold focus:outline-2 focus:outline-offset-4 focus:outline-primary">
+      {{ t(`questionnaire.step.${step}`) }}
+    </h2>
+    <QuestionnaireConflict v-if="latest" :local="local" :latest="latest" @resolve="resolve" />
+    <fieldset v-else-if="!closed" :disabled="action !== 'save'" class="min-w-0 space-y-5">
+      <p class="text-sm text-muted-foreground">{{ t('questionnaire.privacy') }}</p>
+      <div v-if="welcome" class="grid gap-3">
+        <Button type="button" class="h-auto min-h-11 whitespace-normal" @click="start('guided')">
+          {{ t('questionnaire.recommended') }}
         </Button>
-        <QuestionnaireField
-          v-for="q in visible" :key="q.id" :question="q" :value="local.draft[q.id]" :error="error === q.id"
-          @change="change(q, $event)"
-        />
-        <OnboardingAi
-          v-if="!local.workspaceId && section[0]?.type === 'multiselect'"
-          :attempt-id="local.id" :question="section[0]" :saving="saving || failed"
-        />
+        <Button type="button" variant="outline" class="h-auto min-h-11 whitespace-normal" @click="start('quick')">
+          {{ t('questionnaire.quick') }}
+        </Button>
+        <Button type="button" variant="ghost" class="h-auto min-h-11 whitespace-normal" @click="save({}, 'skip')">
+          {{ t('questionnaire.explore') }}
+        </Button>
+        <p class="text-sm text-muted-foreground">{{ t('questionnaire.pathHint') }}</p>
+        <Button type="button" variant="outline" :lang="lang === 'en' ? 'ru' : 'en'" @click="switchLanguage">
+          {{ t('questionnaire.otherLanguage') }}
+        </Button>
+        <p v-if="languageError" role="alert" class="text-destructive">{{ t('questionnaire.languageFailed') }}</p>
       </div>
-      <dl v-else class="divide-y">
-        <div v-for="q in view.active" :key="q.id" class="space-y-1 py-3">
-          <dt class="font-medium">{{ q.prompt[lang] }}</dt>
-          <dd class="text-sm text-muted-foreground">{{ t(`questionnaire.audience.${q.audience}`) }}</dd>
-          <dd class="flex flex-wrap items-center justify-between gap-2">
-            <span class="min-w-0 whitespace-pre-wrap">{{ answerLabel(q, local.draft[q.id], lang) || t('questionnaire.empty') }}</span>
-            <Button type="button" variant="outline" :aria-label="t('questionnaire.edit', { prompt: q.prompt[lang] })" @click="edit(q)">
-              {{ t('common.edit') }}
-            </Button>
-          </dd>
+      <template v-else>
+        <Button type="button" variant="outline" class="h-auto min-h-10 whitespace-normal" @click="welcome = true">
+          {{ t(`questionnaire.${local.depth}`) }} · {{ t('questionnaire.switch') }}
+        </Button>
+        <div v-if="section" ref="fields" class="space-y-5">
+          <p v-if="tools" class="text-sm text-muted-foreground">{{ t('questionnaire.toolHint') }}</p>
+          <p v-if="step === 'display'" class="text-sm text-muted-foreground">{{ t('questionnaire.displayHint') }}</p>
+          <Button v-if="tools && (browse || visible.length < section.length)" type="button" variant="outline" :aria-expanded="browse" @click="toggleTools">
+            {{ browse ? t('common.showFewer') : t('questionnaire.browse') }}
+          </Button>
+          <label v-if="tools && browse" class="block text-sm font-medium">
+            {{ t('questionnaire.searchTools') }}
+            <input v-model="toolSearch" type="search" class="mt-2 block min-h-11 w-full rounded-md border bg-background px-3 focus:outline-2 focus:outline-primary" />
+          </label>
+          <p v-if="tools && browse && !visible.length" role="status">{{ t('questionnaire.noTools') }}</p>
+          <QuestionnaireField
+            v-for="q in visible" :key="q.id" :question="q" :value="local.draft[q.id]" :error="error === q.id"
+            @change="change(q, $event)"
+          />
+          <OnboardingAi
+            v-if="!local.workspaceId && section[0]?.key === 'goals'"
+            :attempt-id="local.id" :question="section[0]" :saving="saving || failed"
+          />
         </div>
-      </dl>
-      <div class="flex flex-col gap-2 border-t pt-4 sm:flex-row">
-        <Button type="button" variant="outline" @click="back">{{ t('common.back') }}</Button>
-        <Button v-if="section && !section.some(q => q.required)" type="button" variant="ghost" @click="advance">{{ t('questionnaire.skip') }}</Button>
-        <Button type="button" class="sm:ml-auto" @click="advance">
-          {{ section ? t('common.next') : t('questionnaire.finish') }}
-        </Button>
-      </div>
-    </template>
-  </fieldset>
+        <template v-else>
+          <p class="text-sm text-muted-foreground">{{ t('questionnaire.reviewHint') }}</p>
+          <dl class="divide-y">
+            <div v-for="q in review" :key="q.id" class="space-y-1 py-3">
+              <dt class="font-medium">{{ q.prompt[lang] }}</dt>
+              <dd class="text-sm text-muted-foreground">{{ t(`questionnaire.audience.${q.audience}`) }}</dd>
+              <dd class="flex flex-wrap items-center justify-between gap-2">
+                <span class="min-w-0 whitespace-pre-wrap">{{ answerLabel(q, local.draft[q.id], lang) || t('questionnaire.empty') }}</span>
+                <Button type="button" variant="outline" :aria-label="t('questionnaire.edit', { prompt: q.prompt[lang] })" @click="edit(q)">
+                  {{ t('common.edit') }}
+                </Button>
+              </dd>
+            </div>
+          </dl>
+          <Button v-if="firstTool" type="button" variant="outline" class="h-auto min-h-10 whitespace-normal" @click="save({ cursor: firstTool.id })">
+            {{ t('questionnaire.editTools') }}
+          </Button>
+        </template>
+        <div class="flex flex-col gap-2 border-t pt-4 sm:flex-row">
+          <Button type="button" variant="outline" @click="back">{{ t('common.back') }}</Button>
+          <Button v-if="section && !section.some(q => q.required)" type="button" variant="ghost" @click="advance">{{ t('questionnaire.skip') }}</Button>
+          <Button type="button" class="h-auto min-h-10 whitespace-normal sm:ml-auto" @click="advance">
+            {{ section ? t('common.next') : t('questionnaire.finish') }}
+          </Button>
+        </div>
+      </template>
+    </fieldset>
+  </div>
 </template>

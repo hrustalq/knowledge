@@ -2,9 +2,11 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { ConfigService } from '@nestjs/config';
 import type { OnboardingRequest, Prisma } from '@prisma/client';
 import type { PlatformRequestResponse } from '@knowledge/contracts/identity';
+import { AclEventsService } from '../permissions/acl-events.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from './audit.service.js';
 import { AuthPolicyService } from './auth-policy.service.js';
+import { eligibleForDefault, enrollDirectSignup } from './default-membership.js';
 import { OnboardingRequestsService } from './onboarding-requests.service.js';
 import { passwordAllowedFor } from './password-policy.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
@@ -28,6 +30,7 @@ export class PlatformRequestsService {
     private readonly policy: AuthPolicyService,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
+    private readonly aclEvents: AclEventsService,
   ) {}
 
   async submit(actor: Principal, name: string, justification?: string) {
@@ -100,7 +103,14 @@ export class PlatformRequestsService {
         (this.policy.isBreakGlass(owner.email) || !(await this.policy.enforcedDomainFor(owner.email)));
       const result = registrationDecision(policy, { via: 'direct', eligible, emailVerified: owner.emailVerified });
       if (result.outcome !== 'approval-required') throw new ForbiddenException();
-      // The guarded status change itself admits this account.
+      // The decision admits a direct signup exactly once. Use the default
+      // locked for approval, even if a different one was set at application.
+      if (policy.defaultMembership) {
+        const eligibleOwner = await tx.user.findUnique({
+          where: { id: row.ownerId, ...eligibleForDefault }, select: { id: true },
+        });
+        if (eligibleOwner) await enrollDirectSignup(tx, row.ownerId, policy.defaultMembership, this.aclEvents);
+      }
       return;
     }
 

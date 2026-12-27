@@ -31,7 +31,7 @@ import type { RequestMeta } from '../common/client-ip.js';
 import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { registrationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
-import { enrollDirectSignup, type DefaultGrant } from './default-membership.js';
+import { eligibleForDefault, enrollDirectSignup, type DefaultGrant } from './default-membership.js';
 import { AclEventsService } from '../permissions/acl-events.service.js';
 import { hashToken, mintToken } from './auth-tokens.js';
 import { OnboardingRequestsService } from './onboarding-requests.service.js';
@@ -181,10 +181,7 @@ export class AuthFlowService {
     const claimed = await this.prisma.emailVerificationToken.updateMany({
       where: {
         userId, email, pendingWorkspaceId: workspaceId, pendingRole: role,
-        user: {
-          disabledAt: null, email, isAdmin: false, identities: { none: {} }, scimRecords: { none: {} },
-          memberships: { none: {} }, passwordResets: { none: { purpose: 'invite' } },
-        },
+        user: { ...eligibleForDefault, email },
       },
       data: { pendingWorkspaceId: null, pendingRole: null },
     });

@@ -49,6 +49,8 @@ const config = new ConfigService({
   AUTH_PASSWORD_LOGIN_ENABLED: true, WEB_BASE_URL: 'http://localhost',
 });
 const users: string[] = [];
+const defaults: string[] = [];
+const permissionsChanged = vi.fn();
 const links = new Map<string, string>();
 const tickets = { redeem: vi.fn() };
 let app: INestApplication;
@@ -97,7 +99,8 @@ beforeAll(async () => {
       { provide: AccessService, useValue: { memberships: async () => [] } },
       { provide: NoteSettingsService, useValue: { availableFor: async () => true } },
       { provide: PublicRateLimiter, useValue: { hit: async () => true } },
-      ...[ApiKeysService, PermissionsResolver, FeaturesService, EditingPolicyService, AclEventsService, PermissionService, AccessPolicyRegistry].map(provide => ({ provide, useValue: {} })),
+      { provide: AclEventsService, useValue: { permissionsChanged } },
+      ...[ApiKeysService, PermissionsResolver, FeaturesService, EditingPolicyService, PermissionService, AccessPolicyRegistry].map(provide => ({ provide, useValue: {} })),
       { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_GUARD, useClass: AclGuard },
     ],
   }).compile();
@@ -123,7 +126,7 @@ afterAll(async () => {
   const created = await db.onboardingRequest.findMany({ where: { ownerId: owned, kind: 'workspace-creation' } });
   await db.auditLog.deleteMany({ where: { actor: owned } });
   await db.workspaceMember.deleteMany({ where: { userId: owned } });
-  await db.workspace.deleteMany({ where: { id: { in: created.map(row => row.id) } } });
+  await db.workspace.deleteMany({ where: { id: { in: [...defaults, ...created.map(row => row.id)] } } });
   await db.onboardingRequest.deleteMany({ where: { ownerId: owned } });
   await db.apiKey.deleteMany({ where: { userId: owned } });
   await db.passwordResetToken.deleteMany({ where: { userId: owned } });
@@ -134,6 +137,43 @@ afterAll(async () => {
 });
 
 describe('platform applications (#2021)', () => {
+  it.each(['viewer', 'editor', 'admin', null] as const)('applies only the current default (%s) once at approval', async role => {
+    const original = await db.workspace.create({ data: { name: 'Initial default' } });
+    const current = await db.workspace.create({ data: { name: 'New default' } });
+    defaults.push(original.id, current.id);
+    policy.defaultMembership = { workspaceId: original.id, role: 'admin' };
+    const { id, userId, link, credentials } = await apply();
+    const grants = () => db.workspaceMember.findMany({ where: { userId }, select: { workspaceId: true, role: true, trustedOperator: true } });
+    await result(id).expect(403);
+    await http.post('/v1/auth/verify-email').send({ token: link }).expect(200);
+    expect(await grants()).toEqual([]);
+
+    policy.defaultMembership = role && { workspaceId: current.id, role };
+    await result(id).expect(200);
+    await result(id).expect(409);
+    await http.post('/v1/auth/login').send(credentials).expect(200);
+    expect(await grants()).toEqual(role ? [{ workspaceId: current.id, role, trustedOperator: false }] : []);
+    expect((await db.user.findUniqueOrThrow({ where: { id: userId } })).isAdmin).toBe(false);
+    if (role) expect(permissionsChanged).toHaveBeenCalledWith(current.id, [userId]);
+    await db.workspaceMember.deleteMany({ where: { userId } });
+    await http.post('/v1/auth/login').send(credentials).expect(200);
+    expect(await grants()).toEqual([]);
+  });
+
+  it('does not add an automatic grant alongside a managed role at approval', async () => {
+    policy.requireVerifiedEmail = false;
+    const { id, userId } = await apply();
+    const managed = await db.workspace.create({ data: { name: 'Managed' } });
+    const target = await db.workspace.create({ data: { name: 'Automatic' } });
+    defaults.push(managed.id, target.id);
+    await db.workspaceMember.create({ data: { userId, workspaceId: managed.id, role: 'viewer', source: 'scim' } });
+    policy.defaultMembership = { workspaceId: target.id, role: 'admin' };
+    await result(id).expect(200);
+    expect(await db.workspaceMember.findMany({ where: { userId } })).toMatchObject([
+      { workspaceId: managed.id, role: 'viewer', source: 'scim' },
+    ]);
+  });
+
   it('filters both candidate searches by the latest registration before applying the limit', async () => {
     const { userId, credentials, id } = await apply();
     const workspaceId = randomUUID();

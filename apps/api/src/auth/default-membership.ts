@@ -4,8 +4,14 @@ import type { PlatformAccessPolicy } from './platform-access-policy.js';
 
 export type DefaultGrant = NonNullable<PlatformAccessPolicy['defaultMembership']>;
 
-/** Called inside the transaction that admits a new direct signup or claims
- * its pending verification. A default never changes an existing role. */
+/** A grant or a managed identity established while waiting takes priority. */
+export const eligibleForDefault = {
+  disabledAt: null, isAdmin: false, identities: { none: {} }, scimRecords: { none: {} },
+  memberships: { none: {} }, passwordResets: { none: { purpose: 'invite' } },
+} satisfies Prisma.UserWhereInput;
+
+/** Inside the admitting transaction, after any required verification or approval.
+ * A default never changes an existing role. */
 export async function enrollDirectSignup(
   tx: Prisma.TransactionClient, userId: string, grant: DefaultGrant, aclEvents?: AclEventsService,
 ): Promise<void> {

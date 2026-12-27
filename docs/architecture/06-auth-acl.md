@@ -508,7 +508,9 @@ leaves personal tools and preferences available.
 Approval rechecks the current policy and active accounts within the decision
 transaction. Registration also checks password eligibility, enforced domains
 and required verification. Approval admits the existing session on its next
-request. Default enrollment for approved applicants is separate work (#2024).
+request. The same transaction applies the default workspace and role in
+force at approval. A managed identity, an invitation grant or an existing
+membership takes priority. A later sign-in never replays enrollment.
 Creation uses the server-generated request UUID as the new workspace ID.
 The founding admin and trusted operator grant goes to the applicant. The
 workspace, grant, audit record and decision all commit together. The request

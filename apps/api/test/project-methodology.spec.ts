@@ -110,15 +110,21 @@ describe('ProjectMethodologyService (#1125)', () => {
 
 describe('a linked blueprint (#1125)', () => {
   it('is refused deletion while a project links it', async () => {
-    const prisma = { project: { count: vi.fn(async () => 2) }, projectBlueprint: { deleteMany: vi.fn() } };
+    const prisma = {
+      withTransaction: async <T>(fn: () => Promise<T>) => fn(),
+      $queryRaw: vi.fn(),
+      project: { count: vi.fn(async () => 2) },
+      projectBlueprint: { deleteMany: vi.fn() },
+    };
     const service = new BlueprintsService(prisma as never, {} as never);
     await expect(service.remove('row-1')).rejects.toMatchObject({ response: { reason: 'blueprint-in-use', projects: 2 } });
+    expect(prisma.$queryRaw).toHaveBeenCalledBefore(prisma.project.count);
     expect(prisma.projectBlueprint.deleteMany).not.toHaveBeenCalled();
   });
 
   it('is what scaffolding from a methodology links; plain blueprints and pages under a parent link nothing', async () => {
     const resolve = vi.fn(async (_ws: string, key: string) => (key === 'kdc' ? METHOD : { name: { en: 'Plain' }, tree: [] }));
-    const service = new ProjectScaffoldService({} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, { resolve } as never, {} as never);
+    const service = new ProjectScaffoldService({} as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never, { resolve } as never, {} as never, {} as never);
     expect(await service.methodologyFor({ workspaceId: 'ws', blueprintKey: 'kdc' })).toBe('kdc');
     expect(await service.methodologyFor({ workspaceId: 'ws', methodologyKey: 'kdc' })).toBe('kdc');
     expect(await service.methodologyFor({ workspaceId: 'ws', blueprintKey: 'plain' })).toBeNull();

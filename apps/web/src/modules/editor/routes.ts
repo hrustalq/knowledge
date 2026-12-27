@@ -28,6 +28,9 @@ export const routes: RouteRecordRaw[] = [
     path: '/upload',
     alias: '/import',
     component: () => import('./pages/ImportPage.vue'),
+    // A sidebar project switch reuses this route. Remount the wizard so
+    // its destination, pending job and polling belong to the new scope.
+    props: route => ({ key: route.meta.scope?.projectId ?? 'workspace' }),
     meta: { fill: true },
   },
 ]

@@ -11366,6 +11366,8 @@ export interface components {
             locale: "en" | "ru";
             /** @description A built-in blueprint (discovery, construction, code-product, service-docs, blank) or a saved one's id, as `GET /v1/blueprints` lists it. Exactly one of blueprintKey and blueprint. */
             blueprintKey?: string;
+            /** @description For a new project with blueprintKey, the complete blueprint reviewed from GET /v1/blueprints. Returns 409 if it changed or is no longer available. Omit blueprint, parentId and methodologyKey. */
+            reviewedBlueprint?: components["schemas"]["Blueprint"];
             /** @description Link the new project to this methodology (#1121) — a key as `GET /v1/blueprints` lists it — instead of copying its conventions into the project. The wizard sends the entry it started from with the edited tree inline. Ignored unless that blueprint is a methodology (declares levels, workflows or agents); defaults to blueprintKey. */
             methodologyKey?: string;
             /** @description An inline `Blueprint` (@knowledge/contracts), validated server-side. Exactly one of blueprintKey and blueprint. */

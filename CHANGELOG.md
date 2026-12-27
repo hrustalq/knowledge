@@ -50,6 +50,10 @@ in the pull request that introduces them — see
   `/v1/me/personalization/recommendations` and its workspace counterpart.
   The API explains blocked requests and keeps deferred or rejected tools
   out of suggestions, even when a methodology recommends them. (#2035)
+- In New project, choose **Help me choose a methodology** to compare
+  Discovery, Construction and team blueprints before creating shared pages.
+  Freeform opens the editor, Import opens the file importer, Blank creates
+  an empty project on confirmation and Skip creates nothing. (#2036)
 
 ### Changed
 

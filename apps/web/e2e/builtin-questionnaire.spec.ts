@@ -349,7 +349,10 @@ test('closing a failed save or unresolved comparison requires confirmation', asy
   await button(page, 'Retry').press('Enter')
   await expect(heading(page)).toHaveText('Choose which edits to keep')
   await button(page, 'Close').press('Enter')
+  // The confirmation can finish its exit after the questionnaire does.
+  await page.addStyleTag({ content: '[role="alertdialog"][data-state="closed"] { animation-duration: 600ms !important }' })
   await confirm.getByRole('button', { name: 'Close' }).press('Enter')
+  await expect(confirm).toHaveCount(0)
   await expect(dialog).toHaveCount(0)
   await expect(entry).toBeFocused()
   expect(attempt.draft).toEqual({})

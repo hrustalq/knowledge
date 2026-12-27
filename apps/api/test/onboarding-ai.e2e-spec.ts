@@ -64,13 +64,17 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboardi
   const http = () => request(app.getHttpServer());
   const put = (data = {}) => http().put(settings).set(as(admin)).send({ ...config, ...data });
   const change = (revision: number, action = 'enable') => http().patch(settings).set(as(admin)).send({ revision, action });
-  const input = { revision: 3, text: 'Write a manual', keys: [] as string[] };
+  const input = { revision: 3, attemptRevision: '', text: 'Write a manual', keys: [] as string[] };
   const post = (part: string, body: object, i = 0) => http().post(url(i) + '/' + part).set(as(people[i]!)).send(body);
   async function enable(limits = {}) {
     await put(limits).expect(200);
     await change(2).expect(200);
   }
+  async function draftRevision(i = 0) {
+    return (await db.questionnaireAttempt.findUniqueOrThrow({ where: { id: attempts[i] } })).revision;
+  }
   async function reviewed(i = 0, selection = input) {
+    selection = { ...selection, attemptRevision: await draftRevision(i) };
     const { body } = await post('review', selection, i).expect(200);
     return { ...selection, nonce: body.nonce, sendOnce: true };
   }
@@ -84,6 +88,7 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboardi
     await db.workspaceSettings.deleteMany({ where: { workspaceId } });
     await db.aiSettings.update({ where: { workspaceId }, data: {
       provider: 'deepseek', model: 'workspace-only', enforceBudget: false, chatModelId: null,
+      pricePromptPerMTok: 2, priceCachedPerMTok: 1, priceCompletionPerMTok: 3,
     } });
     await db.workspaceMember.deleteMany({ where: { workspaceId } });
     await db.answerConsent.deleteMany({ where: { userId: { in: people } } });
@@ -130,6 +135,7 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboardi
     await db.questionnaireAttempt.createMany({ data: people.map((userId, i) => ({
       userId, id: attempts[i], publication: new QuestionnairePublications().current('person'), draft: { responsibilities: 'Private draft' },
     })) });
+    input.attemptRevision = await draftRevision();
     fetch.mockReset().mockImplementation(async () => Response.json({ choices: [
       { message: { content: '{"goal":"personal-knowledge"}' }, finish_reason: 'stop' },
     ] }));
@@ -296,6 +302,40 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboardi
     });
   }
 
+  it('requires the last acknowledged draft before review and rejects a later edit before disclosure', async () => {
+    await enable();
+    const where = { id: attempts[0] };
+    const stale = await reviewed();
+    const draft = { intentions: ['research'] };
+    const updated = await db.questionnaireAttempt.update({ where, data: { draft, state: 'ready-for-review' } });
+    await post('review', { ...input, attemptRevision: undefined }).expect(400);
+    await post('review', input).expect(409);
+    await post('send', stale).expect(409);
+    await post('send', { ...stale, attemptRevision: updated.revision }).expect(409);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await db.onboardingAiReservation.count()).toBe(0);
+    expect(await db.questionnaireAttempt.findUniqueOrThrow({ where })).toMatchObject({
+      draft, state: 'ready-for-review', revision: updated.revision,
+    });
+  });
+
+  it('suppresses the reply when the session ends during inference', async () => {
+    await enable();
+    const userId = people[0]!;
+    const send = await reviewed();
+    fetch.mockImplementationOnce(async () => {
+      await db.session.updateMany({ where: { userId }, data: { revokedAt: new Date() } });
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{"goal":"research"}' } }] });
+    });
+    try {
+      await post('send', send).expect(200, { status: 'unavailable' });
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(await draftRevision()).toBe(input.attemptRevision);
+    } finally {
+      sessions.set(userId, (await app.get(SessionsService).create(userId)).token);
+    }
+  });
+
   it('confirms only the reviewed goal once, preserving previous choices and never applying setup', async () => {
     await enable();
     const where = { id: attempts[0] };
@@ -323,14 +363,14 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboardi
   async function workspaceReview(kind = 'goal') {
     const { body: { provider } } = await workspaceOffer().expect(200);
     expect(provider.model).toBe('workspace-only');
-    const data = { ...input, kind, revision: provider.revision };
+    const data = { ...input, kind, attemptRevision: await draftRevision(), revision: provider.revision };
     const { body: review } = await workspacePost('review', data).expect(200);
     expect(review.data).toBe(JSON.stringify({ text: input.text, answers: [] }));
     return { ...data, nonce: review.nonce, sendOnce: true };
   }
   const toolResponse = (capabilityId = 'usage-analytics') => Response.json({
     choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ capabilityId }) } }],
-    usage: { prompt_tokens: 22, completion_tokens: 8, total_tokens: 30 },
+    usage: { prompt_tokens: 22, prompt_tokens_details: { cached_tokens: 10 }, completion_tokens: 8, total_tokens: 30 },
   });
 
   it('routes only to the selected workspace, meters its tokens and checks its own budget', async () => {
@@ -345,7 +385,8 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboardi
     expect(request!.body).toContain('workspace-only');
     expect(request!.body).not.toContain('Private draft');
     expect(JSON.stringify(request)).not.toContain(apiKey);
-    expect(await db.aiUsage.findMany()).toMatchObject([{ workspaceId, userId: people[0], totalTokens: 30, estimated: false }]);
+    // 12 regular prompt tokens at 2, 10 cached at 1, and 8 completion tokens at 3.
+    expect(await db.aiUsage.findMany()).toMatchObject([{ workspaceId, userId: people[0], totalTokens: 30, estimated: false, costMicros: 58 }]);
     const confirmed = await workspacePost('confirm', { nonce: sent.nonce, accept: true, capabilityId: 'search' }).expect(200);
     expect(confirmed.body.draft).toEqual({ responsibilities: 'Private draft', 'search-interest': 'interested' });
     await db.aiSettings.update({ where: { workspaceId }, data: { enforceBudget: true, workspaceMonthlyTokenBudget: 30 } });
@@ -433,7 +474,7 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboardi
     } });
     const { body } = await workspaceOffer().expect(200);
     expect(body.answers).toEqual([{ key: 'interests.search', value: 'later' }]);
-    await workspacePost('review', { ...input, revision: body.provider.revision, keys: ['responsibilities'] }).expect(409);
+    await workspacePost('review', { ...input, attemptRevision: await draftRevision(), revision: body.provider.revision, keys: ['responsibilities'] }).expect(409);
     fetch.mockResolvedValueOnce(toolResponse('search'));
     await workspacePost('send', await workspaceReview('tool')).expect(200, { status: 'unavailable' });
     expect(fetch).toHaveBeenCalledOnce();

@@ -71,13 +71,33 @@ async function decline() {
   panel.value?.querySelector('button')?.focus()
 }
 
+async function recover(e: unknown) {
+  if (isApiRequestError(e) && [403, 404, 409].includes(e.status)) {
+    // A consent or provider change invalidates every previous selection.
+    // Keep the private text, but never repeat a send automatically.
+    review.value = undefined
+    keys.value = []
+    if (e.status === 409) {
+      try {
+        await props.session.compareDraft()
+      } catch {
+        error.value = t('questionnaire.ai.failed')
+        return
+      }
+      if (props.session.latest.value || props.session.closed.value) return
+    }
+    await refreshOffer()
+    error.value = t(offer.value?.provider ? 'questionnaire.ai.changed' : 'questionnaire.ai.unavailable')
+  } else error.value = t('questionnaire.ai.failed')
+}
+
 async function submit() {
   const provider = offer.value?.provider
   if (!provider || busy.value) return
   busy.value = true
   error.value = ''
   const body = {
-    revision: provider.revision, text: text.value, keys: keys.value,
+    revision: provider.revision, attemptRevision: local.value.revision, text: text.value, keys: keys.value,
     ...(props.tools && { kind: 'tool' as const }),
   }
   try {
@@ -105,14 +125,7 @@ async function submit() {
       else if (!label.value) error.value = t('questionnaire.ai.unavailable')
     }
   } catch (e) {
-    if (isApiRequestError(e) && [403, 404, 409].includes(e.status)) {
-      // A consent or provider change invalidates every previous selection.
-      // Keep the private text, but never repeat a send automatically.
-      review.value = undefined
-      keys.value = []
-      await refreshOffer()
-      error.value = t(offer.value?.provider ? 'questionnaire.ai.changed' : 'questionnaire.ai.unavailable')
-    } else error.value = t('questionnaire.ai.failed')
+    await recover(e)
   } finally {
     busy.value = false
     await nextTick()

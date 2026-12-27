@@ -1250,8 +1250,10 @@ editable attempt owned by the caller. Every response uses
   never reads the platform provider, reserves its funds or retries there.
 
 GET returns the provider URL, model, revision and eligible answers from
-the attempt's own profile scope. POST `/review` with that revision, up to
-12 selected keys, up to 500 characters of text and optionally
+the attempt's own profile scope. POST `/review` with the provider revision
+and the last acknowledged draft revision (`attemptRevision`). A stale
+draft requires comparison before continuing. Include up to 12 selected
+keys, up to 500 characters of text and optionally
 `kind: 'tool'` in a workspace. Review returns the exact JSON, provider,
 model and nonce without contacting a provider. **Continue without AI**
 discards the selection and nonce locally. **Send once** posts the same

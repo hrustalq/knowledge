@@ -27732,6 +27732,8 @@ export interface operations {
             content: {
                 "application/json": {
                     revision: number;
+                    /** Format: uuid */
+                    attemptRevision: string;
                     text: string;
                     keys: string[];
                     /** @enum {string} */
@@ -27784,6 +27786,8 @@ export interface operations {
             content: {
                 "application/json": {
                     revision: number;
+                    /** Format: uuid */
+                    attemptRevision: string;
                     text: string;
                     keys: string[];
                     /** @enum {string} */
@@ -27939,6 +27943,8 @@ export interface operations {
             content: {
                 "application/json": {
                     revision: number;
+                    /** Format: uuid */
+                    attemptRevision: string;
                     text: string;
                     keys: string[];
                     /** @enum {string} */
@@ -27992,6 +27998,8 @@ export interface operations {
             content: {
                 "application/json": {
                     revision: number;
+                    /** Format: uuid */
+                    attemptRevision: string;
                     text: string;
                     keys: string[];
                     /** @enum {string} */

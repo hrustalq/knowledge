@@ -35,23 +35,29 @@ const count = z.int().nonnegative().max(2_147_483_647);
 const reported = z.object({
   usage: z.object({
     prompt_tokens: count, completion_tokens: count, total_tokens: count,
-    prompt_cache_hit_tokens: count.optional(), cost: z.number().nonnegative().optional(),
+    prompt_cache_hit_tokens: count.optional(),
+    prompt_tokens_details: z.object({ cached_tokens: count.optional() }).nullish(),
+    cost: z.number().nonnegative().optional(),
   }),
 });
 
 type Connection = Pick<ResolvedAiConfig, 'baseUrl' | 'model' | 'apiKey'> &
-  Partial<Pick<ResolvedAiConfig, 'provider' | 'timeoutMs' | 'privateOk' | 'providerLimits'>>;
+  Partial<Pick<ResolvedAiConfig, 'provider' | 'timeoutMs' | 'privateOk' | 'contextLimit' | 'providerLimits'>>;
 
 // One bounded request. The public vocabulary is constant: never disclose
 // permissions, existing choices or the workspace's enabled subset in the prompt.
 export async function suggestAnswer(
   provider: Connection, data: string, kind: 'goal' | 'tool',
-): Promise<{ result: OnboardingAiResultResponse; tokens: AiUsageTokens }> {
+): Promise<{ result: OnboardingAiResultResponse; tokens: AiUsageTokens | null }> {
   const instruction = kind === 'goal'
     ? 'Suggest one onboarding goal. Return only {"goal":"id"} using one of ' + PROFILE_GOALS.join(', ')
     : 'Suggest one tool of interest. Return only {"capabilityId":"id"} using one of ' + CAPABILITY_IDS.join(', ');
   const user = wrapUntrusted(data, 'onboarding', 'brief');
   const promptTokens = estimateTokens(instruction + user);
+  // Match assistant preflight for the two plain-text messages. No upstream
+  // call means no estimated usage should be charged to this workspace.
+  const limit = Math.min(provider.contextLimit || Infinity, provider.providerLimits?.inputLimit || Infinity);
+  if (promptTokens > limit) return { result: { status: 'unavailable' }, tokens: null };
   let tokens: AiUsageTokens = { promptTokens, completionTokens: 0, totalTokens: promptTokens, estimated: true };
   const unavailable = () => ({ result: { status: 'unavailable' } as const, tokens });
   try {
@@ -78,7 +84,8 @@ export async function suggestAnswer(
     if (usage && usage.total_tokens >= usage.prompt_tokens + usage.completion_tokens && usage.total_tokens > 0) {
       tokens = {
         promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens,
-        cachedPromptTokens: usage.prompt_cache_hit_tokens, reportedCost: usage.cost, estimated: false,
+        cachedPromptTokens: usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens,
+        reportedCost: usage.cost, estimated: false,
       };
     }
     const { choices } = completion.parse(raw);

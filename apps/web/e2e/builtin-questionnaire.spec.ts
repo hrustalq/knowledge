@@ -753,6 +753,34 @@ test('personal AI follows the interview language and refreshes consent before a 
   expect(writes).toEqual([])
 })
 
+test('a stale AI review compares the other device’s draft before sending anything', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  const endpoint = '**/v1/me/onboarding-ai/personal'
+  const provider = { baseUrl: 'https://provider.example/v1', model: 'demo', revision: 1 }
+  await page.route(endpoint, route => route.fulfill({ json: { provider, answers: [] } }))
+  await entry.press('Enter')
+  await button(page, 'Quick').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('status')).toHaveText('Saved')
+  const acknowledged = attempt.revision
+  await page.route(endpoint + '/review', route => {
+    expect(route.request().postDataJSON().attemptRevision).toBe(acknowledged)
+    return route.fulfill({ status: 409, json: {} })
+  })
+  attempt.revision = 'another-device'
+  attempt.draft.intentions = ['research']
+  attempt.state = 'ready-for-review'
+  await button(page, 'Get help choosing a goal').press('Enter')
+  await dialog.getByRole('textbox').fill('Draft')
+  await button(page, 'Review data').press('Enter')
+  await expect(heading(page)).toHaveText('Choose which edits to keep')
+  await expect(heading(page)).toBeFocused()
+  await expect(button(page, 'Continue')).toBeDisabled()
+  await expect(button(page, 'Send once')).toHaveCount(0)
+  expect(attempt.revision).toBe('another-device')
+  expect(writes).toEqual([])
+})
+
 test('a disabled provider retires the offer without blocking Quick setup', async ({ page }) => {
   const { entry, attempt, writes } = await visit(page, 'en')
   const endpoint = '**/v1/me/onboarding-ai/personal'

@@ -26,6 +26,7 @@ import { TokenAuthService } from './token-auth.service.js';
 
 export const reviewAi = z.strictObject({
   revision: z.int().positive(),
+  attemptRevision: z.uuid(),
   text: z.string().max(500),
   keys: z.array(z.string().min(1).max(128)).max(12),
   kind: z.enum(['goal', 'tool']).optional(),
@@ -140,7 +141,9 @@ export class OnboardingAiService {
     actor: Principal, attemptId: string, input: z.infer<typeof reviewAi>, nonce: string, workspaceId?: string,
   ) {
     const context = await this.context(actor, attemptId, workspaceId);
-    if (!context || context.provider.revision !== input.revision) throw new ConflictException();
+    if (!context || context.provider.revision !== input.revision || context.attempt.revision !== input.attemptRevision) {
+      throw new ConflictException();
+    }
     const { profile, binding } = context;
     const kind = input.kind ?? 'goal';
     if (kind === 'tool' && !workspaceId) throw new BadRequestException();
@@ -215,13 +218,13 @@ export class OnboardingAiService {
     const { config, provider, apiKey, data, kind, binding } = reservation;
     const start = Date.now();
     const { result, tokens } = await suggestAnswer(config ?? { ...provider, apiKey }, data, kind);
-    if (config) {
+    if (config && tokens) {
       await this.usage.record({
         config, userId: actor.userId, operation: 'suggest', tokens, durationMs: Date.now() - start,
         ok: result.status === 'suggested', projectId: reservation.scope?.projectId,
       });
     }
-    if (result.status !== 'suggested') return unavailable;
+    if (result.status !== 'suggested' || !(await this.tokens.isCurrent(actor))) return unavailable;
     // Never let a slow response supersede a newer review, or surface a
     // suggestion after consent, the model, a permission or the draft changed.
     const current = await this.context(actor, attemptId, workspaceId);

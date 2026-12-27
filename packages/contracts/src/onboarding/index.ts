@@ -21,6 +21,18 @@ export interface OnboardingCondition {
   readonly value: string;
 }
 
+// Only preferredMethodology maps to a profile field. The other selections
+// are private draft context, never consent, permissions or profile writes.
+const selections = {
+  collaborators: ['solo', 'team', 'external'],
+  preferredMethodology: ['discovery', 'construction', 'freeform', 'import', 'blank'],
+  collaboration: ['shared', 'review', 'publish'],
+  theme: ['system', 'light', 'dark'],
+  density: ['compact', 'spacious'],
+  guidance: ['steps', 'hints', 'minimal'],
+} as const;
+const ecosystem = ['files', 'web', 'repositories', 'specifications', 'clients', 'recordings'] as const;
+
 interface QuestionBase {
   readonly id: string;
   readonly prompt: Localized;
@@ -28,11 +40,14 @@ interface QuestionBase {
   readonly audience: AnswerAudience;
   readonly required?: boolean;
   readonly when?: OnboardingCondition;
+  /** Any one earlier active answer may make this question relevant. */
+  readonly whenAny?: readonly OnboardingCondition[];
 }
 
-/** Values are language-independent. Each key addresses one answer from #2030. */
+/** Values are language-independent. Draft-only keys are excluded from the profile projection. */
 export type OnboardingQuestion = QuestionBase & (
-  | { readonly type: 'multiselect'; readonly key: 'goals'; readonly options: readonly Option[] }
+  | { readonly type: 'multiselect'; readonly key: 'goals' | 'ecosystem'; readonly options: readonly Option[] }
+  | { readonly type: 'select'; readonly key: keyof typeof selections; readonly options: readonly Option[] }
   | { readonly type: 'choice'; readonly key: `interests.${CapabilityId}`; readonly options: readonly Option[] }
   | { readonly type: 'scale'; readonly key: `experience.${typeof EXPERIENCE_DOMAINS[number]}`; readonly options: readonly Option[] }
   | { readonly type: 'text'; readonly key: keyof typeof PROFILE_TEXT_LIMITS }
@@ -92,7 +107,7 @@ function condition(input: unknown, earlier: Map<string, OnboardingQuestion>): On
 function question(input: unknown, earlier: Map<string, OnboardingQuestion>): OnboardingQuestion | null {
   if (!record(input)) return null;
   const { id, type, key, audience = 'personal', required } = input;
-  const fields = ['id', 'type', 'key', 'prompt', 'audience', 'required', 'when'];
+  const fields = ['id', 'type', 'key', 'prompt', 'audience', 'required', 'when', 'whenAny'];
   if (type !== 'text') fields.push('options');
   if (!only(input, fields) || typeof id !== 'string' || !/^[a-z][a-z0-9-]*$/.test(id) || id === 'constructor') return null;
   if (earlier.has(id) || (required !== undefined && typeof required !== 'boolean')) return null;
@@ -101,12 +116,31 @@ function question(input: unknown, earlier: Map<string, OnboardingQuestion>): Onb
   if (!intended || !prompt) return null;
   const when = input.when === undefined ? undefined : condition(input.when, earlier);
   if (when === null) return null;
-  const base: QuestionBase = { id, prompt, audience: intended, required, when };
+  let whenAny: OnboardingCondition[] | undefined;
+  if (input.whenAny !== undefined) {
+    if (when || !Array.isArray(input.whenAny) || !input.whenAny.length) return null;
+    whenAny = [];
+    for (const item of input.whenAny) {
+      const parsed = condition(item, earlier);
+      if (!parsed) return null;
+      whenAny.push(parsed);
+    }
+    Object.freeze(whenAny);
+  }
+  const base: QuestionBase = { id, prompt, audience: intended, required, when, whenAny };
   switch (type) {
     case 'multiselect': {
-      const values = options(input.options, PROFILE_GOALS);
-      if (key !== 'goals' || !values) return null;
+      if (key !== 'goals' && key !== 'ecosystem') return null;
+      const values = options(input.options, key === 'goals' ? PROFILE_GOALS : ecosystem);
+      if (!values) return null;
       return { ...base, type, key, options: values };
+    }
+    case 'select': {
+      if (typeof key !== 'string' || !Object.hasOwn(selections, key)) return null;
+      const field = key as keyof typeof selections;
+      const values = options(input.options, selections[field]);
+      if (!values) return null;
+      return { ...base, type, key: field, options: values };
     }
     case 'choice': {
       const capability = CAPABILITY_IDS.find(item => key === 'interests.' + item);
@@ -187,6 +221,7 @@ export function evaluateQuestionnaire(
     if (path?.depth === 'explore' || path?.unavailable.includes(q.id)) continue;
     if (path?.depth === 'quick' && !path.quick.includes(q.id)) continue;
     if (q.when && !matches(q.when, values.get(q.when.questionId))) continue;
+    if (q.whenAny && !q.whenAny.some(c => matches(c, values.get(c.questionId)))) continue;
     active.push(q.id);
     const raw = draft[q.id];
     if (!Object.hasOwn(draft, q.id) || (q.type === 'multiselect' && Array.isArray(raw) && !raw.length)) {
@@ -196,6 +231,7 @@ export function evaluateQuestionnaire(
     const value = parseQuestionnaireAnswer(q, raw);
     if (value === null) return { ok: false, reason: 'invalid-answer' };
     values.set(q.id, value);
+    if (q.key === 'ecosystem' || (q.type === 'select' && q.key !== 'preferredMethodology')) continue;
     answers.push({ key: q.key, value });
   }
   return { ok: true, active, missing, answers };

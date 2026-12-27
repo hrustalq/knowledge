@@ -1,0 +1,440 @@
+import { expect, test, type Page } from '@playwright/test'
+import type { App } from 'vue'
+import { CAPABILITY_IDS } from '@knowledge/contracts/capabilities'
+import { evaluateQuestionnaire, type QuestionnaireAttemptResponse } from '@knowledge/contracts/onboarding'
+import { BUILTIN_QUESTIONNAIRE_V2 as form } from '@knowledge/contracts/onboarding/builtin'
+import { hydrated } from './fixtures/editor-ai-panel'
+
+const workspaceId = '962e7f2c-0dfc-49cc-998e-e4d7ed696132'
+const endpoint = 'me/personalization/attempts'
+
+// Exercise the deployed app, including the router and dialog. CI's server uses
+// the demo principal. Start from a public document, discard its SSR state and
+// let the client resolve a signed-in session before entering a protected page.
+async function visit(page: Page, language: 'en' | 'ru', member = false) {
+  const destination = member ? '/acme/settings/profile' : '/setup/workspace'
+  await page.addInitScript(({ destination, language }) => {
+    document.addEventListener('readystatechange', () => {
+      document.querySelector('#app')?.replaceChildren()
+      delete (window as Window & { __PINIA__?: unknown }).__PINIA__
+      document.documentElement.lang = language
+      history.replaceState(null, '', destination)
+    }, { once: true })
+  }, { destination, language })
+  const attempt: QuestionnaireAttemptResponse = {
+    id: 'personal', revision: 'r0', state: 'not-started', depth: 'guided', draft: {}, cursor: null,
+    workspaceId: null, projectId: null, form, updatedAt: '', active: [], missing: [], unavailable: [],
+    quick: form.questions.filter(q => q.key === 'goals' || q.type === 'choice').map(q => q.id),
+  }
+  const writes: string[] = []
+  let starts = 0
+  let revisions = 0
+  const replies: Record<string, unknown> = {
+    me: {
+      userId: 'writer', displayName: 'Alex', email: 'alex@example.test', mode: 'session',
+      emailVerified: true, isAdmin: false, canCreateWorkspace: true, emailVerificationRequired: true,
+      memberships: member ? [{ workspaceId, role: 'viewer' }] : [],
+    },
+    workspaces: { workspaces: [{ workspaceId, name: 'Acme', slug: 'acme', memberCount: 1 }] },
+    'me/workspace-discovery': { workspaces: [{
+      workspaceId, name: 'Acme', slug: 'acme', kind: member ? 'elevation' : 'membership',
+      roles: member ? ['editor'] : ['viewer'], request: null,
+    }] },
+    'me/permissions': { 'workspace:view': true },
+    [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: true },
+    [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
+    'auth/url-ticket': { ticket: 'kt_fixture' },
+    'ai/agents/runs/active': { total: 0, runs: [], offset: 0 },
+    'documents/tree': { roots: [] },
+  }
+  await page.routeWebSocket('**/v1/events/ws*', () => {})
+  await page.route('**/v1/**', async route => {
+    const req = route.request()
+    if (req.resourceType() === 'eventsource') return route.fulfill({ status: 204 })
+    const path = new URL(req.url()).pathname.split('/v1/')[1]!
+    if (path === endpoint && req.method() === 'POST') {
+      expect(req.postDataJSON()).toEqual({})
+      starts++
+    } else if (path === endpoint + '/personal' && req.method() === 'PATCH') {
+      const patch = req.postDataJSON()
+      if (patch.revision !== attempt.revision) return route.fulfill({ status: 409, json: {} })
+      for (const [id, value] of Object.entries(patch.changes as Record<string, string | string[] | null>)) {
+        if (value === null) delete attempt.draft[id]
+        else attempt.draft[id] = value
+      }
+      attempt.cursor = patch.cursor
+      attempt.depth = patch.depth
+      attempt.revision = 'r' + ++revisions
+      attempt.state = patch.action === 'save' ? 'in-progress' : 'ready-for-review'
+      if (patch.action === 'skip') attempt.state = 'skipped'
+    } else if (path === endpoint + '/personal' && req.method() === 'GET') {
+      return route.fulfill({ json: attempt })
+    } else {
+      if (req.method() !== 'GET' && path !== 'auth/url-ticket') writes.push(path)
+      if (!member) expect(path).not.toMatch(/^(workspaces|projects|me\/permissions)/)
+      return route.fulfill({ json: replies[path] ?? { items: [], sessions: [], projects: [], counts: {}, entries: [], unread: 0 } })
+    }
+    const view = evaluateQuestionnaire(form, attempt.draft, attempt)
+    if (!view.ok) throw Error('Invalid draft')
+    expect(attempt.cursor === null || view.active.includes(attempt.cursor)).toBeTruthy()
+    attempt.active = view.active
+    attempt.missing = view.missing
+    return route.fulfill({ json: attempt })
+  })
+  await page.goto('/auth/invitation')
+  await hydrated(page)
+  const entry = page.getByRole('button', { name: language === 'en' ? 'Personal setup questionnaire' : 'Анкета личных настроек' })
+  await expect(entry).toBeVisible()
+  await expect(page).toHaveURL(destination)
+  expect(starts).toBe(0)
+  return { entry, attempt, destination, writes }
+}
+
+const question = (page: Page, id: string) => page.locator(`[data-question="${id}"]`)
+const button = (page: Page, name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true })
+const heading = (page: Page) => page.getByRole('region', { name: /Setup questionnaire|Анкета настройки/ }).getByRole('heading')
+
+for (const language of ['en', 'ru'] as const) {
+  for (const guided of [false, true]) {
+    for (const width of [320, 1280]) {
+      const path = guided ? 'Guided' : 'Quick'
+      test(`automated ${path} walkthrough · ${language} · ${width}px`, async ({ page }, testInfo) => {
+        await page.setViewportSize({ width, height: 760 })
+        const errors: string[] = []
+        page.on('pageerror', error => errors.push(error.message))
+        page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
+        const { entry, attempt, destination, writes } = await visit(page, language, guided)
+        const ru = language === 'ru'
+        const next = () => button(page, ru ? 'Вперёд' : 'Next').press('Enter')
+        const step = async (en: string, russian: string) => {
+          await expect(heading(page)).toHaveText(ru ? russian : en)
+          await expect(heading(page)).toBeFocused()
+          await expect(heading(page)).toBeInViewport()
+          await expect(heading(page)).toHaveCSS('outline-style', 'solid')
+          expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        }
+        const choose = async (id: string, index: number) => {
+          const field = question(page, id)
+          await expect(field).toContainText(ru ? 'Только вы' : 'Only you')
+          await field.getByRole('radio').nth(index).press('Space')
+        }
+        const start = performance.now()
+        await entry.press('Enter')
+        await step('How would you like to get started?', 'С чего начнём?')
+        await page.keyboard.press('Tab')
+        await expect(button(page, ru ? 'Подробно (рекомендуем)' : 'Guided (recommended)')).toBeFocused()
+        if (!guided) await page.keyboard.press('Tab')
+        await page.keyboard.press('Enter')
+        await step('Your goals', 'Ваши цели')
+        const goals = question(page, 'intentions')
+        const primary = guided ? /Develop software|Разрабатывать ПО/ : /Organize my notes|Упорядочить свои заметки/
+        await goals.getByRole('checkbox', { name: guided ? /Share knowledge|Обмениваться знаниями/ : /Publish material|Публиковать материалы/ }).press('Space')
+        await goals.getByRole('checkbox', { name: primary }).press('Space')
+        await goals.getByRole('radio', { name: primary }).press('Space')
+        await expect(goals.getByRole('radio', { checked: true })).toHaveCount(1)
+        await next()
+        if (guided) {
+          await step('How you work', 'Как вы работаете')
+          await choose('collaborators', 1)
+          await page.getByRole('textbox').fill(ru ? 'Разработка' : 'Developer')
+          await next()
+          await step('Your experience', 'Ваш опыт')
+          for (const [i, domain] of ['writing', 'development', 'git', 'apis', 'collaboration'].entries()) {
+            const id = domain + '-level'
+            await expect(question(page, id).getByRole('radio')).toHaveCount(5)
+            await choose(id, i)
+          }
+          await expect(question(page, 'publishing-level')).toHaveCount(0)
+          await next()
+          await step('Working style', 'Стиль работы')
+          await choose('style', 0)
+          await next()
+        }
+        await step('Tool preferences', 'Выбор инструментов')
+        await expect(page.locator('[data-question]')).toHaveCount(guided ? 5 : 3)
+        await expect(question(page, 'git-interest')).toHaveCount(guided ? 1 : 0)
+        const positions = await page.locator('[data-question]').first().getByRole('radio')
+          .evaluateAll(inputs => inputs.map(input => input.getBoundingClientRect().left))
+        expect(new Set(positions).size).toBe(width === 320 ? 1 : 2)
+        if (!guided) await choose('file-import-interest', 0)
+        await button(page, ru ? 'Все инструменты' : 'Browse all tools').press('Enter')
+        await expect(page.locator('[data-question]')).toHaveCount(CAPABILITY_IDS.length)
+        const search = page.getByRole('searchbox', { name: ru ? 'Найти инструмент' : 'Find a tool' })
+        await search.fill('git')
+        await expect(page.locator('[data-question]')).toHaveCount(1)
+        await choose('git-interest', guided ? 0 : 3)
+        await search.clear()
+        await choose('page-writing-interest', 1)
+        await choose('search-interest', 2)
+        await button(page, ru ? 'Показать меньше' : 'Show fewer').press('Enter')
+        await next()
+        if (guided) {
+          await step('Your existing tools and materials', 'Ваши инструменты и материалы')
+          await question(page, 'ecosystem').getByRole('checkbox').nth(2).press('Space')
+          await question(page, 'ecosystem').getByRole('checkbox').nth(3).press('Space')
+          await expect(question(page, 'ecosystem').getByRole('radio')).toHaveCount(0)
+          await next()
+          await step('Collaboration', 'Совместная работа')
+          await choose('collaboration', 1)
+          await next()
+          await step('Display and guidance', 'Внешний вид и подсказки')
+          await choose('theme', 2)
+          await choose('density', 0)
+          await choose('guidance', 1)
+          await next()
+        }
+        await step('Review your answers', 'Проверьте ответы')
+        await expect(page.getByRole('dialog').getByText(/Git remote access|Удалённый доступ по Git/)).toBeVisible()
+        await button(page, ru ? 'Сохранить для проверки' : 'Save for review').press('Enter')
+        await expect(entry).toBeFocused()
+        const milliseconds = Math.round(performance.now() - start)
+        await testInfo.attach('automated walkthrough (mock HTTP, includes assertions)', {
+          body: JSON.stringify({ path, language, width, milliseconds }), contentType: 'application/json',
+        })
+        console.log(`Automated ${path} ${language} ${width}px including assertions: ${milliseconds} ms`)
+        await expect(page).toHaveURL(destination)
+        await expect(page.getByText(ru ? /Ответы сохранены для проверки/ : /Answers saved for review/)).toBeVisible()
+        const discovery = page.locator('section[aria-labelledby="discovery-heading"]')
+        const workspaceSearch = discovery.getByRole('searchbox')
+        await workspaceSearch.fill('missing')
+        await expect(discovery.getByText('Acme (/acme)')).toHaveCount(0)
+        await workspaceSearch.fill('acme')
+        await expect(discovery.getByText('Acme (/acme)')).toBeVisible()
+        expect(errors).toEqual([])
+        expect(writes).toEqual([])
+        expect(attempt.state).toBe('ready-for-review')
+        expect(attempt.draft.intentions).toEqual(guided ? ['software-development', 'team-knowledge'] : ['personal-knowledge', 'publication'])
+        expect(attempt.draft['git-interest']).toBe(guided ? 'essential' : 'not-relevant')
+        if (guided) expect(attempt.draft).toMatchObject({
+          ecosystem: ['repositories', 'specifications'], style: 'discovery', theme: 'dark', 'collaboration-level': 'expert',
+        })
+        expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBeNull()
+      })
+    }
+  }
+}
+
+test('Explore returns to the untouched workspace draft without answers, setup or account writes', async ({ page }) => {
+  const { entry, attempt, destination, writes } = await visit(page, 'en')
+  await page.getByLabel('Workspace name', { exact: true }).fill('In progress')
+  await entry.press('Enter')
+  await button(page, 'Русский').press('Enter')
+  await button(page, 'Изучу самостоятельно').press('Enter')
+  await expect(entry).toBeFocused()
+  await expect(page).toHaveURL(destination)
+  await expect(page.getByLabel('Workspace name', { exact: true })).toHaveValue('In progress')
+  expect(attempt).toMatchObject({ state: 'skipped', depth: 'explore', draft: {}, active: [] })
+  expect(writes).toEqual([])
+})
+
+test('an independent writer can edit, resume and restore answers on the Guided path', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  const next = () => button(page, 'Next').press('Enter')
+  const radio = (id: string, index = 0) => question(page, id).getByRole('radio').nth(index)
+  await entry.press('Enter')
+  await button(page, 'Guided (recommended)').press('Enter')
+  await page.getByRole('checkbox', { name: 'Publish material' }).press('Space')
+  await next()
+  await radio('collaborators').press('Space')
+  await next()
+  await expect(page.locator('[data-question]')).toHaveCount(2)
+  await expect(question(page, 'writing-level')).toBeVisible()
+  await radio('publishing-level', 3).press('Space')
+  await next()
+  await radio('style', 3).press('Space')
+  await next()
+  await expect(question(page, 'published-sites-interest')).toBeVisible()
+  await button(page, 'Skip').press('Enter')
+  await button(page, 'Skip').press('Enter')
+  await expect(heading(page)).toHaveText('Display and guidance')
+  await next()
+  await page.getByRole('button', { name: /Edit answer to “Publishing material”/ }).press('Enter')
+  await expect(radio('publishing-level')).toBeFocused()
+  await radio('publishing-level', 2).press('Space')
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved')
+  await page.keyboard.press('Escape')
+  await expect(entry).toBeFocused()
+  await entry.press('Enter')
+  await expect(radio('publishing-level', 2)).toBeChecked()
+  await button(page, 'Guided · Change path').press('Enter')
+  await button(page, 'Quick').press('Enter')
+  await next()
+  await next()
+  await expect(heading(page)).toHaveText('Review your answers')
+  await expect(page.getByText('Publishing material', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved')
+  expect(attempt.active).not.toContain('publishing-level')
+  expect(attempt.draft['publishing-level']).toBe('comfortable')
+  await button(page, 'Quick · Change path').press('Enter')
+  await button(page, 'Guided (recommended)').press('Enter')
+  await next()
+  await next()
+  await expect(radio('publishing-level', 2)).toBeChecked()
+  expect(writes).toEqual([])
+})
+
+test('a failed save and a competing edit require retry and comparison before another write', async ({ page }) => {
+  const { entry, attempt } = await visit(page, 'en')
+  await entry.press('Enter')
+  await button(page, 'Quick').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const saved = dialog.getByRole('status')
+  await expect(saved).toHaveText('Saved')
+  await page.route('**/attempts/personal', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await question(page, 'intentions').getByRole('checkbox').first().press('Space')
+  await expect(dialog.getByRole('alert')).toContainText('retry')
+  expect(attempt.draft).toEqual({})
+  await button(page, 'Retry').press('Enter')
+  await expect(saved).toHaveText('Saved')
+  await button(page, 'Next').press('Enter')
+  await expect(saved).toHaveText('Saved')
+  attempt.revision = 'another-device'
+  attempt.draft['file-import-interest'] = 'later'
+  await question(page, 'file-import-interest').getByRole('radio', { name: 'Essential' }).press('Space')
+  await expect(heading(page)).toHaveText('Choose which edits to keep')
+  await expect(heading(page)).toBeFocused()
+  await expect(button(page, 'Continue')).toBeDisabled()
+  const pair = dialog.getByRole('radio')
+  const positions = () => pair.evaluateAll(inputs => inputs.map(input => input.getBoundingClientRect().left))
+  const desktop = await positions()
+  expect(desktop[0]).toBeLessThan(desktop[1]!)
+  await page.setViewportSize({ width: 320, height: 640 })
+  const mobile = await positions()
+  expect(mobile[0]).toBe(mobile[1])
+  await pair.first().press('Space')
+  expect(attempt.revision).toBe('another-device')
+  await button(page, 'Continue').press('Enter')
+  await expect(saved).toHaveText('Saved')
+  expect(attempt.draft['file-import-interest']).toBe('essential')
+  await button(page, 'Next').press('Enter')
+  await button(page, 'Quick · Change path').press('Enter')
+  await button(page, 'Guided (recommended)').press('Enter')
+  await expect(heading(page)).toHaveText('How you work')
+})
+
+function holdResponse() {
+  let release!: () => void
+  const promise = new Promise<void>(resolve => { release = resolve })
+  return { promise, release }
+}
+
+test('closing a failed save or unresolved comparison requires confirmation', async ({ page }) => {
+  const { entry, attempt } = await visit(page, 'en')
+  await entry.press('Enter')
+  await button(page, 'Quick').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const confirm = page.getByRole('alertdialog')
+  await expect(dialog.getByRole('status')).toHaveText('Saved')
+  const pending = holdResponse()
+  await page.route('**/attempts/personal', async route => {
+    await pending.promise
+    await route.fulfill({ status: 503, json: {} })
+  }, { times: 1 })
+  const goal = question(page, 'intentions').getByRole('checkbox').first()
+  await goal.press('Space')
+  try {
+    await page.keyboard.press('Escape')
+    await expect(confirm).toContainText('unsaved')
+    await confirm.getByRole('button', { name: 'Cancel' }).press('Enter')
+    await expect(confirm).toHaveCount(0)
+  } finally {
+    pending.release()
+  }
+  await expect(dialog.getByRole('alert')).toContainText('retry')
+  await page.keyboard.press('Escape')
+  await expect(confirm).toContainText('unsaved')
+  await confirm.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(goal).toBeChecked()
+  attempt.revision = 'another-device'
+  await button(page, 'Retry').press('Enter')
+  await expect(heading(page)).toHaveText('Choose which edits to keep')
+  await button(page, 'Close').press('Enter')
+  // The confirmation can finish its exit after the questionnaire does.
+  await page.addStyleTag({ content: '[role="alertdialog"][data-state="closed"] { animation-duration: 600ms !important }' })
+  await confirm.getByRole('button', { name: 'Close' }).press('Enter')
+  await expect(confirm).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+  await expect(entry).toBeFocused()
+  expect(attempt.draft).toEqual({})
+})
+
+test('focus stays in the dialog while the attempt loads, even with a workspace name entered', async ({ page }) => {
+  const { entry, writes } = await visit(page, 'en')
+  await page.getByLabel('Workspace name', { exact: true }).fill('Unsubmitted')
+  const waiting = holdResponse()
+  await page.route('**/v1/me/personalization/attempts', async route => {
+    await waiting.promise
+    await route.fallback()
+  })
+  await entry.press('Enter')
+  const dialog = page.getByRole('dialog')
+  try {
+    await expect(dialog.getByRole('heading', { name: 'Setup questionnaire' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Close')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(entry).toBeFocused()
+    expect(writes).toEqual([])
+    await expect(page.getByLabel('Workspace name', { exact: true })).toHaveValue('Unsubmitted')
+  } finally {
+    waiting.release()
+  }
+})
+
+test('a missing questionnaire chunk offers a page reload and allows a safe exit', async ({ page }) => {
+  const { entry, writes } = await visit(page, 'en')
+  await page.route(/\/QuestionnaireForm(?:-[^/]+\.js|\.vue)(?:\?.*)?$/, route => route.abort())
+  await entry.press('Enter')
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('load')
+  await expect(button(page, 'Reload page')).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(entry).toBeFocused()
+  expect(writes).toEqual([])
+})
+
+for (const action of ['Save for review', 'Explore on my own']) {
+  test(`${action} dismisses a pending close warning and restores keyboard focus`, async ({ page }) => {
+    const { entry, attempt } = await visit(page, 'en')
+    await entry.press('Enter')
+    if (action === 'Save for review') {
+      await button(page, 'Quick').press('Enter')
+      await question(page, 'intentions').getByRole('checkbox').first().press('Space')
+      await button(page, 'Next').press('Enter')
+      await button(page, 'Next').press('Enter')
+      await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved')
+    }
+    const pending = holdResponse()
+    await page.route('**/attempts/personal', async route => {
+      await pending.promise
+      await route.fallback()
+    }, { times: 1 })
+    try {
+      await button(page, action).press('Enter')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+    } finally {
+      pending.release()
+    }
+    await expect.poll(() => attempt.state).toBe(action === 'Save for review' ? 'ready-for-review' : 'skipped')
+    await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
+    await expect(entry).toBeFocused()
+  })
+}
+
+test('switching accounts dismisses the previous person’s close warning', async ({ page }) => {
+  const { entry } = await visit(page, 'en')
+  await entry.press('Enter')
+  await page.route('**/attempts/personal', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await button(page, 'Explore on my own').press('Enter')
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('retry')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.evaluate(() => {
+    // Simulate a session refresh without navigating or unmounting the page.
+    const app = (document.querySelector('#app') as HTMLElement & { __vue_app__: App }).__vue_app__
+    const auth = app.config.globalProperties.$pinia.state.value.auth
+    auth.me = { ...auth.me, userId: 'second' }
+  })
+  await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
+  await expect(entry).toBeVisible()
+})

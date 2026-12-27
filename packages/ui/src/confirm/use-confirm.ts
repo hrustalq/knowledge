@@ -32,12 +32,22 @@ interface PendingConfirm extends ConfirmOptions {
 
 export const pendingConfirm = shallowRef<PendingConfirm | null>(null)
 
-export function confirm(options: ConfirmOptions): Promise<boolean> {
+/** An owner that can disappear while the question is open may cancel its own prompt. */
+export function confirm(options: ConfirmOptions, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false)
   // A second ask while one is open answers the first with "no" rather than
   // leaving its caller awaiting forever.
   pendingConfirm.value?.resolve(false)
   return new Promise((resolve) => {
-    pendingConfirm.value = { ...options, resolve }
+    const cancel = () => settleConfirm(false)
+    signal?.addEventListener('abort', cancel)
+    pendingConfirm.value = {
+      ...options,
+      resolve(ok) {
+        signal?.removeEventListener('abort', cancel)
+        resolve(ok)
+      },
+    }
   })
 }
 

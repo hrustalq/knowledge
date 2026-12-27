@@ -96928,7 +96928,8 @@
               "key": {
                 "type": "string",
                 "enum": [
-                  "goals"
+                  "goals",
+                  "ecosystem"
                 ]
               },
               "options": {
@@ -96987,6 +96988,105 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
+              }
+            },
+            "required": [
+              "audience",
+              "id",
+              "key",
+              "options",
+              "prompt",
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "select"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "enum": [
+                  "collaborators",
+                  "preferredMethodology",
+                  "collaboration",
+                  "theme",
+                  "density",
+                  "guidance"
+                ]
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        },
+                        "ru": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en",
+                        "ru"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ]
+                }
+              },
+              "id": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  },
+                  "ru": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en",
+                  "ru"
+                ]
+              },
+              "audience": {
+                "$ref": "#/components/schemas/AnswerAudience"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "when": {
+                "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [
@@ -97099,6 +97199,12 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [
@@ -97187,6 +97293,12 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [
@@ -97240,6 +97352,12 @@
               },
               "when": {
                 "$ref": "#/components/schemas/OnboardingCondition"
+              },
+              "whenAny": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/OnboardingCondition"
+                }
               }
             },
             "required": [

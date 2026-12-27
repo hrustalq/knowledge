@@ -21189,7 +21189,7 @@ export interface components {
             /** @enum {string} */
             type: "multiselect";
             /** @enum {string} */
-            key: "goals";
+            key: "goals" | "ecosystem";
             options: {
                 value: string;
                 label: {
@@ -21205,6 +21205,28 @@ export interface components {
             audience: components["schemas"]["AnswerAudience"];
             required?: boolean;
             when?: components["schemas"]["OnboardingCondition"];
+            whenAny?: components["schemas"]["OnboardingCondition"][];
+        } | {
+            /** @enum {string} */
+            type: "select";
+            /** @enum {string} */
+            key: "collaborators" | "preferredMethodology" | "collaboration" | "theme" | "density" | "guidance";
+            options: {
+                value: string;
+                label: {
+                    en: string;
+                    ru: string;
+                };
+            }[];
+            id: string;
+            prompt: {
+                en: string;
+                ru: string;
+            };
+            audience: components["schemas"]["AnswerAudience"];
+            required?: boolean;
+            when?: components["schemas"]["OnboardingCondition"];
+            whenAny?: components["schemas"]["OnboardingCondition"][];
         } | {
             /** @enum {string} */
             type: "choice";
@@ -21225,6 +21247,7 @@ export interface components {
             audience: components["schemas"]["AnswerAudience"];
             required?: boolean;
             when?: components["schemas"]["OnboardingCondition"];
+            whenAny?: components["schemas"]["OnboardingCondition"][];
         } | {
             /** @enum {string} */
             type: "scale";
@@ -21245,6 +21268,7 @@ export interface components {
             audience: components["schemas"]["AnswerAudience"];
             required?: boolean;
             when?: components["schemas"]["OnboardingCondition"];
+            whenAny?: components["schemas"]["OnboardingCondition"][];
         } | {
             /** @enum {string} */
             type: "text";
@@ -21258,6 +21282,7 @@ export interface components {
             audience: components["schemas"]["AnswerAudience"];
             required?: boolean;
             when?: components["schemas"]["OnboardingCondition"];
+            whenAny?: components["schemas"]["OnboardingCondition"][];
         };
         OnboardingQuestionnaire: {
             version: number;

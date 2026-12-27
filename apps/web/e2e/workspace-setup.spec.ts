@@ -1180,17 +1180,64 @@ for (const locale of ['en', 'ru']) {
   })
 }
 
-test('login uses the current registration mode after domain discovery', async ({ page }) => {
-  await setup(page, null)
-  const options = { enabled: true, providers: [], signupEnabled: true, registrationRequestEnabled: false }
-  await page.route('**/v1/auth/sso/providers*', route => route.fulfill({ json: options }))
-  await page.route('**/v1/auth/sso/discover', route => route.fulfill({ json: {
-    ...options, method: 'password', passwordAllowed: true, signupEnabled: false, registrationRequestEnabled: true,
-  } }))
-  await page.goto('/login')
-  await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible()
-  await page.locator('#email').fill(account.email)
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('link', { name: 'Apply for registration' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Create account' })).toHaveCount(0)
+for (const open of [true, false]) {
+  test(`login offers approval after discovery when signup was initially ${open ? 'open' : 'closed'}`, async ({ page }) => {
+    await setup(page, null)
+    const options = { enabled: true, providers: [], signupEnabled: open, registrationRequestEnabled: false }
+    await page.route('**/v1/auth/sso/providers*', route => route.fulfill({ json: options }))
+    await page.route('**/v1/auth/sso/discover', route => route.fulfill({ json: {
+      ...options, method: 'password', passwordAllowed: true, signupEnabled: false, registrationRequestEnabled: true,
+    } }))
+    await page.goto('/login')
+    await expect(page.locator('#email')).toBeFocused()
+    await expect(page.getByRole('link', { name: 'Create account' })).toHaveCount(open ? 1 : 0)
+    await page.locator('#email').fill(account.email)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('link', { name: 'Apply for registration' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Create account' })).toHaveCount(0)
+  })
+}
+
+for (const path of ['/acme/documents?from=approval#recent', '/other/documents', '/NOTES']) {
+  test('pending registration only resumes an available bookmark: ' + path, async ({ page }) => {
+    const state = await setup(page, null)
+    await page.route('**/v1/me', route => route.fulfill({ status: 403, json: {
+      path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN',
+      details: { reason: 'registrationRequired' },
+    } }), { times: 1 })
+    await page.route('**/v1/platform-requests/*', route => route.fulfill({ json: {
+      id: 'request', ownerId: account.userId, status: state.me ? 'approved' : 'pending', emailVerified: true,
+    } }))
+    await page.goto(path)
+    const check = page.getByRole('button', { name: 'Check status' })
+    await expect(check).toBeEnabled()
+    expect(state.scopedReads).toBe(0)
+    state.me = { ...account, memberships: [{ workspaceId, role: 'editor' }] }
+    await check.press('Enter')
+    const link = page.getByRole('link')
+    const allowed = path.startsWith('/acme/')
+    await expect(link).toHaveAttribute('href', allowed ? path : '/')
+    await link.press('Enter')
+    await expect(page).toHaveURL(allowed ? path : '/acme')
+  })
+}
+
+test('a lost creation reply followed by approval leaves setup on recheck', async ({ page }) => {
+  const applicant = { ...account, canCreateWorkspace: false, canRequestWorkspace: true }
+  const state = await setup(page, applicant)
+  let submissions = 0
+  await page.route('**/v1/platform-requests/workspace-creation', route => {
+    submissions++
+    state.me = { ...applicant, memberships: [member] }
+    return route.fulfill({ status: 503, json: {} })
+  })
+  await page.goto('/')
+  await page.getByText('Request a workspace', { exact: true }).press('Enter')
+  const form = page.locator('details form')
+  await form.locator('input').fill('Acme')
+  await form.locator('button').press('Enter')
+  await form.getByRole('button', { name: 'Check my requests' }).press('Enter')
+  await expect(page).toHaveURL('/acme/setup/purpose?next=/acme')
+  expect(submissions).toBe(1)
+  expect(state.creations).toBe(0)
 })

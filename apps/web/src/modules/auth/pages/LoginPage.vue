@@ -21,7 +21,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
 import type { SsoLoginProvider } from '@knowledge/contracts'
-import { personalReturn } from '../model/personal-return'
+import { registrationReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
 import { isApiRequestError } from '@/shared/api/queries'
@@ -45,7 +45,7 @@ const redirect = computed(() => ownPath(route.query.redirect))
 /** Back where the sign-in started; the admin console is another app, so a full load. */
 const follow = (path: string) => (isOtherApp(path) ? window.location.assign(path) : router.push(path))
 const signup = computed(() => {
-  const target = personalReturn(router, route.query.redirect)
+  const target = registrationReturn(router, route.query.redirect)
   return target ? { path: '/signup', query: { redirect: target } } : '/signup'
 })
 const invitation = computed(() => redirect.value === invitationPath)
@@ -117,7 +117,7 @@ const emailFirst = computed(() => buttons.value !== null)
 const canSignUp = computed(() => {
   if (!emailFirst.value) return signupOpen.value
   if (step.value === 'email') return signupOpen.value && !email.value
-  return signupOpen.value && domainSignup.value
+  return domainSignup.value
 })
 const offerApplication = computed(() => step.value === 'email' ? applying.value : domainApplying.value)
 const showPassword = computed(() => !invitationSso.value && (!emailFirst.value || step.value === 'password'))
@@ -165,7 +165,7 @@ async function submit() {
       return
     }
     if (auth.registration && !invitation.value) {
-      const target = personalReturn(router, redirect.value)
+      const target = registrationReturn(router, route.query.redirect)
       await router.replace({ path: '/auth/registration', query: { redirect: target } })
       return
     }

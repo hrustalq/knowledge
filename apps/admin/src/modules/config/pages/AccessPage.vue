@@ -61,6 +61,11 @@ async function loadTargets(focus = false) {
   targetsFailed.value = false
   try {
     targets.value = (await api.get('/v1/workspaces')).workspaces
+    // Other sections preview the saved policy even during an unsaved role edit.
+    const saved = current.value?.policy.defaultMembership
+    if (current.value && saved) {
+      current.value.workspaceName = targets.value.find(w => w.workspaceId === saved.workspaceId)?.name ?? null
+    }
   } catch {
     targets.value = []
     targetsFailed.value = true
@@ -147,6 +152,9 @@ async function saveError(e: unknown) {
   if (errorReason(e) === 'lastAdminLogin') error.value = t('admin.access.lastLogin')
   else if (errorReason(e) === 'workspaceUnavailable') {
     error.value = t('admin.access.targetGone')
+    if (current.value && current.value.policy.defaultMembership?.workspaceId === draft.value?.defaultMembership?.workspaceId) {
+      current.value.workspaceName = null
+    }
     await loadTargets()
   } else if (isApiRequestError(e) && e.status === 409) {
     stale.value = true

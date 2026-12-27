@@ -133,7 +133,7 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
     // SSO returns still need to reach the server for an eligibility check.
     if (to.meta.public) return true
     if (auth.registration) {
-      if (to.meta.personal && !to.params.workspaceSlug) return { path: '/auth/registration', query: { redirect: to.fullPath } }
+      if (to.meta.personal || to.params.workspaceSlug) return { path: '/auth/registration', query: { redirect: to.fullPath } }
       return { path: '/auth/registration' }
     }
     if (!auth.authenticated) {

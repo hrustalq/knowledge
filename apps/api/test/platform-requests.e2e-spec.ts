@@ -164,6 +164,8 @@ describe('platform applications (#2021)', () => {
     expect(await db.requestNotification.count({ where: { requestId: id, status: 'approved', userId } })).toBe(1);
     policy.defaultMembership = { workspaceId: original.id, role: 'admin' };
     expect((await status()).currentMemberships).toEqual(currentMemberships);
+    const reread = await http.get(base + '/' + id.toUpperCase()).set(headers).expect(200);
+    expect(reread.body).toMatchObject({ id, currentMemberships });
     const queue = await http.get(base).set(bearer(admin)).expect(200);
     expect(queue.body.items).toContainEqual(expect.objectContaining({ id, currentMemberships }));
     await http.get('/v1/me').set(headers).expect(200);

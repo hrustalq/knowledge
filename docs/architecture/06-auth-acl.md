@@ -714,8 +714,12 @@ An empty list means the account has no memberships. A later policy edit
 cannot change the displayed outcome, but a role change or removal can.
 Pending applicants see no workspace details. After approval the browser
 checks `/v1/me` again before offering Continue. A validated profile or
-enabled notes destination can resume, otherwise normal Home routing checks
-verification and selects a workspace or opens setup.
+enabled notes destination can resume. For a workspace bookmark, the browser
+checks the slug against the active workspace list and the current session's
+memberships before restoring the path. Normal route and permission checks
+still apply. If the target is unavailable, Home checks verification and
+selects a workspace or opens setup. Rechecking a lost workspace request
+reply also leaves setup when the account has gained a membership.
 
 Registered people see **My access requests** on the welcome screen, Home
 and Profile. A session with `canRequestWorkspace` can submit a proposed

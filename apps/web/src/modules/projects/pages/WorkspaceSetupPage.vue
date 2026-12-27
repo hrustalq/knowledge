@@ -63,6 +63,10 @@ function finish(to = '/documents', projectSlug?: string) {
   if (workspace.value) workspaces.switchWorkspace(workspace.value.workspaceId, to, workspace.value.slug, projectSlug)
 }
 
+function resumeAccess() {
+  window.location.replace('/')
+}
+
 async function checkAccess() {
   if (busy.value) return
   pending.value = 'check'
@@ -71,7 +75,7 @@ async function checkAccess() {
   try {
     auth.adopt(await api.get('/v1/me'))
     if (!auth.needsWorkspace || auth.verificationPending) {
-      window.location.replace('/')
+      resumeAccess()
       return
     }
     await Promise.all([discovery.value?.refresh(), inbox.value?.refresh()])
@@ -176,7 +180,7 @@ async function signOut() {
           </section>
 
           <PersonalRequests
-            ref="inbox" :disabled="busy" @sending="requesting = $event" @changed="discovery?.refresh()"
+            ref="inbox" :disabled="busy" @admitted="resumeAccess" @sending="requesting = $event" @changed="discovery?.refresh()"
           />
           <WorkspaceDiscovery
             @submitted="inbox?.refresh()"

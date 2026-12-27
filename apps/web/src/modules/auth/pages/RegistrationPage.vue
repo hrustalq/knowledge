@@ -10,18 +10,27 @@ import { api, isApiRequestError } from '@/shared/api/queries'
 import { formatDateTime } from '@/shared/utils/format'
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
-import { personalReturn } from '../model/personal-return'
+import { registrationReturn } from '../model/personal-return'
 
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const destination = computed(() => {
-  const path = personalReturn(router, route.query.redirect)
-  if (!path) return '/'
-  if (router.resolve(path).path.startsWith('/notes') && !auth.me?.notesEnabled) return '/'
-  return path
-})
+const destination = ref('/')
+
+async function approvedDestination() {
+  const path = registrationReturn(router, route.query.redirect)
+  if (!path || auth.verificationPending) return '/'
+  const target = router.resolve(path)
+  if (target.matched.some(record => record.path.endsWith('/notes') || record.path.endsWith('/notes/:id')) && !auth.me?.notesEnabled) return '/'
+  const slug = target.params.workspaceSlug
+  if (!slug) return path
+  if (auth.needsWorkspace) return '/'
+  const { workspaces } = await api.get('/v1/workspaces')
+  const workspace = workspaces.find(w => w.slug === slug)
+  return workspace && auth.me?.memberships.some(m => m.workspaceId === workspace.workspaceId) ? path : '/'
+}
+
 const heading = ref<HTMLElement>()
 const alert = ref<HTMLElement>()
 const withdrawalId = useId()
@@ -55,6 +64,7 @@ async function check(withdraw = false) {
       const me = await api.get('/v1/me')
       if (me.userId !== request.ownerId) throw new Error('Registration owner changed')
       auth.adopt(me)
+      destination.value = await approvedDestination()
     }
     application.value = request
     if (auth.registration) auth.registration.id = request.id

@@ -10,7 +10,7 @@ import { formatDateTime } from '@/shared/utils/format'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ disabled?: boolean }>()
-const emit = defineEmits<{ sending: [value: boolean]; changed: [] }>()
+const emit = defineEmits<{ sending: [value: boolean]; changed: []; admitted: [] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const inbox = ref<InstanceType<typeof RequestInbox>>()
@@ -78,7 +78,9 @@ async function submit() {
 async function check() {
   setBusy(true)
   try {
+    const waiting = auth.needsWorkspace
     auth.adopt(await api.get('/v1/me'))
+    if (waiting && (!auth.needsWorkspace || auth.verificationPending)) emit('admitted')
     if (!await inbox.value?.refresh()) return
     const rows = applications.value
     const previous = attempts.get(name.value.trim())

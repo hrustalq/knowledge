@@ -168,10 +168,11 @@ export class PlatformRequestsService {
     return user;
   }
 
-  private async view(actor: Principal, id: string): Promise<PlatformRequestResponse> {
+  private async view(actor: Principal, requestId: string): Promise<PlatformRequestResponse> {
     // Keep history's request and owner locks through the notification lookup.
     return this.db.withTransaction(async () => {
-      const row = await this.requests.history(actor, id);
+      const row = await this.requests.history(actor, requestId);
+      const { id } = row;
       if (row.kind !== 'registration' && row.kind !== 'workspace-creation') throw new NotFoundException();
       const closed = row.events.find(event => event.status !== 'pending');
       const response: PlatformRequestResponse = {

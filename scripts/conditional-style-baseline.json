@@ -241,7 +241,7 @@
       "no-nested-ternary": 1
     },
     "src/auth/sso/sso-flow.service.ts": {
-      "knowledge/no-complex-conditional": 4,
+      "knowledge/no-complex-conditional": 3,
       "no-nested-ternary": 1
     },
     "src/auth/token-auth.service.ts": {

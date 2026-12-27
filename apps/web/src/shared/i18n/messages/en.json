@@ -1,4 +1,47 @@
 {
+  "questionnaire": {
+    "title": "Setup questionnaire",
+    "privacy": "Your draft is private. Sharing an answer requires your permission.",
+    "audience": {
+      "personal": "Only you",
+      "workspace": "Intended for your workspace",
+      "platform": "Intended for the platform"
+    },
+    "step": {
+      "welcome": "How would you like to get started?",
+      "multiselect": "Your goals",
+      "scale": "Your experience",
+      "text": "How you work",
+      "tools": "Tool preferences",
+      "review": "Review your answers",
+      "conflict": "Choose which edits to keep",
+      "closed": "This draft is no longer editable",
+      "finished": "Your choice is saved"
+    },
+    "guided": "Guided",
+    "recommended": "Guided (recommended)",
+    "quick": "Quick",
+    "explore": "Explore on my own",
+    "invalidText": "This edit contains unsupported text. Your previous answer is unchanged.",
+    "pathHint": "Quick covers the basics. Guided adds follow-up questions. Explore closes this draft without applying any changes.",
+    "depth": "Questionnaire length",
+    "switch": "Change path",
+    "loadFailed": "Couldn’t open your draft. Try again.",
+    "saveFailed": "Couldn’t confirm the save. Keep this page open and retry.",
+    "saved": "Saved",
+    "progress": "Step {current} of {total}",
+    "required": "Choose an answer to continue.",
+    "priority": "Which goal comes first?",
+    "browse": "Browse all tools",
+    "empty": "No answer",
+    "edit": "Edit answer to “{prompt}”",
+    "skip": "Skip",
+    "finish": "Save for review",
+    "compare": "Your draft changed elsewhere. Choose one version of each answer before continuing. This includes answers from inactive sections.",
+    "same": "Your answers match the saved draft. Continue from the latest version.",
+    "local": "This device",
+    "latest": "Latest saved version"
+  },
   "scriptAccess": {
     "mcp": "MCP",
     "digest": "SHA-256",
@@ -615,6 +658,43 @@
     "editor": "Editor",
     "admin": "Admin"
   },
+  "discovery": {
+    "title": "Find a workspace",
+    "refresh": "Refresh list",
+    "loadFailed": "Couldn’t load workspace discovery. Try again.",
+    "empty": "No workspaces are open to your account yet.",
+    "search": "Search by workspace name",
+    "noResults": "No matching workspaces. Try a different name.",
+    "membership": "Request access",
+    "elevation": "Request a higher role",
+    "for": "{action} · {name}",
+    "role": "Requested role",
+    "justification": "Why do you need access? (optional)",
+    "review": "A workspace admin will review your request.",
+    "send": "Send request",
+    "sending": "Sending…",
+    "failed": "Couldn’t confirm delivery. Send again to check the same request.",
+    "changed": "Access has changed. Refresh the list to check your options.",
+    "status": {
+      "pending": "Request sent · {role} · Awaiting review",
+      "approved": "Approved · {role}",
+      "rejected": "Declined · {role}",
+      "withdrawn": "Withdrawn · {role}",
+      "expired": "Expired · {role}"
+    },
+    "settings": "Workspace discovery",
+    "hint": "Choose who can find this workspace by name and request a role. A workspace admin must approve each request.",
+    "modes": {
+      "private": "Private",
+      "verified": "Anyone with a verified email address",
+      "domain": "Only people with a verified email on a verified workspace domain"
+    },
+    "domainHint": "Manage domains under Security → Domains. Until you verify a domain, this workspace stays hidden.",
+    "saved": "Discovery settings saved.",
+    "unconfirmed": "Couldn’t confirm who can find this workspace. Save your choice again or reload the settings.",
+    "reload": "Reload settings",
+    "saveFailed": "Couldn’t save discovery settings. Try again."
+  },
   "invitation": {
     "registrationRequired": "This account has a pending registration. Check its status or switch accounts to use the invitation.",
     "recovery": "Accepting signs out other sessions and clears the previous password. To sign in again, use your organization’s sign-in or reset your password.",
@@ -674,7 +754,7 @@
     "preferences": "Language and theme",
     "created": "Welcome to {name}",
     "next": "Next, choose what this workspace is for and which sections to show.",
-    "join": "Joining an existing workspace?",
+    "join": "Can’t find your workspace?",
     "noAccess": "You don’t have access to a workspace yet. Only platform admins can create one here.",
     "ask": "Ask a platform admin to add {email} to the workspace, then check your access here.",
     "check": "Check access",
@@ -889,7 +969,7 @@
     "levelLabel": "Level"
   },
   "settings": {
-    "generalHint": "Workspace name and deletion",
+    "generalHint": "Name, discovery and deletion",
     "projectsHint": "Organize documents",
     "glossaryHint": "Shared vocabulary",
     "accessHint": "Members, roles and groups",
@@ -4432,6 +4512,11 @@
     "changeDestination": "Change the destination",
     "whereThisPageGoes": "Where this page goes",
     "parsing": "Parsing",
+    "replaceTitle": "Replace the saved import?",
+    "replaceHint": "This project already has an import in this tab. Once the new import starts, you won’t be able to reopen the previous one here.",
+    "replaceAction": "Replace import",
+    "discardEdits": "Discard your changes to the import?",
+    "discardEditsHint": "You can reopen the parsed file, but your edits to the title and text will be lost.",
     "reviewResult": "Review the result",
     "importFailed": "Import failed",
     "couldNotImport": "This file could not be imported",
@@ -8954,6 +9039,7 @@
         "chat_auto_harvest_disabled": "Automatic thread harvest turned off",
         "member_capabilities_changed": "Member capabilities changed",
         "workspace_deleted": "Workspace deleted",
+        "workspace_discovery_updated": "Workspace discovery changed",
         "workspace_renamed": "Workspace renamed",
         "workspace_editing_policy_updated": "Editing policy changed",
         "memory_bank_created": "Memory bank created",
@@ -10496,6 +10582,52 @@
       "flag": "Ask its owner to check it",
       "propose": "Ask its owner and propose a fix"
     }
+  },
+  "projectMethod": {
+    "help": "Help me choose a methodology",
+    "title": "Choose a project methodology",
+    "intro": "Preview a project in {workspace}. Your answer stays here. It won’t change the workspace purpose.",
+    "style": "How will you start?",
+    "styles": {
+      "discovery": "We’re still exploring the design",
+      "construction": "We have a plan to implement",
+      "custom": "We follow a team blueprint",
+      "freeform": "I want to organize my own pages",
+      "import": "I have files to bring in"
+    },
+    "suggested": "Suggested · {title}",
+    "reason": {
+      "discovery": "Compare options and record findings before you settle the design.",
+      "construction": "Break your agreed plan down into rules, architecture and implementation tasks.",
+      "custom": "Start with the most recently added team blueprint. You can choose another below.",
+      "freeform": "Write the first page yourself and build the structure as you go.",
+      "import": "Use your existing material as the first page.",
+      "saved": "This matches your personal methodology preference.",
+      "default": "Start without a fixed structure or choose a working style for a closer match.",
+      "unavailable": "That approach isn’t available for suggestions here. You can start without a fixed structure."
+    },
+    "choose": "Preview a starting point",
+    "custom": "Team blueprint · {title}",
+    "names": {
+      "freeform": "Freeform",
+      "import": "Import",
+      "blank": "Blank"
+    },
+    "preview": "Preview · {title}",
+    "linked": "The project will follow this methodology. Later changes to its conventions will apply here.",
+    "copied": "This copies the blueprint’s pages and conventions into the new project.",
+    "effects": {
+      "freeform": "Confirm to create an empty project and open the editor. You decide when to save the first page.",
+      "import": "Confirm to create an empty project and open Import. You’ll choose a file and review it before submitting.",
+      "blank": "Confirm to create an empty project with no starter pages or methodology."
+    },
+    "audience": "Workspace members can see the project and any starter pages as soon as you create it.",
+    "skip": "Skip project setup",
+    "skipHint": "Skip returns to Pages without creating anything.",
+    "cannotOpen": "Project “{name}” was created, but we couldn’t open it. Retry to open the existing project.",
+    "unconfirmed": "We couldn’t confirm whether “{name}” was created. Check your projects before creating it again.",
+    "checkProjects": "Check projects",
+    "changed": "Your selection has changed or is no longer available. Review the current options before creating a project."
   },
   "scaffold": {
     "title": "New project",

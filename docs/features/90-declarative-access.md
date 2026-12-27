@@ -91,10 +91,10 @@ this phase changes no query shape.
   A Nest request-scoped provider would make every consumer request-scoped with it; this way the
   memo is invisible to the container. The git entrypoint authenticates in `GitAccessService`
   rather than through `AuthGuard`, so nothing seeds the context — and nothing needs to.
-- **`AccessService.requireRole`** reads the membership row through `memoMember`, after
-  `requireKeyAllows`, the dev early return, `workspaceExists` and `AuthPolicyService.enforce`.
-  Those stay outside the memo and run on every call: a key, a tombstone and the sign-in policy are
-  re-decided each time, and their refusals still land. An admin still returns before the read.
+- **`AccessService.requireRole`** checks key limits and the dev shortcut first. It reads membership
+  through `memoMember` unless the caller is a platform admin. Nonmembers get the same refusal for
+  unknown and private workspaces before any workspace policy lookup (#2022). Members and platform
+  admins go through `workspaceExists` and `AuthPolicyService.enforce` on every call.
 - **`PermissionService.scopeFor`** is `memoScope` over the existing computation. The guard's
   `requireResource` and the handler's own `scopeFor` now share one computation; `scopeForUser` and
   `scopeForDocument` inherit it, keyed by the person they answer for.
@@ -235,7 +235,7 @@ value that overlapped a drop — so the next request re-reads.
   worker's, the MCP's and the git process's graph, with no `*.main.ts` change. `LearnerModule` is
   the documented exception: it loads no `PermissionsCoreModule` and no Redis.
 - **`workspaceExists` is never cached.** A deleted workspace must 404 on the very next request,
-  and that read is security-relevant; it runs before the cache on every call.
+  even with a warm membership cache. Members and platform admins always recheck it.
 - **No shared Redis.** Nothing filtered by an `AccessScope` leaves the process, so there is no
   second cache, no per-key TTL and no entry in `ReadCache`.
 

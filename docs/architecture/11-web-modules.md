@@ -317,7 +317,7 @@ its files went when that differed from the plan; the rest moved as listed.
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `document`       | **done:** MarkdownView, DiffView, page-refs, glossary (+ the glossary store and GlossaryCard), embeds, thread-anchors, page-source, the verification badge/bar/ui/tone with WorkItemChips, OwnerPicker, tag-options, ActivityFeed, TreeRow/TreeBranch (the reader's site tree draws with them), the export dialog (also as `LazyExportDialog`) and format picker. DocumentCanvas went to `merge-request`, GenerativeUiBlock and DocumentPickerWidget to `assistant` |
 | `search`         | **done:** use-search, app-search-source, SearchWidget with its filters, panel, results and facets, SearchSheetFrame, FacetFields; the reader and the documents search page read them. SearchSheet, ChatSearchWidget and search-ui.store stay in documents |
-| `person`         | **done:** UserChip, UserCard, UserAvatar (out of `widgets/`: they read the members composable), use-members and use-agent-names, the actor helpers split out of `mr-ui`, AvatarPicker |
+| `person`         | **done:** UserChip, UserCard, UserAvatar (out of `widgets/`: they read the members composable), use-members and use-agent-names, the actor helpers split out of `mr-ui`, AvatarPicker, [QuestionnaireForm](#questionnaire-form-2033) |
 | `merge-request`  | **done:** MergeRequestList, MergeRequestCard, MergeRequestReview (shared with Assistant Chat), ThreadCard, CommentComposer, mr-ui and DocumentCanvas. ThreadCard uses `agent-learning` for the teaching dialog. |
 | `rich-editor`    | **done:** RichEditor with its extensions, nodes, menus and dialogs, CollabDraftBadge, use-collab (behind `loadCollab()`), editor-streams, working-copy, use-embed-status, use-attachments, ImportStepper/ParseProgress; the module keeps EditorPage, ImportPage, the import wizard parts, CollabPresence/CollabStatus, EditorAiPanel and use-working-copy; page-source went to `document` |
 | `api-operation`  | **done:** the operation embed/picker/ref/index/endpoint, ApiReferenceView and TestFixtureView (lazy), ApiChangesPanel, ApiDriftCheck, the try console and suite runner they open, api-spec, api-block-rows, schema-tree, use-operation, use-api-reference; the module keeps its pages, the fixture editor rows and QaEnvironments |
@@ -333,6 +333,39 @@ its files went when that differed from the plan; the rest moved as listed.
 
 `DailyBars` and `AiEmptyState` have no domain and moved to `shared/ui`, which
 is now `@knowledge/ui`.
+
+### Questionnaire form (#2033)
+
+Import `QuestionnaireForm` from `@/entities/person` and mount it when a signed-in
+person opens setup. Omit `context` for a personal attempt or pass
+`{ workspaceId, projectId? }` for a scoped one. Mounting calls the
+[private attempt API](06-auth-acl.md#private-questionnaire-attempts-2032)
+to start or resume the pinned publication. The component emits
+`reviewed(id, revision)` after the server accepts a review and `skipped()`
+after Explore closes the attempt. Neither event passes answers or applies
+settings. The host owns navigation after either event.
+
+The renderer follows publication order, grouping adjacent active tool
+questions. The first selected goal is the priority until the person picks
+another. The short list uses catalogue relevance, retains required and
+answered tools, and expands to all tools on the active path. Review and
+validation use the shared evaluator. Only the private draft and conflict
+comparison include inactive edits. Skip moves past an optional section
+without clearing it. A null cursor after the last section reopens review.
+
+Writes are serialized against acknowledged revisions. A stale write reads
+the same attempt again and pauses for a choice per difference, including
+clears and depth. Choosing the saved version throughout requires no write.
+After a lost response, Retry recognizes a committed Explore or a matching
+review. Switching context keeps unfinished writes and conflicts in memory
+until the form unmounts. Returning checks access to the original attempt
+before showing any answers. A missing attempt ends recovery. Drafts stay
+out of browser storage and the shared query cache.
+
+Run `bun run --filter @knowledge/web test:e2e questionnaire.spec.ts`.
+The Playwright worker starts a loopback Vite server, mounts the public
+entity export in a test document and intercepts the attempt API. The built-in
+journeys, entry point and timed walkthroughs belong to #2034.
 
 ## The module map
 

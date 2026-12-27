@@ -644,15 +644,23 @@ describe('discovery and login buttons', () => {
     expect(await h.sso.discover('ada@other.example')).toMatchObject({ method: 'password', providers: [] });
   });
 
-  it("login buttons are the workspace's own plus every platform-wide one", async () => {
+  it('only adds workspace buttons for a live member session', async () => {
     const h = harness();
     const own = h.provider({ name: 'A' });
     const wide = h.provider({ name: 'B', workspaceId: randomUUID(), platformWide: true });
     h.provider({ name: 'C', workspaceId: randomUUID() });
     h.provider({ name: 'D', showOnLogin: false });
-    const res = await h.sso.loginProviders(WS);
+    const publicOptions = await h.sso.loginProviders();
+    expect(publicOptions.providers.map((p) => p.id)).toEqual([wide.id]);
+    expect(await h.sso.loginProviders(WS)).toEqual(publicOptions);
+    expect(await h.sso.loginProviders(WS, 'kn_key')).toEqual(publicOptions);
+    expect(await h.sso.loginProviders('invalid', 'ks_session')).toEqual(publicOptions);
+    expect(h.prisma.session.findFirst).not.toHaveBeenCalled();
+    expect(await h.sso.loginProviders(WS, 'ks_forged')).toEqual(publicOptions);
+    h.prisma.session.findFirst.mockResolvedValueOnce({ id: 'session' });
+    const res = await h.sso.loginProviders(WS, 'ks_session');
     expect(res.providers.map((p) => p.id).sort()).toEqual([own.id, wide.id].sort());
-    expect((await h.sso.loginProviders()).providers.map((p) => p.id)).toEqual([wide.id]);
+    expect(await h.sso.loginProviders(WS, 'ks_session')).toEqual(publicOptions);
   });
 });
 

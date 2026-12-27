@@ -1,5 +1,6 @@
 import { Injectable, Module, type OnModuleInit } from '@nestjs/common';
 import { AiCoreModule } from '../ai/ai-core.module.js';
+import { AuthCoreModule } from '../auth/auth-core.module.js';
 import { BlueprintsService } from '../blueprints/blueprints.service.js';
 import { MethodologyMaterializerService } from '../blueprints/methodology-materializer.service.js';
 import { WorkflowCoreModule } from '../workflows/workflow-core.module.js';
@@ -35,7 +36,7 @@ export class ProjectScaffoldAccessPolicies implements OnModuleInit {
     this.registry.register('project-scaffold-admin', async ({ principal, body, workspaceId, access }) => {
       const dto = body as unknown as ScaffoldProjectDto;
       const blueprint = await this.scaffolder.resolve(dto);
-      const methodology = await this.scaffolder.methodologyFor(dto);
+      const methodology = await this.scaffolder.methodologyFor(dto, blueprint);
       if (!methodology && blueprint.conventions?.styleguide && !dto.parentId) {
         await access.requireRole(principal, workspaceId, 'admin');
       }
@@ -49,7 +50,7 @@ export class ProjectScaffoldAccessPolicies implements OnModuleInit {
  * process too (#822). Derive and Describe it stay in ProjectsModule.
  */
 @Module({
-  imports: [ProjectsCoreModule, DocumentsCoreModule, TemplatesCoreModule, AiCoreModule, PermissionsCoreModule, WorkflowCoreModule, AgentCoreModule],
+  imports: [AuthCoreModule, ProjectsCoreModule, DocumentsCoreModule, TemplatesCoreModule, AiCoreModule, PermissionsCoreModule, WorkflowCoreModule, AgentCoreModule],
   providers: [BlueprintsService, MethodologyMaterializerService, ProjectScaffoldService, ProjectMethodologyService, ProjectScaffoldAccessPolicies],
   exports: [BlueprintsService, MethodologyMaterializerService, ProjectScaffoldService, ProjectMethodologyService],
 })

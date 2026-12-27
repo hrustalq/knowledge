@@ -698,6 +698,7 @@
                 "member.capabilities_changed",
                 "workspace.deleted",
                 "workspace.renamed",
+                "workspace.discovery_updated",
                 "workspace.editing_policy_updated",
                 "memory.bank_created",
                 "memory.bank_deleted",
@@ -1003,6 +1004,7 @@
                 "member.capabilities_changed",
                 "workspace.deleted",
                 "workspace.renamed",
+                "workspace.discovery_updated",
                 "workspace.editing_policy_updated",
                 "memory.bank_created",
                 "memory.bank_deleted",
@@ -1292,6 +1294,7 @@
                 "member.capabilities_changed",
                 "workspace.deleted",
                 "workspace.renamed",
+                "workspace.discovery_updated",
                 "workspace.editing_policy_updated",
                 "memory.bank_created",
                 "memory.bank_deleted",
@@ -1588,6 +1591,7 @@
                 "member.capabilities_changed",
                 "workspace.deleted",
                 "workspace.renamed",
+                "workspace.discovery_updated",
                 "workspace.editing_policy_updated",
                 "memory.bank_created",
                 "memory.bank_deleted",
@@ -5258,7 +5262,7 @@
             "name": "workspaceId",
             "required": false,
             "in": "query",
-            "description": "Workspace ID for the sign-in provider buttons",
+            "description": "Workspace ID for a signed-in member reauthenticating",
             "schema": {
               "type": "string"
             }
@@ -5309,7 +5313,7 @@
             }
           }
         },
-        "summary": "Login buttons: enabled providers of the workspace plus every platform-wide one. `enabled: false` when SSO is off",
+        "summary": "Platform-wide login buttons plus workspace buttons for a live member session. `enabled: false` when SSO is off",
         "tags": [
           "auth"
         ]
@@ -8969,6 +8973,72 @@
         ]
       }
     },
+    "/v1/invitations/reauth": {
+      "post": {
+        "operationId": "InvitationsController_reauth",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationEntryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Refresh sign-in options for the verified recipient, including after acceptance",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
     "/v1/invitations/signup": {
       "post": {
         "operationId": "InvitationsController_signup",
@@ -9221,6 +9291,354 @@
           }
         },
         "summary": "Accept the stored role once and resolve the currently permitted destination",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/me/workspace-discovery": {
+      "get": {
+        "operationId": "WorkspaceDiscoveryController_list",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDiscoveryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Workspaces open to my verified account and my latest requests",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/me/workspace-discovery/{id}/requests": {
+      "post": {
+        "operationId": "WorkspaceDiscoveryController_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceApplicationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Request membership or a higher workspace role",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/{id}/discovery": {
+      "get": {
+        "operationId": "WorkspaceDiscoveryController_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDiscoverySettings"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read workspace discovery settings (local admin)",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "put": {
+        "operationId": "WorkspaceDiscoveryController_configure",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverySettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceDiscoverySettings"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Choose who can discover the workspace (local admin)",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/v1/workspaces/{id}/requests/{requestId}/decision": {
+      "post": {
+        "operationId": "WorkspaceDiscoveryController_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRequestResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve the requested workspace role or reject the request (local admin)",
         "tags": [
           "workspaces"
         ]
@@ -61329,6 +61747,63 @@
           "token"
         ]
       },
+      "WorkspaceApplicationDto": {
+        "type": "object",
+        "properties": {
+          "requestedRole": {
+            "type": "string",
+            "enum": [
+              "viewer",
+              "editor",
+              "admin"
+            ]
+          },
+          "previousRequestId": {
+            "type": "string",
+            "description": "Latest request seen when intentionally applying again."
+          },
+          "justification": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestedRole"
+        ]
+      },
+      "DiscoverySettingsDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "private",
+              "verified",
+              "domain"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "WorkspaceDecisionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
       "CreateProjectDto": {
         "type": "object",
         "properties": {
@@ -61375,6 +61850,14 @@
           "blueprintKey": {
             "type": "string",
             "description": "A built-in blueprint (discovery, construction, code-product, service-docs, blank) or a saved one's id, as `GET /v1/blueprints` lists it. Exactly one of blueprintKey and blueprint."
+          },
+          "reviewedBlueprint": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Blueprint"
+              }
+            ],
+            "description": "For a new project with blueprintKey, the complete blueprint reviewed from GET /v1/blueprints. Returns 409 if it changed or is no longer available. Omit blueprint, parentId and methodologyKey."
           },
           "methodologyKey": {
             "type": "string",
@@ -85704,6 +86187,49 @@
           "models"
         ]
       },
+      "DiscoverableWorkspace": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "membership",
+              "elevation"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestedWorkspaceRole"
+            }
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceRequestResponse"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "workspaceId",
+          "slug",
+          "name",
+          "kind",
+          "roles",
+          "request"
+        ]
+      },
       "DismissAgentFindingResponse": {
         "type": "object",
         "properties": {
@@ -89968,12 +90494,23 @@
           },
           "workspaceId": {
             "type": "string"
+          },
+          "ssoEnabled": {
+            "type": "boolean"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SsoLoginProvider"
+            }
           }
         },
         "required": [
           "signupAllowed",
           "ssoRequired",
-          "workspaceId"
+          "workspaceId",
+          "ssoEnabled",
+          "providers"
         ]
       },
       "InvitationReviewResponse": {
@@ -101978,6 +102515,14 @@
           "edit"
         ]
       },
+      "RequestedWorkspaceRole": {
+        "type": "string",
+        "enum": [
+          "viewer",
+          "editor",
+          "admin"
+        ]
+      },
       "ResendVerificationResponse": {
         "type": "object",
         "properties": {
@@ -108976,6 +109521,39 @@
           "counts"
         ]
       },
+      "WorkspaceDiscoveryMode": {
+        "type": "string",
+        "enum": [
+          "private",
+          "verified",
+          "domain"
+        ]
+      },
+      "WorkspaceDiscoveryResponse": {
+        "type": "object",
+        "properties": {
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverableWorkspace"
+            }
+          }
+        },
+        "required": [
+          "workspaces"
+        ]
+      },
+      "WorkspaceDiscoverySettings": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/WorkspaceDiscoveryMode"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
       "WorkspaceFeature": {
         "type": "string",
         "enum": [
@@ -109317,6 +109895,30 @@
           "askedAt",
           "suggestedDisabled",
           "disabled"
+        ]
+      },
+      "WorkspaceRequestResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "requestedRole": {
+            "$ref": "#/components/schemas/RequestedWorkspaceRole"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OnboardingRequestStatus"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "requestedRole",
+          "status",
+          "reason"
         ]
       },
       "WorkspaceRole": {

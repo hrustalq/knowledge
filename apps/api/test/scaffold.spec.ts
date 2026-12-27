@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import {
   BUILT_IN_BLUEPRINT_KEYS,
@@ -13,6 +14,7 @@ import { BUILT_IN_BLUEPRINTS } from '../src/blueprints/built-in/index.js';
 import { BUILT_IN_TEMPLATES } from '../src/templates/built-in/index.js';
 import { ProjectScaffoldService } from '../src/projects/project-scaffold.service.js';
 import { BlueprintsService } from '../src/blueprints/blueprints.service.js';
+import { currentAccess } from '../src/auth/access-context.js';
 import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
 
 // #716 phase 1: blueprints, the numbering helper, the stub predicate and the scaffold writer.
@@ -114,6 +116,8 @@ describe('ProjectScaffoldService', () => {
     const created: Array<{ title: string; parentId?: string; template?: { ref: string }; text: string; documentId: string }> = [];
     const prisma = {
       withTransaction: vi.fn(async <T>(fn: () => Promise<T>) => fn()),
+      $queryRaw: vi.fn().mockResolvedValue([{ acquired: true }]),
+      projectBlueprint: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn(async () => ({ id: 'link' })) },
       documentRevision: { update: vi.fn(async () => ({})) },
       document: { update: vi.fn(async () => ({})), findFirst: vi.fn() },
       aiSkill: { findUnique: vi.fn(async () => null) },
@@ -139,6 +143,13 @@ describe('ProjectScaffoldService', () => {
     };
     const skills = { upsertStyleguide: vi.fn(async () => ({})) };
     const permissions = { scopeFor: vi.fn(async () => ({})), requireCreateUnder: vi.fn(async () => undefined) };
+    const access = {
+      requireRole: vi.fn(async () => {
+        expect(currentAccess()?.fresh).toBe(true);
+      }),
+    };
+    const materializer = { materialize: vi.fn() };
+    const blueprints = new BlueprintsService(prisma as never, materializer as never);
     const service = new ProjectScaffoldService(
       prisma as never,
       projects as never,
@@ -147,12 +158,151 @@ describe('ProjectScaffoldService', () => {
       skills as never,
       permissions as never,
       { changed: vi.fn() } as never,
-      new BlueprintsService({ projectBlueprint: { findFirst: vi.fn(async () => null) } } as never, {} as never),
+      blueprints,
+      materializer as never,
+      access as never,
     );
-    return { service, prisma, documents, projects, templates, skills, created };
+    return { service, prisma, documents, projects, templates, skills, created, access, materializer };
   }
   const principal = { userId: 'u1' } as never;
   const dto = (over: object = {}) => ({ workspaceId: 'ws', name: 'Watchdog', locale: 'ru' as const, ...over });
+
+  describe('reviewedBlueprint (#2036)', () => {
+    const key = '6f1c1e0a-1111-4111-8111-111111111111';
+    const plain = {
+      name: { en: 'Ours' },
+      tree: [{ title: { en: 'Home' } }, { title: { en: 'About' } }],
+      conventions: { glossary: [{ term: 'Probe', definition: 'A check' }] },
+    };
+    const method = {
+      ...plain,
+      levels: [{ key: 'one', name: { en: 'One' }, templateRefs: [] }],
+      conventions: { styleguide: { rules: [] } },
+    };
+    const saved = (blueprint: Blueprint) => ({ id: key, enabled: true, versions: [{ blueprint }] });
+    const stale = { status: 409, response: { reason: 'blueprint-changed' } };
+    const request = { ...dto(), blueprintKey: key, reviewedBlueprint: plain };
+
+    function expectNoWrites(h: ReturnType<typeof setup>) {
+      expect(h.prisma.projectBlueprint.create).not.toHaveBeenCalled();
+      expect(h.projects.create).not.toHaveBeenCalled();
+      expect(h.prisma.project.update).not.toHaveBeenCalled();
+      expect(h.materializer.materialize).not.toHaveBeenCalled();
+      expect(h.documents.createDocument).not.toHaveBeenCalled();
+      expect(h.skills.upsertStyleguide).not.toHaveBeenCalled();
+      expect(h.templates.create).not.toHaveBeenCalled();
+      expect(h.prisma.glossaryTerm.createMany).not.toHaveBeenCalled();
+    }
+
+    it('accepts reordered object keys, checks the workspace and copies the current tree and conventions', async () => {
+      const h = setup();
+      h.prisma.projectBlueprint.findFirst.mockResolvedValue(saved({ tree: plain.tree, conventions: plain.conventions, name: plain.name }));
+      const current = await h.service.resolve(request);
+      expect(current).not.toBe(request.reviewedBlueprint);
+      await h.service.scaffold(request, current, principal);
+      expect(h.prisma.projectBlueprint.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: key, workspaceId: 'ws', enabled: true, builtInKey: null },
+      }));
+      expect(h.access.requireRole).toHaveBeenCalledWith(principal, 'ws', 'editor');
+      expect(h.created.map((page) => page.title)).toEqual(['Home', 'About']);
+      expect(h.prisma.glossaryTerm.createMany).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['page order', { ...plain, tree: [...plain.tree].reverse() }],
+      ['conventions alone', { ...plain, conventions: { glossary: [] } }],
+      ['methodology', method],
+    ] as const)('rejects changed %s before the guard or handler can accept the selection', async (_label, changed) => {
+      const h = setup();
+      h.prisma.projectBlueprint.findFirst.mockResolvedValue(saved(changed));
+      await expect(h.service.resolve(request)).rejects.toMatchObject(stale);
+      expectNoWrites(h);
+    });
+
+    it('turns a deleted saved entry or disabled built-in into a conflict only for reviewed requests', async () => {
+      const h = setup();
+      await expect(h.service.resolve(request)).rejects.toMatchObject(stale);
+      await expect(h.service.resolve({ workspaceId: 'ws', blueprintKey: key })).rejects.toMatchObject({ status: 404 });
+      h.prisma.projectBlueprint.findFirst.mockResolvedValue({ ...saved(plain), enabled: false });
+      await expect(h.service.resolve({ ...request, blueprintKey: 'blank' })).rejects.toMatchObject(stale);
+      expectNoWrites(h);
+    });
+
+    it('refuses an inline source, separate methodology or parent for a reviewed project', async () => {
+      const h = setup();
+      for (const override of [{ blueprint: method }, { methodologyKey: 'discovery' }, { parentId: 'parent' }, { blueprintKey: undefined }]) {
+        await expect(h.service.resolve({ ...request, ...override })).rejects.toMatchObject({ status: 400 });
+      }
+      expectNoWrites(h);
+    });
+
+    it('rechecks after locking, before a methodology can become a copied styleguide or write anything', async () => {
+      const h = setup();
+      const input = { ...request, reviewedBlueprint: method };
+      h.prisma.projectBlueprint.findFirst.mockResolvedValue(saved(method));
+      const current = await h.service.resolve(input);
+      const link = await h.service.methodologyFor(input, current);
+      expect(link).toBe(key);
+      h.prisma.$queryRaw.mockImplementationOnce(() => {
+        h.prisma.projectBlueprint.findFirst.mockResolvedValue(saved({ ...method, levels: [] }));
+      });
+      await expect(h.service.scaffold(input, current, principal, link)).rejects.toMatchObject(stale);
+      expect(h.prisma.withTransaction).toHaveBeenCalledBefore(h.prisma.$queryRaw);
+      expectNoWrites(h);
+    });
+
+    it('rejects a different methodology at link resolution before materializing its conventions', async () => {
+      const h = setup();
+      const input = { ...request, reviewedBlueprint: method };
+      h.prisma.projectBlueprint.findFirst.mockResolvedValue(saved(method));
+      const current = await h.service.resolve(input);
+      h.access.requireRole.mockImplementationOnce(async () => {
+        h.prisma.projectBlueprint.findFirst.mockResolvedValue(saved({ ...method, conventions: plain.conventions }));
+      });
+      await expect(h.service.scaffold(input, current, principal, key)).rejects.toMatchObject(stale);
+      expectNoWrites(h);
+    });
+
+    it('refuses a busy built-in before any scaffold writes or access checks', async () => {
+      const h = setup();
+      const input = { ...request, blueprintKey: 'discovery', reviewedBlueprint: BUILT_IN_BLUEPRINTS.discovery };
+      h.prisma.$queryRaw.mockResolvedValueOnce([{ acquired: false }]);
+      await expect(h.service.scaffold(input, input.reviewedBlueprint, principal, 'discovery')).rejects.toMatchObject({
+        status: 409, response: { reason: 'blueprint-busy', retryable: true },
+      });
+      expect(h.prisma.projectBlueprint.findFirst).not.toHaveBeenCalled();
+      expect(h.access.requireRole).not.toHaveBeenCalled();
+      expectNoWrites(h);
+    });
+
+    it('links a matching built-in and materializes the server version', async () => {
+      const h = setup();
+      const input = { ...request, blueprintKey: 'discovery', reviewedBlueprint: structuredClone(BUILT_IN_BLUEPRINTS.discovery) };
+      const current = await h.service.resolve(input);
+      await h.service.scaffold(input, current, principal, 'discovery');
+      expect(h.prisma.$queryRaw.mock.calls[0]![0].join('')).toContain('pg_try_advisory_xact_lock');
+      expect(h.prisma.$queryRaw.mock.calls[1]![0].join('')).toContain('FOR UPDATE NOWAIT');
+      expect(h.prisma.$queryRaw).toHaveBeenCalledBefore(h.prisma.projectBlueprint.create);
+      expect(h.access.requireRole).toHaveBeenCalledWith(principal, 'ws', 'editor');
+      expect(h.materializer.materialize).toHaveBeenCalledWith('ws', 'link', current, 'u1');
+      expect(h.materializer.materialize.mock.calls[0]![2]).toBe(BUILT_IN_BLUEPRINTS.discovery);
+      expect(h.skills.upsertStyleguide).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['editor', method],
+      ['admin', { ...plain, conventions: method.conventions }],
+    ] as const)('rechecks %s access at execution before any write', async (role, reviewedBlueprint) => {
+      const h = setup();
+      h.prisma.projectBlueprint.findFirst.mockResolvedValue(saved(reviewedBlueprint));
+      const input = { ...request, reviewedBlueprint };
+      const current = await h.service.resolve(input);
+      h.access.requireRole.mockRejectedValueOnce(new ForbiddenException());
+      await expect(h.service.scaffold(input, current, principal)).rejects.toMatchObject({ status: 403 });
+      expect(h.access.requireRole).toHaveBeenCalledWith(principal, 'ws', role);
+      expectNoWrites(h);
+    });
+  });
 
   it('writes the built-in tree depth-first, in the chosen language, every page a stamped stub', async () => {
     const { service, prisma, created } = setup();
@@ -291,7 +441,7 @@ describe('POST /v1/projects/scaffold', () => {
     await run({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } } });
     expect(access.requireRole).toHaveBeenCalledWith(principal, 'ws', 'admin');
 
-    // The handler still hands the linked methodology to the writer, with no check left.
+    // The handler hands the linked methodology to the writer for the final execution check.
     const s = {} as never;
     const controller = new ProjectsController(s, s, s, scaffolder as never, s, s, access as never, s);
     await controller.scaffold({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } } as never, methodologyKey: 'kdc' }, principal);

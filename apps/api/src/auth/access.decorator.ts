@@ -50,6 +50,8 @@ export interface AccessSpec {
   capability?: MemberCapability;
   /** Resolve membership and grants from storage even when the process cache is warm. */
   fresh?: true;
+  /** Require an explicit admin membership before resolving :id or disclosing a sign-in policy. */
+  localAdmin?: true;
   /** Owner only unless the route explicitly accepts a shared chat. */
   threadAccess?: 'read' | 'send';
 }
@@ -58,13 +60,14 @@ export interface AccessSpec {
 export const Access = (
   role: WorkspaceRole,
   source: WorkspaceSource,
-  opts?: { fresh?: true; operator?: boolean; guests?: boolean; capture?: boolean; capability?: MemberCapability; threadAccess?: AccessSpec['threadAccess'] },
+  opts?: { fresh?: true; localAdmin?: true; operator?: boolean; guests?: boolean; capture?: boolean; capability?: MemberCapability; threadAccess?: AccessSpec['threadAccess'] },
 ) =>
   SetMetadata(ACCESS_META, {
     role,
     source,
     operator: opts?.operator ?? false,
     fresh: opts?.fresh,
+    localAdmin: opts?.localAdmin,
     ...(opts?.guests ? { guests: true as const } : {}),
     threadAccess: opts?.threadAccess,
     ...(opts?.capture ? { capture: true as const } : {}),

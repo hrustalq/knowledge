@@ -21,7 +21,10 @@ const review = {
 }
 
 async function setup(page: Page, reason = '') {
-  const state = { reason, loggedIn: true, accepts: 0, lost: false, scopedReads: 0 }
+  const state = {
+    reason, loggedIn: true, accepts: 0, lost: false, scopedReads: 0,
+    providerName: 'Company', failEntry: false, publicProbes: 0, publicEntries: 0, reauths: 0,
+  }
   await page.addInitScript(() => {
     document.addEventListener('readystatechange', () => {
       document.querySelector('#app')?.replaceChildren()
@@ -42,15 +45,30 @@ async function setup(page: Page, reason = '') {
       state.loggedIn = true
       return route.fulfill({ json: { me: account } })
     }
-    if (path === 'auth/sso/providers') return route.fulfill({ json: {
-      enabled: state.reason === 'ssoRequired', providers: [{ name: 'Company', id: workspaceId, kind: 'oidc' }],
-    } })
+    if (path === 'auth/sso/providers') {
+      state.publicProbes++
+      return route.fulfill({ json: { enabled: true, providers: [] } })
+    }
     if (!path.startsWith('invitations/')) {
       if (path.startsWith('workspaces') || path === 'projects') state.scopedReads++
       return route.fulfill({ json: {} })
     }
     expect(req.postDataJSON()).toEqual({ token })
-    if (path === 'invitations/entry') return route.fulfill({ json: { signupAllowed: false, workspaceId, ssoRequired: state.reason === 'ssoRequired' } })
+    if (path === 'invitations/entry' || path === 'invitations/reauth') {
+      if (path === 'invitations/entry') {
+        state.publicEntries++
+        if (state.accepts) return route.fulfill({ status: 410, json: { message: 'spent' } })
+      } else {
+        state.reauths++
+        if (!state.loggedIn) return route.fulfill({ status: 401, json: {} })
+      }
+      if (state.failEntry) return route.abort()
+      const ssoRequired = state.reason === 'ssoRequired'
+      return route.fulfill({ json: {
+        signupAllowed: false, workspaceId, ssoRequired, ssoEnabled: ssoRequired,
+        providers: ssoRequired && state.providerName ? [{ name: state.providerName, id: workspaceId, kind: 'oidc', preset: 'generic' }] : [],
+      } })
+    }
     if (state.reason) {
       const status = ['expired', 'revoked'].includes(state.reason) ? 410 : 403
       return route.fulfill({ status, json: {
@@ -147,6 +165,53 @@ test('switching accounts preserves the link and a lost reply can be checked with
   expect(state.accepts).toBe(1)
 })
 
+for (const reason of ['ssoRequired', 'reauthRequired']) {
+  test(`lost acceptance can resume through ${reason} without using the spent link as public proof`, async ({ page }) => {
+    const state = await setup(page)
+    state.lost = true
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+    await expect(page.getByRole('alert')).toContainText('Try again')
+    state.reason = reason
+    await page.getByRole('button', { name: 'Retry' }).press('Enter')
+    await page.getByRole('button', { name: 'Log in' }).press('Enter')
+    await expect(page.locator('#email')).toBeFocused()
+    await expect(page.getByText('Handbook')).toHaveCount(0)
+    expect(await page.evaluate(() => sessionStorage.getItem('kn:invitation'))).toBe(token)
+    expect(page.url()).not.toContain(token)
+    expect(page.url()).not.toContain(workspaceId)
+    expect(state.publicEntries).toBe(0)
+    expect(state.reauths).toBe(2)
+    state.reason = ''
+    if (reason === 'ssoRequired') {
+      await expect(page.locator('#password')).toHaveCount(0)
+      await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+      await page.route('**/v1/auth/sso/exchange', route => route.fulfill({ json: { me: account, returnTo: '/auth/invitation' } }))
+      await page.goto('/auth/sso/complete#code=retry&invitation=1')
+    } else {
+      await page.locator('#email').fill(account.email)
+      await page.locator('#password').fill('test-password')
+      await page.locator('#password').press('Enter')
+    }
+    await expect(page.getByRole('heading', { name: 'Invitation accepted' })).toBeVisible()
+    expect(state.accepts).toBe(1)
+  })
+}
+
+test('a role change during the challenge refuses reauthentication without a public fallback', async ({ page }) => {
+  const state = await setup(page, 'ssoRequired')
+  await page.route('**/v1/invitations/reauth', route => route.fulfill({ status: 410, json: {
+    path: 'invitations/reauth', requestId: 'test', timestamp: '', code: 'BAD_REQUEST',
+    statusCode: 410, message: 'unavailable', details: { reason: 'membershipChanged' },
+  } }))
+  await page.goto(url)
+  await expect(page.getByRole('alert')).toContainText('Your membership has changed')
+  await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0)
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  expect(state.publicEntries).toBe(0)
+  expect(state.accepts).toBe(0)
+})
+
 for (const reason of ['expired', 'revoked', 'ssoRequired']) {
   test(reason + ' never exposes the grant or a clickable acceptance', async ({ page }) => {
     const state = await setup(page, reason)
@@ -175,10 +240,8 @@ for (const loggedIn of [true, false]) {
       await page.goto(url)
       await page.getByRole('button', { name: 'Log in' }).click()
       await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
-      await page.route('**/v1/auth/sso/providers*', route => {
-        expect(new URL(route.request().url()).searchParams.get('workspaceId')).toBe(workspaceId)
-        return route.fulfill({ json: { enabled: true, providers: [{ name: 'Retry SSO', id: workspaceId, kind: 'oidc' }] } })
-      })
+      expect(page.url()).not.toContain(workspaceId)
+      state.providerName = 'Retry SSO'
       if (failure === 'callback') {
         await page.goto('/login?error=provider-error&redirect=%2Fauth%2Finvitation&reauth=sso')
       } else {
@@ -187,6 +250,7 @@ for (const loggedIn of [true, false]) {
       }
       await expect(page.getByRole('alert').first()).toBeVisible()
       await expect(page.getByRole('link', { name: /Retry SSO/ })).toBeVisible()
+      expect(state.publicProbes).toBe(0)
       await expect(page.locator('#password')).toHaveCount(0)
       expect(page.url()).not.toContain(token)
       expect(page.url()).not.toContain('spent')
@@ -196,12 +260,57 @@ for (const loggedIn of [true, false]) {
   }
 }
 
+test('login refreshes invitation policy without trusting the URL or falling back to a password', async ({ page }) => {
+  const state = await setup(page)
+  state.loggedIn = false
+  await page.setViewportSize({ width: 360, height: 760 })
+  await page.goto(url)
+  const login = page.getByRole('button', { name: 'Log in' })
+  await expect(login).toBeVisible()
+  state.reason = 'ssoRequired'
+  await login.press('Enter')
+  await expect(page.locator('#email')).toBeFocused()
+  await expect(page.getByRole('status')).toContainText('This workspace requires single sign-on')
+  await expect(page.locator('#password')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+  expect(state.publicProbes).toBe(0)
+  expect(page.url()).not.toContain(token)
+})
+
+test('a fresh password policy supersedes the old SSO challenge and notice', async ({ page, baseURL }) => {
+  await page.context().addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+  await page.setViewportSize({ width: 360, height: 760 })
+  const state = await setup(page, 'ssoRequired')
+  await page.goto(url)
+  const login = page.getByRole('button', { name: 'Войти' })
+  await expect(login).toBeVisible()
+  state.reason = ''
+  await page.route('**/v1/invitations/reauth', route => route.fulfill({ json: {
+    signupAllowed: false, workspaceId, ssoRequired: false, ssoEnabled: true, providers: [],
+  } }))
+  await page.route('**/v1/auth/sso/discover', route => route.fulfill({ json: {
+    method: 'password', passwordAllowed: true, enforced: false, providers: [],
+  } }))
+  await login.press('Enter')
+  await expect(page).toHaveURL(/reauth=sso/)
+  await expect(page.locator('#email')).toBeFocused()
+  await expect(page.getByRole('status')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Company/ })).toHaveCount(0)
+  await page.locator('#email').fill(account.email)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#password')).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#password')).toBeFocused()
+  await page.locator('#password').fill('test-password')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Handbook')).toBeVisible()
+  expect(state.accepts).toBe(0)
+  expect(state.publicProbes).toBe(0)
+})
+
 test('required SSO discovers a hidden domain provider without offering a password', async ({ page }) => {
-  await setup(page, 'ssoRequired')
-  await page.route('**/v1/auth/sso/providers*', route => {
-    expect(new URL(route.request().url()).searchParams.get('workspaceId')).toBe(workspaceId)
-    return route.fulfill({ json: { enabled: true, providers: [] } })
-  })
+  const state = await setup(page, 'ssoRequired')
+  state.providerName = ''
   await page.route('**/v1/auth/sso/discover', route => {
     const { email } = route.request().postDataJSON()
     const enforced = email === account.email
@@ -235,10 +344,12 @@ test('required SSO discovers a hidden domain provider without offering a passwor
 
 test('required SSO reports a failed provider probe without falling back to password login', async ({ page, baseURL }) => {
   await page.context().addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
-  await setup(page, 'ssoRequired')
-  await page.route('**/v1/auth/sso/providers*', route => route.abort())
+  const state = await setup(page, 'ssoRequired')
   await page.goto(url)
-  await page.getByRole('button', { name: 'Войти' }).click()
+  const login = page.getByRole('button', { name: 'Войти' })
+  await expect(login).toBeVisible()
+  state.failEntry = true
+  await login.click()
   await expect(page.getByRole('alert')).toContainText('Нет доступного способа входа')
   await expect(page.locator('#password')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Войти' })).toHaveCount(0)
@@ -248,7 +359,7 @@ test('required SSO reports a failed provider probe without falling back to passw
 test('a new invitee registers with the mailed credential and lands on review before any grant', async ({ page }) => {
   const state = await setup(page)
   state.loggedIn = false
-  await page.route('**/v1/invitations/entry', route => route.fulfill({ json: { signupAllowed: true, workspaceId, ssoRequired: false } }))
+  await page.route('**/v1/invitations/entry', route => route.fulfill({ json: { signupAllowed: true, workspaceId, ssoRequired: false, ssoEnabled: false, providers: [] } }))
   await page.route('**/v1/invitations/signup', route => {
     expect(route.request().postDataJSON()).toMatchObject({ token, email: account.email })
     state.loggedIn = true

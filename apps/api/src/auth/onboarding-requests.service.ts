@@ -184,7 +184,8 @@ export class OnboardingRequestsService {
 
   // A session resolved by the guard can be revoked while a decision waits.
   // Lock it after the request and authority rows, then check the database clock.
-  private async lockSession(actor: Principal) {
+  async lockSession(actor: Principal) {
+    requireSession(actor);
     const [session] = await this.prisma.$queryRaw<{ id: string }[]>`
       WITH locked AS MATERIALIZED (
         SELECT id, revoked_at, expires_at FROM sessions
@@ -199,20 +200,31 @@ export class OnboardingRequestsService {
     if (actor.userId.toLowerCase() === request.ownerId) throw new ForbiddenException();
     // Hold current authority through commit. Neither a cached membership nor
     // implicit platform access to a workspace authorizes a local decision.
-    const user = await this.lockUser(actor);
     const { workspaceId } = request;
     if (!workspaceId) {
+      const user = await this.lockUser(actor);
       if (!user.isAdmin) throw new ForbiddenException();
       return;
     }
-    const [member] = await this.prisma.$queryRaw<{ role: string }[]>`
-      SELECT m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+    await this.lockWorkspaceAdmin(actor, workspaceId);
+  }
+
+  /** Also protects discovery settings. Call inside the writing transaction. */
+  async lockWorkspaceAdmin(actor: Principal, workspaceId: string, mode: 'read' | 'write' = 'read') {
+    requireSession(actor);
+    const user = await this.lockUser(actor);
+    // Lock the account first as in submit(). Writers take an exclusive
+    // workspace lock immediately so parallel edits never upgrade shared locks.
+    const lock = mode === 'write' ? Prisma.sql`FOR UPDATE OF w FOR SHARE OF m` : Prisma.sql`FOR SHARE`;
+    const [member] = await this.prisma.$queryRaw<{ discovery: string }[]>`
+      SELECT w.discovery FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
        WHERE m.user_id = ${actor.userId}::uuid AND m.workspace_id = ${workspaceId}::uuid
-         AND m.role = 'admin' AND w.deleted_at IS NULL FOR SHARE
+         AND m.role = 'admin' AND w.deleted_at IS NULL ${lock}
     `;
     if (!member) throw new ForbiddenException();
     await runInAccessContext({ ...newAccessContext(), fresh: true }, () =>
       this.policy.enforce({ ...actor, isAdmin: user.isAdmin }, workspaceId),
     );
+    return member;
   }
 }

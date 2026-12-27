@@ -1503,6 +1503,9 @@ export type I18nTranslations = {
         "blueprint": {
             "invalid": string;
             "oneSource": string;
+            "reviewSource": string;
+            "busy": string;
+            "reviewChanged": string;
             "notFound": string;
             "limitReached": string;
             "alreadyCustomized": string;

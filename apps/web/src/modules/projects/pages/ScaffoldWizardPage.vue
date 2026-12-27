@@ -514,6 +514,11 @@ function leave() {
             <div class="space-y-2 px-4 pt-5 pb-2 lg:px-6">
               <h2 class="text-lg font-semibold text-balance">{{ t('scaffold.start.title') }}</h2>
               <p class="kn-measure text-muted-foreground text-sm leading-relaxed">{{ t('scaffold.start.body') }}</p>
+              <Button v-if="canContribute" as-child variant="outline" class="max-sm:w-full">
+                <RouterLink :to="{ path: '/projects/new/methodology', query: { name: route.query.name } }">
+                  {{ t('projectMethod.help') }} <ArrowRight class="size-4" aria-hidden="true" />
+                </RouterLink>
+              </Button>
               <p v-if="!canContribute" class="kn-callout-warning rounded-lg px-3 py-2 text-xs">{{ t('scaffold.start.readOnly') }}</p>
             </div>
 

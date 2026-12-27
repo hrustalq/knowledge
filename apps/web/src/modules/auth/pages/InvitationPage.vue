@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/ca
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { scopedPath } from '@/shared/route-scope'
 import { useAuthStore } from '@/stores/auth'
-import { clearInvitation, invitationPath, takeInvitation } from '../model/invitation'
+import { clearInvitation, invitationEntry, invitationPath, takeInvitation } from '../model/invitation'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -19,7 +19,6 @@ const entry = ref<InvitationEntryResponse>()
 const review = ref<InvitationReviewResponse>()
 const error = ref('')
 const busy = ref(false)
-const reauth = ref('')
 const verificationSent = ref(false)
 const hasSession = computed(() => auth.authenticated || !!auth.registration)
 let token = ''
@@ -27,20 +26,14 @@ let token = ''
 function failure(e: unknown) {
   if (!isApiRequestError(e)) return 'retry'
   const reason = e.details?.reason
-  if (reason === 'ssoRequired' || reason === 'reauthRequired') {
-    reauth.value = reason === 'ssoRequired' ? 'sso' : 'session'
-    return reauth.value
-  }
   if (reason === 'registrationRequired') return reason
+  if (reason === 'ssoRequired') return 'sso'
+  if (reason === 'reauthRequired' || e.status === 401) return 'session'
   if (reason === 'wrongAccount' || reason === 'emailUnverified' || reason === 'membershipChanged') return reason
   if (e.status === 410 || e.status === 400) {
     clearInvitation()
     if (reason === 'revoked' || reason === 'expired') return reason
     return 'unavailable'
-  }
-  if (e.status === 401) {
-    reauth.value = 'session'
-    return 'session'
   }
   return 'retry'
 }
@@ -79,11 +72,13 @@ async function handleFailure(e: unknown, rechecking: boolean) {
       error.value = failure(prepareError)
     }
   }
-  if (reauth.value) {
+  if (error.value === 'sso' || error.value === 'session') {
     try {
-      entry.value = await api.post('/v1/invitations/entry', { body: { token } })
-    } catch {
-      error.value = 'retry'
+      entry.value = await invitationEntry(token, hasSession.value)
+      error.value = entry.value.ssoRequired ? 'sso' : 'session'
+    } catch (entryError) {
+      // Identity or membership can change between the challenge and this check.
+      error.value = failure(entryError)
     }
   }
 }
@@ -101,7 +96,6 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
   review.value = undefined
   entry.value = undefined
   error.value = ''
-  reauth.value = ''
   try {
     if (action === 'switch') {
       verificationSent.value = false
@@ -117,7 +111,7 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
       return
     }
     if (!hasSession.value) {
-      entry.value = await api.post('/v1/invitations/entry', { body: { token } })
+      entry.value = await invitationEntry(token, auth.authenticated)
       return
     }
     await checkRecipient(accept, rechecking, reviewId)
@@ -147,9 +141,8 @@ async function resend() {
 
 function signIn() {
   const query: Record<string, string> = { redirect: invitationPath }
-  if (entry.value) query.workspaceId = entry.value.workspaceId
   if (entry.value?.ssoRequired) query.reauth = 'sso'
-  else if (reauth.value) query.reauth = reauth.value
+  else if (error.value === 'session') query.reauth = 'session'
   return router.push({ path: '/login', query })
 }
 

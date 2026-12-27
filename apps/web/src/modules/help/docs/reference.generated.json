@@ -1954,7 +1954,7 @@
       "method": "GET",
       "path": "/v1/auth/sso/providers",
       "tag": "auth",
-      "summary": "Login buttons: enabled providers of the workspace plus every platform-wide one. `enabled: false` when SSO is off",
+      "summary": "Platform-wide login buttons plus workspace buttons for a live member session. `enabled: false` when SSO is off",
       "role": null,
       "source": null,
       "public": true,
@@ -8022,6 +8022,16 @@
     },
     {
       "method": "POST",
+      "path": "/v1/invitations/reauth",
+      "tag": "workspaces",
+      "summary": "Refresh sign-in options for the verified recipient, including after acceptance",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/invitations/review",
       "tag": "workspaces",
       "summary": "Check identity and sign-in policy before previewing a workspace grant",
@@ -8038,6 +8048,26 @@
       "role": null,
       "source": null,
       "public": true,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/workspace-discovery",
+      "tag": "workspaces",
+      "summary": "Workspaces open to my verified account and my latest requests",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/workspace-discovery/{id}/requests",
+      "tag": "workspaces",
+      "summary": "Request membership or a higher workspace role",
+      "role": null,
+      "source": null,
+      "public": false,
       "platformAdmin": false
     },
     {
@@ -8095,6 +8125,26 @@
       "path": "/v1/workspaces/{id}/deletion-preview",
       "tag": "workspaces",
       "summary": "What deleting the workspace would destroy, counted (workspace admin)",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/{id}/discovery",
+      "tag": "workspaces",
+      "summary": "Read workspace discovery settings (local admin)",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/{id}/discovery",
+      "tag": "workspaces",
+      "summary": "Choose who can discover the workspace (local admin)",
       "role": "admin",
       "source": "workspace",
       "public": false,
@@ -8255,6 +8305,16 @@
       "path": "/v1/workspaces/{id}/purpose/interview",
       "tag": "workspaces",
       "summary": "One round of the purpose interview (workspace admin): questions, or the uses picked from the catalogue",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/{id}/requests/{requestId}/decision",
+      "tag": "workspaces",
+      "summary": "Approve the requested workspace role or reject the request (local admin)",
       "role": "admin",
       "source": "workspace",
       "public": false,

@@ -11,6 +11,7 @@ import { AuditService } from '../auth/audit.service.js';
 import { SessionsService } from '../auth/sessions.service.js';
 import { normalizeDomain } from '../auth/sso/identity-providers.service.js';
 import { RoleSyncService } from '../auth/sso/role-sync.service.js';
+import { lockMembership } from '../workspaces/membership-guards.js';
 import { ScimError } from './scim-errors.js';
 import { SCIM_TX } from './scim-enabled.js';
 import { parseGroupFilter, parseUserFilter } from './scim-filter.js';
@@ -112,16 +113,25 @@ export class ScimService {
     return this.render(caller.workspaceId, await this.loadUser(caller.workspaceId, id));
   }
 
-  /** A directory with domain authority can clear a password, move an address or disable an account. */
-  private changeUser<T>(change: () => Promise<T>): Promise<T> {
-    return this.prisma.withTransaction(() => preserveAdminLogin(this.prisma, this.config, change), SCIM_TX);
+  // A directory with domain authority can remove an admin login. Take
+  // the policy lock before the workspace lock, as invitation acceptance
+  // does, then modify accounts and directory rows. Role sync re-enters it.
+  private changeMembership<T>(workspaceId: string, kind: 'user' | 'group', change: () => Promise<T>) {
+    const run = async () => {
+      await lockMembership(this.prisma, workspaceId);
+      return change();
+    };
+    return this.prisma.withTransaction(
+      () => kind === 'user' ? preserveAdminLogin(this.prisma, this.config, run) : run(),
+      SCIM_TX,
+    );
   }
 
   async createUser(caller: ScimCaller, body: unknown): Promise<Doc> {
     const f = readUserDoc(body);
     const ws = caller.workspaceId;
     // One commit (#656): the retry 409s userExists, so a row whose offboard failed would never be offboarded.
-    const userId = await this.changeUser(async () => {
+    const userId = await this.changeMembership(ws, 'user', async () => {
       const clash = await this.prisma.scimUser.findFirst({
         where: { workspaceId: ws, OR: [{ userName: f.userName }, ...(f.externalId ? [{ externalId: f.externalId }] : [])] },
       });
@@ -189,33 +199,32 @@ export class ScimService {
         target: user.id,
       });
       if (!f.active) await this.offboard(ws, user.id, authority);
-      await this.roleSync.applyScim(ws, [user.id]);
+      else await this.roleSync.applyScim(ws, [user.id]);
       return user.id;
     });
     return this.render(ws, await this.loadUser(ws, userId));
   }
 
   async replaceUser(caller: ScimCaller, id: string, body: unknown): Promise<Doc> {
-    const rec = await this.loadUser(caller.workspaceId, id);
-    return this.update(caller, rec, readUserDoc(body));
+    return this.update(caller, id, () => readUserDoc(body));
   }
 
   async patchUser(caller: ScimCaller, id: string, body: unknown): Promise<Doc> {
-    const rec = await this.loadUser(caller.workspaceId, id);
     const ops = readPatch(body);
-    const current = patchableUser(await this.render(caller.workspaceId, rec));
-    return this.update(caller, rec, readUserDoc(applyUserPatch(current, ops)));
+    return this.update(caller, id, async rec => {
+      const current = patchableUser(await this.render(caller.workspaceId, rec));
+      return readUserDoc(applyUserPatch(current, ops));
+    });
   }
 
   async deleteUser(caller: ScimCaller, id: string): Promise<void> {
     const ws = caller.workspaceId;
-    const rec = await this.loadUser(ws, id);
-    const authority = await this.domainAuthority(ws, rec.user.email);
     // One commit (#656): the IdP's retry 404s in loadUser, so a deleted row whose offboard failed stays signed in.
-    await this.changeUser(async () => {
+    await this.changeMembership(ws, 'user', async () => {
+      const rec = await this.loadUser(ws, id);
+      const authority = await this.domainAuthority(ws, rec.user.email);
       await this.prisma.scimGroupMember.deleteMany({ where: { userId: rec.userId, group: { workspaceId: ws } } });
       await this.prisma.scimUser.deleteMany({ where: { workspaceId: ws, userId: rec.userId } });
-      await this.roleSync.applyScim(ws, [rec.userId]);
       const disabled = await this.offboard(ws, rec.userId, authority);
       void this.audit.record({
         workspaceId: ws,
@@ -228,18 +237,25 @@ export class ScimService {
     });
   }
 
-  private async update(caller: ScimCaller, rec: ScimUserRecord, f: ScimUserFields): Promise<Doc> {
+  private async update(
+    caller: ScimCaller,
+    id: string,
+    fields: (rec: ScimUserRecord) => ScimUserFields | Promise<ScimUserFields>,
+  ): Promise<Doc> {
     const ws = caller.workspaceId;
-    const others = { workspaceId: ws, userId: { not: rec.userId } };
-    if (f.userName !== rec.userName && (await this.prisma.scimUser.findFirst({ where: { ...others, userName: f.userName } }))) {
-      throw conflict(t('error.scim.userExists', { userName: f.userName }));
-    }
-    if (f.externalId && f.externalId !== rec.externalId && (await this.prisma.scimUser.findFirst({ where: { ...others, externalId: f.externalId } }))) {
-      throw conflict(t('error.scim.externalIdExists', { externalId: f.externalId }));
-    }
-
     // One commit (#656): a retry sees active=false already stored, so a deactivation whose offboard failed is never retried.
-    await this.changeUser(async () => {
+    await this.changeMembership(ws, 'user', async () => {
+      // Patching an old snapshot can silently undo a concurrent deactivation.
+      const rec = await this.loadUser(ws, id);
+      const f = await fields(rec);
+      const others = { workspaceId: ws, userId: { not: rec.userId } };
+      if (f.userName !== rec.userName && (await this.prisma.scimUser.findFirst({ where: { ...others, userName: f.userName } }))) {
+        throw conflict(t('error.scim.userExists', { userName: f.userName }));
+      }
+      if (f.externalId && f.externalId !== rec.externalId && (await this.prisma.scimUser.findFirst({ where: { ...others, externalId: f.externalId } }))) {
+        throw conflict(t('error.scim.externalIdExists', { externalId: f.externalId }));
+      }
+
       // The global account moves only under a domain this workspace has proven.
       const authority = await this.domainAuthority(ws, rec.user.email);
       const account: Prisma.UserUpdateInput = {};
@@ -271,7 +287,6 @@ export class ScimService {
         ...(f.active !== rec.active ? ['active'] : []),
         ...Object.keys(account),
       ];
-      if (f.active !== rec.active) await this.roleSync.applyScim(ws, [rec.userId]);
       if (!f.active && rec.active) {
         const disabled = await this.offboard(ws, rec.userId, authority);
         void this.audit.record({
@@ -283,7 +298,10 @@ export class ScimService {
           target: rec.userId,
         });
       } else if (changed.length) {
-        if (f.active && !rec.active) await this.reinstate(rec.userId, authority);
+        if (f.active && !rec.active) {
+          await this.reinstate(rec.userId, authority);
+          await this.roleSync.applyScim(ws, [rec.userId]);
+        }
         void this.audit.record({
           workspaceId: ws,
           actor: 'scim',
@@ -294,7 +312,7 @@ export class ScimService {
         });
       }
     });
-    return this.render(ws, await this.loadUser(ws, rec.userId));
+    return this.render(ws, await this.loadUser(ws, id));
   }
 
   /**
@@ -305,13 +323,15 @@ export class ScimService {
    * opened (#1096). Returns whether the account was disabled.
    */
   private async offboard(workspaceId: string, userId: string, authority: boolean): Promise<boolean> {
-    if (!authority) {
-      await this.sessions.revokeIssuedBy(userId, workspaceId);
-      return false;
-    }
-    await this.sessions.revokeAllForUser(userId);
-    const { count } = await this.prisma.user.updateMany({ where: { id: userId, disabledAt: null }, data: { disabledAt: new Date() } });
-    return count > 0;
+    // Match discovery and review transactions: account, membership, session.
+    // With no domain authority, never touch the global account.
+    const disabled = authority && (await this.prisma.user.updateMany({
+      where: { id: userId, disabledAt: null }, data: { disabledAt: new Date() },
+    })).count > 0;
+    await this.roleSync.applyScim(workspaceId, [userId]);
+    if (authority) await this.sessions.revokeAllForUser(userId);
+    else await this.sessions.revokeIssuedBy(userId, workspaceId);
+    return disabled;
   }
 
   /** The reverse of {@link offboard}, under the same domain rule. */
@@ -382,7 +402,7 @@ export class ScimService {
     const next = applyGroupPatch({ displayName: '', externalId: null, members: new Set() }, [{ op: 'replace', value: groupBody(body) }]);
     if (!next.displayName) throw new ScimError(HttpStatus.BAD_REQUEST, t('error.scim.displayNameRequired'), 'invalidValue');
     // One commit (#656): a retry finds the members already written (added = []), so it would never grant them.
-    const groupId = await this.prisma.withTransaction(async () => {
+    const groupId = await this.changeMembership(ws, 'group', async () => {
       let group: ScimGroup;
       try {
         group = await this.prisma.scimGroup.create({ data: { workspaceId: ws, displayName: next.displayName, externalId: next.externalId } });
@@ -401,29 +421,27 @@ export class ScimService {
       });
       await this.roleSync.applyScim(ws, added);
       return group.id;
-    }, SCIM_TX);
+    });
     return renderGroup(this.base, await this.loadGroup(ws, groupId));
   }
 
   async replaceGroup(caller: ScimCaller, id: string, body: unknown): Promise<Doc> {
-    const group = await this.loadGroup(caller.workspaceId, id);
-    const next = applyGroupPatch({ displayName: group.displayName, externalId: null, members: new Set() }, [
-      { op: 'replace', value: groupBody(body) },
-    ]);
-    return this.writeGroup(caller, group, next);
+    return this.writeGroup(caller, id, current => applyGroupPatch(
+      { displayName: current.displayName, externalId: null, members: new Set() },
+      [{ op: 'replace', value: groupBody(body) }],
+    ));
   }
 
   async patchGroup(caller: ScimCaller, id: string, body: unknown): Promise<Doc> {
-    const group = await this.loadGroup(caller.workspaceId, id);
-    const current: GroupState = { displayName: group.displayName, externalId: group.externalId, members: new Set(group.members.map((m) => m.userId)) };
-    return this.writeGroup(caller, group, applyGroupPatch(current, readPatch(body)));
+    const ops = readPatch(body);
+    return this.writeGroup(caller, id, current => applyGroupPatch(current, ops));
   }
 
   async deleteGroup(caller: ScimCaller, id: string): Promise<void> {
     const ws = caller.workspaceId;
-    const group = await this.loadGroup(ws, id);
     // One commit (#656): the retry 404s, so members whose access came from this group would keep it.
-    await this.prisma.withTransaction(async () => {
+    await this.changeMembership(ws, 'group', async () => {
+      const group = await this.loadGroup(ws, id);
       await this.prisma.scimGroup.delete({ where: { id: group.id } });
       // A SCIM mapping names the group by id; without the group it can never match again.
       await this.prisma.idpGroupMapping.deleteMany({ where: { workspaceId: ws, providerId: null, externalGroup: group.id } });
@@ -436,13 +454,16 @@ export class ScimService {
         target: group.id,
       });
       await this.roleSync.applyScim(ws, group.members.map((m) => m.userId));
-    }, SCIM_TX);
+    });
   }
 
-  private async writeGroup(caller: ScimCaller, group: Awaited<ReturnType<ScimService['loadGroup']>>, next: GroupState): Promise<Doc> {
+  private async writeGroup(caller: ScimCaller, id: string, edit: (current: GroupState) => GroupState): Promise<Doc> {
     const ws = caller.workspaceId;
     // One commit (#656): a retry computes removed = [], so a removed member whose re-sync failed keeps the access.
-    await this.prisma.withTransaction(async () => {
+    await this.changeMembership(ws, 'group', async () => {
+      const group = await this.loadGroup(ws, id);
+      const members = new Set(group.members.map(m => m.userId));
+      const next = edit({ displayName: group.displayName, externalId: group.externalId, members });
       if (next.displayName !== group.displayName || next.externalId !== group.externalId) {
         try {
           await this.prisma.scimGroup.update({ where: { id: group.id }, data: { displayName: next.displayName, externalId: next.externalId } });
@@ -451,7 +472,7 @@ export class ScimService {
           throw e;
         }
       }
-      const { added, removed, skipped } = await this.writeMembers(ws, group.id, new Set(group.members.map((m) => m.userId)), next.members);
+      const { added, removed, skipped } = await this.writeMembers(ws, group.id, members, next.members);
       void this.audit.record({
         workspaceId: ws,
         actor: 'scim',
@@ -468,8 +489,8 @@ export class ScimService {
         target: group.id,
       });
       await this.roleSync.applyScim(ws, [...added, ...removed]);
-    }, SCIM_TX);
-    return renderGroup(this.base, await this.loadGroup(ws, group.id));
+    });
+    return renderGroup(this.base, await this.loadGroup(ws, id));
   }
 
   /**

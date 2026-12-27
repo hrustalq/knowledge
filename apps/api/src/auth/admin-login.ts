@@ -43,7 +43,8 @@ const loginProvider = {
 } as const;
 
 // A linked redirect provider can be opened directly. LDAP needs the credentials
-// form behind a workspace login button or a provider found by email discovery.
+// form behind a platform-wide button or a provider found by email discovery.
+// A workspace button already requires a member session or a live invitation.
 async function usableProvider(tx: Db, config: ConfigReader, email: string, provider: Pick<IdentityProvider, keyof typeof loginProvider>) {
   if (provider.kind === 'saml') return !!readSpKey(provider, parseKey(config.get<string>('SETTINGS_ENCRYPTION_KEY')));
   if (provider.kind === 'oidc') {
@@ -58,7 +59,7 @@ async function usableProvider(tx: Db, config: ConfigReader, email: string, provi
   }
   if (provider.kind !== 'ldap') return false;
   if (ldapUrlProblem(ldapConfigOf(provider), config.get<boolean>('AUTH_LDAP_ALLOW_INSECURE') === true)) return false;
-  if (provider.showOnLogin) return true;
+  if (provider.platformWide && provider.showOnLogin) return true;
   if (!browserLoginEmail(email)) return false;
   const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase();
   return offeredForDomain(tx, provider, domain, await enforcedDomainFor(tx, email));

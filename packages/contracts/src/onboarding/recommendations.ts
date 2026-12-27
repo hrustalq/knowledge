@@ -151,7 +151,7 @@ export interface RulePreview {
   methodSource: 'explicit' | 'primary' | 'default';
   unavailableMethod: Method | null;
   suggestions: { capabilityId: CapabilityId; source: Source }[];
-  excluded: { capabilityId: CapabilityId; reason: Exclusion; requires?: CapabilityId }[];
+  excluded: { capabilityId: CapabilityId; reason: Exclusion; requires?: CapabilityId; dependencyReason?: Exclusion }[];
 }
 
 /** Pure draft evaluation. Access decisions and available blueprints are inputs,
@@ -227,13 +227,12 @@ export function previewRecommendationRules(
   if (method && exclusion('project-blueprints')) add(['project-blueprints'], 'methodology');
   for (const [capabilityId, source] of candidates) {
     const reason = exclusion(capabilityId);
-    if (reason) {
-      const requires = rows.get(capabilityId)?.blockedBy ?? undefined;
-      result.excluded.push({ capabilityId, reason, requires });
-      continue;
-    }
-    const requires = CAPABILITY_CATALOGUE[capabilityId].dependencies.find(exclusion);
-    if (requires) result.excluded.push({ capabilityId, reason: 'dependency', requires });
+    // A missing resource and an explicit choice about a dependency can
+    // both block the same tool. Keep both explanations in a single row.
+    const requires = rows.get(capabilityId)?.blockedBy ?? CAPABILITY_CATALOGUE[capabilityId].dependencies.find(exclusion);
+    if (requires) {
+      result.excluded.push({ capabilityId, reason: reason ?? 'dependency', requires, dependencyReason: exclusion(requires) });
+    } else if (reason) result.excluded.push({ capabilityId, reason });
     else result.suggestions.push({ capabilityId, source });
   }
   // Stable ties keep preset order. Priorities cannot raise an inference above a choice.

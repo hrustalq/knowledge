@@ -98,7 +98,11 @@ function label(key: string) {
         <ul class="space-y-1">
           <li v-for="item in result.excluded" :key="item.capabilityId">
             {{ TOOL_LABELS[item.capabilityId][language] }} — {{ label('reason.' + item.reason) }}
-            <span v-if="item.requires"> · {{ TOOL_LABELS[item.requires][language] }}</span>
+            <template v-if="item.requires">
+              <span v-if="item.reason !== 'dependency'"> · {{ label('reason.dependency') }}</span>
+              · {{ TOOL_LABELS[item.requires][language] }}
+              <span v-if="item.dependencyReason">({{ label('reason.' + item.dependencyReason) }})</span>
+            </template>
           </li>
         </ul>
       </template>

@@ -9641,11 +9641,12 @@
                             },
                             "methodology": {
                               "nullable": true,
-                              "type": "string",
                               "enum": [
                                 "discovery",
-                                "construction"
-                              ]
+                                "construction",
+                                null
+                              ],
+                              "type": "string"
                             }
                           },
                           "required": [

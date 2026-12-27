@@ -37,6 +37,28 @@ describe('platform recommendation drafts (#2053)', () => {
     expect(editRecommendationRules.safeParse({ ...draft, priorities }).success).toBe(false);
   });
 
+  it('describes the null methodology used by every built-in preset in the PUT schema', () => {
+    const schema = z.toJSONSchema(editRecommendationRules, { target: 'openapi-3.0' });
+    expect(schema.properties?.presets).toMatchObject({
+      items: { properties: { methodology: { nullable: true, type: 'string', enum: ['discovery', 'construction', null] } } },
+    });
+  });
+
+  it('shows a rejected dependency alongside a missing resource for the same essential tool', () => {
+    const rows = structuredClone(access);
+    Object.assign(rows.find(r => r.capabilityId === 'api-testing')!, {
+      status: 'missing-prerequisite', reason: 'http-operation', actions: [],
+    });
+    const preview = previewRecommendationRules(initialRecommendationRules(), [
+      { key: 'interests.api-testing', value: 'essential' },
+      { key: 'interests.api-reference', value: 'not-relevant' },
+    ], rows, []);
+    expect(preview.suggestions).toEqual([]);
+    expect(preview.excluded).toEqual([{
+      capabilityId: 'api-testing', reason: 'http-operation', requires: 'api-reference', dependencyReason: 'not-relevant',
+    }]);
+  });
+
   it('orders within evidence tiers, deduplicates overlaps and leaves live rules and catalogue untouched', () => {
     const live = () => recommendationsV1({ workspaceId: null, projectId: null, capabilities: access }, answers);
     const before = live();

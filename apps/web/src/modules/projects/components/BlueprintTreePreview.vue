@@ -16,6 +16,7 @@ const props = withDefaults(
     tree: BlueprintNode[]
     locale: Locale
     max?: number
+    wrap?: boolean
     /** The node `tree` hangs under, when it is a subtree: a collection's initial items take their numbered titles from it. */
     parent?: BlueprintNode | null
     /** A subtree's rows are pages under a section: drawn as nested, without the extra indent. */
@@ -65,7 +66,7 @@ const shown = computed(() => rows.value.slice(0, props.max))
       class="flex min-w-0 items-baseline gap-2 py-0.5"
       :style="{ paddingInlineStart: `${(row.depth - (nested ? 1 : 0)) * 1.125}rem` }"
     >
-      <span class="min-w-0 truncate" :class="row.depth ? 'text-muted-foreground' : 'font-medium'">{{ row.title }}</span>
+      <span class="min-w-0" :class="[row.depth ? 'text-muted-foreground' : 'font-medium', wrap ? '[overflow-wrap:anywhere]' : 'truncate']">{{ row.title }}</span>
       <!-- The pattern gives way first, so a narrow outline never loses the page's title (#1266). -->
       <span v-if="row.isCollection" class="text-muted-foreground inline-flex min-w-0 shrink-[4] items-center gap-1 text-caption" :title="t('scaffold.shape.collectionChip')">
         <Layers class="size-3 shrink-0" aria-hidden="true" />

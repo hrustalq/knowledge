@@ -731,6 +731,9 @@
   "blueprint": {
     "invalid": "The blueprint is not valid: {detail}",
     "oneSource": "Pass either a blueprint key or a blueprint",
+    "reviewSource": "To apply a reviewed blueprint, pass only its key and the reviewed content for a new project.",
+    "busy": "Another operation is using this blueprint. Try again in a moment.",
+    "reviewChanged": "This blueprint changed or is no longer available. Reload the list and review your selection again.",
     "notFound": "No blueprint \"{key}\" in this workspace",
     "limitReached": "A workspace can hold at most {max} blueprints",
     "alreadyCustomized": "This built-in blueprint is already customised in this workspace",

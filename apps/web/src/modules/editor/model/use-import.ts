@@ -8,6 +8,7 @@
  */
 import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { confirm } from '@knowledge/ui/confirm'
 import type {
   CreateImportResponse,
   DocumentCategory,
@@ -30,7 +31,16 @@ const POLL_MS = 900
 /** A parse that has said nothing for this long is treated as lost rather than pending. */
 const POLL_TIMEOUT_MS = 10 * 60 * 1000
 
-export function useImport() {
+function projectKey(id: string) {
+  return `${RESUME_KEY}:${id}`
+}
+
+function removeIfCurrent(key: string, id: string) {
+  if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key)
+}
+
+export function useImport(workspaceId: string, projectId: string | null, explicitProject: boolean) {
+  const workspaceKey = `${RESUME_KEY}:workspace:${workspaceId}`
   const { t } = useI18n()
 
   const job = shallowRef<ImportJobInfo | null>(null)
@@ -79,17 +89,30 @@ export function useImport() {
 
   async function begin(
     file: File,
-    destination: { workspaceId: string; projectId: string; category: DocumentCategory; parentId?: string },
-  ): Promise<void> {
+    destination: { projectId: string; category: DocumentCategory; parentId?: string },
+  ): Promise<string | undefined> {
     reset()
     busy.value = true
-    uploadProgress.value = 0
-    abort = new AbortController()
+    const controller = new AbortController()
+    abort = controller
 
     try {
+      // The destination can differ from the project that opened the wizard.
+      // Keep its existing job reachable until a replacement actually starts.
+      const replacing = sessionStorage.getItem(projectKey(destination.projectId))
+      if (replacing) {
+        const accepted = await confirm({
+          title: t('import.replaceTitle'),
+          description: t('import.replaceHint'),
+          action: t('import.replaceAction'),
+          destructive: true,
+        })
+        if (!accepted || controller.signal.aborted) return
+      }
+      uploadProgress.value = 0
       const created = (await request('post', '/v1/imports', {
         body: {
-          workspaceId: destination.workspaceId,
+          workspaceId,
           projectId: destination.projectId,
           filename: file.name,
           contentType: file.type || 'application/octet-stream',
@@ -97,21 +120,26 @@ export function useImport() {
           category: destination.category,
           ...(destination.parentId ? { parentId: destination.parentId } : {}),
         },
-        signal: abort.signal,
+        signal: controller.signal,
       })) as CreateImportResponse
 
+      if (controller.signal.aborted) return
       job.value = created.import
-      remember(created.import.importId)
+      // For a first job, retain the ID even if the start reply is lost.
+      if (!replacing) remember(created.import)
 
-      await presignedPut(created.upload, file, (f) => (uploadProgress.value = f), abort.signal)
+      await presignedPut(created.upload, file, (f) => (uploadProgress.value = f), controller.signal)
 
       // The browser's part is done; from here the ring belongs to the worker.
       uploadProgress.value = null
       const started = (await request('post', '/v1/imports/{id}/start', {
         path: { id: created.import.importId },
       })) as ImportJobResponse
+      if (controller.signal.aborted) return
       job.value = started.import
+      if (replacing) remember(started.import)
       poll()
+      return started.import.projectId
     } catch (e) {
       uploadProgress.value = null
       fail(e)
@@ -122,13 +150,33 @@ export function useImport() {
 
   /** Re-attach to a job left running by an earlier visit. */
   async function resume(): Promise<boolean> {
-    const id = sessionStorage.getItem(RESUME_KEY)
+    const key = projectId ? projectKey(projectId) : workspaceKey
+    const saved = sessionStorage.getItem(key)
+    // A setup handoff may rejoin its own job, never a shared one.
+    const id = saved ?? (explicitProject ? null : sessionStorage.getItem(RESUME_KEY))
     if (!id) return false
+    const controller = new AbortController()
+    abort = controller
     try {
-      const res = (await request('get', '/v1/imports/{id}', { path: { id } })) as ImportJobResponse
+      const res = (await request('get', '/v1/imports/{id}', { path: { id }, signal: controller.signal })) as ImportJobResponse
+      if (controller.signal.aborted || res.import.workspaceId !== workspaceId) return false
       if (res.import.status === 'submitted') {
-        forget()
+        forget(res.import)
         return false
+      }
+      if (projectId && res.import.projectId !== projectId) {
+        // Earlier builds could park B's job under the opening project A.
+        if (saved) {
+          const actual = projectKey(res.import.projectId)
+          if (!sessionStorage.getItem(actual)) sessionStorage.setItem(actual, id)
+          removeIfCurrent(key, id)
+        }
+        return false
+      }
+      if (!saved) {
+        // Adopt a shared job only after verifying the destination.
+        sessionStorage.setItem(key, id)
+        if (projectId) removeIfCurrent(RESUME_KEY, id)
       }
       job.value = res.import
       if (res.import.status === 'parsed') await loadContent()
@@ -136,9 +184,10 @@ export function useImport() {
       else poll()
       return true
     } catch {
+      if (controller.signal.aborted) return false
       // A stale id (discarded, or from another workspace) is not worth a
       // message — the wizard simply opens at step one.
-      forget()
+      if (saved) removeIfCurrent(key, id)
       return false
     }
   }
@@ -151,16 +200,16 @@ export function useImport() {
     parentId?: string | null
     templateRef?: string
   }): Promise<SubmitImportResponse | null> {
-    const id = job.value?.importId
-    if (!id) return null
+    const current = job.value
+    if (!current) return null
     busy.value = true
     error.value = null
     try {
       const res = (await request('post', '/v1/imports/{id}/submit', {
-        path: { id },
+        path: { id: current.importId },
         body: input,
       })) as SubmitImportResponse
-      forget()
+      forget(current)
       return res
     } catch (e) {
       error.value = messageOf(e, t)
@@ -172,11 +221,11 @@ export function useImport() {
 
   /** Abandoning at the review step is normal — clean the staged files up. */
   async function discard(): Promise<void> {
-    const id = job.value?.importId
+    const current = job.value
     stop()
-    forget()
-    if (id) {
-      await request('delete', '/v1/imports/{id}', { path: { id } }).catch(() => undefined)
+    if (current) {
+      forget(current)
+      await request('delete', '/v1/imports/{id}', { path: { id: current.importId } }).catch(() => undefined)
     }
     reset()
   }
@@ -200,11 +249,14 @@ export function useImport() {
   function poll(): void {
     const id = job.value?.importId
     if (!id) return
+    const controller = new AbortController()
+    abort = controller
     const deadline = Date.now() + POLL_TIMEOUT_MS
 
     const tick = async () => {
       try {
-        const res = (await request('get', '/v1/imports/{id}', { path: { id } })) as ImportJobResponse
+        const res = (await request('get', '/v1/imports/{id}', { path: { id }, signal: controller.signal })) as ImportJobResponse
+        if (controller.signal.aborted) return
         job.value = res.import
         if (res.import.status === 'parsed') {
           await loadContent()
@@ -238,8 +290,16 @@ export function useImport() {
     error.value = messageOf(e, t)
   }
 
-  const remember = (id: string) => sessionStorage.setItem(RESUME_KEY, id)
-  const forget = () => sessionStorage.removeItem(RESUME_KEY)
+  function remember(current: ImportJobInfo) {
+    sessionStorage.setItem(projectKey(current.projectId), current.importId)
+    if (!projectId) sessionStorage.setItem(workspaceKey, current.importId)
+  }
+
+  function forget(current: ImportJobInfo) {
+    removeIfCurrent(projectKey(current.projectId), current.importId)
+    removeIfCurrent(workspaceKey, current.importId)
+    removeIfCurrent(RESUME_KEY, current.importId)
+  }
 
   return {
     job,

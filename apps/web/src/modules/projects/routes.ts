@@ -11,6 +11,7 @@ export const routes: RouteRecordRaw[] = [
   // Creating a project from a blueprint (#716): full-viewport and trail-less,
   // like the workflow wizard. A static segment outranks `:id` in vue-router.
   { path: '/projects/new', component: () => import('./pages/ScaffoldWizardPage.vue'), meta: { fill: true, bare: true } },
+  { path: '/projects/new/methodology', component: () => import('./pages/ProjectMethodPage.vue'), meta: { bare: true } },
   { path: '/projects/:id', component: () => import('./pages/ProjectOverviewPage.vue') },
   // Legacy top-level path → its settings home.
   { path: '/projects', redirect: '/settings/projects' },

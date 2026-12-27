@@ -4399,6 +4399,11 @@
     "changeDestination": "Change the destination",
     "whereThisPageGoes": "Where this page goes",
     "parsing": "Parsing",
+    "replaceTitle": "Replace the saved import?",
+    "replaceHint": "This project already has an import in this tab. Once the new import starts, you won’t be able to reopen the previous one here.",
+    "replaceAction": "Replace import",
+    "discardEdits": "Discard your changes to the import?",
+    "discardEditsHint": "You can reopen the parsed file, but your edits to the title and text will be lost.",
     "reviewResult": "Review the result",
     "importFailed": "Import failed",
     "couldNotImport": "This file could not be imported",
@@ -10464,6 +10469,52 @@
       "flag": "Ask its owner to check it",
       "propose": "Ask its owner and propose a fix"
     }
+  },
+  "projectMethod": {
+    "help": "Help me choose a methodology",
+    "title": "Choose a project methodology",
+    "intro": "Preview a project in {workspace}. Your answer stays here. It won’t change the workspace purpose.",
+    "style": "How will you start?",
+    "styles": {
+      "discovery": "We’re still exploring the design",
+      "construction": "We have a plan to implement",
+      "custom": "We follow a team blueprint",
+      "freeform": "I want to organize my own pages",
+      "import": "I have files to bring in"
+    },
+    "suggested": "Suggested · {title}",
+    "reason": {
+      "discovery": "Compare options and record findings before you settle the design.",
+      "construction": "Break your agreed plan down into rules, architecture and implementation tasks.",
+      "custom": "Start with the most recently added team blueprint. You can choose another below.",
+      "freeform": "Write the first page yourself and build the structure as you go.",
+      "import": "Use your existing material as the first page.",
+      "saved": "This matches your personal methodology preference.",
+      "default": "Start without a fixed structure or choose a working style for a closer match.",
+      "unavailable": "That approach isn’t available for suggestions here. You can start without a fixed structure."
+    },
+    "choose": "Preview a starting point",
+    "custom": "Team blueprint · {title}",
+    "names": {
+      "freeform": "Freeform",
+      "import": "Import",
+      "blank": "Blank"
+    },
+    "preview": "Preview · {title}",
+    "linked": "The project will follow this methodology. Later changes to its conventions will apply here.",
+    "copied": "This copies the blueprint’s pages and conventions into the new project.",
+    "effects": {
+      "freeform": "Confirm to create an empty project and open the editor. You decide when to save the first page.",
+      "import": "Confirm to create an empty project and open Import. You’ll choose a file and review it before submitting.",
+      "blank": "Confirm to create an empty project with no starter pages or methodology."
+    },
+    "audience": "Workspace members can see the project and any starter pages as soon as you create it.",
+    "skip": "Skip project setup",
+    "skipHint": "Skip returns to Pages without creating anything.",
+    "cannotOpen": "Project “{name}” was created, but we couldn’t open it. Retry to open the existing project.",
+    "unconfirmed": "We couldn’t confirm whether “{name}” was created. Check your projects before creating it again.",
+    "checkProjects": "Check projects",
+    "changed": "Your selection has changed or is no longer available. Review the current options before creating a project."
   },
   "scaffold": {
     "title": "New project",

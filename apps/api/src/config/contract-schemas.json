@@ -13992,6 +13992,49 @@
       "models"
     ]
   },
+  "DiscoverableWorkspace": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "slug": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "membership",
+          "elevation"
+        ]
+      },
+      "roles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RequestedWorkspaceRole"
+        }
+      },
+      "request": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/WorkspaceRequestResponse"
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "workspaceId",
+      "slug",
+      "name",
+      "kind",
+      "roles",
+      "request"
+    ]
+  },
   "DismissAgentFindingResponse": {
     "type": "object",
     "properties": {
@@ -18256,12 +18299,23 @@
       },
       "workspaceId": {
         "type": "string"
+      },
+      "ssoEnabled": {
+        "type": "boolean"
+      },
+      "providers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SsoLoginProvider"
+        }
       }
     },
     "required": [
       "signupAllowed",
       "ssoRequired",
-      "workspaceId"
+      "workspaceId",
+      "ssoEnabled",
+      "providers"
     ]
   },
   "InvitationReviewResponse": {
@@ -26291,6 +26345,16 @@
       "conflicts"
     ]
   },
+  "OnboardingRequestStatus": {
+    "type": "string",
+    "enum": [
+      "pending",
+      "approved",
+      "rejected",
+      "withdrawn",
+      "expired"
+    ]
+  },
   "OpsProcessKind": {
     "type": "string",
     "enum": [
@@ -30314,6 +30378,14 @@
     "enum": [
       "view",
       "edit"
+    ]
+  },
+  "RequestedWorkspaceRole": {
+    "type": "string",
+    "enum": [
+      "viewer",
+      "editor",
+      "admin"
     ]
   },
   "ResendVerificationResponse": {
@@ -37311,6 +37383,39 @@
       "counts"
     ]
   },
+  "WorkspaceDiscoveryMode": {
+    "type": "string",
+    "enum": [
+      "private",
+      "verified",
+      "domain"
+    ]
+  },
+  "WorkspaceDiscoveryResponse": {
+    "type": "object",
+    "properties": {
+      "workspaces": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DiscoverableWorkspace"
+        }
+      }
+    },
+    "required": [
+      "workspaces"
+    ]
+  },
+  "WorkspaceDiscoverySettings": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/WorkspaceDiscoveryMode"
+      }
+    },
+    "required": [
+      "mode"
+    ]
+  },
   "WorkspaceFeature": {
     "type": "string",
     "enum": [
@@ -37652,6 +37757,30 @@
       "askedAt",
       "suggestedDisabled",
       "disabled"
+    ]
+  },
+  "WorkspaceRequestResponse": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "requestedRole": {
+        "$ref": "#/components/schemas/RequestedWorkspaceRole"
+      },
+      "status": {
+        "$ref": "#/components/schemas/OnboardingRequestStatus"
+      },
+      "reason": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "requestedRole",
+      "status",
+      "reason"
     ]
   },
   "WorkspaceRole": {

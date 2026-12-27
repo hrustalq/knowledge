@@ -10,10 +10,13 @@ import { api } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { usePermission } from '@/stores/permissions'
 import { useWorkspacesStore } from '@/stores/workspaces'
+import { useAuthStore } from '@/stores/auth'
+import DiscoverySettings from '../components/DiscoverySettings.vue'
 import DeleteWorkspaceDialog from '@/modules/access/components/DeleteWorkspaceDialog.vue'
 
 const { t } = useI18n()
 const workspaces = useWorkspacesStore()
+const auth = useAuthStore()
 const workspace = computed(() => workspaces.items.find((w) => w.workspaceId === getWorkspaceId()) ?? workspaces.items[0])
 const canManage = usePermission('workspace:admin')
 
@@ -78,6 +81,12 @@ async function onWorkspaceDeleted(res: DeleteWorkspaceResponse) {
           </Button>
         </form>
       </section>
+
+      <DiscoverySettings
+        v-if="auth.me?.mode === 'session' && workspace.workspaceId === getWorkspaceId()"
+        :key="workspace.workspaceId"
+        :workspace-id="workspace.workspaceId"
+      />
 
       <section
         aria-labelledby="delete-workspace-heading"

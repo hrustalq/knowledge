@@ -672,6 +672,43 @@
     "editor": "Editor",
     "admin": "Admin"
   },
+  "discovery": {
+    "title": "Find a workspace",
+    "refresh": "Refresh list",
+    "loadFailed": "Couldn’t load workspace discovery. Try again.",
+    "empty": "No workspaces are open to your account yet.",
+    "search": "Search by workspace name",
+    "noResults": "No matching workspaces. Try a different name.",
+    "membership": "Request access",
+    "elevation": "Request a higher role",
+    "for": "{action} · {name}",
+    "role": "Requested role",
+    "justification": "Why do you need access? (optional)",
+    "review": "A workspace admin will review your request.",
+    "send": "Send request",
+    "sending": "Sending…",
+    "failed": "Couldn’t confirm delivery. Send again to check the same request.",
+    "changed": "Access has changed. Refresh the list to check your options.",
+    "status": {
+      "pending": "Request sent · {role} · Awaiting review",
+      "approved": "Approved · {role}",
+      "rejected": "Declined · {role}",
+      "withdrawn": "Withdrawn · {role}",
+      "expired": "Expired · {role}"
+    },
+    "settings": "Workspace discovery",
+    "hint": "Choose who can find this workspace by name and request a role. A workspace admin must approve each request.",
+    "modes": {
+      "private": "Private",
+      "verified": "Anyone with a verified email address",
+      "domain": "Only people with a verified email on a verified workspace domain"
+    },
+    "domainHint": "Manage domains under Security → Domains. Until you verify a domain, this workspace stays hidden.",
+    "saved": "Discovery settings saved.",
+    "unconfirmed": "Couldn’t confirm who can find this workspace. Save your choice again or reload the settings.",
+    "reload": "Reload settings",
+    "saveFailed": "Couldn’t save discovery settings. Try again."
+  },
   "invitation": {
     "title": "Workspace invitation",
     "accepted": "Invitation accepted",
@@ -729,7 +766,7 @@
     "preferences": "Language and theme",
     "created": "Welcome to {name}",
     "next": "Next, choose what this workspace is for and which sections to show.",
-    "join": "Joining an existing workspace?",
+    "join": "Can’t find your workspace?",
     "noAccess": "You don’t have access to a workspace yet. Only platform admins can create one here.",
     "ask": "Ask a platform admin to add {email} to the workspace, then check your access here.",
     "check": "Check access",
@@ -913,7 +950,7 @@
     "levelLabel": "Level"
   },
   "settings": {
-    "generalHint": "Workspace name and deletion",
+    "generalHint": "Name, discovery and deletion",
     "projectsHint": "Organize documents",
     "glossaryHint": "Shared vocabulary",
     "accessHint": "Members, roles and groups",
@@ -8983,6 +9020,7 @@
         "chat_auto_harvest_disabled": "Automatic thread harvest turned off",
         "member_capabilities_changed": "Member capabilities changed",
         "workspace_deleted": "Workspace deleted",
+        "workspace_discovery_updated": "Workspace discovery changed",
         "workspace_renamed": "Workspace renamed",
         "workspace_editing_policy_updated": "Editing policy changed",
         "memory_bank_created": "Memory bank created",

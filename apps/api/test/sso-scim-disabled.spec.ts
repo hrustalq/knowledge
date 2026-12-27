@@ -162,7 +162,8 @@ describe('SSO and SCIM routes while disabled', () => {
 
   it.each(OFF)('%s: the login probe answers 200 with SSO off and no providers', async (_label, values) => {
     const nest = await boot(values);
-    const res = await request(nest.getHttpServer()).get('/v1/auth/sso/providers');
+    const res = await request(nest.getHttpServer()).get('/v1/auth/sso/providers')
+      .query({ workspaceId: WS }).set('Authorization', 'Bearer ks_unused');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ enabled: false, providers: [], signupEnabled: false, emailVerificationRequired: true });
   });

@@ -2,9 +2,10 @@ import { Body, Controller, Get, HttpCode, NotFoundException, Param, Post, Query,
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeEndpoint, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import type { AuthSessionResponse, SsoDiscoverResponse, SsoExchangeResponse, SsoProvidersResponse } from '@knowledge/contracts';
+import { SESSION_COOKIE, type AuthSessionResponse, type SsoDiscoverResponse, type SsoExchangeResponse, type SsoProvidersResponse } from '@knowledge/contracts';
 import { Public } from '../access.decorator.js';
 import { AuthRateLimit, AuthRateLimitGuard } from '../auth-rate-limit.guard.js';
+import { readCookie } from '../../common/cookies.js';
 import { requestMeta } from '../../common/client-ip.js';
 import { t } from '../../i18n/t.js';
 import { LdapLoginDto, SsoDiscoverDto, SsoExchangeDto } from './identity-providers.dto.js';
@@ -30,10 +31,13 @@ export class SsoProvidersController {
   @Public()
   @Get('sso/providers')
   @Returns('SsoProvidersResponse')
-  @ApiQuery({ name: 'workspaceId', required: false, description: 'Workspace ID for the sign-in provider buttons' })
-  @ApiOperation({ summary: 'Login buttons: enabled providers of the workspace plus every platform-wide one. `enabled: false` when SSO is off' })
-  async providers(@Query('workspaceId') workspaceId?: string): Promise<SsoProvidersResponse> {
-    return this.sso.loginProviders(workspaceId);
+  @ApiQuery({ name: 'workspaceId', required: false, description: 'Workspace ID for a signed-in member reauthenticating' })
+  @ApiOperation({ summary: 'Platform-wide login buttons plus workspace buttons for a live member session. `enabled: false` when SSO is off' })
+  async providers(@Req() req: Request, @Query('workspaceId') workspaceId?: string): Promise<SsoProvidersResponse> {
+    // An explicit credential takes precedence over any ambient cookie.
+    const header = req.headers.authorization;
+    const token = header === undefined ? readCookie(req.headers.cookie, SESSION_COOKIE) : header.match(/^Bearer (.+)$/)?.[1].trim();
+    return this.sso.loginProviders(workspaceId, token ?? undefined);
   }
 }
 

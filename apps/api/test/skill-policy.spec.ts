@@ -955,7 +955,8 @@ describe('SkillPolicyService with the real permission services', () => {
       reason: 'not-member',
     });
     expect(rig.prisma.workspace.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: WS } }));
-    expect(rig.prisma.workspaceMember.findUnique).not.toHaveBeenCalled();
+    // Privacy gate first, then refuse even a still-present member at the tombstone.
+    expect(rig.prisma.workspaceMember.findUnique).toHaveBeenCalledBefore(rig.prisma.workspace.findUnique);
 
     const missing = await errorOf(realRig().service.requireInstallation(workspaceAdmin, 'manage', 'missing-id'));
     const hidden = await errorOf(rig.service.requireInstallation(workspaceAdmin, 'manage', row.id));

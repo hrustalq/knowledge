@@ -45,6 +45,7 @@ async function setup(page: Page, initial: typeof account | null) {
     if (path === 'me/permissions' || path?.startsWith('workspaces/') || path === 'projects') state.scopedReads++
     const admin = state.me?.memberships.some(m => m.role === 'admin')
     const replies: Record<string, unknown> = {
+      'me/workspace-discovery': { workspaces: [] },
       'me/permissions': { 'workspace:admin': admin, 'workspace:contribute': admin, 'workspace:view': true },
       workspaces: { workspaces: [{ workspaceId, name: 'Acme', slug: 'acme', memberCount: 1 }] },
       [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: !admin },
@@ -310,4 +311,272 @@ test('closing a full-screen task brings the replacement shell back into view', a
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL('/acme/settings/docs')
   await expect.poll(moves).toEqual([['1', '1', 'pop']])
+})
+
+function holdResponse() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+for (const [locale, width] of [['en', 1280], ['ru', 1280], ['en', 360], ['ru', 360]] as const) {
+  test(`verified discovery, keyboard request, retry and decision in ${locale} at ${width}px`, async ({ page, context, baseURL }) => {
+    const ru = locale === 'ru'
+    await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width, height: 800 })
+    const state = await setup(page, { ...account, canCreateWorkspace: false })
+    const name = 'Acme' + 'x'.repeat(94)
+    const candidate = { workspaceId, name, slug: 'acme', kind: 'membership', roles: ['viewer', 'editor'], request: null }
+    const request = { id: 'request', requestedRole: 'editor', status: 'pending', reason: null }
+    const firstRead = holdResponse()
+    const delivered = holdResponse()
+    let reads = 0
+    let sends = 0
+    await page.route('**/v1/me/workspace-discovery', async route => {
+      if (++reads === 1) {
+        await firstRead.promise
+        return route.fulfill({ status: 500, json: {} })
+      }
+      if (reads === 2) return route.fulfill({ json: { workspaces: [] } })
+      if (reads === 3) return route.fulfill({ json: { workspaces: [candidate] } })
+      return route.fulfill({ json: { workspaces: [{ ...candidate, request: { ...request, status: 'rejected', reason: 'Contact Sam' } }] } })
+    })
+    await page.route('**/v1/me/workspace-discovery/*/requests', async route => {
+      if (sends === 2) {
+        expect(route.request().postDataJSON()).toEqual({ requestedRole: 'viewer', previousRequestId: 'request' })
+        return route.fulfill({ status: 404, json: {} })
+      }
+      expect(route.request().postDataJSON()).toEqual({ requestedRole: 'editor', justification: 'Team handbook' })
+      if (++sends === 1) return route.fulfill({ status: 503, json: {} })
+      await delivered.promise
+      return route.fulfill({ json: request })
+    })
+    await page.goto('/')
+    await hydrated(page)
+    const section = page.getByRole('region', { name: ru ? 'Найти пространство' : 'Find a workspace' })
+    await expect(section.getByText(ru ? /Загрузка/ : /Loading/)).toBeVisible()
+    firstRead.resolve()
+    await expect(section.getByRole('alert')).toBeVisible()
+    await section.getByRole('button', { name: ru ? 'Повторить' : 'Retry' }).click()
+    await expect(section.getByText(ru ? /Пока нет/ : /No workspaces/)).toBeVisible()
+    const refresh = section.getByRole('button', { name: ru ? 'Обновить список' : 'Refresh list' })
+    await refresh.click()
+    const search = section.getByRole('searchbox')
+    await search.fill('missing')
+    await expect(section.getByText(ru ? /Ничего не найдено/ : /No matching/)).toBeVisible()
+    await search.fill('ACME')
+    await page.keyboard.press('Tab')
+    const open = section.getByRole('button', { name: /Acme/ })
+    await expect(open).toBeFocused()
+    expect(await open.evaluate(el => el.matches(':focus-visible'))).toBe(true)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('ArrowRight')
+    await expect(section.getByRole('radio', { name: ru ? 'Редактор' : 'Editor' })).toBeChecked()
+    const note = section.getByRole('textbox')
+    await note.fill(' Team handbook ')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    const send = section.getByRole('button', { name: ru ? 'Отправить заявку' : 'Send request' })
+    await send.click()
+    await expect(section.getByRole('alert')).toBeVisible()
+    await expect(note).toHaveValue(' Team handbook ')
+    await send.press('Enter')
+    await expect(section.locator('button[type=submit]')).toBeDisabled()
+    await expect(refresh).toBeDisabled()
+    delivered.resolve()
+    await expect(section.getByRole('status')).toContainText(ru ? 'Заявка отправлена' : 'Request sent')
+    await expect(open).toHaveCount(0)
+    await refresh.click()
+    await expect(section.getByRole('status')).toContainText('Contact Sam')
+    await expect(section.getByRole('status')).toContainText(ru ? 'отклонена' : 'Declined')
+    expect(sends).toBe(2)
+    await open.click()
+    await send.click()
+    await expect(section.getByRole('alert')).toBeVisible()
+    await expect(send).toHaveCount(0)
+    await expect(open).toHaveCount(0)
+    expect(state.scopedReads).toBe(0)
+  })
+
+  test(`workspace admin opts in to verified domains in ${locale} at ${width}px`, async ({ page, context, baseURL }) => {
+    const ru = locale === 'ru'
+    await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width, height: 800 })
+    await setup(page, { ...account, memberships: [member] })
+    await page.route('**/v1/workspaces/*/features', route => route.fulfill({ json: { workspaceId, disabled: [], unavailable: [], purposeAsked: true } }))
+    await page.route('**/v1/workspaces/*/discovery', route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { mode: 'private' } })
+      expect(route.request().postDataJSON()).toEqual({ mode: 'domain' })
+      return route.fulfill({ json: { mode: 'domain' } })
+    })
+    await page.goto('/acme/settings/general')
+    await hydrated(page)
+    await expect(page.getByRole('radio', { name: ru ? 'Скрыто из поиска' : 'Private' })).toBeChecked()
+    const save = page.locator('form').filter({ has: page.getByRole('radio') }).getByRole('button')
+    await expect(save).toBeDisabled()
+    await page.getByRole('radio', { name: ru ? /проверенном домене/ : /workspace domain/ }).check()
+    await save.click()
+    await expect(page.getByText(ru ? 'Настройки видимости сохранены.' : 'Discovery settings saved.')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
+for (const locale of ['en', 'ru'] as const) {
+  test(`phone keyboard distinguishes duplicate discovery recipients in ${locale}`, async ({ page, context, baseURL }) => {
+    const ru = locale === 'ru'
+    await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 800 })
+    await setup(page, { ...account, canCreateWorkspace: false })
+    const first = { workspaceId, name: 'Acme Docs', slug: 'acme-east', kind: 'membership', roles: ['viewer'], request: null }
+    // A workspace name can even contain the label of a different workspace.
+    const second = { ...first, workspaceId: crypto.randomUUID(), name: 'Acme  Docs', slug: 'acme-west' }
+    const third = { ...second, workspaceId: crypto.randomUUID(), slug: 'acme-north' }
+    const mimic = { ...first, workspaceId: crypto.randomUUID(), name: 'Acme Docs (/acme-east)', slug: 'acme-mirror' }
+    await page.route('**/v1/me/workspace-discovery', route => route.fulfill({ json: { workspaces: [second, third, first, mimic] } }))
+    await page.route('**/v1/me/workspace-discovery/*/requests', route => {
+      expect(route.request().url()).toContain(`/workspace-discovery/${workspaceId}/requests`)
+      expect(route.request().postDataJSON()).toEqual({ requestedRole: 'viewer', justification: 'East docs' })
+      return route.fulfill({ json: { id: 'east', requestedRole: 'viewer', status: 'pending', reason: null } })
+    })
+    await page.goto('/')
+    await hydrated(page)
+    const section = page.getByRole('region', { name: ru ? 'Найти пространство' : 'Find a workspace' })
+    const action = ru ? 'Запросить доступ' : 'Request access'
+    for (const slug of [first.slug, second.slug, third.slug]) {
+      await expect(section.getByRole('heading', { name: `Acme Docs (/${slug})`, exact: true })).toBeVisible()
+      await expect(section.getByRole('button', { name: `${action} · Acme Docs (/${slug})`, exact: true })).toBeVisible()
+    }
+    await expect(section.getByRole('heading', { name: 'Acme Docs (/acme-east) (/acme-mirror)', exact: true })).toBeVisible()
+    await section.getByRole('searchbox').fill('acme-mirror')
+    await expect(section.getByRole('listitem')).toHaveCount(1)
+    await section.getByRole('searchbox').fill('acme-east')
+    await expect(section.getByRole('listitem')).toHaveCount(2)
+    await expect(section.getByRole('heading', { name: 'Acme Docs (/acme-east)', exact: true })).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(section.getByRole('button', { name: `${action} · Acme Docs (/acme-east)`, exact: true })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await section.getByRole('textbox').fill('East docs')
+    await page.keyboard.press('Tab')
+    const send = ru ? 'Отправить заявку' : 'Send request'
+    await expect(section.getByRole('button', { name: `${send} · Acme Docs (/acme-east)` })).toBeFocused()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.keyboard.press('Enter')
+    await expect(section.getByRole('status')).toContainText(ru ? 'Заявка отправлена' : 'Request sent')
+  })
+
+  test(`phone admin can restore Private after a lost discovery response in ${locale}`, async ({ page, context, baseURL }) => {
+    const ru = locale === 'ru'
+    await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 800 })
+    await setup(page, { ...account, memberships: [member] })
+    await page.route('**/v1/workspaces/*/features', route => route.fulfill({ json: { workspaceId, disabled: [], unavailable: [], purposeAsked: true } }))
+    let mode = 'private'
+    let readFailure = 0
+    let reads = 0
+    const writes: string[] = []
+    await page.route('**/v1/workspaces/*/discovery', route => {
+      if (route.request().method() === 'GET') {
+        reads++
+        if (readFailure) return route.fulfill({ status: readFailure, json: {} })
+        return route.fulfill({ json: { mode } })
+      }
+      const requested = route.request().postDataJSON().mode
+      writes.push(requested)
+      if (writes.length <= 2) return route.fulfill({ status: 503, json: {} })
+      mode = requested
+      // Commit the opt-in before dropping its response.
+      if (mode === 'verified') return route.abort('connectionreset')
+      return route.fulfill({ json: { mode } })
+    })
+    await page.goto('/acme/settings/general')
+    await hydrated(page)
+    const privateMode = page.getByRole('radio', { name: ru ? 'Скрыто из поиска' : 'Private' })
+    const verified = page.getByRole('radio', { name: ru ? /подтвердил почту/ : /Anyone with a verified/ })
+    const form = page.locator('form').filter({ has: privateMode })
+    const save = form.getByRole('button', { name: ru ? 'Сохранить' : 'Save', exact: true })
+    await expect(privateMode).toBeChecked()
+    await privateMode.press('ArrowRight')
+    await save.press('Enter')
+    await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
+    await expect(verified).toBeChecked()
+    await expect(save).toBeEnabled()
+    // Even an explicit reload may race the lost write. Choosing Private
+    // before reloading must not be mistaken for confirmation of that write.
+    await verified.press('ArrowLeft')
+    const reload = form.getByRole('button', { name: ru ? 'Загрузить настройки заново' : 'Reload settings' })
+    await reload.press('Enter')
+    await expect.poll(() => reads).toBe(3)
+    await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
+    await expect(privateMode).toBeChecked()
+    // A failed corrective write also reads back Private. The original
+    // opt-in could still commit, so this is not a confirmation.
+    await save.press('Enter')
+    await expect.poll(() => reads).toBe(4)
+    await expect(save).toBeEnabled()
+    readFailure = 403
+    await reload.press('Enter')
+    await expect(privateMode).toHaveCount(0)
+    mode = 'verified'
+    readFailure = 0
+    await page.getByRole('button', { name: ru ? 'Повторить' : 'Retry', exact: true }).press('Enter')
+    await expect(verified).toBeChecked()
+    await verified.press('ArrowLeft')
+    await expect(save).toBeEnabled()
+    await save.press('Enter')
+    await expect(save).toBeDisabled()
+    expect(mode).toBe('private')
+    for (const offline of [false, true]) {
+      readFailure = offline ? 503 : 0
+      await privateMode.press('ArrowRight')
+      await save.press('Enter')
+      if (offline) {
+        await expect(form.getByRole('alert')).toContainText(ru ? 'Не удалось проверить' : 'Couldn’t confirm')
+        await expect(form.getByRole('button', { name: ru ? 'Загрузить настройки заново' : 'Reload settings' })).toBeVisible()
+        await expect(save).toBeEnabled()
+      } else {
+        await expect(form.getByRole('status')).toContainText(ru ? 'Настройки видимости сохранены' : 'Discovery settings saved')
+        await expect(save).toBeDisabled()
+      }
+      expect(reads).toBe(offline ? 8 : 7)
+      expect(mode).toBe('verified')
+      await verified.press('ArrowLeft')
+      await expect(privateMode).toBeChecked()
+      await expect(save).toBeEnabled()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await save.press('Enter')
+      await expect(form.getByRole('status')).toContainText(ru ? 'Настройки видимости сохранены' : 'Discovery settings saved')
+      await expect(save).toBeDisabled()
+      expect(mode).toBe('private')
+    }
+    expect(writes).toEqual(['verified', 'private', 'private', 'verified', 'private', 'verified', 'private'])
+  })
+}
+
+test('an unverified account cannot discover even when verification is optional', async ({ page }) => {
+  await setup(page, { ...account, emailVerified: false })
+  let reads = 0
+  await page.route('**/v1/me/workspace-discovery', route => { reads++; return route.abort() })
+  await page.goto('/')
+  await hydrated(page)
+  await expect(page.getByLabel('Workspace name')).toBeVisible()
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  expect(reads).toBe(0)
+})
+
+test('a member can ask for a higher role from profile without a justification', async ({ page }) => {
+  await setup(page, { ...account, memberships: [{ workspaceId, role: 'editor' }] })
+  await page.route('**/v1/me/workspace-discovery', route => route.fulfill({ json: { workspaces: [{
+    workspaceId, name: 'Acme', slug: 'acme', kind: 'elevation', roles: ['admin'], request: null,
+  }] } }))
+  await page.route('**/v1/me/workspace-discovery/*/requests', route => {
+    expect(route.request().postDataJSON()).toEqual({ requestedRole: 'admin' })
+    return route.fulfill({ json: { id: 'elevation', requestedRole: 'admin', status: 'pending', reason: null } })
+  })
+  await page.goto('/acme/settings/profile')
+  await hydrated(page)
+  const section = page.getByRole('region', { name: 'Find a workspace' })
+  await section.getByRole('button', { name: /Request a higher role/ }).click()
+  await expect(section.getByRole('radio')).toHaveCount(1)
+  await section.getByRole('button', { name: 'Send request' }).click()
+  await expect(section.getByRole('status')).toContainText('Request sent · Admin')
 })

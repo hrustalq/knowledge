@@ -40,8 +40,10 @@ Three settings decide who gets in:
   and the provider can sign in only people it has already linked.
 - **Create accounts on first sign-in** (JIT), with a **Role for new members**.
   Off, a person must already have an account.
-- **Show a button on the sign-in page.** Otherwise people reach the provider by typing an
-  address on one of its domains.
+- **Show a button on the sign-in page.** Workspace buttons appear for
+  signed-in members and people following a valid invitation. People can
+  also type an address on a verified domain to find its provider, even
+  when the button is hidden.
 
 The Providers tab shows every URL the IdP needs (redirect URI, ACS, metadata,
 back-channel logout) with a copy button. Use those values rather than typing

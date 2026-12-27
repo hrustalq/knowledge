@@ -194,18 +194,18 @@ describe('last console sign-in (#2016)', () => {
     const { tx, user } = fixture();
     user.passwordHash = '';
     const directory = { url: 'ldap://directory.example.org', startTls: false };
-    user.identities = [{ provider: { kind: 'ldap', showOnLogin: true, config: directory } }];
+    user.identities = [{ provider: { kind: 'ldap', platformWide: true, showOnLogin: true, config: directory } }];
     const secure = config({ AUTH_LDAP_ENABLED: true, AUTH_LDAP_ALLOW_INSECURE: false });
     expect(await workingAdminIds(tx, secure, 1)).toEqual([]);
     expect(await workingAdminIds(tx, config({ AUTH_LDAP_ENABLED: true, AUTH_LDAP_ALLOW_INSECURE: true }), 1)).toEqual(['one']);
     const second = { ...directory, startTls: true };
-    user.identities.push({ provider: { kind: 'ldap', showOnLogin: true, config: second } });
+    user.identities.push({ provider: { kind: 'ldap', platformWide: true, showOnLogin: true, config: second } });
     expect(await workingAdminIds(tx, secure, 1)).toEqual(['one']);
     await expect(preserveAdminLogin(tx, secure, async () => { second.startTls = false; }))
       .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
   });
 
-  it('requires a login button or proven discovery path to the linked LDAP directory', async () => {
+  it('requires a platform-wide button or proven discovery path to the linked LDAP directory', async () => {
     const { tx, db, user, domain } = fixture();
     const ldap = config({ AUTH_LDAP_ENABLED: true });
     const provider = {
@@ -215,7 +215,10 @@ describe('last console sign-in (#2016)', () => {
     user.passwordHash = '';
     user.identities = [{ provider }];
     const ids = () => workingAdminIds(tx, ldap, 1);
-    await expect(preserveAdminLogin(tx, ldap, async () => { provider.showOnLogin = false; }))
+    expect(await ids()).toEqual([]);
+    provider.platformWide = true;
+    expect(await ids()).toEqual(['one']);
+    await expect(preserveAdminLogin(tx, ldap, async () => { provider.platformWide = false; }))
       .rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
     expect(await ids()).toEqual([]);
     provider.allowedDomains = ['example.org'];

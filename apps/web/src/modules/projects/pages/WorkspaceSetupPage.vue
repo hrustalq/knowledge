@@ -6,7 +6,7 @@ import type { CreateWorkspaceResponse } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
 import { Input } from '@knowledge/ui/input'
-import { DisplayPreferences, PersonalQuestionnaire } from '@/entities/person'
+import { DisplayPreferences, PersonalQuestionnaire, WorkspaceDiscovery } from '@/entities/person'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -27,7 +27,9 @@ const workspace = ref<CreateWorkspaceResponse | null>(null)
 const denied = ref(false)
 const canCreate = computed(() => auth.me?.canCreateWorkspace === true && !denied.value)
 const pending = ref<'create' | 'check' | 'signOut' | null>(null)
-const busy = computed(() => pending.value !== null)
+const discovery = ref<InstanceType<typeof WorkspaceDiscovery>>()
+const requesting = ref(false)
+const busy = computed(() => pending.value !== null || requesting.value)
 const error = ref('')
 const checked = ref(false)
 
@@ -68,6 +70,7 @@ async function checkAccess() {
       return
     }
     denied.value = false
+    await discovery.value?.refresh()
     checked.value = true
   } catch (e) {
     error.value = errorMessage(e, t)
@@ -142,6 +145,13 @@ async function signOut() {
             </Button>
           </form>
 
+          <WorkspaceDiscovery
+            v-if="auth.needsWorkspace && auth.me?.mode === 'session' && auth.me.emailVerified"
+            ref="discovery"
+            class="border-t pt-4"
+            :disabled="busy"
+            @sending="requesting = $event"
+          />
           <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
           <Button v-if="!auth.needsWorkspace" class="w-full" type="button" variant="ghost" :disabled="busy" @click="router.replace('/documents')">
             {{ t('common.cancel') }}

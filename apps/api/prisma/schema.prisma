@@ -730,6 +730,8 @@ model DocumentComment {
 // ---------------------------------------------------------------------------
 
 model Workspace {
+  /// #2022: private by default, all verified accounts or verified workspace domains only.
+  discovery String @default("private")
   id        String    @id @default(uuid()) @db.Uuid
   /// Stable member URL, assigned on insert by assign_member_slug.
   slug      String    @unique @default(dbgenerated())

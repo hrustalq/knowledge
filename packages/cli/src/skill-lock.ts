@@ -23,9 +23,6 @@ export function lockSource(url: string | undefined, storedUrl?: string): string 
   if (!url) throw new CliError('configure a server with knowledge config set url <url> first');
   const source = normalizeUrl(url);
   if (storedUrl && source !== normalizeUrl(storedUrl)) throw new CliError('server URL differs from the selected profile');
-  if (!URL.canParse(source) || new URL(source).origin !== source) {
-    throw new CliError('skill locks require a deployment origin without credentials, path, query or fragment');
-  }
   return source;
 }
 

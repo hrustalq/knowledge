@@ -54,9 +54,9 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
 
   // All-workspace installations have no session target. Keep their general diagnostics.
   const verified = profile.workspaceId ? await validateTarget(opts.target, 'read', { fetch: opts.fetch }) : null;
-  const api = verified?.ok ? verified.api : new ApiClient({ url, apiKey: profile.apiKey, fetch: opts.fetch, redirect: 'error' });
+  const api = verified?.ok ? verified.api : new ApiClient({ url, apiKey: profile.apiKey, fetch: opts.fetch });
   const discovered = verified ? verified.connection : await api.connection().catch(() => undefined);
-  const connection = discovered?.url === url + '/v1/mcp' && discovered.skill && Array.isArray(discovered.tools) ? discovered : undefined;
+  const connection = discovered?.skill && Array.isArray(discovered.tools) ? discovered : undefined;
   const state: LiveState = { connection };
   checks.push(await checkServer(api));
   checks.push(connection?.memory?.mcpOnly

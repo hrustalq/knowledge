@@ -1,5 +1,5 @@
 import { UUID_RE } from '@knowledge/contracts/ids';
-import { projectsCommand, resolveNamedFlags, resolveSelection, selectors, splitDeployment } from './project-lookup.js';
+import { checkMemberOrigin, projectsCommand, resolveNamedFlags, resolveSelection, selectors, splitDeployment } from './project-lookup.js';
 import { relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { McpConnectionInfo } from '@knowledge/contracts';
@@ -44,7 +44,7 @@ import { Reporter } from './report.js';
 import { lockedStack, lockSource, readSkillLock } from './skill-lock.js';
 import { readStdin } from './stdin.js';
 import { describeChange, summarizeInstall } from './summary.js';
-import { resolveSetupTarget, resolveTarget, validateTarget } from './target.js';
+import { checkEnvironmentKey, resolveSetupTarget, resolveTarget, validateTarget } from './target.js';
 import { uninstall } from './uninstall.js';
 import { CLI_VERSION } from './version.js';
 
@@ -166,7 +166,8 @@ Flags
   --root <path>            scan this parent folder recursively (repeatable)
   --repo <path>            restrict to these exact local project roots (repeatable)
   --profile-only           init a profile without installing client files
-  --url <url>              deployment root or full member URL for setup and search
+  --url <url>              deployment root, /api base or full member URL for setup and search
+  --api-base <url>         explicit REST base including any path prefix (before /v1)
   --profile <name>         override $KNOWLEDGE_PROFILE and directory selection
   --harness <id|id,id>     harness(es) to install for (repeatable)
   --os <macos|linux|windows>  override the detected OS
@@ -200,8 +201,8 @@ function isInteractive(ctx: CommandContext, flags: Flags): boolean {
   return ctx.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
 
-function apiOf(ctx: CommandContext, url: string, apiKey: string | null, redirect: RequestRedirect = 'follow'): ApiClient {
-  return new ApiClient({ url, apiKey, redirect, ...(ctx.fetch ? { fetch: ctx.fetch } : {}) });
+function apiOf(ctx: CommandContext, url: string, apiKey: string | null): ApiClient {
+  return new ApiClient({ url, apiKey, fetch: ctx.fetch });
 }
 
 /* ------------------------------------------------------------------ install */
@@ -223,6 +224,7 @@ async function skillLockFlow({ command, positionals, flags }: Parsed, reporter: 
   const stored = cfg.profiles[name];
   const source = lockSource(flags.url ?? profile.url, stored?.url);
   const key = flags.apiKey ?? env.KNOWLEDGE_API_KEY ?? (stored?.url ? stored.apiKey : null);
+  checkEnvironmentKey(cfg, name, env, source, key);
   const lock = flags.lock ? readSkillLock(resolve(cwd, flags.lock), source) : undefined;
   const harness = harnessOf(lock?.harness ?? flags.harness?.[0] ?? '');
   if (!harness?.skills.global.supported || (flags.harness && (flags.harness.length !== 1 || flags.harness[0] !== harness.id))) {
@@ -233,7 +235,7 @@ async function skillLockFlow({ command, positionals, flags }: Parsed, reporter: 
   const os = flags.os ? parseOs(flags.os) : profile.defaults?.os ?? detectOs();
   const verified = bound && await validateTarget(bound, 'read', ctx);
   if (verified && !verified.ok) throw verified.error;
-  const api = verified?.api ?? apiOf(ctx, source, key ?? null, 'error');
+  const api = verified?.api ?? apiOf(ctx, source, key ?? null);
   const connection = verified?.connection ?? await connectionOf(api);
   const stack = await lockedStack(api, harness, connection?.skill?.stamp, lock);
   if (!Array.isArray(stack)) {
@@ -315,21 +317,16 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   if (flags.dryRun && authMode === 'browser') throw new CliError('Use an existing credential for dry runs.', 2);
   if (flags.profileOnly && mode !== 'init') throw new CliError('--profile-only needs init', 2);
   const initialProfile = cfg.profiles[flags.profile ?? env.KNOWLEDGE_PROFILE ?? cfg.activeProfile];
-  if (!flags.url && !env.KNOWLEDGE_URL && !initialProfile?.url) {
-    const origin = selectors(flags).path?.origin;
-    if (origin && (flags.apiKey || !env.KNOWLEDGE_API_KEY)) flags.url = origin;
-  }
-  if (interactive && !flags.url && !env.KNOWLEDGE_URL && !initialProfile?.url &&
-      matchDirectoryBinding(cfg.bindings, cwd).kind === 'unmatched') {
-    flags.url = await resolveUrl(flags, env, {}, true);
+  const match = matchDirectoryBinding(cfg.bindings, cwd);
+  const needsUrl = match.kind === 'unmatched' && !flags.url && !env.KNOWLEDGE_URL && !initialProfile?.url;
+  if (needsUrl && interactive && !selectors(flags).path?.origin) {
+    flags.url = await prompts.askText('Server URL (include /api if used) or full workspace/project link', {
+      placeholder: 'https://knowledge.example.com',
+      validate: value => value.trim() ? undefined : 'a server URL is required',
+    });
   }
   splitDeployment(flags);
   const query = selectors(flags);
-  if (query.path && (authMode === 'env' || !flags.apiKey) && env.KNOWLEDGE_API_KEY && flags.url &&
-      normalizeUrl(env.KNOWLEDGE_URL ?? initialProfile?.url ?? '') !== flags.url) {
-    throw new CliError('Confirm the deployment with KNOWLEDGE_URL before using an environment key with a member URL.');
-  }
-  const match = matchDirectoryBinding(cfg.bindings, cwd);
   const symbolic = Boolean(query.path || (flags.project && !UUID_RE.test(flags.project)) ||
     (flags.workspace && !UUID_RE.test(flags.workspace)) ||
     (match.kind === 'unmatched' && flags.project && !flags.workspace && !initialProfile?.workspaceId));
@@ -366,11 +363,14 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const explicitHarnesses = flags.harness && validateHarnesses(flags.harness);
   if (interactive) prompts.intro(`Knowledge CLI ${CLI_VERSION}`);
 
-  const url = bound?.profile.url ?? await resolveUrl(flags, env, selected, interactive);
-  if (query.path?.origin && query.path.origin !== url) throw new CliError('Member URL belongs to another deployment.');
-  if (query.path && selected.url && normalizeUrl(selected.url) !== url)
-    throw new CliError('Member URL belongs to another deployment. Choose a separate profile.');
-  if (selected.url && normalizeUrl(selected.url) !== url) delete selected.apiKey;
+  const given = bound?.profile.url ?? flags.url ?? env.KNOWLEDGE_URL ?? selected.url ?? query.path?.origin;
+  if (!given) throw new CliError('no server URL: pass --url <url> or set KNOWLEDGE_URL');
+  const url = normalizeUrl(given);
+  checkMemberOrigin(url, query);
+  const stored = cfg.profiles[profileName];
+  if ((stored?.apiKey || (query.path && stored?.url)) && (!stored.url || normalizeUrl(stored.url) !== url)) {
+    throw new CliError('Server changed. Use a separate --profile for this API base.');
+  }
   if (interactive && !flags.dryRun && !authMode && !flags.apiKey && !env.KNOWLEDGE_API_KEY && !selected.apiKey) {
     authMode = await prompts.askSelect<AuthMode | 'none'>('Connect the CLI', [
       { value: 'prompt', label: 'Paste a key privately' },
@@ -391,15 +391,15 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     log: (line) => reporter.info(line),
     open: ctx.interactive === false ? () => undefined : openBrowser,
   });
+  checkEnvironmentKey(cfg, profileName, env, url, apiKey, Boolean(flags.url));
   if (bound && source === 'prompt') selected.apiKey = apiKey ?? undefined;
   const boundMode = bound && await chooseMemory();
   const required = boundMode === 'auto' ? 'capture' : 'read';
   const verified = bound && await validateTarget(bound, required, ctx);
   if (verified && !verified.ok) throw verified.error;
-  let api = verified?.api ?? apiOf(ctx, url, apiKey, 'error');
+  let api = verified?.api ?? apiOf(ctx, url, apiKey);
   let connection = verified?.connection ?? await connectionOf(api);
 
-  if (symbolic && connection.url !== api.base + '/v1/mcp') throw new CliError('Cannot verify the configured server.');
   const resolved = symbolic && !bound
     ? await resolveSelection(api, query, connection.memory?.workspaceId ?? selected.workspaceId) : undefined;
   if (resolved) {
@@ -418,7 +418,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     if (pinned.apiKey !== apiKey) {
       apiKey = pinned.apiKey;
       source = pinned.source;
-      api = apiOf(ctx, url, apiKey, 'error');
+      api = apiOf(ctx, url, apiKey);
       connection = await connectionOf(api);
     }
   }
@@ -427,6 +427,8 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     if (bound) throw new CliError('Configure a profile from outside a bound directory.');
     const next = { ...selected, url, workspaceId: workspaceId ?? undefined, projectId: projectId ?? undefined,
       defaults: { ...defaults, knowledge, signIn } };
+    if (memoryFlag) next.defaults.memory = memoryFlag;
+    if (kitFlag !== undefined) next.defaults.kit = kitFlag;
     if (apiKey && source !== 'env') next.apiKey = apiKey;
     if (!flags.dryRun) {
       if (interactive && !await prompts.askConfirm('Save profile ' + profileName + ' for ' + url + '?', false)) return 130;
@@ -594,18 +596,6 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     prompts.outro('Restart the client. Approve project settings and hooks if prompted.');
   }
   return 0;
-}
-
-async function resolveUrl(flags: Flags, env: NodeJS.ProcessEnv, stored: Profile, interactive: boolean): Promise<string> {
-  const given = flags.url ?? env.KNOWLEDGE_URL ?? stored.url;
-  if (given) return normalizeUrl(given);
-  if (!interactive) throw new CliError('no server URL: pass --url <url> or set KNOWLEDGE_URL');
-  const answer = await prompts.askText('Server URL or full workspace/project link', {
-    placeholder: 'https://knowledge.example.com',
-    validate: (value) => (value.trim() ? undefined : 'a server URL is required'),
-  });
-  if (!answer) throw new CliError('a server URL is required');
-  return normalizeUrl(answer);
 }
 
 async function pickKnowledge(api: ApiClient): Promise<KnowledgeScope> {
@@ -1039,9 +1029,9 @@ async function versionCommand(parsed: Parsed, reporter: Reporter, ctx: CommandCo
   const { profile } = inspectTarget(ctx, parsed.flags).target;
   let server: { url: string; version: string; serverName: string } | null = null;
   if (profile.url) {
-    const api = apiOf(ctx, profile.url, profile.apiKey ?? null, 'error');
+    const api = apiOf(ctx, profile.url, profile.apiKey ?? null);
     const connection: McpConnectionInfo | null = await api.connection().catch(() => null);
-    if (connection?.url === api.base + '/v1/mcp') server = { url: profile.url, version: connection.version, serverName: connection.serverName };
+    if (connection) server = { url: profile.url, version: connection.version, serverName: connection.serverName };
   }
   if (parsed.flags.json) {
     reporter.document({ cli: CLI_VERSION, server });

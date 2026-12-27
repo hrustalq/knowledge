@@ -16,6 +16,11 @@ import { EditingPolicyService } from '../src/auth/editing-policy.service.js';
 import { FeaturesService } from '../src/auth/features.service.js';
 import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
+import { LdapService } from '../src/auth/sso/ldap.service.js';
+import { OidcService } from '../src/auth/sso/oidc.service.js';
+import { SamlService } from '../src/auth/sso/saml.service.js';
+import { SsoController, SsoProvidersController } from '../src/auth/sso/sso.controller.js';
+import { SsoFlowService } from '../src/auth/sso/sso-flow.service.js';
 import { RoleSyncService } from '../src/auth/sso/role-sync.service.js';
 import { SsoLoginService } from '../src/auth/sso/sso-login.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
@@ -50,10 +55,10 @@ const config = new ConfigService({
 
 async function start() {
   const mod = await Test.createTestingModule({
-    controllers: [InvitationsController],
+    controllers: [InvitationsController, SsoProvidersController, SsoController],
     providers: [
       InvitationsService, AuthFlowService, TokenAuthService, SessionsService, AuthPolicyService,
-      AccessService, PermissionService, AccessCacheService, RoleSyncService, SsoLoginService,
+      AccessService, PermissionService, AccessCacheService, RoleSyncService, SsoLoginService, SsoFlowService,
       { provide: ConfigService, useValue: config },
       { provide: PrismaService, useValue: db },
       { provide: MailProducer, useValue: { enqueue: async ({ token }: { token: string }) => links.set(hashToken(token), token) } },
@@ -63,7 +68,7 @@ async function start() {
         registration: 'invitation-only', requireVerifiedEmail: true, defaultMembership: { workspaceId: other, role: 'admin' },
       }) },
       { provide: PublicRateLimiter, useValue: { hit: async () => true } },
-      ...[AccessPolicyRegistry, UrlTicketsService, EditingPolicyService, FeaturesService].map(provide => ({ provide, useValue: {} })),
+      ...[AccessPolicyRegistry, UrlTicketsService, EditingPolicyService, FeaturesService, LdapService, OidcService, SamlService].map(provide => ({ provide, useValue: {} })),
       { provide: APP_GUARD, useClass: AuthGuard },
       { provide: APP_GUARD, useClass: AclGuard },
     ],
@@ -93,6 +98,7 @@ async function invite(email: string, role = 'viewer', destination = {}) {
 }
 const post = (auth: string, token: string, action = 'accept') =>
   server.http.post('/v1/invitations/' + action).set('Authorization', auth).send({ token });
+const entryFor = (token: string) => server.http.post('/v1/invitations/entry').send({ token });
 const grants = (userId: string) => db.workspaceMember.findMany({ where: { userId } });
 
 beforeAll(async () => {
@@ -111,6 +117,7 @@ afterAll(async () => {
   await db.document.deleteMany({ where });
   await db.project.deleteMany({ where });
   await db.workspaceSettings.deleteMany({ where });
+  await db.ssoDomain.deleteMany({ where });
   await db.identityProvider.deleteMany({ where });
   await db.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
   await db.apiKey.deleteMany({ where: { user: accounts() } });
@@ -131,6 +138,7 @@ describe('workspace invitations (#2023)', () => {
     const key = 'kn_' + randomUUID();
     await db.apiKey.create({ data: { userId: user.id, name: 'Write', prefix: key.slice(0, 11), keyHash: hashToken(key) } });
     await post('Bearer ' + key, token).expect(403);
+    await post('Bearer ' + key, token, 'reauth').expect(403);
     await post(user.auth, 'ki_' + '0'.repeat(64)).expect(410);
     await post(user.auth, token, 'accept?role=admin').expect(400);
     await server.http.post('/v1/invitations/accept').set('Authorization', user.auth).send({ token, role: 'admin' }).expect(400);
@@ -139,6 +147,7 @@ describe('workspace invitations (#2023)', () => {
     const results = await Promise.all([post(user.auth, token), post(user.auth, token)]);
     for (const res of results) expect(res.body).toMatchObject({ accepted: true, role: 'viewer' });
     expect(await grants(user.id)).toMatchObject([{ workspaceId, role: 'viewer', source: 'manual', trustedOperator: false }]);
+    await entryFor(token).expect(410);
     expect(changed).toHaveBeenCalledExactlyOnceWith(workspaceId, [user.id]);
     expect(record).toHaveBeenCalledTimes(1);
     await db.workspaceMember.updateMany({ where: { userId: user.id }, data: { role: 'editor' } });
@@ -167,15 +176,20 @@ describe('workspace invitations (#2023)', () => {
     const previous = await invite(user.email, 'admin');
     const next = await invite(user.email);
     await post(user.auth, previous.token).expect(410);
+    await entryFor(previous.token).expect(410);
+    await post(user.auth, previous.token, 'reauth').expect(410);
     await server.http.delete(adminPath + '/' + next.id).set('Authorization', admin).expect(200);
     await post(user.auth, next.token).expect(410);
+    await post(user.auth, next.token, 'reauth').expect(410);
     const expired = await invite(user.email);
     await db.workspaceInvitation.update({ where: { id: expired.id }, data: { expiresAt: new Date(0) } });
     await post(user.auth, expired.token).expect(410);
+    await entryFor(expired.token).expect(410);
     const { token } = await invite(user.email, 'admin');
     await db.user.update({ where: { id: ownerId }, data: { disabledAt: new Date() } });
     try {
       await post(user.auth, token).expect(410);
+      await entryFor(token).expect(410);
     } finally {
       await db.user.update({ where: { id: ownerId }, data: { disabledAt: null } });
     }
@@ -296,6 +310,28 @@ describe('workspace invitations (#2023)', () => {
     expect(await grants(userId)).toMatchObject([{ workspaceId, role: 'admin', source: 'manual' }]);
   });
 
+  it('refreshes password options after a lost acceptance reply and a session age challenge', async () => {
+    const user = await person();
+    const { token } = await invite(user.email);
+    await post(user.auth, token).expect(200);
+    await db.session.updateMany({ where: { userId: user.id }, data: { createdAt: new Date(Date.now() - 7_200_000) } });
+    await db.workspaceSettings.create({ data: { workspaceId, sessionMaxAgeHours: 1 } });
+    try {
+      const challenge = await post(user.auth, token, 'review').expect(403);
+      expect(challenge.body.details.reason).toBe('reauthRequired');
+      await entryFor(token).expect(410);
+      const options = await post(user.auth, token, 'reauth').expect(200);
+      expect(options.body).toMatchObject({ signupAllowed: false, ssoRequired: false });
+      expect(options.body).not.toHaveProperty('role');
+      expect(options.body).not.toHaveProperty('destination');
+      const fresh = 'Bearer ' + (await server.sessions.create(user.id)).token;
+      expect((await post(fresh, token, 'review').expect(200)).body.accepted).toBe(true);
+      expect(await grants(user.id)).toMatchObject([{ workspaceId, role: 'viewer' }]);
+    } finally {
+      await db.workspaceSettings.delete({ where: { workspaceId } });
+    }
+  });
+
   it('rejects stale password and foreign-provider sessions after enforcement changes', async () => {
     const user = await person();
     const { token } = await invite(user.email, 'admin');
@@ -305,8 +341,14 @@ describe('workspace invitations (#2023)', () => {
     const provider = await db.identityProvider.create({ data: { workspaceId, name: 'Company', kind: 'oidc', enabled: true } });
     await db.workspaceSettings.create({ data: { workspaceId, ssoEnforced: true } });
     await post(user.auth, token).expect(403);
-    const entry = await server.http.post('/v1/invitations/entry').send({ token: signupInvite.token }).expect(200);
-    expect(entry.body).toEqual({ workspaceId, ssoRequired: true, signupAllowed: false });
+    const entry = await entryFor(signupInvite.token).expect(200);
+    // Other suites can add or remove platform-wide providers between
+    // requests. Verify the public fields and this workspace's own provider.
+    const expectedOptions = {
+      workspaceId, ssoRequired: true, signupAllowed: false, ssoEnabled: true,
+      providers: expect.arrayContaining([{ id: provider.id, name: 'Company', kind: 'oidc', preset: 'generic' }]),
+    };
+    expect(entry.body).toEqual(expectedOptions);
     await server.http.post('/v1/invitations/signup').send({
       token: signupInvite.token, email, password: 'test password', displayName: 'Person',
     }).expect(410);
@@ -314,7 +356,147 @@ describe('workspace invitations (#2023)', () => {
     const signIn = async (providerId: string) => 'Bearer ' + (await server.sessions.create(user.id, { authMethod: 'oidc', providerId })).token;
     await post(await signIn(randomUUID()), token).expect(403);
     expect(await grants(user.id)).toEqual([]);
-    await post(await signIn(provider.id), token).expect(200);
+    const fresh = await signIn(provider.id);
+    await post(fresh, token).expect(200);
     expect(await grants(user.id)).toMatchObject([{ workspaceId, role: 'admin' }]);
+    await entryFor(token).expect(410);
+    await post(user.auth, token, 'entry').expect(410);
+    await server.http.post('/v1/invitations/reauth').send({ token }).expect(401);
+    const wrong = await post(admin, token, 'reauth').expect(403);
+    expect(wrong.text).not.toContain(provider.id);
+    expect(wrong.text).not.toContain(workspaceId);
+    expect((await post(user.auth, token, 'review').expect(403)).body.details.reason).toBe('ssoRequired');
+    const retry = await post(user.auth, token, 'reauth').expect(200);
+    expect(retry.body).toEqual(expectedOptions);
+    expect((await post(fresh, token, 'review').expect(200)).body.accepted).toBe(true);
+
+    const revoked = await server.sessions.create(user.id);
+    await server.sessions.revoke(revoked.session.id);
+    await post('Bearer ' + revoked.token, token, 'reauth').expect(401);
+    const where = { workspaceId, userId: user.id };
+    await db.scimUser.create({ data: { ...where, active: false } });
+    const inactive = await post(user.auth, token, 'reauth').expect(410);
+    expect(inactive.text).not.toContain(provider.id);
+    await db.scimUser.deleteMany({ where });
+    const blocked = async () => {
+      for (const action of ['review', 'reauth', 'accept']) {
+        const replay = await post(user.auth, token, action).expect(410);
+        expect(replay.text).not.toContain(provider.id);
+        expect(replay.body.details.reason).toBe('membershipChanged');
+      }
+    };
+    await db.workspaceMember.updateMany({ where, data: { role: 'editor' } });
+    await blocked();
+    await db.workspaceMember.deleteMany({ where });
+    await blocked();
+    await db.workspaceMember.create({ data: { ...where, role: 'admin' } });
+    await blocked();
+  });
+});
+
+describe('private workspace login buttons (#2022)', () => {
+  const path = '/v1/auth/sso/providers';
+  const probe = async (id: string, headers: Record<string, string> = {}) =>
+    (await server.http.get(path).query({ workspaceId: id }).set(headers).expect(200)).body;
+  const button = (name: string, options = {}) => db.identityProvider.create({
+    data: { workspaceId: other, name, kind: 'oidc', enabled: true, ...options },
+    select: { id: true, name: true, kind: true, preset: true },
+  });
+
+  it('returns the public response for private and missing IDs unless the session has an explicit live membership', async () => {
+    const own = await button('Private');
+    const wide = await button('Platform', { workspaceId, platformWide: true });
+    await button('Hidden', { showOnLogin: false });
+    await button('Disabled', { enabled: false });
+    await button('LDAP off', { kind: 'ldap' });
+    const missing = randomUUID();
+    const baseline = await probe(missing);
+    expect(baseline.providers).toContainEqual(wide);
+    expect(baseline.providers).not.toContainEqual(own);
+    const outsider = await person();
+    const member = await person();
+    const header = { Authorization: member.auth };
+    const cookie = { Cookie: 'kn_token=' + member.auth.slice(7) };
+    const publicOnly = async (headers: Record<string, string>) => {
+      expect(await probe(other, headers)).toEqual(baseline);
+      expect(await probe(missing, headers)).toEqual(baseline);
+    };
+    await publicOnly({});
+    await publicOnly({ Authorization: 'Bearer ks_forged' });
+    await publicOnly({ Cookie: 'kn_token=%zz' });
+    await publicOnly({ Authorization: outsider.auth });
+    await db.user.update({ where: { id: outsider.id }, data: { isAdmin: true } });
+    await publicOnly({ Authorization: outsider.auth });
+
+    await db.workspaceMember.create({ data: { workspaceId: other, userId: member.id } });
+    const scoped = await probe(other, cookie);
+    expect(scoped.providers).toContainEqual(own);
+    expect(scoped.providers.filter((p: { id: string }) => p.id !== own.id)).toEqual(baseline.providers);
+    expect(await probe(other.toUpperCase(), header)).toEqual(scoped);
+    expect(await probe(missing, header)).toEqual(baseline);
+    expect((await server.http.get(path).query({ workspaceId: other, token: member.auth.slice(7) }).expect(200)).body).toEqual(baseline);
+    const key = 'kn_' + randomUUID();
+    await db.apiKey.create({ data: { userId: member.id, name: 'Member key', prefix: key.slice(0, 11), keyHash: hashToken(key) } });
+    await publicOnly({ ...cookie, Authorization: 'Bearer ' + key });
+    const expired = await server.sessions.create(member.id, { ttlHours: -1 });
+    await publicOnly({ Authorization: 'Bearer ' + expired.token });
+    const revoked = await server.sessions.create(member.id);
+    await server.sessions.revoke(revoked.session.id);
+    await publicOnly({ Cookie: 'kn_token=' + revoked.token });
+    await db.user.update({ where: { id: member.id }, data: { disabledAt: new Date() } });
+    await publicOnly(header);
+    await db.user.update({ where: { id: member.id }, data: { disabledAt: null, emailVerifiedAt: null } });
+    await publicOnly(header);
+    await db.user.update({ where: { id: member.id }, data: { emailVerifiedAt: new Date() } });
+    await db.workspace.update({ where: { id: other }, data: { deletedAt: new Date() } });
+    try {
+      await publicOnly(cookie);
+    } finally {
+      await db.workspace.update({ where: { id: other }, data: { deletedAt: null } });
+    }
+    await db.workspaceMember.deleteMany({ where: { workspaceId: other, userId: member.id } });
+    await publicOnly(cookie);
+  });
+
+  it('uses the verified domain pin unless the invited workspace enforces its own providers', async () => {
+    const domain = randomUUID() + '.test';
+    const email = 'invite@' + domain;
+    const pinned = await button('Domain');
+    const unrelated = await button('Other domain');
+    const local = await button('Invited tenant', { workspaceId });
+    const wide = await button('Everywhere', { platformWide: true });
+    await db.workspaceSettings.upsert({
+      where: { workspaceId }, create: { workspaceId, ssoEnforced: false }, update: { ssoEnforced: false },
+    });
+    const { token } = await invite(email);
+    const optional = await entryFor(token).expect(200);
+    expect(optional.body).toMatchObject({ workspaceId, ssoRequired: false, ssoEnabled: true });
+    expect(optional.body.providers).toEqual(expect.arrayContaining([local, wide]));
+    expect(optional.body.providers).not.toContainEqual(pinned);
+    await db.ssoDomain.create({ data: {
+      workspaceId: other, domain, verificationToken: randomUUID(), verifiedAt: new Date(), enforced: true, providerId: pinned.id,
+    } });
+    const entry = await entryFor(token).expect(200);
+    expect(entry.body).toMatchObject({ workspaceId: other, ssoRequired: true, ssoEnabled: true, signupAllowed: false });
+    expect(entry.body.providers).toEqual(expect.arrayContaining([pinned, wide]));
+    expect(entry.body.providers).not.toContainEqual(unrelated);
+    expect(entry.body.providers).not.toContainEqual(local);
+    await db.identityProvider.update({ where: { id: pinned.id }, data: { showOnLogin: false } });
+    expect((await entryFor(token).expect(200)).body.providers).not.toContainEqual(pinned);
+    const domainLogin = await server.http.post('/v1/auth/sso/discover').send({ email }).expect(200);
+    expect(domainLogin.body.providers).toEqual([pinned]);
+    await db.identityProvider.update({ where: { id: pinned.id }, data: { showOnLogin: true } });
+    await db.workspaceSettings.update({ where: { workspaceId }, data: { ssoEnforced: true } });
+    const enforced = await entryFor(token).expect(200);
+    expect(enforced.body).toMatchObject({ workspaceId, ssoRequired: true });
+    expect(enforced.body.providers).toEqual(expect.arrayContaining([local, wide]));
+    expect(enforced.body.providers).not.toContainEqual(pinned);
+    await server.http.post('/v1/invitations/entry').send({ token, workspaceId: other }).expect(400);
+    config.set('AUTH_SSO_ENABLED', false);
+    try {
+      expect((await entryFor(token).expect(200)).body).toMatchObject({ ssoEnabled: false, providers: [] });
+    } finally {
+      config.set('AUTH_SSO_ENABLED', true);
+    }
   });
 });

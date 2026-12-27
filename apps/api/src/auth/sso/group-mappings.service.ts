@@ -13,6 +13,7 @@ import type { Env } from '../../config/env.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { t } from '../../i18n/t.js';
 import { SCIM_TX, scimEnabled } from '../../scim/scim-enabled.js';
+import { lockMembership } from '../../workspaces/membership-guards.js';
 import { AuditService } from '../audit.service.js';
 import type { Principal } from '../principal.js';
 import type { UpsertGroupMappingDto } from './identity-providers.dto.js';
@@ -139,7 +140,11 @@ export class GroupMappingsService {
     // One commit (#656): the retry 404s, so a deleted mapping whose re-sync failed would leave its role in place.
     await this.prisma.withTransaction(
       async () => {
-        await this.prisma.idpGroupMapping.delete({ where: { id: row.id } });
+        // Group deletion holds the membership lock while removing its mappings.
+        // Serialize in the same order and handle a group that disappeared first.
+        if (!row.providerId) await lockMembership(this.prisma, workspaceId);
+        const removed = await this.prisma.idpGroupMapping.deleteMany({ where: { id: row.id, workspaceId } });
+        if (!removed.count) throw new NotFoundException(t('error.sso.groupMappingNotFound'));
         void this.audit.record({
           workspaceId,
           actor: principal.userId,

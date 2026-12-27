@@ -27,7 +27,10 @@ sign-on & SCIM**, `apps/web/src/modules/help/docs/content/46-sso-scim.md`).
   login page.
 - **An email-first login page.** The address decides the next step: a password,
   a redirect to the domain's provider, or an LDAP username and password form.
-  Providers with `showOnLogin` also appear as **Continue with …** buttons.
+  Providers with `showOnLogin` appear as **Continue with …** buttons.
+  Platform-wide buttons are public. Workspace buttons require a live
+  invitation or a signed-in member of that workspace. Anyone can still
+  find their domain's provider by entering an email address.
 - **JIT accounts.** A provider may create the account on first sign-in, with a
   default role in its workspace.
 - **Group → role mapping**, under **Settings → Security → Group mapping**. A

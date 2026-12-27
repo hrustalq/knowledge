@@ -172,9 +172,15 @@ squatter who registered the address first gets no membership. A confirmed
 account still links.
 
 **Deleting a provider signs out the sessions it opened.** So does an OIDC
-back-channel logout: a `logout_token` with a `sid` ends the sessions that IdP
-session opened, and one with only a `sub` ends every session that person opened
-through that provider.
+back-channel logout. A `logout_token` with a `sid` ends that IdP session,
+and one with only a `sub` ends the subject’s sessions through that provider.
+When both claims are present, both must match on new sessions. Logout
+also cancels matching sign-ins already in progress, including those still
+waiting for userinfo, and invalidates outstanding exchange codes. A fresh
+sign-in can start immediately. Renaming the provider or changing JIT
+during verification preserves logout. The session kept after invitation
+acceptance remains covered even without an account link. See the
+[rollout notes for older sessions](../architecture/06-auth-acl.md#oidc-logout-migration-and-rollback).
 
 ## Where people meet it
 
@@ -258,7 +264,7 @@ platform.
 
 ## Data
 
-All from `20261109100000_enterprise_auth`, plus two small follow-ups. No FK on
+From `20261109100000_enterprise_auth` and subsequent migrations. No FK on
 `workspace_id` or user columns (house policy).
 
 - `identity_providers`: kind, preset, the protocol config, `secret_cipher`
@@ -269,8 +275,9 @@ All from `20261109100000_enterprise_auth`, plus two small follow-ups. No FK on
   the SAML NameID, or LDAP `entryUUID` / `objectGUID`, never a DN, so a rename or
   a move keeps the account. One person in two workspaces with two providers has
   two identities on one `users` row.
-- `sso_auth_requests`: login transactions, and the consumed markers for replay.
-  `idp_session_id` (`20261110100000_sso_request_idp_session`).
+- `sso_auth_requests` holds login transactions, replay protection and short-lived
+  logout markers. OIDC grants carry `idp_session_id` and a private
+  `idp_subject_hash` through to the session.
 - `sso_domains`, `idp_group_mappings`, `scim_tokens`, `scim_users` (with
   `user_name`, `20261111100000_scim_provisioning`), `scim_groups`,
   `scim_group_members`.
@@ -281,8 +288,9 @@ All from `20261109100000_enterprise_auth`, plus two small follow-ups. No FK on
   `workspace_settings`: `sso_enforced`, `allow_api_keys`,
   `allow_password_for_admins`, `session_max_age_hours`, `scim_default_role`.
 
-Every migration is additive and needs no backfill, so rolling back to the
-previous image is safe.
+The logout markers reuse existing columns. Older handlers ignore them.
+Follow the [OIDC rollback procedure](../architecture/06-auth-acl.md#oidc-logout-migration-and-rollback)
+before restoring an older image.
 
 ## Configuration
 
@@ -312,7 +320,9 @@ it only picks a login button.
   specs unchanged.
 - API specs, in `apps/api/test/`:
   - `sso-oidc.spec.ts`: code + PKCE, state, nonce, expiry, exchange reuse, JIT,
-    linking, presets and back-channel logout;
+    linking, presets and back-channel logout.
+  - `sso-provisioning.e2e-spec.ts` exercises logout during userinfo, provisioning
+    and exchange against PostgreSQL.
   - `sso-saml.spec.ts`: signed Response or Assertion accepted; unsigned, wrong
     key, audience, issuer, `InResponseTo`, replay and an XSW fixture refused;
     IdP-initiated sign-in;

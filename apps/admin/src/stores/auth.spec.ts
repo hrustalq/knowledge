@@ -24,6 +24,8 @@ describe('auth store', () => {
   it('opens the console to a platform admin and the dev principal only', async () => {
     for (const [who, may] of [
       [me({ isAdmin: true }), true],
+      [me({ isAdmin: true, emailVerified: false, emailVerificationRequired: true }), false],
+      [me({ isAdmin: true, emailVerified: true, emailVerificationRequired: true }), true],
       [me({ mode: 'dev' }), true],
       // A workspace admin is not a platform admin: memberships do not count.
       [me({ memberships: [{ role: 'admin' }] }), false],

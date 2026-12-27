@@ -22,11 +22,39 @@ export const REGISTRATION_MODES = ['open', 'approval-required', 'invitation-only
 export const WORKSPACE_CREATION_MODES = ['self-service', 'approval-required', 'admin-only'] as const;
 export const DEFAULT_MEMBERSHIP_ROLES = ['viewer', 'editor', 'admin'] as const satisfies readonly WorkspaceRole[];
 
+/** Effective platform settings for the console. A missing target cannot receive a grant. */
+export interface AdminAccessPolicyResponse {
+  revision: number;
+  firstRun: boolean;
+  passwordLogin: boolean;
+  workspaceName: string | null;
+  policy: {
+    registration: (typeof REGISTRATION_MODES)[number];
+    workspaceCreation: (typeof WORKSPACE_CREATION_MODES)[number];
+    requireVerifiedEmail: boolean;
+    defaultMembership: { workspaceId: string; role: (typeof DEFAULT_MEMBERSHIP_ROLES)[number] } | null;
+  };
+}
+
 /** Platform and workspace applications (#2020), independent of page and project ACLs. */
 export const ONBOARDING_REQUEST_KINDS = ['registration', 'workspace-creation', 'membership', 'elevation'] as const;
 export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
 export const ONBOARDING_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'expired'] as const;
 export type OnboardingRequestStatus = (typeof ONBOARDING_REQUEST_STATUSES)[number];
+
+/** Platform admission only. Workspace-local requests have a different reviewer. */
+export interface PlatformRequestResponse {
+  id: string;
+  kind: 'registration' | 'workspace-creation';
+  ownerId: string;
+  workspaceName: string | null;
+  createdWorkspaceId: string | null;
+  status: OnboardingRequestStatus;
+  createdAt: string;
+  expiresAt: string;
+  justification: string | null;
+  reason: string | null;
+}
 
 /** Workspace discovery (#2022). Domain mode requires a proven workspace domain. */
 export const WORKSPACE_DISCOVERY_MODES = ['private', 'verified', 'domain'] as const;
@@ -206,6 +234,7 @@ export function membershipSourceOf(stored: string): MembershipSource {
  */
 export const AUDIT_ACTIONS = [
   'graph.query',
+  'acl.platform_policy_updated',
   'acl.bypass',
   'acl.update',
   'acl.request',
@@ -1026,6 +1055,8 @@ export const CSRF_HEADER = { 'X-Requested-With': 'knowledge' } as const;
  * `kn_token` cookie set on the same response (#650); the body never carries it.
  */
 export interface AuthSessionResponse {
+  /** Present while the caller has only an applicant session. */
+  registrationRequestId?: string;
   expiresAt: string;
   me: MeResponse;
 }
@@ -2440,6 +2471,8 @@ export interface InvitationEntryResponse {
 }
 
 export interface InvitationReviewResponse {
+  /** Echo on acceptance when supplied. Bound to this session, invitation and closed registration. */
+  reviewId?: string;
   workspace: { id: string; name: string; slug: string };
   role: InvitationRole;
   destination: { projectSlug: string; documentSlug: string | null; title: string } | null;

@@ -50,7 +50,7 @@ async function fixture() {
   const permissionsChanged = vi.fn();
   const flow = new AuthFlowService(
     db, config as never, sessions, mail as never, { record: vi.fn() } as never, noAuthPolicy, platform,
-    undefined, undefined, { permissionsChanged } as never,
+    {} as never, undefined, undefined, { permissionsChanged } as never,
   );
   const signup = async () => {
     const email = `${randomUUID()}@example.test`;

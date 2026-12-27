@@ -780,6 +780,86 @@
       "projectId"
     ]
   },
+  "AdminAccessPolicyResponse": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "number"
+      },
+      "firstRun": {
+        "type": "boolean"
+      },
+      "passwordLogin": {
+        "type": "boolean"
+      },
+      "workspaceName": {
+        "type": "string",
+        "nullable": true
+      },
+      "policy": {
+        "type": "object",
+        "properties": {
+          "registration": {
+            "type": "string",
+            "enum": [
+              "open",
+              "approval-required",
+              "invitation-only"
+            ]
+          },
+          "workspaceCreation": {
+            "type": "string",
+            "enum": [
+              "self-service",
+              "approval-required",
+              "admin-only"
+            ]
+          },
+          "requireVerifiedEmail": {
+            "type": "boolean"
+          },
+          "defaultMembership": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "workspaceId": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "viewer",
+                      "editor",
+                      "admin"
+                    ]
+                  }
+                },
+                "required": [
+                  "workspaceId",
+                  "role"
+                ]
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "registration",
+          "workspaceCreation",
+          "requireVerifiedEmail",
+          "defaultMembership"
+        ]
+      }
+    },
+    "required": [
+      "revision",
+      "firstRun",
+      "passwordLogin",
+      "workspaceName",
+      "policy"
+    ]
+  },
   "AdminConfigEntry": {
     "type": "object",
     "properties": {
@@ -7974,6 +8054,9 @@
   "AuthSessionResponse": {
     "type": "object",
     "properties": {
+      "registrationRequestId": {
+        "type": "string"
+      },
       "expiresAt": {
         "type": "string"
       },
@@ -18321,6 +18404,9 @@
   "InvitationReviewResponse": {
     "type": "object",
     "properties": {
+      "reviewId": {
+        "type": "string"
+      },
       "workspace": {
         "type": "object",
         "properties": {
@@ -26622,6 +26708,61 @@
       "duplicate"
     ]
   },
+  "PlatformRequestResponse": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "registration",
+          "workspace-creation"
+        ]
+      },
+      "ownerId": {
+        "type": "string"
+      },
+      "workspaceName": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdWorkspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/OnboardingRequestStatus"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "justification": {
+        "type": "string",
+        "nullable": true
+      },
+      "reason": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "ownerId",
+      "workspaceName",
+      "createdWorkspaceId",
+      "status",
+      "createdAt",
+      "expiresAt",
+      "justification",
+      "reason"
+    ]
+  },
   "PlaudAuthorizeResponse": {
     "type": "object",
     "properties": {
@@ -34434,6 +34575,9 @@
   "SsoExchangeResponse": {
     "type": "object",
     "properties": {
+      "registrationRequestId": {
+        "type": "string"
+      },
       "expiresAt": {
         "type": "string"
       },

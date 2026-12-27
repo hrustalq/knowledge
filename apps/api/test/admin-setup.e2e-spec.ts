@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, expect, it, vi } from 'vitest';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
+import { OnboardingRequestsService } from '../src/auth/onboarding-requests.service.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import { SsoDomainsService } from '../src/auth/sso/sso-domains.service.js';
@@ -44,7 +46,17 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
     return new URLSearchParams(url.hash.slice(1)).get('token')!;
   };
 
+  const legacy = await db.user.create({ data: {
+    email: 'pending@example.org', displayName: 'Pending', isAdmin: true,
+  } });
+  const pending = await db.onboardingRequest.create({ data: {
+    ownerId: legacy.id, kind: 'registration', expiresAt: new Date(Date.now() + 60_000),
+  } });
+  await expect(issue(legacy.email)).rejects.toThrow('Use an enabled administrator address');
   const replaced = await issue();
+  expect(await setup.inspect(replaced)).toMatchObject({ state: 'ready', mode: 'setup' });
+  await db.onboardingRequest.delete({ where: { id: pending.id } });
+  await db.user.delete({ where: { id: legacy.id } });
   const first = await issue(email.toUpperCase());
   expect(await setup.inspect(replaced)).toEqual({ state: 'invalid' });
   const preview = await setup.inspect(first);
@@ -101,7 +113,7 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   const stale = createPrismaService();
   try {
     const flow = new AuthFlowService(stale, config as never, sessions, { enqueue: vi.fn() } as never,
-      { record: vi.fn() } as never, noAuthPolicy, policies);
+      { record: vi.fn() } as never, noAuthPolicy, policies, new OnboardingRequestsService(stale, noAuthPolicy));
     const replacement = await issue();
     const finalPassword = 'operator replacement password';
     let freshToken = '';
@@ -190,6 +202,31 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
 
   const users = new UsersService(db, sessions, {} as never, config as never, { record: vi.fn() } as never, {} as never);
   const disable = (id: string) => users.update(DEV_PRINCIPAL, id, { disabled: true });
+  // A pending account cannot become the fallback administrator, even if
+  // an old installation already marked it as one.
+  const applicant = await db.user.create({ data: {
+    email: 'applicant@example.org', displayName: 'Applicant', emailVerifiedAt: new Date(), passwordHash: recovered.passwordHash,
+  } });
+  await db.onboardingRequest.create({ data: {
+    ownerId: applicant.id, kind: 'registration', expiresAt: new Date(Date.now() + 60_000),
+  } });
+  for (const address of [applicant.email, applicant.email.toUpperCase()]) {
+    const result = spawnSync('bun', ['run', 'src/scripts/bootstrap-auth.main.ts', '--email', address], {
+      encoding: 'utf8', env: process.env, timeout: 10_000,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Registration approval required before bootstrap.');
+    expect(result.stdout).toBe('');
+  }
+  expect(await db.user.findUniqueOrThrow({ where: { id: applicant.id } })).toMatchObject({ isAdmin: false, displayName: 'Applicant' });
+  expect(await db.apiKey.count({ where: { userId: applicant.id } })).toBe(0);
+  expect(await db.workspaceMember.count({ where: { userId: applicant.id } })).toBe(0);
+  await expect(users.update(DEV_PRINCIPAL, applicant.id, { isAdmin: true })).rejects.toMatchObject({ status: 409 });
+  await db.user.update({ where: { id: applicant.id }, data: { isAdmin: true } });
+  await expect(issue(applicant.email)).rejects.toThrow('Use an enabled administrator address');
+  expect((await users.list()).lastAdminId).toBe(admin.userId);
+  await expect(disable(admin.userId)).rejects.toMatchObject({ response: { reason: 'lastAdminLogin' } });
+  await disable(applicant.id);
   const second = await db.user.create({ data: {
     email: 'second@example.org', displayName: 'Second', isAdmin: true, passwordHash: recovered.passwordHash,
   } });

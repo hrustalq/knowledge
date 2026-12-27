@@ -64,7 +64,7 @@ describe('AuthFlowService.login with a backoff', () => {
     const config = { get: () => undefined };
     const policy = { enforcedDomainFor: vi.fn(async () => null), isBreakGlass: () => false };
     const audit = { record: vi.fn(async () => undefined) };
-    const service = new AuthFlowService(prisma as never, config as never, {} as never, {} as never, audit as never, policy as never, platformPolicy(), backoff as never);
+    const service = new AuthFlowService(prisma as never, config as never, {} as never, {} as never, audit as never, policy as never, platformPolicy(), {} as never, backoff as never);
     return { service, prisma, backoff };
   };
   const meta = { ip: '1.1.1.1', userAgent: null };

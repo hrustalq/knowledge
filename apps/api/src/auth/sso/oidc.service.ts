@@ -8,7 +8,7 @@ import { decryptSecret, parseKey } from '../../ai/secret-box.js';
 import { slots } from '../../ai/secret-slots.js';
 import { safeFetch } from '../../common/safe-fetch.js';
 import type { Env } from '../../config/env.js';
-import { identityFromClaims, identityFromYandex, type ClaimsResult } from './oidc-claims.js';
+import { identityFromClaims, identityFromYandex, str, type ClaimsResult } from './oidc-claims.js';
 import { OIDC_PRESETS, oidcConfigOf, presetOf } from './oidc-presets.js';
 
 /** What the login transaction remembers between start and callback. */
@@ -103,9 +103,11 @@ export class OidcService {
       throw new Error('no back-channel logout event');
     }
     if (payload.nonce !== undefined) throw new Error('a logout token carries no nonce');
-    const sid = typeof payload.sid === 'string' && payload.sid ? payload.sid : null;
-    const sub = typeof payload.sub === 'string' && payload.sub ? payload.sub : null;
+    // Apply the same claim parsing as the ID token that opened the session.
+    const sid = str(payload.sid);
+    const sub = str(payload.sub);
     if (!sid && !sub) throw new Error('neither sid nor sub');
+    if ((payload.sid !== undefined && !sid) || (payload.sub !== undefined && !sub)) throw new Error('invalid sid or sub');
     return { sid, sub, jti: typeof payload.jti === 'string' && payload.jti ? payload.jti : null };
   }
 

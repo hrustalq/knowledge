@@ -10,7 +10,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, type IdentityProvider } from '@prisma/client';
+import { Prisma, type IdentityProvider, type SsoAuthRequest, type User } from '@prisma/client';
 import * as client from 'openid-client';
 import {
   authMethodOf,
@@ -24,17 +24,18 @@ import {
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type { RequestMeta } from '../../common/client-ip.js';
 import { safeReturnTo } from '../../common/safe-return-to.js';
-import type { Env } from '../../config/env.js';
+import { MAX_SSO_STATE_TTL_SEC, type Env } from '../../config/env.js';
 import { t } from '../../i18n/t.js';
 import { AuditService } from '../audit.service.js';
 import { AuthFlowService } from '../auth-flow.service.js';
 import type { Issued } from '../session-cookie.js';
 import { passwordAllowedFor } from '../password-policy.js';
 import { AuthPolicyService } from '../auth-policy.service.js';
-import { OIDC_PRESETS, presetOf } from './oidc-presets.js';
-import { OidcService } from './oidc.service.js';
+import { OIDC_PRESETS, oidcConfigOf, presetOf } from './oidc-presets.js';
+import { LOGOUT_TOKEN_MAX_AGE_SEC, OidcService, type LogoutClaims } from './oidc.service.js';
 import { SsoLoginService, type SsoLoginOutcome } from './sso-login.service.js';
 import { ssoEnabled } from './sso-enabled.guard.js';
+import { unapprovedRegistration } from '../registration.js';
 import { loginButtons, toLoginProvider } from './login-buttons.js';
 import { liveIdpKinds } from './live-kinds.js';
 import type { ExternalIdentity } from './oidc-claims.js';
@@ -42,7 +43,6 @@ import { SamlService, type SamlExpected } from './saml.service.js';
 import { identityFromSamlProfile, samlConfigOf } from './saml-profile.js';
 import { LDAP_DEFAULT_GROUPS_ATTRIBUTE, LdapService } from './ldap.service.js';
 import { identityFromLdapEntry, ldapConfigOf } from './ldap-profile.js';
-import { LOGOUT_TOKEN_MAX_AGE_SEC } from './oidc.service.js';
 import { UUID_RE } from '@knowledge/contracts';
 import { hashToken } from '../auth-tokens.js';
 import { offeredForDomain } from './domain-proof.js';
@@ -52,6 +52,41 @@ const EXCHANGE_TTL_MS = 60_000;
 /** Where a sign-in lands when it did not say, and where a bad `returnTo` collapses to. */
 const DEFAULT_RETURN = '/documents';
 const INVITATION_RETURN = '/auth/invitation';
+
+// A logout binding survives removal of an identity link. Keep subjects
+// distinct across providers even when the issuers use the same identifier.
+function oidcSubjectHash(providerId: string, subject: string): string {
+  return hashToken(`oidc-sub:${providerId}:${subject}`);
+}
+
+// A distinct namespace in the state index keeps spent or withdrawn grants
+// out of the lookup. Hash the tuple so neither claim is stored in the marker.
+function logoutMarker(providerId: string, sub: string | null, sid: string | null): string {
+  return `logout.${hashToken(JSON.stringify([providerId, sub, sid]))}`;
+}
+
+// Only the preset, discovery issuer and audience determine which logout
+// tokens we trust. The live-provider lookup already checks kind and enabled.
+function sameLogoutTrust(provider: IdentityProvider, current: IdentityProvider): boolean {
+  const before = oidcConfigOf(provider);
+  const after = oidcConfigOf(current);
+  return provider.preset === current.preset && before.issuer === after.issuer && before.clientId === after.clientId;
+}
+
+/** Both claims narrow a bound row. Only legacy rows use the linked
+ * account match, or sid alone when the link is gone. */
+function logoutScope(providerId: string, { sid, sub }: LogoutClaims, linkedUserId?: string) {
+  const scope: { providerId: string; idpSessionId?: string } = { providerId };
+  if (sid) scope.idpSessionId = sid;
+  if (!sub) return scope;
+
+  const subjects: { idpSubjectHash: string | null; userId?: string }[] = [
+    { idpSubjectHash: oidcSubjectHash(providerId, sub) },
+  ];
+  if (linkedUserId) subjects.push({ idpSubjectHash: null, userId: linkedUserId });
+  else if (sid) subjects.push({ idpSubjectHash: null });
+  return { ...scope, OR: subjects };
+}
 
 // Hash the entire state, including the prefix. After cleanup the
 // untrusted prefix can only select a fixed retry screen on failure. It
@@ -103,16 +138,24 @@ export class SsoFlowService {
   /** This public probe can also serve a member reauthenticating under SSO
    * enforcement. A workspace ID alone conveys no access, even to its name. */
   async loginProviders(workspaceId?: string, token?: string): Promise<SsoProvidersResponse> {
+    // Admission can revoke an earlier claimant's session atomically. Read
+    // the policy, session, registration and buttons from one snapshot.
+    if (ssoEnabled(this.config) && typeof workspaceId === 'string' && UUID_RE.test(workspaceId) && token?.startsWith('ks_')) {
+      return this.prisma.withTransaction(() => this.providersFor({ workspaceId, token }), { isolationLevel: 'RepeatableRead' });
+    }
+    return this.providersFor();
+  }
+
+  private async providersFor(member?: { workspaceId: string; token: string }): Promise<SsoProvidersResponse> {
     const passwordLogin = this.config.get('AUTH_PASSWORD_LOGIN_ENABLED', { infer: true });
     const options = await this.flow.signupOptions(passwordLogin);
     if (!ssoEnabled(this.config)) return { enabled: false, providers: [], passwordLogin, ...options };
-    const scope = await this.memberScope(workspaceId, token, options.emailVerificationRequired);
+    const scope = member && await this.memberScope(member.workspaceId, member.token, options.emailVerificationRequired);
     const providers = await loginButtons(this.prisma, this.config, scope);
     return { enabled: true, providers, passwordLogin, ...options };
   }
 
-  private async memberScope(workspaceId: string | undefined, token: string | undefined, requireVerified: boolean) {
-    if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId) || !token?.startsWith('ks_')) return;
+  private async memberScope(workspaceId: string, token: string, requireVerified: boolean) {
     const session = await this.prisma.session.findFirst({
       where: {
         tokenHash: hashToken(token),
@@ -124,9 +167,9 @@ export class SsoFlowService {
           memberships: { some: { workspaceId, workspace: { deletedAt: null } } },
         },
       },
-      select: { id: true },
+      select: { userId: true },
     });
-    if (session) return { workspaceId };
+    if (session && !(await unapprovedRegistration(this.prisma, session.userId))) return { workspaceId };
   }
 
   /**
@@ -372,18 +415,13 @@ export class SsoFlowService {
       this.fail(provider, claims.error, `${claims.reason} (${who})`, DEFAULT_RETURN, meta);
       throw this.ldapRefusal(claims.error);
     }
-    const outcome = await this.resolveIdentity(provider, claims.identity);
+    const outcome = await this.withIdentity(provider, claims.identity, null, (current, user) => this.issueSession(current, user, meta));
     if (!outcome.ok) {
       this.fail(provider, outcome.error, `${outcome.reason} (${who})`, DEFAULT_RETURN, meta, outcome.userId);
       if (outcome.error === 'account-disabled') throw new UnauthorizedException(t('error.sso.ldapInvalidCredentials'));
       throw this.ldapRefusal(outcome.error);
     }
-    const issued = await this.issueSession(provider, outcome.user.id, meta);
-    if (!issued.ok) {
-      this.fail(provider, issued.error, `${issued.reason} (${who})`, DEFAULT_RETURN, meta, outcome.user.id);
-      throw this.ldapRefusal(issued.error);
-    }
-    return issued.session;
+    return outcome.value;
   }
 
   /** The person is who they said, but may not sign in here: the same categories /login?error= shows. */
@@ -423,10 +461,12 @@ export class SsoFlowService {
     } catch (e) {
       return refuse((e as Error).message);
     }
+    // Never construct a provider-wide revoke, even if a verifier regresses.
+    if (!claims.sid && !claims.sub) return refuse('neither sid nor sub');
     // The jti marker and the revoke commit together (#656): a marker that outlived a failed revoke
     // would refuse the IdP's retry as a replay, and the sessions would never end.
     try {
-      await this.prisma.withTransaction(async () => {
+      const result = await this.withLiveProvider(provider, async () => {
         if (claims.jti) {
           await this.prisma.ssoAuthRequest.create({
             data: {
@@ -439,22 +479,21 @@ export class SsoFlowService {
             },
           });
         }
+        await this.markLogout(provider.id, claims);
         const identity = claims.sub
           ? await this.prisma.userIdentity.findUnique({ where: { providerId_subject: { providerId: provider.id, subject: claims.sub } } })
           : null;
-        // Never an unnarrowed revoke: a `sub` we have not linked, with no `sid`, ends nothing.
-        const { count } =
-          claims.sid || identity
-            ? await this.prisma.session.updateMany({
-                where: {
-                  providerId: provider.id,
-                  revokedAt: null,
-                  ...(claims.sid ? { idpSessionId: claims.sid } : {}),
-                  ...(identity ? { userId: identity.userId } : {}),
-                },
-                data: { revokedAt: new Date() },
-              })
-            : { count: 0 };
+        const where = logoutScope(provider.id, claims, identity?.userId);
+        const { count } = await this.prisma.session.updateMany({
+          where: { ...where, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        // An exchange spends the code before acquiring the provider lock.
+        // Clear its owner too, so the locked recheck refuses a spent grant.
+        await this.prisma.ssoAuthRequest.updateMany({
+          where: { ...where, userId: { not: null } },
+          data: { userId: null, exchangeCodeHash: null },
+        });
         void this.audit.record({
           workspaceId: provider.workspaceId,
           actor: 'idp',
@@ -464,13 +503,49 @@ export class SsoFlowService {
           ip: meta.ip,
           target: identity?.userId ?? null,
         });
-      });
+        return { ok: true } as const;
+      }, 'logout');
+      if (!result.ok) return refuse(result.reason);
     } catch (e) {
       // Caught outside the boundary: a P2002 aborts the transaction, so nothing inside it may carry on.
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return refuse('logout token replayed');
       throw e;
     }
     return true;
+  }
+
+  // Keep the latest logout per scope, independently of optional jti replay
+  // protection. Use the database clock *after* waiting for the provider lock.
+  // Cover even a state opened by a node with a longer configured lifetime.
+  private async markLogout(providerId: string, { sub, sid }: LogoutClaims): Promise<void> {
+    const key = logoutMarker(providerId, sub, sid);
+    await this.prisma.$executeRaw`
+      INSERT INTO sso_auth_requests (id, provider_id, state_hash, return_to, consumed_at, expires_at)
+      VALUES (gen_random_uuid(), ${providerId}::uuid, ${key}, ${DEFAULT_RETURN},
+              statement_timestamp(), statement_timestamp() + ${MAX_SSO_STATE_TTL_SEC} * interval '1 second')
+      ON CONFLICT (state_hash) DO UPDATE
+        SET consumed_at = EXCLUDED.consumed_at, expires_at = EXCLUDED.expires_at
+    `;
+  }
+
+  // Compare at database precision. A callback can outlast both its original
+  // state and the marker during userinfo or lock waits, so check expiry in
+  // the same snapshot even if the sweeper has already removed either row.
+  private async oidcStateAllowed(providerId: string, rowId: string, identity: ExternalIdentity): Promise<boolean> {
+    const { subject, idpSessionId: sid } = identity;
+    const keys = [logoutMarker(providerId, subject, null)];
+    if (sid) keys.push(logoutMarker(providerId, null, sid), logoutMarker(providerId, subject, sid));
+    const [state] = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT flow.id FROM sso_auth_requests flow
+       WHERE flow.id = ${rowId}::uuid AND flow.provider_id = ${providerId}::uuid
+         AND flow.expires_at > statement_timestamp()
+         AND NOT EXISTS (
+           SELECT 1 FROM sso_auth_requests marker
+            WHERE marker.state_hash = ANY(${keys}::text[])
+              AND marker.consumed_at >= flow.created_at
+         )
+    `;
+    return !!state;
   }
 
   /** The SP metadata of a SAML provider, enabled or not — an admin needs it before switching it on. */
@@ -484,30 +559,48 @@ export class SsoFlowService {
     return UUID_RE.test(providerId) ? this.prisma.identityProvider.findFirst({ where: { id: providerId, kind: 'saml' } }) : Promise.resolve(null);
   }
 
-  /** Other sign-ins can proceed, but edits and deletion must wait for these writes to commit. */
+  /** Sign-ins share the provider lock. Logout must either see the
+   * committed session or withdraw its grant before exchange can issue it. */
   private withLiveProvider<T>(
     provider: IdentityProvider,
     write: (current: IdentityProvider) => Promise<T>,
+    operation: 'sign-in' | 'logout' = 'sign-in',
   ): Promise<T | { ok: false; error: 'failed'; reason: string }> {
     return this.prisma.withTransaction(async () => {
-      const [locked] = await this.prisma.$queryRaw<{ id: string }[]>`
-        SELECT id FROM identity_providers WHERE id = ${provider.id}::uuid FOR SHARE
-      `;
+      const [locked] = operation === 'logout'
+        ? await this.prisma.$queryRaw<{ id: string }[]>`SELECT id FROM identity_providers WHERE id = ${provider.id}::uuid FOR NO KEY UPDATE`
+        : await this.prisma.$queryRaw<{ id: string }[]>`SELECT id FROM identity_providers WHERE id = ${provider.id}::uuid FOR SHARE`;
       const kind = provider.kind as IdpKind;
       const current = locked ? await this.liveProvider(provider.id, kind) : null;
       if (!current || !liveIdpKinds(this.config).includes(kind)) {
-        return { ok: false, error: 'failed', reason: 'provider disabled during sign-in' };
+        return { ok: false, error: 'failed', reason: `provider disabled during ${operation}` };
       }
-      if (current.updatedAt.getTime() !== provider.updatedAt.getTime() || current.jitEnabled !== provider.jitEnabled) {
-        return { ok: false, error: 'failed', reason: 'provider changed during sign-in' };
+      const changed = operation === 'logout'
+        ? !sameLogoutTrust(provider, current)
+        : current.updatedAt.getTime() !== provider.updatedAt.getTime() || current.jitEnabled !== provider.jitEnabled;
+      if (changed) {
+        return { ok: false, error: 'failed', reason: `provider changed during ${operation}` };
       }
       return write(current);
     });
   }
 
-  /** External authentication can outlast an admin edit. Only the same live provider version may act on these claims. */
-  private async resolveIdentity(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
-    const provision = () => this.withLiveProvider(provider, (current) => this.login.resolve(current, identity));
+  /** Resolve and write the grant under the same provider and account locks.
+   * Recovery must either see and revoke the grant or win before resolution. */
+  private async withIdentity<T>(
+    provider: IdentityProvider,
+    identity: ExternalIdentity,
+    rowId: string | null,
+    finish: (current: IdentityProvider, user: User) => Promise<T>,
+  ): Promise<{ ok: true; value: T } | Extract<SsoLoginOutcome, { ok: false }>> {
+    const provision = () => this.withLiveProvider(provider, async (current) => {
+      if (current.kind === 'oidc' && (!rowId || !await this.oidcStateAllowed(current.id, rowId, identity))) {
+        return { ok: false, error: 'invalid-state', reason: 'state expired or signed out' } as const;
+      }
+      const outcome = await this.login.resolve(current, identity);
+      if (!outcome.ok) return outcome;
+      return { ok: true, value: await finish(current, outcome.user) } as const;
+    });
     try {
       return await provision();
     } catch (e) {
@@ -535,32 +628,36 @@ export class SsoFlowService {
     if (identity.notes.length) {
       this.logger.warn({ msg: 'sso sign-in notes', providerId: provider.id, notes: identity.notes });
     }
-    const outcome = await this.resolveIdentity(provider, identity);
+    const outcome = await this.withIdentity(provider, identity, rowId, async (current, user) => {
+      const code = randomBytes(32).toString('base64url');
+      const exchange = {
+        exchangeCodeHash: hashToken(code),
+        userId: user.id,
+        idpSessionId: identity.idpSessionId,
+        idpSubjectHash: current.kind === 'oidc' && !OIDC_PRESETS[presetOf(current.preset)].oauth2
+          ? oidcSubjectHash(current.id, identity.subject)
+          : null,
+        expiresAt: new Date(Date.now() + EXCHANGE_TTL_MS),
+      };
+      if (rowId) await this.prisma.ssoAuthRequest.update({ where: { id: rowId }, data: exchange });
+      else {
+        await this.prisma.ssoAuthRequest.create({
+          data: {
+            providerId: current.id,
+            stateHash: hashToken(randomBytes(32).toString('base64url')),
+            returnTo: back,
+            consumedAt: new Date(),
+            ...exchange,
+          },
+        });
+      }
+      return code;
+    });
     if (!outcome.ok) return this.fail(provider, outcome.error, outcome.reason, back, meta, outcome.userId);
-
-    const code = randomBytes(32).toString('base64url');
-    const exchange = {
-      exchangeCodeHash: hashToken(code),
-      userId: outcome.user.id,
-      idpSessionId: identity.idpSessionId,
-      expiresAt: new Date(Date.now() + EXCHANGE_TTL_MS),
-    };
-    if (rowId) await this.prisma.ssoAuthRequest.update({ where: { id: rowId }, data: exchange });
-    else {
-      await this.prisma.ssoAuthRequest.create({
-        data: {
-          providerId: provider.id,
-          stateHash: hashToken(randomBytes(32).toString('base64url')),
-          returnTo: back,
-          consumedAt: new Date(),
-          ...exchange,
-        },
-      });
-    }
     // An exchange failure cannot recover returnTo from a spent code. Pass
     // only the retry context, never the invitation credential or destination.
     const retry = back === INVITATION_RETURN ? '&invitation=1' : '';
-    return `${this.web}/auth/sso/complete#code=${encodeURIComponent(code)}${retry}`;
+    return `${this.web}/auth/sso/complete#code=${encodeURIComponent(outcome.value)}${retry}`;
   }
 
   /**
@@ -595,30 +692,39 @@ export class SsoFlowService {
     });
     if (spent.count === 0) throw this.exchangeRefused(row.provider, 'exchange code replayed', meta, row.userId);
 
-    const issued = await this.issueSession(row.provider, row.userId, meta, row.idpSessionId);
-    if (!issued.ok) throw this.exchangeRefused(row.provider, issued.reason, meta, row.userId);
+    // Spend outside the session transaction so a failed issuance cannot
+    // restore a code. Recovery clears the owner even on a spent row.
+    const userId = row.userId;
+    const issued = await this.withLiveProvider(row.provider, async (current) => {
+      const user = await this.login.lockAccount(userId);
+      if (!user || user.disabledAt) throw new UnauthorizedException(t('error.auth.accountDisabled'));
+      const grant = await this.prisma.ssoAuthRequest.findUnique({ where: { id: row.id } });
+      if (grant?.userId !== userId || grant.expiresAt <= new Date()) {
+        return { ok: false, reason: 'exchange grant revoked or expired' } as const;
+      }
+      if (!await this.login.canExchange(user, current)) {
+        return { ok: false, reason: 'registration required' } as const;
+      }
+      return { ok: true, session: await this.issueSession(current, user, meta, grant) } as const;
+    });
+    if (!issued.ok) throw this.exchangeRefused(row.provider, issued.reason, meta, userId);
     return { ...issued.session, returnTo: row.returnTo };
   }
 
-  /** Re-lock after provisioning or spending the code. Session.providerId has no foreign key. */
-  private issueSession(provider: IdentityProvider, userId: string, meta: RequestMeta, idpSessionId: string | null = null) {
-    return this.withLiveProvider(provider, async (current) => {
-      // Match recovery's account-before-sessions order. Otherwise cleanup can
-      // hold an expired session while insertion waits for the account's key.
-      await this.prisma.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
-      const user = await this.prisma.user.findUnique({ where: { id: userId } });
-      if (!user || user.disabledAt) {
-        throw new UnauthorizedException(t(current.kind === 'ldap' ? 'error.sso.ldapInvalidCredentials' : 'error.auth.accountDisabled'));
-      }
-      const session = await this.flow.issueSession(user, meta, {
-        authMethod: authMethodOf(current.kind),
-        providerId: current.id,
-        idpSessionId,
-        ttlHours: current.sessionTtlHours,
-        workspaceId: current.workspaceId,
-        via: 'sso',
-      });
-      return { ok: true, session } as const;
+  private issueSession(
+    provider: IdentityProvider,
+    user: User,
+    meta: RequestMeta,
+    grant?: Pick<SsoAuthRequest, 'idpSessionId' | 'idpSubjectHash'>,
+  ) {
+    return this.flow.issueSession(user, meta, {
+      authMethod: authMethodOf(provider.kind),
+      providerId: provider.id,
+      idpSessionId: grant?.idpSessionId,
+      idpSubjectHash: grant?.idpSubjectHash,
+      ttlHours: provider.sessionTtlHours,
+      workspaceId: provider.workspaceId,
+      via: 'sso',
     });
   }
 

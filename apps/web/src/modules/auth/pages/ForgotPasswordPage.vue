@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { toast } from 'vue-sonner'
+import { errorMessage } from '@/shared/api/errors'
 import { api } from '@/shared/api/queries'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
@@ -12,11 +12,14 @@ const { t } = useI18n()
 
 const email = ref('')
 const busy = ref(false)
+const error = ref('')
 const sent = ref(false)
 /** Dev convenience: the API echoes the token back when NODE_ENV != production. */
 const debugToken = ref<string | null>(null)
 
 async function submit() {
+  if (busy.value) return
+  error.value = ''
   busy.value = true
   try {
     const res = await api.post('/v1/auth/forgot-password', {
@@ -25,7 +28,7 @@ async function submit() {
     sent.value = true
     debugToken.value = res.debugToken ?? null
   } catch (e) {
-    toast.error((e as Error).message)
+    error.value = errorMessage(e, t)
   } finally {
     busy.value = false
   }
@@ -41,7 +44,7 @@ async function submit() {
       </CardHeader>
       <CardContent>
         <div v-if="sent" class="space-y-3 text-sm">
-          <p>
+          <p role="status" class="break-words">
             <i18n-t keypath="auth.resetIssued" tag="span" scope="global">
               <template #email><span class="font-medium">{{ email }}</span></template>
             </i18n-t>
@@ -59,7 +62,8 @@ async function submit() {
             <label class="text-sm font-medium" for="email">{{ t('auth.email') }}</label>
             <Input id="email" v-model="email" type="email" required autocomplete="email" placeholder="you@example.com" />
           </div>
-          <Button class="w-full" type="submit" :disabled="busy">{{ busy ? t('auth.sending') : t('auth.forgotSubmit') }}</Button>
+          <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+          <Button class="min-h-11 w-full" type="submit" :disabled="busy">{{ busy ? t('auth.sending') : t('auth.forgotSubmit') }}</Button>
           <RouterLink class="mx-auto flex min-h-11 items-center justify-center text-sm text-muted-foreground hover:text-foreground hover:underline" to="/login">
             {{ t('auth.backToLogin') }}
           </RouterLink>

@@ -12,6 +12,7 @@ import {
 import type { Prisma, User, WorkspaceMember } from '@prisma/client';
 import { preserveAdminLogin, workingAdminIds, lockAdminLogins } from '../auth/admin-login.js';
 import type { AuditEntryInput } from '../auth/audit.service.js';
+import { unapprovedRegistration } from '../auth/registration.js';
 import { hashPassword } from '../auth/password.js';
 import type { Principal } from '../auth/principal.js';
 import { SessionsService } from '../auth/sessions.service.js';
@@ -127,6 +128,9 @@ export class UsersService {
 
     // Disabling or overriding the password invalidates existing logins, in the same commit (#656).
     const update = async () => {
+      if ((dto.isAdmin === true || (user.isAdmin && dto.disabled === false)) && await unapprovedRegistration(this.prisma, userId)) {
+        throw new ConflictException(t('error.auth.registrationRequired'));
+      }
       if (dto.disabled === true || dto.password !== undefined) {
         // Recovery locks the account before revoking sessions. Hashing can
         // outlast that recovery, so recheck a self-override under the lock.

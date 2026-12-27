@@ -46,6 +46,7 @@ async function routes() {
   });
   const user = { id: 'u', disabledAt: null, emailVerifiedAt: null, isAdmin: false, ...credentials };
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     platformAccessPolicy: { findUniqueOrThrow: async () => ({ revision: 1, policy }) },
     $queryRaw: async () => [{ id: user.id, policy }],
     user: {

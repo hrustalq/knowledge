@@ -174,6 +174,7 @@ function sessions(opts: { authMode?: 'none' | 'api-key'; member?: boolean } = {}
   const store = new FakeStore();
   let member: { user: { disabledAt: Date | null } } | null = opts.member === false ? null : { user: { disabledAt: null } };
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     workspaceMember: { findUnique: vi.fn(async () => member) },
     user: { findUnique: vi.fn(async () => ({ isAdmin: false, disabledAt: null })) },
   };

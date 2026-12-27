@@ -16,7 +16,7 @@ import type {
   ForgotPasswordResponse,
   ResendVerificationResponse,
 } from '@knowledge/contracts';
-import type { User } from '@prisma/client';
+import { Prisma, type User, type PasswordResetToken } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { userAvatarUrl } from '../common/avatar-url.js';
 import { MailProducer } from '../mail/mail.producer.js';
@@ -34,6 +34,8 @@ import { registrationDecision, type PlatformAccessPolicy } from './platform-acce
 import { enrollDirectSignup, type DefaultGrant } from './default-membership.js';
 import { AclEventsService } from '../permissions/acl-events.service.js';
 import { hashToken, mintToken } from './auth-tokens.js';
+import { OnboardingRequestsService } from './onboarding-requests.service.js';
+import { applicationDeadline, closedRegistration, unapprovedRegistration } from './registration.js';
 import { LoginBackoff } from './login-backoff.js';
 import { RateLimitedException } from '../public/public-rate-limit.js';
 import { toMeResponse } from './me-response.js';
@@ -44,21 +46,25 @@ import type { Env } from '../config/env.js';
 /** Floor between two verification mails to one person — a resend button is easy to hold down. */
 const RESEND_COOLDOWN_MS = 60_000;
 
-// A 'verify' decision can also precede approval. Until #2021 only open
-// registration can start an account, both on discovery and on submission.
-function directSignup(policy: PlatformAccessPolicy, eligible: boolean) {
-  if (policy.registration !== 'open') return null;
+// Bind mailbox proof to one closed attempt and one address. A delayed
+// reset must not work against a later application or after admission.
+const recoveryPurpose = (id: string, email: string) => 'registration:' + id + ':' + hashToken(email);
+
+// A verification requirement can precede either outcome. Never silently
+// convert an application to an open signup (or vice versa) on a policy change.
+function directSignup(policy: PlatformAccessPolicy, eligible: boolean, apply = false) {
+  if (policy.registration !== (apply ? 'approval-required' : 'open')) return null;
   const decision = registrationDecision(policy, { via: 'direct', eligible, emailVerified: false });
-  if (decision.outcome === 'allow' || decision.outcome === 'verify') return decision;
-  return null;
+  return decision.outcome === 'deny' ? null : decision;
 }
 
 /** How a session is being opened, beyond who for: what the session and its audit row record. */
-export interface IssueSessionOptions extends Pick<SessionMeta, 'providerId' | 'idpSessionId' | 'ttlHours'> {
+export interface IssueSessionOptions extends Pick<SessionMeta, 'providerId' | 'idpSessionId' | 'idpSubjectHash' | 'ttlHours'> {
   authMethod: AuthMethod;
   /** The workspace the sign-in belongs to — an SSO provider's. Null for a password sign-in. */
   workspaceId: string | null;
   via: 'login' | 'signup' | 'sso';
+  application?: { justification?: string };
   /** A password got past an enforced domain (break-glass email or admin exception): said in the audit row. */
   breakGlass?: boolean;
 }
@@ -80,6 +86,7 @@ export class AuthFlowService {
     private readonly audit: AuditService,
     private readonly policy: AuthPolicyService,
     private readonly platform: PlatformAccessPolicyService,
+    private readonly requests: OnboardingRequestsService,
     // Optional so a spec that builds the service by hand needs none.
     @Optional() private readonly backoff?: LoginBackoff,
     // Optional for the same reason; the module provides it (docs/features/88 § Auth).
@@ -105,8 +112,12 @@ export class AuthFlowService {
     };
   }
 
-  async signup(email: string, displayName: string, password: string, meta?: RequestMeta): Promise<Issued<AuthSessionResponse>> {
-    if (!directSignup((await this.platform.read()).policy, true)) {
+  async signup(
+    email: string, displayName: string, password: string, meta?: RequestMeta,
+    application?: IssueSessionOptions['application'] & { resetToken?: string },
+  ): Promise<Issued<AuthSessionResponse>> {
+    const eligible = !application || this.config.get('AUTH_MODE', { infer: true }) === 'api-key';
+    if (!directSignup((await this.platform.read()).policy, eligible, !!application)) {
       throw new ForbiddenException(t('error.auth.signupDisabled'));
     }
     const normalized = email.trim().toLowerCase();
@@ -115,15 +126,18 @@ export class AuthFlowService {
     // A verified, enforced domain signs up through its IdP (JIT), never with a password.
     const enforced = await this.passwordBlockedBy(normalized);
     if (enforced) throw this.domainRefusal(enforced);
+    if (application?.resetToken) {
+      return this.reapply(normalized, displayName, password, application.resetToken, application.justification, meta);
+    }
     const existing = await this.prisma.user.findUnique({ where: { email: normalized } });
     if (existing) throw new ConflictException(t('error.auth.emailTaken'));
 
     const passwordHash = await hashPassword(password);
     // Recheck after the slow hash. The account, link and any immediate
     // grant commit together, and mail is queued only after commit (#658).
-    const user = await this.prisma.withTransaction(async () => {
+    const created = await this.prisma.withTransaction(async () => {
       const policy = await this.platform.readForWrite();
-      const decision = directSignup(policy, true);
+      const decision = directSignup(policy, true, !!application);
       if (!decision) throw new ForbiddenException(t('error.auth.signupDisabled'));
       const blocked = await this.passwordBlockedBy(normalized);
       if (blocked) throw this.domainRefusal(blocked);
@@ -135,14 +149,25 @@ export class AuthFlowService {
           // The language the signup form was in, so the first mail can be read.
           locale: currentLocale(),
         },
+      }).catch((error: unknown) => {
+        // A concurrent signup can win after the initial email lookup.
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw new ConflictException(t('error.auth.emailTaken'));
+        }
+        throw error;
       });
-      await this.sendVerification(user, decision.outcome === 'verify' ? policy.defaultMembership : null);
+      await this.sendVerification(user, !application && decision.outcome === 'verify' ? policy.defaultMembership : null);
+      if (application) {
+        // Account, verification, first session and application must be atomic.
+        return this.issueSession(user, meta, { authMethod: 'password', workspaceId: null, via: 'signup', application });
+      }
       if (decision.outcome === 'allow' && decision.defaultMembership) {
         await enrollDirectSignup(this.prisma, user.id, decision.defaultMembership, this.aclEvents);
       }
       return user;
     });
-    return this.issueSession(user, meta, { authMethod: 'password', workspaceId: null, via: 'signup' });
+    if ('token' in created) return created;
+    return this.issueSession(created, meta, { authMethod: 'password', workspaceId: null, via: 'signup' });
   }
 
   /** Only the transaction that first proves the address may finish a signup. */
@@ -277,15 +302,22 @@ export class AuthFlowService {
     const enforced = await this.passwordBlockedBy(normalized);
     const user = await this.prisma.user.findUnique({ where: { email: normalized } });
     if (!user || user.disabledAt) return { ok: true }; // no account enumeration
+    let application = await unapprovedRegistration(this.prisma, user.id);
+    if (application?.status === 'pending' && application.expiresAt <= new Date()) {
+      await this.requests.expireIfDue(application);
+      application = await unapprovedRegistration(this.prisma, user.id);
+    }
+    if (application && !closedRegistration(application)) return { ok: true };
     // An enforced domain mints no reset link, except for the admin its exception lets in.
     if (enforced && !(enforced.allowPasswordForAdmins && user.isAdmin)) return { ok: true };
 
+    const purpose = application ? recoveryPurpose(application.id, normalized) : 'reset';
     const { token, tokenHash } = mintToken('kr_');
     const ttlMin = this.config.get('AUTH_RESET_TTL_MIN', { infer: true });
     // Opportunistic cleanup, as sessions do: an expired link is refused anyway.
     await this.prisma.passwordResetToken.deleteMany({ where: { expiresAt: { lt: new Date() } } });
     await this.prisma.passwordResetToken.create({
-      data: { userId: user.id, tokenHash, purpose: 'reset', expiresAt: new Date(Date.now() + ttlMin * 60_000) },
+      data: { userId: user.id, tokenHash, purpose, expiresAt: new Date(Date.now() + ttlMin * 60_000) },
     });
     // Queued, never sent inline: the response takes the same time whether or
     // not the account exists. The link itself is not logged here — under
@@ -306,42 +338,86 @@ export class AuthFlowService {
     return policy;
   }
 
-  /**
-   * Redeems a `kr_` token, whichever mail carried it: a reset the person asked
-   * for, or an invite an admin sent (docs/features/41). Either way the link
-   * arrived at the address, so following it also proves the address.
-   *
-   * The spend is the first write and is guarded, so two submissions of one
-   * link set the password once; the read above only shapes the early refusal.
-   * A reset also spends the person's other open links, reset or invite: one in
-   * an old mailbox must stop working once the password is set.
-   */
-  async resetPassword(token: string, password: string): Promise<void> {
+  private async resetLink(token: string) {
     const reset = await this.prisma.passwordResetToken.findUnique({ where: { tokenHash: hashToken(token) } });
-    if (!reset || reset.usedAt || reset.expiresAt < new Date()) {
+    if (!reset || reset.usedAt || reset.expiresAt <= new Date()) throw new BadRequestException(t('error.auth.invalidResetToken'));
+    return reset;
+  }
+
+  /** Under the user lock. A repeat application consumes the proof in the
+   * same commit as the new password, restricted session and opening event. */
+  private async reapply(email: string, name: string, password: string, token: string, justification?: string, meta?: RequestMeta) {
+    const reset = await this.resetLink(token);
+    const passwordHash = await hashPassword(password);
+    const issued = await this.prisma.withTransaction(async () => {
+      const policy = await this.lockEnrollment(reset.userId);
+      if (!directSignup(policy, true, true)) throw new ForbiddenException(t('error.auth.signupDisabled'));
+      const user = await this.spendReset(reset, passwordHash, policy, { email, displayName: name.trim() });
+      return this.issueSession(user, meta, { authMethod: 'password', workspaceId: null, via: 'signup', application: { justification } });
+    });
+    await this.backoff?.cleared(email);
+    return issued;
+  }
+
+  async resetPassword(token: string, password: string): Promise<void> {
+    const reset = await this.resetLink(token);
+    const passwordHash = await hashPassword(password);
+    const owner = await this.prisma.withTransaction(async () => {
+      const policy = await this.lockEnrollment(reset.userId);
+      return this.spendReset(reset, passwordHash, policy);
+    });
+    await this.backoff?.cleared(owner.email);
+  }
+
+  /** A reset proves an address, never admission. Only a link mailed for
+   * this closed request may reclaim its account, even after policy changes. */
+  private async spendReset(
+    reset: PasswordResetToken, passwordHash: string, policy: PlatformAccessPolicy,
+    reapply?: { email: string; displayName: string },
+  ) {
+    const { userId } = reset;
+    const application = await unapprovedRegistration(this.prisma, userId);
+    if (application) {
+      const owner = await this.prisma.user.findUnique({ where: { id: userId } });
+      if (!closedRegistration(application) || !owner || owner.disabledAt || owner.isAdmin ||
+          (reapply && owner.email !== reapply.email) || reset.purpose !== recoveryPurpose(application.id, owner.email) ||
+          !passwordAllowedFor(owner.email, this.config) || await this.passwordBlockedBy(owner.email)) {
+        throw new BadRequestException(t('error.auth.invalidResetToken'));
+      }
+    } else if (reapply || reset.purpose.startsWith('registration:')) {
       throw new BadRequestException(t('error.auth.invalidResetToken'));
     }
-    const passwordHash = await hashPassword(password); // before the boundary: hashing holds no connection
-    // The revoke commits with the reset (#656): the token is spent, so a retry could never repair a missed one.
-    await this.prisma.withTransaction(async () => {
-      const policy = await this.lockEnrollment(reset.userId);
-      const now = new Date();
-      const spent = await this.prisma.passwordResetToken.updateMany({
-        where: { id: reset.id, usedAt: null, expiresAt: { gt: now } },
-        data: { usedAt: now },
-      });
-      if (spent.count === 0) throw new BadRequestException(t('error.auth.invalidResetToken'));
-      await this.prisma.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null }, data: { usedAt: now } });
-      const user = await this.prisma.user.update({ where: { id: reset.userId }, data: { passwordHash } });
-      const verified = await this.prisma.user.updateMany({ where: { id: reset.userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
-      if (verified.count && reset.purpose === 'reset') await this.finishEnrollment(reset.userId, user.email, policy);
-      await this.sessions.revokeAllForUser(reset.userId); // stolen-session hygiene
-      // An invite sets a first password; there was no previous one to warn about.
-      if (reset.purpose !== 'invite') this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId: reset.userId }));
+    const now = new Date();
+    const spent = await this.prisma.passwordResetToken.updateMany({
+      where: { id: reset.id, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
     });
-    // The address is proven: guesses before the reset stop slowing its owner down.
-    const owner = await this.prisma.user.findUnique({ where: { id: reset.userId }, select: { email: true } });
-    if (owner) await this.backoff?.cleared(owner.email);
+    if (!spent.count) throw new BadRequestException(t('error.auth.invalidResetToken'));
+    const user = await this.prisma.user.update({ where: { id: userId }, data: { passwordHash, displayName: reapply?.displayName } });
+    const verified = await this.prisma.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+    if (application) {
+      await this.revokeApplicantCredentials(userId);
+    } else {
+      await this.prisma.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
+      if (verified.count && reset.purpose === 'reset') await this.finishEnrollment(userId, user.email, policy);
+      await this.sessions.revokeAllForUser(userId);
+    }
+    if (reset.purpose !== 'invite') this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId }));
+    return user;
+  }
+
+  /** Called under the account lock after replacing or clearing the original
+   * password. Only invitation acceptance keeps the confirming session. */
+  async revokeApplicantCredentials(userId: string, keepSessionId?: string) {
+    const now = new Date();
+    await this.sessions.revokeAllForUser(userId, keepSessionId);
+    // An earlier applicant may have linked a subject. Also withdraw grants
+    // already spent by an exchange that is still waiting on the account lock.
+    await this.prisma.userIdentity.deleteMany({ where: { userId } });
+    await this.prisma.ssoAuthRequest.updateMany({ where: { userId }, data: { userId: null, exchangeCodeHash: null } });
+    await this.prisma.apiKey.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
+    await this.prisma.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
+    await this.prisma.emailVerificationToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
   }
 
   async changePassword(principal: Principal, currentPassword: string, newPassword: string): Promise<void> {
@@ -443,15 +519,19 @@ export class AuthFlowService {
     const { policy } = await this.platform.read();
     const sessionMeta: SessionMeta = {
       authMethod: opts.authMethod,
-      ...(opts.providerId ? { providerId: opts.providerId } : {}),
-      ...(opts.idpSessionId ? { idpSessionId: opts.idpSessionId } : {}),
-      ...(opts.ttlHours ? { ttlHours: opts.ttlHours } : {}),
       ip: meta?.ip,
       userAgent: meta?.userAgent,
     };
+    if (opts.providerId) sessionMeta.providerId = opts.providerId;
+    if (opts.idpSessionId) sessionMeta.idpSessionId = opts.idpSessionId;
+    if (opts.idpSubjectHash) sessionMeta.idpSubjectHash = opts.idpSubjectHash;
+    if (opts.ttlHours) sessionMeta.ttlHours = opts.ttlHours;
     const create = async (user: User) => {
       const { token, session } = await this.sessions.create(user.id, sessionMeta);
-      return { user, token, session };
+      // Observe restrictions while the password lock still protects this
+      // session. A later recovery can revoke it before the response is built.
+      const registration = opts.application ? null : await unapprovedRegistration(this.prisma, user.id);
+      return { user, token, session, registration };
     };
     const issuePassword = async () => {
       // A reset or ownership claim changes this row before revoking sessions.
@@ -477,6 +557,11 @@ export class AuthFlowService {
       throw new UnauthorizedException(t('error.auth.invalidCredentials'));
     }
     const { user, token, session } = issued;
+    // A returning owner may go straight from login to invitation review.
+    // Settle expiry outside the password lock, in lifecycle lock order.
+    if (opts.via === 'login' && issued.registration?.status === 'pending') {
+      await this.requests.expireIfDue(issued.registration);
+    }
     void this.audit.record({
       workspaceId: opts.workspaceId,
       actor: user.id,
@@ -492,7 +577,6 @@ export class AuthFlowService {
       ip: meta?.ip,
       target: user.id,
     });
-    const memberships = await this.prisma.workspaceMember.findMany({ where: { userId: user.id, workspace: { deletedAt: null } } });
     const principal: Principal = {
       userId: user.id,
       email: user.email,
@@ -505,6 +589,14 @@ export class AuthFlowService {
       sessionId: session.id,
       authMethod: opts.authMethod,
     };
+    const application = opts.application
+      ? await this.requests.submit(principal, { kind: 'registration' }, applicationDeadline(), opts.application.justification)
+      : issued.registration;
+    if (application) {
+      const me = toMeResponse({ ...principal, isAdmin: false }, [], policy, false);
+      return { token, expiresAt: session.expiresAt.toISOString(), registrationRequestId: application.id, me: { ...me, canCreateWorkspace: false } };
+    }
+    const memberships = await this.prisma.workspaceMember.findMany({ where: { userId: user.id, workspace: { deletedAt: null } } });
     const me = toMeResponse(
       principal,
       memberships,

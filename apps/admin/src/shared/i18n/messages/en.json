@@ -10,7 +10,8 @@
       "config": "Configuration",
       "monitoring": "Monitoring",
       "users": "Users",
-      "errors": "Errors"
+      "errors": "Errors",
+      "access": "Registration & Access"
     },
     "backToApp": "Back to the app",
     "signedInAs": "Signed in as {name}",
@@ -18,7 +19,8 @@
       "config": "Effective settings of the running API, and where each value came from.",
       "monitoring": "Health of every store, queue and background process.",
       "users": "Every account on the platform, and the workspaces each one belongs to.",
-      "errors": "Errors the platform logged, grouped by what they have in common."
+      "errors": "Errors the platform logged, grouped by what they have in common.",
+      "access": "Set who can join the platform and create workspaces. Existing memberships stay unchanged."
     },
     "setup": {
       "title": "Set up administrator access",
@@ -45,6 +47,7 @@
       "retry": "Try again"
     },
     "config": {
+      "importNote": "Registration, email verification and default membership values here are import inputs. See the current rules in",
       "processNote": "This API process, version {version}. Workers, the learner and the git remote resolve their own environment and may differ.",
       "search": "Search keys and values",
       "fromEnvOnly": "Only keys the environment sets ({n})",
@@ -310,6 +313,62 @@
         "user": "User"
       },
       "processNone": "Not recorded"
+    },
+    "access": {
+      "setup": "First setup checklist",
+      "registration": "Registration",
+      "requireVerifiedEmail": "Email verification",
+      "workspaceCreation": "Workspace creation",
+      "review": "Review changes",
+      "done": "Completed",
+      "required": "Required",
+      "optional": "Optional",
+      "invitation-only": "Invitation only",
+      "open": "Open",
+      "self-service": "Self-service",
+      "admin-only": "Platform admins only",
+      "approval-required": "Approval required",
+      "unavailable": "Approval requests are unavailable.",
+      "membership": "Automatic membership",
+      "readonly": "Automatic enrollment settings are read-only. Existing rules still apply.",
+      "effective": "In effect now — {value}",
+      "preview": "Who gets access",
+      "direct": "People eligible for password signup can register without an invitation. Enforced SSO domains still use their provider.",
+      "closed": "People cannot register directly. Invitations and managed sign-in keep their own rules.",
+      "ceiling": "Public password signup is disabled on this server. Only addresses exempted by the operator can use a password.",
+      "verified": "People must verify their email before using the platform.",
+      "unverified": "People can use the platform without verifying their email.",
+      "none": "Direct signup grants no workspace membership.",
+      "grant": "Automatic role in {workspace} — {role}.",
+      "viewer": "Viewer",
+      "editor": "Editor",
+      "admin": "Workspace Admin",
+      "missing": "This workspace is unavailable. No one receives this grant.",
+      "inactive": "The grant is inactive while direct registration is closed.",
+      "after": "Every eligible uninvited signup receives this role after email verification.",
+      "immediate": "Every eligible uninvited signup receives this role immediately.",
+      "warning": "This role gives full control of the workspace, including membership. It grants no platform administration rights.",
+      "managed": "Invitations, SSO and SCIM skip automatic enrollment.",
+      "self": "Eligible registered users can create a workspace, even without a membership.",
+      "restricted": "Only platform administrators can create workspaces.",
+      "back": "Back",
+      "next": "Continue",
+      "confirm": "Confirm and save",
+      "save": "Save",
+      "saveSection": "Save — {section}",
+      "saved": "Access settings saved.",
+      "sectionSaved": "{section} settings saved.",
+      "recheck": "Check verification again",
+      "verifyWarning": "Your email is unverified. If you require verification, you’ll need to verify your address before you can use the console again.",
+      "verifyTitle": "Verify your email to continue",
+      "verifyHint": "Email verification is required for this account. Verify your address, then return to the console.",
+      "verify": "Verify email",
+      "lastLogin": "This would block the last administrator login. Verify an administrator email or set up another working login, then try again.",
+      "stale": "Another administrator saved changes. Reload to discard your draft and review the current settings.",
+      "denied": "Administrator access is required. Check your session and reload.",
+      "reload": "Reload settings",
+      "loadFailed": "Could not load access settings. Try again.",
+      "saveFailed": "Could not confirm the save. Your choices are still here. Try saving again."
     }
   }
 }

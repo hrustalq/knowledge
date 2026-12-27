@@ -402,11 +402,12 @@ public password signup. `POST /v1/auth/sso/discover` checks the password ceiling
 break-glass exceptions and enforced domains for the address, without an account
 lookup. An exception for existing admins permits a password prompt without
 opening signup. Both endpoints omit the default workspace and role. Treat a
-missing flag from a legacy API as unavailable. Until #2021, approval-required
-registration answers 403 even if verification is also required. Creation in
-approval mode still permits platform admins, with no direct path for applicants.
+missing flag from a legacy API as unavailable. Under approval-required
+registration, direct `POST /v1/auth/signup` stays closed and applicants use
+the separate request endpoint below. In creation approval mode only
+platform admins can create directly.
 
-Only an eligible uninvited signup can receive a configured default. With
+Only an eligible uninvited open signup can currently receive a configured default. With
 optional verification the grant commits with signup. When proof is required,
 the initial verification row records the selected workspace and role along
 with the account and address. Existing links have no pending grant. A resend
@@ -431,7 +432,7 @@ account claim either prevents that session or revokes it.
 ### Onboarding request history (#2020)
 
 `OnboardingRequestsService` in the API's auth module owns the internal
-application lifecycle. It adds no routes and enables no approval mode.
+application lifecycle. Each workflow scopes its routes to its own request kinds.
 Page and project requests still use `AccessRequestsService` and the existing
 node managers.
 
@@ -468,14 +469,140 @@ The registration, creation and membership workflows supply eligibility
 checks and deadlines. They must recheck policy and the applicant's current
 eligibility inside the grant.
 
+### Registration and workspace creation requests (#2021)
+
+The API supports applications when the corresponding stored policy is
+`approval-required`. The controls for enabling these modes remain staged
+for #2026. All authenticated actions below require a real login session.
+
+| Method and path | Caller and effect |
+| --- | --- |
+| `POST /v1/auth/registration-requests` | Public. Send the signup fields and optional `justification`. To reapply, include a fresh `resetToken` as described below. Uses the signup rate limits and password restrictions. Returns a cookie and `AuthSessionResponse` with `registrationRequestId`. |
+| `POST /v1/platform-requests/workspace-creation` | Registered person. Send `name` and optional `justification`. No existing membership needed. |
+| `GET /v1/platform-requests/:id` | Applicant. Read status, justification, decision reason and any created workspace ID. |
+| `POST /v1/platform-requests/:id/withdraw` | Applicant. End a pending request. |
+| `GET /v1/platform-requests/:id/review` | Platform admin. Read the request by ID. |
+| `POST /v1/platform-requests/:id/decision` | Platform admin, excluding the applicant. Send `decision` (`approved` or `rejected`) and a nonblank `reason`. |
+
+`PlatformRequestResponse` covers only registration and creation. Keep
+membership and elevation (#2022) under workspace authority, including on
+rejection. Queue listings and notifications belong to #2025. A justification
+or reason can contain up to 2,000 characters. Applications last 30 days.
+Status reads settle overdue requests through the shared expiry operation.
+The database clock decides the outcome of late actions. A duplicate pending
+application or repeat decision returns 409. Read status after a lost response.
+
+The applicant account, verification link, first session, request and opening
+event commit together. The latest registration restricts the person until admission,
+even after rejection, withdrawal, expiry or a change to open signup.
+Verification proves the address only. The applicant can sign in again to
+check status, withdraw, request another verification email or sign out.
+Only those session handlers carry `@ApplicantOk()`. Ordinary protected routes
+return 403 with `reason: registrationRequired`, including `/v1/me` and
+preference writes. Login suppresses notes, memberships and admin or creation
+rights. The same registration check covers keys, OAuth, tickets, sockets,
+background principals, account linking and password recovery. Accounts with
+no registration request retain their own access rules. A workspace request
+leaves personal tools and preferences available.
+
+Approval rechecks the current policy and active accounts within the decision
+transaction. Registration also checks password eligibility, enforced domains
+and required verification. Approval admits the existing session on its next
+request. Default enrollment for approved applicants is separate work (#2024).
+Creation uses the server-generated request UUID as the new workspace ID.
+The founding admin and trusted operator grant goes to the applicant. The
+workspace, grant, audit record and decision all commit together. The request
+stays platform-scoped even after creation.
+
+#### Recovering a closed registration
+
+A pending application blocks password recovery, SSO linking and invitation
+actions. After withdrawal, rejection or expiry, the mailbox owner can use
+`POST /v1/auth/forgot-password` without knowing the old password. Password
+recovery, password login and SSO sign-in settle overdue applications
+through the same expiry operation as status reads. The reset link is single-use and bound to the current
+closed request and address. The usual password and domain restrictions apply.
+
+- To reapply while registration requires approval, send the mailed `kr_`
+  token as `resetToken` to `POST /v1/auth/registration-requests` with the
+  matching email, display name, new password and optional justification.
+  The API verifies the address, replaces the credentials, revokes previous
+  sessions and links, and opens a new restricted session and pending
+  application in one transaction. The previous request and events stay intact.
+- To sign in for an invitation, the owner can instead redeem that link at
+  `POST /v1/auth/reset-password`. The account stays restricted. For SSO,
+  a provider authorized for the verified address can sign the recipient
+  in when a live invitation exists. This sign-in skips group and JIT grants.
+- Only a verified recipient can review and accept the offer. For a closed
+  registration, send the `reviewId` from review alongside the invitation
+  token on acceptance. A change of session, invitation or application
+  requires another review. The API rechecks the invitation, sender,
+  recipient and sign-in requirements under the account and workspace locks.
+  Acceptance clears the old password and other credentials, keeps the
+  confirming session, and grants only the invited role. Use SSO or reset the
+  password for the next sign-in.
+
+Acceptance records the invitation's existing authorization as a completed
+registration with the invitation UUID and a single approval event naming
+the inviter. It creates no pending request and requires no platform decision.
+This record survives workspace deletion. Reapplication and acceptance
+serialize on the account so only one path can win. Neither email proof nor
+a policy change admits a closed applicant.
+
 #### Onboarding request migration and rollback
 
 Apply `20271226140000_onboarding_requests` with `prisma migrate deploy`.
 It creates two empty tables, with no changes to existing accounts or grants.
-Leave both tables in place on rollback. Older APIs ignore them. If requests
-have been written, pause workspace deletion on older instances until the
+Leave both tables in place on rollback. Older APIs ignore them. Before
+accepting registration applications, drain older instances on all credential
+paths. Keep those versions out of service while any unapproved registrations
+exist, including rejected, expired or withdrawn applications. They would
+treat applicants as ordinary accounts. If requests have been written,
+pause workspace deletion on older instances until the
 new teardown code is active again. It deletes workspace-scoped applications
 and their events together. Platform applications stay with the applicant.
+
+#### OIDC logout migration and rollback
+
+Apply `20271226150000_oidc_logout_subject` with `prisma migrate deploy`
+before starting the new API. It adds nullable `idp_subject_hash` columns
+and provider-scoped indexes to `sso_auth_requests` and `sessions`. Allow
+for writes to pause during index creation. Existing rows stay null. A
+current account link cannot prove which subject opened a previous session.
+
+Drain older callback, exchange and logout handlers before enabling
+registration requests. Older logout handlers leave no marker for callbacks
+still in flight. Pause new OIDC starts and let existing login states and
+60-second codes expire during the transition.
+Leave the columns and indexes on rollback. Older APIs ignore the binding
+and can miss subject-only logout after identity removal. Before restoring
+older handlers, pause OIDC sign-in, drain exchanges and revoke affected
+unlinked sessions or wait for them to expire. The restrictions above for
+unapproved accounts still apply.
+
+### Console policy edits (#2018)
+
+`GET /v1/admin/access-policy` returns the saved snapshot, revision, password
+login ceiling and active enrollment target name. Only a platform administrator
+session or the development principal can read or change it. A fresh installation
+at revision 1 shows the first-run checklist. Its first `PATCH` confirms all
+three editable fields and advances the revision even if the defaults stand.
+Upgrades and later edits send exactly one of `registration`, `requireVerifiedEmail`
+and `workspaceCreation` with the displayed `revision`. The server rejects
+approval modes and enrollment fields, retaining any imported grant.
+
+`AdminAccessService` locks the policy, rechecks the principal and session,
+then uses `PlatformAccessPolicyService.replace` for the fleet, revision and
+[administrator login checks](#first-administrator-and-recovery-2016).
+A stale revision returns 409 and requires an explicit reload. A 409 with
+`details.reason = lastAdminLogin` leaves the draft editable. An unavailable
+fleet check returns 503. The required platform audit event
+`acl.platform_policy_updated` records the actor, IP, first-run flag, new
+revision and both policies in the same transaction. A failed audit rolls
+back the policy change. To test competing saves, run
+`test/admin-access.e2e-spec.ts` with `ADMIN_ACCESS_EMPTY_DB=yes` only on a
+freshly migrated disposable database. It commits an administrator, sessions,
+the winning policy and its audit record.
 
 ### Workspace discovery and role requests (#2022)
 
@@ -646,7 +773,10 @@ and Redis connections.
    `auth.admin_link_redeemed` by `server-operator`. Compare the address,
    operation and target user ID. Check a fresh password sign-in.
 
-With no enabled platform administrator, setup requires an unused address.
+With no enabled, admitted platform administrator, setup requires an unused
+address. A pending or closed registration cannot be recovered or granted
+credentials through either server command. An administrator flag on such
+an account does not prevent first setup for a different address.
 Recovery requires the address of an enabled platform administrator. For
 legacy bootstrap addresses it normalizes casing at redemption. If multiple
 accounts match, resolve the ambiguity before issuing a link. Recovery
@@ -718,6 +848,8 @@ SSO retains identity linking and domain proof. For a live invitation from
 a current admin to that same person and workspace, sign-in skips a new
 JIT fallback so the recipient can confirm the offered role. Explicit group
 mappings, SCIM and existing memberships keep their usual authority.
+[Closed registration recovery](#recovering-a-closed-registration) defers
+all sign-in grants until the recipient accepts the offer.
 
 `POST /v1/invitations/review` and `/accept` require a live session for the
 verified recipient. Both check policy and workspace eligibility against
@@ -753,7 +885,7 @@ discovery and enforcement all read it.
 
 **Sessions say how they were opened.** `sessions.auth_method` (`password`,
 `oidc`, `saml`, `ldap`; the column default made every older row `password`),
-`provider_id`, `idp_session_id` (OIDC `sid`, matched by back-channel logout),
+`provider_id`, `idp_session_id` (OIDC `sid`), `idp_subject_hash` (OIDC logout),
 `ip`, `user_agent` and `last_seen_at`. `TokenAuthService` touches the last one
 at most once a minute and puts `authMethod`, `providerId` and
 `sessionCreatedAt` on the principal. Ordinary sign-in ends in
@@ -784,6 +916,36 @@ are spent by inserting a consumed row whose `state_hash` is unique
 second session. The SP's own outbound fetches
 (discovery, JWKS, token, userinfo) go through `common/safe-url.ts`, and
 `AUTH_SSO_ALLOW_PRIVATE_URLS` is the one opening for an on-prem IdP.
+
+**OIDC back-channel logout.** The callback hashes the verified subject
+with the provider UUID using SHA-256. The exchange copies this value to
+the session. Only logout matches it. It grants no sign-in rights and stays
+private even when invitation acceptance removes all identity links. Logout
+matches the provider and every supplied claim (`sid`, `sub` or both).
+For legacy null hashes it falls back to the linked user for `sub`, or to
+`sid` alone when the link is missing. An unlinked legacy session requires
+a `sid` to match.
+
+Callbacks and exchanges hold a shared provider lock through commit.
+Logout verifies the signature outside the transaction, then takes a
+conflicting lock. The provider must still be enabled for OIDC with the
+same preset, issuer and client ID. A rename or JIT change leaves logout
+valid. The transaction spends the optional `jti`, records the logout,
+revokes matching sessions and clears the code and owner of matching
+grants. An exchange that already spent its code rechecks the owner under
+the lock.
+
+While a callback fetches userinfo, its state row has no grant or subject.
+Even without a `jti`, logout saves the latest time for its exact scope in
+`sso_auth_requests`. A separate prefix in the unique state index identifies
+the private hash of the provider, subject and session tuple. A spent grant
+can never match that prefix. Before provisioning, the callback checks for
+a logout since its state was created, looking up the subject alone and,
+when it has a session ID, the session alone and the pair. PostgreSQL
+compares both timestamps at full precision. A new sign-in can start
+immediately. Markers last for the maximum state lifetime (one hour).
+The same query rejects missing or expired state so a slow callback
+cannot outlive cleanup and resume provisioning.
 
 **Roles from groups.** `RoleSyncService` is the only writer of a membership
 whose `source` is not `manual`. It runs after every SSO sign-in (`apply`,

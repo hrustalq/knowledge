@@ -16,6 +16,8 @@ export interface SessionMeta {
   providerId?: string | null;
   /** The IdP's session id (OIDC `sid`), for back-channel logout. */
   idpSessionId?: string | null;
+  /** Logout only. Never used to resolve or link an account. */
+  idpSubjectHash?: string | null;
   ip?: string | null;
   userAgent?: string | null;
   /** Overrides AUTH_SESSION_TTL_HOURS — a provider's own session lifetime. */
@@ -50,6 +52,7 @@ export class SessionsService {
         authMethod: meta.authMethod ?? 'password',
         providerId: meta.providerId ?? null,
         idpSessionId: meta.idpSessionId ?? null,
+        idpSubjectHash: meta.idpSubjectHash ?? null,
         ip: meta.ip ?? null,
         userAgent: meta.userAgent ?? null,
       },

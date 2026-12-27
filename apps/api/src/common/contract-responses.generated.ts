@@ -4,6 +4,7 @@ import type {
   ActiveAgentRunsResponse,
   ActivityCalendarResponse,
   AddFindingTermResponse,
+  AdminAccessPolicyResponse,
   AdminConfigResponse,
   AdminErrorResponse,
   AdminErrorsResponse,
@@ -347,6 +348,7 @@ import type {
   PageInsightsResponse,
   PersonalProfileResponse,
   PersonalizationAnswersResponse,
+  PlatformRequestResponse,
   PlaudAuthorizeResponse,
   PlaudImportsResponse,
   PlaudLinkResponse,
@@ -493,6 +495,7 @@ export interface ContractResponses {
   ActiveAgentRunsResponse: ActiveAgentRunsResponse;
   ActivityCalendarResponse: ActivityCalendarResponse;
   AddFindingTermResponse: AddFindingTermResponse;
+  AdminAccessPolicyResponse: AdminAccessPolicyResponse;
   AdminConfigResponse: AdminConfigResponse;
   AdminErrorResponse: AdminErrorResponse;
   AdminErrorsResponse: AdminErrorsResponse;
@@ -836,6 +839,7 @@ export interface ContractResponses {
   PageInsightsResponse: PageInsightsResponse;
   PersonalProfileResponse: PersonalProfileResponse;
   PersonalizationAnswersResponse: PersonalizationAnswersResponse;
+  PlatformRequestResponse: PlatformRequestResponse;
   PlaudAuthorizeResponse: PlaudAuthorizeResponse;
   PlaudImportsResponse: PlaudImportsResponse;
   PlaudLinkResponse: PlaudLinkResponse;

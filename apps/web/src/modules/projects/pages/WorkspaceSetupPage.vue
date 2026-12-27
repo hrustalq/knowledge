@@ -24,8 +24,7 @@ const name = ref('')
 const roles = ['developer', 'writer', 'lead', 'support', 'other'] as const
 const role = ref<typeof roles[number] | null>(null)
 const workspace = ref<CreateWorkspaceResponse | null>(null)
-const denied = ref(false)
-const canCreate = computed(() => auth.me?.canCreateWorkspace === true && !denied.value)
+const canCreate = computed(() => auth.me?.canCreateWorkspace === true)
 const pending = ref<'create' | 'check' | 'signOut' | null>(null)
 const discovery = ref<InstanceType<typeof WorkspaceDiscovery>>()
 const requesting = ref(false)
@@ -46,7 +45,8 @@ async function create() {
     // The operator may have closed creation since sign-in.
     if (isApiRequestError(e) && e.status === 403) {
       if (auth.needsWorkspace) {
-        denied.value = true
+        // Keep the denial across visits to personal tools until /me refreshes it.
+        if (auth.me) auth.me = { ...auth.me, canCreateWorkspace: false }
         await nextTick()
         heading.value?.focus()
       } else error.value = t('nav.noWorkspacePermission')
@@ -73,7 +73,6 @@ async function checkAccess() {
       window.location.replace('/')
       return
     }
-    denied.value = false
     await discovery.value?.refresh()
     checked.value = true
   } catch {

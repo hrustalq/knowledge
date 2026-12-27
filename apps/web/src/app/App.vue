@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { Toaster } from '@knowledge/ui/sonner'
 import { ConfirmDialog } from '@knowledge/ui/confirm'
 import AppShell from '@/app/shell/AppShell.vue'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { useEventsStore } from '@/stores/events'
 import { useLayoutStore } from '@/stores/layout'
 import { ERROR_TEXT, RAIL_MEMORY } from '@knowledge/ui/layout'
@@ -20,6 +20,7 @@ import { useI18n } from 'vue-i18n'
 const { t } = useI18n()
 
 const auth = useAuthStore()
+const personalOnly = usePersonalOnly()
 const events = useEventsStore()
 const searchUi = useSearchUiStore()
 // The page rail's remembered open state (@knowledge/ui/layout cannot import a store).
@@ -95,7 +96,7 @@ watch(
   </div>
 
   <!-- The regular rail, search and tree all need a selected workspace. -->
-  <main v-else-if="auth.needsWorkspace && route.meta.personal" data-kn-pane="1" class="mx-auto max-w-5xl space-y-4 px-4 py-6 [overflow-wrap:anywhere]">
+  <main v-else-if="personalOnly" data-kn-pane="1" class="mx-auto max-w-5xl space-y-4 px-4 py-6 [overflow-wrap:anywhere]">
     <RouterLink to="/setup/workspace" class="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring">
       {{ t('workspaceSetup.access') }}
     </RouterLink>

@@ -258,6 +258,12 @@ test('creation errors keep the draft, and a policy change switches to the admin 
   await create.click()
   await expect(create).toHaveCount(0)
   await expect(page.getByText(/Ask a platform admin to add/)).toBeVisible()
+  await page.getByRole('link', { name: 'Profile' }).press('Enter')
+  await page.getByRole('link', { name: 'Workspace access' }).press('Enter')
+  await expect(page.getByText(/Ask a platform admin to add/)).toBeVisible()
+  await expect(create).toHaveCount(0)
+  await page.getByRole('button', { name: 'Check access' }).press('Enter')
+  await expect(create).toBeVisible()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)
 })
@@ -483,7 +489,7 @@ for (const [locale, width] of [['en', 1280], ['ru', 1280], ['en', 360], ['ru', 3
     const logout = page.getByRole('button', { name: ru ? 'Выйти' : 'Sign out' })
     await expect(logout).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('alert')).toContainText(ru ? 'подтвердить выход' : 'confirm sign-out')
+    await expect(page.getByRole('alert')).toContainText(ru ? 'подтвердить выход' : 'confirm you signed out')
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL('/login')
     expect(state.me).toBeNull()
@@ -748,4 +754,107 @@ test('a member can ask for a higher role from profile without a justification', 
   await expect(section.getByRole('radio')).toHaveCount(1)
   await section.getByRole('button', { name: 'Send request' }).click()
   await expect(section.getByRole('status')).toContainText('Request sent · Admin')
+})
+
+test('a temporary verification outage offers retry without claiming the link expired', async ({ page }) => {
+  const state = await setup(page, { ...account, emailVerified: false, emailVerificationRequired: true })
+  let attempts = 0
+  await page.route('**/v1/auth/verify-email', route => {
+    expect(route.request().postDataJSON()).toEqual({ token: 'kv_test' })
+    if (++attempts === 1) return route.fulfill({ status: 503, json: {} })
+    state.me = account
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/verify-email?token=kv_test')
+  await expect(page.getByRole('alert')).toContainText('try again')
+  await page.getByRole('button', { name: 'Retry' }).press('Enter')
+  await expect(page.getByText('Your email is confirmed.')).toBeVisible()
+  await page.getByRole('link', { name: 'Continue' }).press('Enter')
+  await expect(page).toHaveURL('/setup/workspace')
+  expect(attempts).toBe(2)
+})
+
+test('a replacement verification link works on the same page after an expired link', async ({ page }) => {
+  const state = await setup(page, { ...account, emailVerified: false, emailVerificationRequired: true })
+  const tokens: string[] = []
+  await page.route('**/v1/auth/verify-email', route => {
+    const { token } = route.request().postDataJSON()
+    tokens.push(token)
+    if (token !== 'kv_new') return route.fulfill({ status: 400, json: {} })
+    state.me = account
+    return route.fulfill({ json: { ok: true } })
+  })
+  await page.route('**/v1/auth/resend-verification', route =>
+    route.fulfill({ json: { ok: true, alreadyVerified: false, debugToken: 'kv_new' } }))
+  await page.goto('/verify-email?token=kv_old')
+  await expect(page.getByText(/invalid or has expired/)).toBeVisible()
+  await page.getByRole('button', { name: 'Send a new link' }).press('Enter')
+  await page.getByRole('link', { name: 'use it now' }).press('Enter')
+  await expect(page.getByText('Your email is confirmed.')).toBeVisible()
+  expect(tokens).toEqual(['kv_old', 'kv_new'])
+})
+
+test('signup keeps a personal destination through required verification', async ({ page }) => {
+  const state = await setup(page, null)
+  await page.route('**/v1/auth/signup', route => {
+    state.me = { ...account, emailVerified: false, emailVerificationRequired: true }
+    return route.fulfill({ json: { me: state.me } })
+  })
+  await page.route('**/v1/auth/resend-verification', route => {
+    state.me = { ...account, emailVerificationRequired: true }
+    return route.fulfill({ json: { ok: true, alreadyVerified: true } })
+  })
+  await page.goto('/settings/profile?from=welcome#contact')
+  await page.getByRole('link', { name: 'Create account' }).press('Enter')
+  await page.locator('#name').fill(account.displayName)
+  await page.locator('#email').fill(account.email)
+  await page.locator('#password').fill('TestSignup123')
+  await page.locator('#confirm').fill('TestSignup123')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Send a new link' }).press('Enter')
+  await page.getByRole('link', { name: 'Continue' }).press('Enter')
+  await expect(page).toHaveURL('/settings/profile?from=welcome#contact')
+  await expect(page.locator('#kn-display-name')).toHaveValue('Alex')
+  expect(state.scopedReads).toBe(0)
+})
+
+test('profile keeps the personal shell until the new grant is resolved by navigation', async ({ page }) => {
+  const state = await setup(page, { ...account, canCreateWorkspace: false })
+  await page.goto('/settings/profile')
+  const name = page.locator('#kn-display-name')
+  await expect(name).toHaveValue('Alex')
+  await page.route('**/v1/me', route => {
+    state.me = { ...account, displayName: 'Saved name', memberships: [member] }
+    return route.fulfill({ json: state.me })
+  }, { times: 1 })
+  await name.fill('New name')
+  await name.press('Enter')
+  await expect(name).toHaveValue('Saved name')
+  expect(state.scopedReads).toBe(0)
+  await page.getByRole('link', { name: 'Workspace access' }).press('Enter', { timeout: 5000 })
+  await expect(page.getByRole('heading', { name: 'What is this workspace for?' })).toBeVisible()
+})
+
+test('login resumes personal Notes after confirmation in another tab, including a failed recheck', async ({ page }) => {
+  const state = await setup(page, null)
+  await page.route('**/v1/auth/login', route => {
+    state.me = { ...account, notesEnabled: true, emailVerified: false, emailVerificationRequired: true }
+    return route.fulfill({ json: { me: state.me } })
+  })
+  await page.goto('/notes')
+  await page.locator('#email').fill(account.email)
+  await page.locator('#password').fill('TestSignup123')
+  await page.keyboard.press('Enter')
+  const check = page.getByRole('button', { name: 'Check access' })
+  await expect(check).toBeVisible()
+  await page.route('**/v1/me', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await check.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('Couldn’t check')
+  await expect(page.getByRole('link', { name: 'Continue' })).toHaveCount(0)
+  state.me = { ...account, notesEnabled: true, emailVerificationRequired: true }
+  await check.press('Enter')
+  await page.getByRole('link', { name: 'Continue' }).press('Enter')
+  await expect(page).toHaveURL('/notes')
+  await expect(page.getByRole('button', { name: 'New note' }).first()).toBeVisible()
+  expect(state.scopedReads).toBe(0)
 })

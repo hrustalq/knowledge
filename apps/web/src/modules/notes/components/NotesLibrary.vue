@@ -32,7 +32,7 @@ import { refDebounced } from '@vueuse/core'
 import { NotebookPen, Plus, Search } from 'lucide-vue-next'
 import { NOTE_STATUSES, type NoteListResponse, type NoteSearchResponse } from '@knowledge/contracts'
 import { apiInfiniteQueryOptions, apiQueryOptions } from '@/shared/api/queries'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
@@ -43,6 +43,7 @@ import { NOTE_STATUS_LABEL, isNoteInFlight, type NoteFiledFilter, type NoteStatu
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const personalOnly = usePersonalOnly()
 
 /** The switch, read as the API reports it: an absent value is off, never “unknown”. */
 const notesOn = computed(() => auth.me?.notesEnabled === true)
@@ -122,7 +123,7 @@ function clearFilters() {
   >
     <template #actions>
       <RouterLink
-        v-if="!auth.needsWorkspace"
+        v-if="!personalOnly"
         to="/settings/features"
         class="text-primary text-sm font-medium underline-offset-4 hover:underline"
       >

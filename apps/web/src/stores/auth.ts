@@ -1,6 +1,8 @@
 // Auth store: resolves /v1/me once per app instance (per SSR request / per
 // client load) and drives router guards + nav state. The session itself is an
 // HttpOnly cookie the API sets and clears (#650); nothing here can read it.
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import { defineStore } from 'pinia'
 import type {
   AuthMethod,
@@ -176,3 +178,11 @@ export const useAuthStore = defineStore('auth', {
     },
   },
 })
+
+/** A profile refresh may reveal a new grant. Wait for navigation to resolve
+ * the workspace and run its guards before exposing workspace controls. */
+export function usePersonalOnly() {
+  const auth = useAuthStore()
+  const route = useRoute()
+  return computed(() => !!route.meta.personal && (auth.needsWorkspace || !route.meta.scope))
+}

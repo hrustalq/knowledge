@@ -154,8 +154,11 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
 
 /** The signup, sign-in and verification landings. Personal notes, OAuth and
  * other independent destinations must stay reachable without a workspace. */
-function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query'>, auth: ReturnType<typeof useAuthStore>) {
-  if (auth.verificationPending) return { path: '/verify-email' }
+function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query' | 'meta' | 'fullPath'>, auth: ReturnType<typeof useAuthStore>) {
+  if (auth.verificationPending) {
+    if (to.meta.personal) return { path: '/verify-email', query: { redirect: to.fullPath } }
+    return { path: '/verify-email' }
+  }
   const path = to.matched.at(-1)?.path
   if (path === projects.WORKSPACE_SETUP_PATH) {
     // A reader of an empty default workspace can also opt into setup.

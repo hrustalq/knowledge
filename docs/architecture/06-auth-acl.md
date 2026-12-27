@@ -368,7 +368,11 @@ uses `meta.personal` to render these pages without the workspace rail, tree,
 recordings or settings navigation when the session has no memberships.
 `me.notesEnabled` must be explicitly true to offer Notes. A verified account
 can also discover workspaces. If verification is optional, setup offers
-the confirmation page before discovery becomes available.
+the confirmation page before discovery becomes available. Signup and required
+verification preserve an unscoped personal return path. **Check access** on
+the verification page lets the original tab resume after a different tab
+confirms the address. A membership discovered on Profile takes effect in
+the workspace shell only after navigation runs the workspace guards.
 
 A reader of an empty workspace can opt in via `/setup/workspace?create=1`
 when creation is open.

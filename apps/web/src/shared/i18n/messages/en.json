@@ -786,7 +786,6 @@
     "signupUnavailable": "Sign-up unavailable",
     "signupClosed": "Self-registration is closed. Sign in with an existing account or ask your team for an invitation.",
     "signupBlocked": "You can’t register with a password for this address. Sign in through your organization or ask your team for an invitation.",
-    "signOutFailed": "Couldn’t confirm sign-out. Try signing out again.",
     "signUpJoinHint": "Use the email address your team knows you by.",
     "namePlaceholder": "Ada Lovelace",
     "atLeast8": "At least 8 characters",
@@ -811,6 +810,7 @@
     "verifyTitle": "Confirm your email",
     "verifyChecking": "Confirming your address…",
     "verifyDone": "Your email is confirmed.",
+    "verifyRetry": "We couldn’t check the confirmation link. Please try again.",
     "verifyFailed": "This confirmation link is invalid or has expired.",
     "verifyPending": "We sent a confirmation link to {email}. Follow it to finish setting up your account.",
     "verifyRequiredHint": "Confirm your email before you continue.",
@@ -819,6 +819,7 @@
     "verifyAlready": "Your email is already confirmed",
     "verifyContinue": "Continue",
     "verifySignOut": "Sign out",
+    "signOutFailed": "We couldn’t confirm you signed out. Try signing out again.",
     "verifyBanner": "Confirm your email address — we sent a link to {email}.",
     "verifyBannerDismiss": "Dismiss",
     "sso": {

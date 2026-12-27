@@ -21,6 +21,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
 import type { SsoLoginProvider } from '@knowledge/contracts'
+import { personalReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
 import { isApiRequestError } from '@/shared/api/queries'
@@ -43,6 +44,10 @@ const busy = ref(false)
 const redirect = computed(() => ownPath(route.query.redirect))
 /** Back where the sign-in started; the admin console is another app, so a full load. */
 const follow = (path: string) => (isOtherApp(path) ? window.location.assign(path) : router.push(path))
+const signup = computed(() => {
+  const target = personalReturn(router, route.query.redirect)
+  return target ? { path: '/signup', query: { redirect: target } } : '/signup'
+})
 const invitation = computed(() => redirect.value === invitationPath)
 // Only a successful entry check can permit password sign-in on this path.
 const ssoRequired = ref<boolean>()
@@ -331,7 +336,7 @@ async function submitLdap() {
           <RouterLink
             v-if="invitation || canSignUp"
             class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-            :to="invitation ? invitationPath : '/signup'"
+            :to="invitation ? invitationPath : signup"
           >{{ t(invitation ? 'invitation.title' : 'auth.createAccount') }}</RouterLink>
         </div>
         <div v-if="!invitation && probeFailed" class="mt-3 space-y-2 text-sm">

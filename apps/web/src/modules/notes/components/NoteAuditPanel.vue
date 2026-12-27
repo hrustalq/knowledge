@@ -29,7 +29,7 @@ import {
   type NoteSegment,
 } from '@knowledge/contracts'
 import { formatDateTime } from '@/shared/utils/format'
-import { useAuthStore } from '@/stores/auth'
+import { usePersonalOnly } from '@/stores/auth'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import {
   NOTE_AUDIT_STATUS_LABEL,
@@ -55,8 +55,8 @@ const { t } = useI18n()
 // The roster is the shell's, not a new fetch per page: the store joins every
 // caller onto one request.
 const workspaces = useWorkspacesStore()
-const auth = useAuthStore()
-onMounted(() => { if (!auth.needsWorkspace) workspaces.ensureLoaded() })
+const personalOnly = usePersonalOnly()
+onMounted(() => { if (!personalOnly.value) workspaces.ensureLoaded() })
 
 const STATUS_CLASS: Record<NoteAuditStatus, string> = {
   none: 'text-muted-foreground',

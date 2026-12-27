@@ -4,6 +4,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
+import { personalReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
@@ -14,7 +15,10 @@ const { t } = useI18n()
 const auth = useAuthStore()
 const router = useRouter()
 
-const invited = useRoute().query.invited === '1'
+const route = useRoute()
+const destination = personalReturn(router, route.query.redirect)
+const login = destination ? { path: '/login', query: { redirect: destination } } : '/login'
+const invited = route.query.invited === '1'
 const error = ref('')
 const email = ref('')
 const displayName = ref('')
@@ -100,7 +104,7 @@ async function submit() {
       return
     }
     await auth.signup(email.value, displayName.value, password.value)
-    await router.push('/documents')
+    await router.push(destination ?? '/documents')
   } catch (e) {
     if (isApiRequestError(e) && e.status === 403) {
       if (invited) await router.replace(invitationPath)
@@ -135,7 +139,7 @@ async function submit() {
         </div>
         <div v-else-if="step === 'closed' || step === 'blocked'" class="space-y-3">
           <p role="alert" class="text-sm">{{ t(step === 'closed' ? 'auth.signupClosed' : 'auth.signupBlocked') }}</p>
-          <Button id="signup-recovery" as-child class="min-h-11 w-full"><RouterLink to="/login">{{ t('auth.backToLogin') }}</RouterLink></Button>
+          <Button id="signup-recovery" as-child class="min-h-11 w-full"><RouterLink :to="login">{{ t('auth.backToLogin') }}</RouterLink></Button>
           <Button v-if="step === 'blocked'" variant="outline" class="min-h-11 w-full" @click="changeEmail">{{ t('auth.sso.changeEmail') }}</Button>
         </div>
         <form v-else-if="step === 'email'" class="space-y-3" @submit.prevent="checkEmail">
@@ -176,7 +180,7 @@ async function submit() {
         </form>
         <p v-if="step !== 'closed' && step !== 'blocked'" class="mt-3 text-center text-sm text-muted-foreground">
           {{ t('auth.alreadyHaveAccount') }}
-          <RouterLink class="inline-flex min-h-11 items-center underline focus-visible:ring-2 focus-visible:ring-ring" :to="invited ? invitationPath : '/login'">{{ t('auth.logIn') }}</RouterLink>
+          <RouterLink class="inline-flex min-h-11 items-center underline focus-visible:ring-2 focus-visible:ring-ring" :to="invited ? invitationPath : login">{{ t('auth.logIn') }}</RouterLink>
         </p>
       </CardContent>
     </Card>

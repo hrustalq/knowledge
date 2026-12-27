@@ -31,7 +31,7 @@ import type { NoteDetail } from '@knowledge/contracts'
 import { request } from '@/shared/api/client'
 import { errorMessage } from '@/shared/api/errors'
 import { isApiRequestError } from '@/shared/api/queries'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { confirm } from '@knowledge/ui/confirm'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
@@ -51,6 +51,7 @@ const emit = defineEmits<{ deleted: [] }>()
 const { t } = useI18n()
 const queryClient = useQueryClient()
 const auth = useAuthStore()
+const personalOnly = usePersonalOnly()
 
 const acting = ref(false)
 
@@ -184,10 +185,10 @@ async function remove() {
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" class="w-52">
-      <DropdownMenuItem v-if="!auth.needsWorkspace" @select="startFiling">
+      <DropdownMenuItem v-if="!personalOnly" @select="startFiling">
         <FolderInput class="size-3.5" aria-hidden="true" />{{ t('notes.actions.file') }}
       </DropdownMenuItem>
-      <DropdownMenuSeparator v-if="!auth.needsWorkspace" />
+      <DropdownMenuSeparator v-if="!personalOnly" />
       <DropdownMenuItem variant="destructive" @select="remove">
         <Trash2 class="size-3.5" aria-hidden="true" />{{ t('notes.actions.delete') }}
       </DropdownMenuItem>

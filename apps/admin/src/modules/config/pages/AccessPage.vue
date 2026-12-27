@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useI18n } from 'vue-i18n'
 import { Check } from 'lucide-vue-next'
-import type { AdminAccessPolicyResponse } from '@knowledge/contracts'
+import { DEFAULT_MEMBERSHIP_ROLES, type AdminAccessPolicyResponse, type ListWorkspacesResponse } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { PageLayout, PageState } from '@knowledge/ui/layout'
 import { api, isApiRequestError } from '@/shared/api/queries'
@@ -18,14 +18,14 @@ const unverified = computed(() => auth.me?.mode === 'session' && auth.me.emailVe
 
 const path = '/v1/admin/access-policy'
 const sections = ['registration', 'requireVerifiedEmail', 'workspaceCreation'] as const
-type Section = typeof sections[number]
+type Section = typeof sections[number] | 'defaultMembership'
 type Policy = AdminAccessPolicyResponse['policy']
 const choices = {
-  registration: ['invitation-only', 'open'],
+  registration: ['invitation-only', 'open', 'approval-required'],
   requireVerifiedEmail: [true, false],
-  workspaceCreation: ['admin-only', 'self-service'],
+  workspaceCreation: ['admin-only', 'self-service', 'approval-required'],
 } as const
-const steps = [...sections, 'review'] as const
+const steps = [...sections, 'defaultMembership', 'review'] as const
 const step = ref(0)
 const current = ref<AdminAccessPolicyResponse>()
 const draft = ref<Policy>()
@@ -35,6 +35,73 @@ const error = ref('')
 const saved = ref('')
 const notice = ref<HTMLElement>()
 const panel = ref<HTMLElement>()
+
+const targets = ref<ListWorkspacesResponse['workspaces']>([])
+const loadingTargets = ref(false)
+const targetsFailed = ref(false)
+const targetInput = ref<HTMLSelectElement>()
+const targetNotice = ref<HTMLElement>()
+const target = computed(() => targets.value.find(w => w.workspaceId === draft.value?.defaultMembership?.workspaceId))
+const previewName = computed(() => {
+  if (target.value) return target.value.name
+  if ((targetsFailed.value || loadingTargets.value) && draft.value?.defaultMembership?.workspaceId === current.value?.policy.defaultMembership?.workspaceId) {
+    return current.value?.workspaceName
+  }
+  return null
+})
+const invalidTarget = computed(() => !!draft.value?.defaultMembership && !target.value)
+const enrollmentChanged = computed(() => {
+  const saved = current.value?.policy.defaultMembership
+  const chosen = draft.value?.defaultMembership
+  return saved?.workspaceId !== chosen?.workspaceId || saved?.role !== chosen?.role
+})
+
+// A newer policy response wins over a workspace list fetched before the save.
+function reconcileSavedTarget({ policy, workspaceName }: AdminAccessPolicyResponse) {
+  const id = policy.defaultMembership?.workspaceId
+  if (!id) return
+  if (workspaceName === null) targets.value = targets.value.filter(w => w.workspaceId !== id)
+  else {
+    const savedTarget = targets.value.find(w => w.workspaceId === id)
+    if (savedTarget) savedTarget.name = workspaceName
+  }
+}
+
+let targetRead = 0
+async function loadTargets(focus = false) {
+  const read = ++targetRead
+  const snapshot = current.value
+  loadingTargets.value = true
+  targetsFailed.value = false
+  try {
+    const { workspaces } = await api.get('/v1/workspaces')
+    if (read !== targetRead) return
+    targets.value = workspaces
+    // Other sections preview the saved policy even during an unsaved role edit.
+    const saved = current.value?.policy.defaultMembership
+    if (current.value && current.value !== snapshot) reconcileSavedTarget(current.value)
+    else if (current.value && saved) {
+      current.value.workspaceName = targets.value.find(w => w.workspaceId === saved.workspaceId)?.name ?? null
+    }
+  } catch {
+    if (read !== targetRead) return
+    targets.value = []
+    targetsFailed.value = true
+  } finally {
+    if (read === targetRead) loadingTargets.value = false
+    if (focus && read === targetRead) {
+      await nextTick()
+      if (targetNotice.value) targetNotice.value.focus()
+      else targetInput.value?.focus()
+    }
+  }
+}
+
+function selectWorkspace(event: Event) {
+  const workspaceId = (event.target as HTMLSelectElement).value
+  // Never carry an administrator role over to a newly selected workspace.
+  if (draft.value) draft.value.defaultMembership = workspaceId ? { workspaceId, role: 'viewer' } : null
+}
 
 function requireVerification(saved: boolean) {
   stale.value = true
@@ -68,7 +135,8 @@ async function load() {
   try {
     const snapshot = await api.get(path)
     current.value = snapshot
-    draft.value = { ...snapshot.policy }
+    draft.value = structuredClone(snapshot.policy)
+    void loadTargets()
     stale.value = false
     await move(0, true)
   } catch (e) {
@@ -84,13 +152,8 @@ onMounted(load)
 
 // A section preview and its request both exclude unsaved edits in other sections.
 function changes(policy: Policy, section?: Section) {
-  const { registration, workspaceCreation, requireVerifiedEmail } = policy
-  if (section === 'requireVerifiedEmail') return { requireVerifiedEmail }
-  if (section === 'registration' && registration !== 'approval-required') return { registration }
-  if (section === 'workspaceCreation' && workspaceCreation !== 'approval-required') return { workspaceCreation }
-  if (!section && registration !== 'approval-required' && workspaceCreation !== 'approval-required') {
-    return { registration, workspaceCreation, requireVerifiedEmail }
-  }
+  if (!section) return policy
+  return { [section]: policy[section] } as Partial<Policy>
 }
 
 // A last-login refusal may have sent the admin to verify in another tab.
@@ -102,29 +165,40 @@ async function confirmedInAnotherTab() {
   return true
 }
 
+async function saveError(e: unknown) {
+  if (errorReason(e) === 'emailUnverified') return requireVerification(false)
+  if (errorReason(e) === 'lastAdminLogin') error.value = t('admin.access.lastLogin')
+  else if (errorReason(e) === 'workspaceUnavailable') {
+    error.value = t('admin.access.targetGone')
+    if (current.value && current.value.policy.defaultMembership?.workspaceId === draft.value?.defaultMembership?.workspaceId) {
+      current.value.workspaceName = null
+    }
+    await loadTargets()
+  } else if (isApiRequestError(e) && e.status === 409) {
+    stale.value = true
+    error.value = t('admin.access.stale')
+  } else if (isApiRequestError(e) && [401, 403].includes(e.status)) {
+    stale.value = true
+    error.value = t('admin.access.denied')
+  } else error.value = t('admin.access.saveFailed')
+}
+
 async function save(section?: Section) {
   if (busy.value || stale.value || !current.value || !draft.value) return
   const patch = changes(draft.value, section)
-  if (!patch) return
+  if ((!section || section === 'defaultMembership') && invalidTarget.value) return
   busy.value = true
   error.value = ''
   saved.value = ''
   try {
     current.value = await api.patch(path, { body: { revision: current.value.revision, ...patch } })
+    reconcileSavedTarget(current.value)
     if (current.value.policy.requireVerifiedEmail && unverified.value && !(await confirmedInAnotherTab())) {
       return requireVerification(true)
     }
     saved.value = section ? t('admin.access.sectionSaved', { section: t(`admin.access.${section}`) }) : t('admin.access.saved')
   } catch (e) {
-    if (errorReason(e) === 'emailUnverified') return requireVerification(false)
-    if (errorReason(e) === 'lastAdminLogin') error.value = t('admin.access.lastLogin')
-    else if (isApiRequestError(e) && e.status === 409) {
-      stale.value = true
-      error.value = t('admin.access.stale')
-    } else if (isApiRequestError(e) && [401, 403].includes(e.status)) {
-      stale.value = true
-      error.value = t('admin.access.denied')
-    } else error.value = t('admin.access.saveFailed')
+    await saveError(e)
   } finally {
     busy.value = false
     await nextTick()
@@ -135,7 +209,7 @@ async function save(section?: Section) {
 
 <template>
   <PageLayout :title="t('admin.nav.access')" :subtitle="t('admin.sections.access')">
-    <div class="access max-w-3xl space-y-4">
+    <div class="access min-w-0 max-w-3xl space-y-4 [overflow-wrap:anywhere]">
       <div v-if="error || saved" ref="notice" tabindex="-1" class="space-y-2 text-sm">
         <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
         <p v-else role="status">{{ saved }}</p>
@@ -147,7 +221,7 @@ async function save(section?: Section) {
       <template v-if="current && draft">
         <div v-if="current.firstRun" class="space-y-3">
           <h2 class="font-display text-lg font-semibold">{{ t('admin.access.setup') }}</h2>
-          <ol class="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <ol class="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-5">
             <li
               v-for="(name, index) in steps" :key="name"
               :aria-current="step === index ? 'step' : undefined"
@@ -182,10 +256,10 @@ async function save(section?: Section) {
               <p v-if="section === 'requireVerifiedEmail' && unverified && draft.requireVerifiedEmail" class="text-destructive text-sm font-medium" role="alert">
                 {{ t('admin.access.verifyWarning') }}
               </p>
-              <p v-if="section !== 'requireVerifiedEmail'" class="text-muted-foreground text-sm">{{ t('admin.access.unavailable') }}</p>
               <AccessPreview
                 v-if="current.firstRun || draft[section] !== current.policy[section]"
                 :snapshot="current" :policy="current.firstRun ? draft : { ...current.policy, ...changes(draft, section) }"
+                :workspace-name="current.firstRun ? previewName : current.workspaceName"
                 :creation-only="section === 'workspaceCreation'"
               />
               <Button
@@ -196,11 +270,55 @@ async function save(section?: Section) {
               </Button>
             </section>
           </template>
-          <section v-if="!current.firstRun || step === sections.length" class="space-y-3 rounded-lg border p-4">
-            <h2 class="font-display text-base font-semibold">
-              {{ t(current.firstRun ? 'admin.access.review' : 'admin.access.membership') }}
-            </h2>
-            <dl v-if="current.firstRun" class="divide-y text-sm">
+          <section v-if="!current.firstRun || step === sections.length" class="space-y-3 rounded-lg border p-4" aria-labelledby="membership">
+            <h2 id="membership" class="font-display text-base font-semibold">{{ t('admin.access.defaultMembership') }}</h2>
+            <p class="text-muted-foreground text-sm">
+              {{ t('admin.access.effective', { value: current.policy.defaultMembership
+                ? t('admin.access.grant', { workspace: current.workspaceName ?? current.policy.defaultMembership.workspaceId, role: label(current.policy.defaultMembership.role) })
+                : t('admin.access.disabled') }) }}
+            </p>
+            <fieldset :disabled="busy || stale || loadingTargets" class="min-w-0 space-y-3 text-sm">
+              <label class="block space-y-1">
+                <span>{{ t('admin.access.workspace') }}</span>
+                <select
+                  ref="targetInput" :value="draft.defaultMembership?.workspaceId ?? ''"
+                  class="bg-background min-h-11 w-full rounded-md border px-2"
+                  :disabled="!targets.length && !draft.defaultMembership" @change="selectWorkspace"
+                >
+                  <option value="">{{ t('admin.access.disabled') }}</option>
+                  <option v-if="invalidTarget && draft.defaultMembership" disabled :value="draft.defaultMembership.workspaceId">
+                    {{ draft.defaultMembership.workspaceId }}
+                  </option>
+                  <option v-for="w in targets" :key="w.workspaceId" :value="w.workspaceId">{{ w.name }} (/{{ w.slug }})</option>
+                </select>
+              </label>
+              <p v-if="loadingTargets" role="status">{{ t('admin.access.loadingTargets') }}</p>
+              <p v-else-if="targetsFailed" ref="targetNotice" tabindex="-1" role="alert" class="text-destructive">{{ t('admin.access.targetsFailed') }}</p>
+              <p v-else-if="!targets.length" ref="targetNotice" tabindex="-1">{{ t('admin.access.noTargets') }}</p>
+              <Button v-if="!loadingTargets && (targetsFailed || !targets.length || invalidTarget)" variant="outline" @click="loadTargets(true)">
+                {{ t('admin.access.refreshTargets') }}
+              </Button>
+              <label v-if="draft.defaultMembership" class="block space-y-1">
+                <span>{{ t('admin.access.role') }}</span>
+                <select v-model="draft.defaultMembership.role" :disabled="invalidTarget" class="bg-background min-h-11 w-full rounded-md border px-2">
+                  <option v-for="role in DEFAULT_MEMBERSHIP_ROLES" :key="role" :value="role">{{ label(role) }}</option>
+                </select>
+              </label>
+            </fieldset>
+            <AccessPreview
+              :snapshot="current" :workspace-name="previewName"
+              :policy="current.firstRun ? draft : { ...current.policy, defaultMembership: draft.defaultMembership }"
+            />
+            <Button
+              v-if="!current.firstRun" :disabled="busy || stale || !enrollmentChanged || invalidTarget"
+              :aria-label="t('admin.access.saveSection', { section: t('admin.access.defaultMembership') })" @click="save('defaultMembership')"
+            >
+              {{ t('admin.access.save') }}
+            </Button>
+          </section>
+          <section v-if="current.firstRun && step === steps.length - 1" class="space-y-3 rounded-lg border p-4">
+            <h2 class="font-display text-base font-semibold">{{ t('admin.access.review') }}</h2>
+            <dl class="divide-y text-sm">
               <div v-for="field in sections" :key="field" class="py-2 sm:flex sm:justify-between sm:gap-4">
                 <dt>{{ t(`admin.access.${field}`) }}</dt>
                 <dd class="font-medium">{{ label(draft[field]) }}</dd>
@@ -209,15 +327,14 @@ async function save(section?: Section) {
             <p v-if="current.firstRun && unverified && draft.requireVerifiedEmail" class="text-destructive text-sm font-medium" role="alert">
               {{ t('admin.access.verifyWarning') }}
             </p>
-            <p class="text-muted-foreground text-sm">{{ t('admin.access.readonly') }}</p>
-            <AccessPreview :snapshot="current" :policy="current.firstRun ? draft : current.policy" />
+            <AccessPreview :snapshot="current" :workspace-name="previewName" :policy="draft" />
           </section>
         </div>
 
         <div v-if="current.firstRun" class="flex flex-wrap gap-2">
           <Button v-if="step" variant="outline" :disabled="busy || stale" @click="move(step - 1)">{{ t('admin.access.back') }}</Button>
-          <Button v-if="step < sections.length" :disabled="busy || stale" @click="move(step + 1)">{{ t('admin.access.next') }}</Button>
-          <Button v-else :disabled="busy || stale || !changes(draft)" @click="save()">{{ t('admin.access.confirm') }}</Button>
+          <Button v-if="step < steps.length - 1" :disabled="busy || stale || (step === sections.length && invalidTarget)" @click="move(step + 1)">{{ t('admin.access.next') }}</Button>
+          <Button v-else :disabled="busy || stale || invalidTarget" @click="save()">{{ t('admin.access.confirm') }}</Button>
         </div>
       </template>
     </div>

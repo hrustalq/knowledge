@@ -11,16 +11,7 @@ import { TokenAuthService } from '../auth/token-auth.service.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-// Only the three shipped controls may be sent, including during setup.
-// Never accept a client copy of a legacy enrollment, even an unchanged one.
-export const editableRegistration = platformAccessPolicySchema.shape.registration.exclude(['approval-required']);
-export const editableCreation = platformAccessPolicySchema.shape.workspaceCreation.exclude(['approval-required']);
-const editSchema = z.strictObject({
-  revision: z.int().positive(),
-  registration: editableRegistration.optional(),
-  workspaceCreation: editableCreation.optional(),
-  requireVerifiedEmail: z.boolean().optional(),
-});
+const editSchema = platformAccessPolicySchema.partial().extend({ revision: z.int().positive() });
 
 @Injectable()
 export class AdminAccessService {
@@ -60,14 +51,32 @@ export class AdminAccessService {
       const current = await this.read();
       if (revision !== current.revision) throw new ConflictException();
       const count = Object.keys(changes).length;
-      if (count !== (current.firstRun ? 3 : 1)) throw new BadRequestException();
+      if (current.firstRun) {
+        // A previous console confirms these three fields and leaves the default intact.
+        if (!changes.registration || !changes.workspaceCreation || changes.requireVerifiedEmail === undefined) {
+          throw new BadRequestException();
+        }
+      } else if (count !== 1) throw new BadRequestException();
+
+      // Deletion takes the same policy lock. Only validate an explicit choice:
+      // an unavailable imported target must not block other settings.
+      let workspaceName = current.workspaceName;
+      if (changes.defaultMembership === null) workspaceName = null;
+      else if (changes.defaultMembership) {
+        const target = await this.prisma.workspace.findUnique({
+          where: { id: changes.defaultMembership.workspaceId, deletedAt: null }, select: { id: true, name: true },
+        });
+        if (!target) throw new BadRequestException({ message: t('error.workspace.notFound', { id: changes.defaultMembership.workspaceId }), reason: 'workspaceUnavailable' });
+        changes.defaultMembership.workspaceId = target.id;
+        workspaceName = target.name;
+      }
       // The first confirmation advances the revision even if every default stands.
       const next = await this.platform.replace(revision, { ...current.policy, ...changes });
       await this.audit.recordRequired({
         workspaceId: null, actor: actor.userId, ip, ok: true, action: 'acl.platform_policy_updated',
         params: { firstRun: current.firstRun, revision: next.revision, from: current.policy, to: next.policy },
       });
-      return { ...current, ...next, firstRun: false };
+      return { ...current, ...next, workspaceName, firstRun: false };
     });
   }
 }

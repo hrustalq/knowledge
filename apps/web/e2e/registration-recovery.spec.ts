@@ -456,7 +456,7 @@ for (const locale of ['en', 'ru']) {
       let decided = false
       await page.route('**/v1/me', route => route.fulfill(decided && approved ? { json: me } : restrictedMe))
       await page.route('**/v1/platform-requests/registration', route => route.fulfill({ json: {
-        id, status: decided ? outcome : 'pending', emailVerified: approved,
+        id, ownerId: me.userId, status: decided ? outcome : 'pending', emailVerified: approved,
         notificationId: decided ? outcome : null, reason: decided && approved ? 'Reviewed' : null,
         expiresAt: '2026-12-27',
       } }))

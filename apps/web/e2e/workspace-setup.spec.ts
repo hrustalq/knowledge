@@ -1095,3 +1095,154 @@ for (const outcome of ['approved', 'delayed', 'unsent']) {
     }
   })
 }
+
+for (const locale of ['en', 'ru']) {
+  for (const width of [320, 1280]) {
+    test(`approval rechecks the current session and resumes a personal destination, ${locale} at ${width}`, async ({ page, baseURL }) => {
+      const state = await setup(page, null)
+      await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+      await page.setViewportSize({ width, height: 760 })
+      let submissions = 0
+      let approved = false
+      const pending = { ...account, canCreateWorkspace: false }
+      await page.route('**/v1/auth/sso/providers*', route => route.fulfill({ json: { enabled: false, registrationRequestEnabled: true } }))
+      await page.route('**/v1/auth/registration-requests', route => {
+        submissions++
+        return route.fulfill({ json: { me: pending, registrationRequestId: 'application' } })
+      })
+      await page.route('**/v1/platform-requests/application', route => route.fulfill({ json: {
+        id: 'application', ownerId: account.userId, emailVerified: true, status: approved ? 'approved' : 'pending',
+        currentMemberships: approved ? [] : undefined,
+      } }))
+      const destination = '/settings/profile?from=approval#contact'
+      await page.goto(destination)
+      await page.getByRole('link', { name: /Apply for registration|Заявка на регистрацию/ }).press('Enter')
+      await page.locator('#name').fill(account.displayName)
+      await page.locator('#email').fill(account.email)
+      await page.locator('#password').fill('TestSignup123')
+      await page.locator('#confirm').fill('TestSignup123')
+      await page.keyboard.press('Enter')
+      const check = page.getByRole('button', { name: /Check status|Проверить статус/ })
+      await expect(check).toBeEnabled()
+      await expect(page.getByRole('link')).toHaveCount(0)
+      approved = true
+      state.me = pending
+      await page.route('**/v1/me', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+      await check.press('Enter')
+      await expect(page.getByRole('alert')).toBeFocused()
+      await expect(page.getByRole('link')).toHaveCount(0)
+      await check.press('Enter')
+      await expect(page.getByText(/No current workspace memberships|Сейчас нет доступа/)).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('link')).toBeFocused()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(destination)
+      await expect(page.locator('#kn-display-name')).toHaveValue('Alex')
+      expect(state.scopedReads).toBe(0)
+      expect(submissions).toBe(1)
+    })
+  }
+}
+
+for (const locale of ['en', 'ru']) {
+  test(`an applicant login resumes in the granted workspace and ignores an external return, ${locale}`, async ({ page, baseURL }) => {
+    const state = await setup(page, null)
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 320, height: 760 })
+    let logins = 0
+    await page.route('**/v1/auth/login', route => {
+      logins++
+      return route.fulfill({ json: { me: { ...account, canCreateWorkspace: false }, registrationRequestId: 'request' } })
+    })
+    await page.route('**/v1/platform-requests/request', route => route.fulfill({ json: {
+      id: 'request', ownerId: account.userId, status: state.me ? 'approved' : 'pending', emailVerified: true,
+      currentMemberships: state.me ? [{ workspaceId, name: 'Acme', role: 'editor' }] : undefined,
+    } }))
+    await page.goto('/login?redirect=//external.example')
+    await page.locator('#email').fill(account.email)
+    await page.locator('#password').fill('TestSignup123')
+    await page.keyboard.press('Enter')
+    const check = page.getByRole('button', { name: /Check status|Проверить статус/ })
+    await expect(check).toBeEnabled()
+    await expect(page).toHaveURL('/auth/registration')
+    expect(state.scopedReads).toBe(0)
+    state.me = { ...account, memberships: [{ workspaceId, role: 'editor' }] }
+    await check.press('Enter')
+    await expect(page.getByText(/Acme.*(Editor|Редактор)/)).toBeVisible()
+    const link = page.getByRole('link')
+    await expect(link).toHaveAttribute('href', '/')
+    await link.press('Enter')
+    await expect(page).toHaveURL('/acme')
+    expect(logins).toBe(1)
+    expect(state.creations).toBe(0)
+  })
+}
+
+for (const open of [true, false]) {
+  test(`login offers approval after discovery when signup was initially ${open ? 'open' : 'closed'}`, async ({ page }) => {
+    await setup(page, null)
+    const options = { enabled: true, providers: [], signupEnabled: open, registrationRequestEnabled: false }
+    await page.route('**/v1/auth/sso/providers*', route => route.fulfill({ json: options }))
+    await page.route('**/v1/auth/sso/discover', route => route.fulfill({ json: {
+      ...options, method: 'password', passwordAllowed: true, signupEnabled: false, registrationRequestEnabled: true,
+    } }))
+    await page.goto('/login')
+    await expect(page.locator('#email')).toBeFocused()
+    await expect(page.getByRole('link', { name: 'Create account' })).toHaveCount(open ? 1 : 0)
+    await page.locator('#email').fill(account.email)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('link', { name: 'Apply for registration' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Create account' })).toHaveCount(0)
+  })
+}
+
+for (const path of ['/acme/documents?from=approval#recent', '/other/documents', '/NOTES', '/acme/settings/security', '/acme/workflows']) {
+  test('pending registration only resumes an available bookmark: ' + path, async ({ page }) => {
+    const state = await setup(page, null)
+    await page.route('**/v1/me', route => route.fulfill({ status: 403, json: {
+      path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN',
+      details: { reason: 'registrationRequired' },
+    } }), { times: 1 })
+    await page.route('**/v1/platform-requests/*', route => route.fulfill({ json: {
+      id: 'request', ownerId: account.userId, status: state.me ? 'approved' : 'pending', emailVerified: true,
+    } }))
+    if (path === '/acme/workflows') {
+      await page.route('**/v1/workspaces/*/features', route => route.fulfill({ json: {
+        workspaceId, disabled: ['workflows'], unavailable: [], purposeAsked: true,
+      } }))
+    }
+    await page.goto(path)
+    const check = page.getByRole('button', { name: 'Check status' })
+    await expect(check).toBeEnabled()
+    expect(state.scopedReads).toBe(0)
+    state.me = { ...account, memberships: [{ workspaceId, role: 'viewer' }] }
+    await check.press('Enter')
+    const link = page.getByRole('link')
+    const allowed = path.startsWith('/acme/documents')
+    await expect(link).toHaveAttribute('href', allowed ? path : '/')
+    await link.press('Enter')
+    await expect(page).toHaveURL(allowed ? path : '/acme')
+  })
+}
+
+test('a lost creation reply followed by approval leaves setup on recheck', async ({ page }) => {
+  const applicant = { ...account, canCreateWorkspace: false, canRequestWorkspace: true }
+  const state = await setup(page, applicant)
+  let submissions = 0
+  await page.route('**/v1/platform-requests/workspace-creation', route => {
+    submissions++
+    state.me = { ...applicant, memberships: [member] }
+    return route.fulfill({ status: 503, json: {} })
+  })
+  await page.goto('/')
+  await page.getByText('Request a workspace', { exact: true }).press('Enter')
+  const form = page.locator('details form')
+  await form.locator('input').fill('Acme')
+  await form.locator('button').press('Enter')
+  await form.getByRole('button', { name: 'Check my requests' }).press('Enter')
+  await expect(page).toHaveURL('/acme/setup/purpose?next=/acme')
+  expect(submissions).toBe(1)
+  expect(state.creations).toBe(0)
+})

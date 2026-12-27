@@ -50,8 +50,8 @@ Locally, `make dev` serves it on :5174 and `apps/web`'s Vite proxies `/admin` to
 ## Registration & Access (#2018)
 
 The console opens at `/admin/access`. On fresh installations the checklist walks the
-first platform administrator through registration, email verification and workspace
-creation. Review the combined effect and confirm once, even when keeping every
+first platform administrator through registration, email verification, workspace
+creation and automatic membership. Review the combined effect and confirm once, even when keeping every
 default. Leaving before confirmation leaves the installation unchanged. Upgrades
 open the independent settings with their imported values intact.
 
@@ -61,7 +61,21 @@ can activate an existing automatic grant for every eligible uninvited signup.
 Check the workspace and role before saving. Workspace Admin grants control of
 the workspace and its members, without platform administration rights. A missing
 workspace receives no grants. Invitations, SSO and SCIM follow their own rules.
-Approval requests and editing automatic enrollment remain unavailable.
+
+Choose **Approval required** separately for registration and workspace
+creation. Review both kinds of applications under **Access requests**.
+An applicant waiting for registration can verify their email, check status,
+withdraw or sign out. A registered person waiting for a workspace retains
+access to personal tools. Platform administrators can still create directly.
+
+Under **Automatic membership**, keep enrollment off or select an active
+workspace and Viewer, Editor or Workspace Admin. Selecting a new workspace
+starts at Viewer. For pending applications, approval uses the workspace and
+role in effect when the administrator approves. For example, switching from
+Viewer in Design to Editor in Research before approval grants only Editor in
+Research. Turning enrollment off leaves the approved account without an
+automatic grant. Check the current memberships in the decision history.
+The applicant can check status and continue in the same session.
 
 If another console saves first, reload and review the current values before
 editing again. A last-login refusal instead requires a working administrator

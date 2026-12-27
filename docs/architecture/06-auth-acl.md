@@ -444,8 +444,7 @@ grants lock the account before the pending link to avoid deadlocks. Grants
 invalidate cached permissions.
 The target must still exist and be active. There is no fallback, and even
 workspace Admin grants no trusted operator or platform authority. The
-administrative controls for approval and automatic enrollment remain staged
-until phase 2.
+[console](#console-policy-edits-2018) previews the impact of each choice.
 
 Signup, enrollment and workspace creation take a shared lock on the policy
 row until their transaction commits. Password session issuance locks the user
@@ -611,10 +610,22 @@ unapproved accounts still apply.
 login ceiling and active enrollment target name. Only a platform administrator
 session or the development principal can read or change it. A fresh installation
 at revision 1 shows the first-run checklist. Its first `PATCH` confirms all
-three editable fields and advances the revision even if the defaults stand.
-Upgrades and later edits send exactly one of `registration`, `requireVerifiedEmail`
-and `workspaceCreation` with the displayed `revision`. The server rejects
-approval modes and enrollment fields, retaining any imported grant.
+four settings and advances the revision even if the defaults stand. Older
+consoles may omit `defaultMembership` when confirming the other three fields.
+Upgrades and later edits send exactly one field with the displayed `revision`.
+
+| Field | Accepted values |
+| --- | --- |
+| `registration` | `invitation-only`, `approval-required`, `open` |
+| `requireVerifiedEmail` | `true` or `false` |
+| `workspaceCreation` | `admin-only`, `approval-required`, `self-service` |
+| `defaultMembership` | `null` to disable, or an object with `workspaceId` and `role` (`viewer`, `editor` or `admin`) |
+
+The console lists active targets from `GET /v1/workspaces`. The server rechecks a
+submitted target under the policy lock. A missing or deleted workspace returns
+400 with `details.reason = workspaceUnavailable`. Refresh the list and select
+another target or disable enrollment. Omitting this section preserves the
+stored grant even when its workspace is no longer available.
 
 `AdminAccessService` locks the policy, rechecks the principal and session,
 then uses `PlatformAccessPolicyService.replace` for the fleet, revision and
@@ -696,6 +707,20 @@ the session owner. It also reports verification, decision time and the owner's
 current unread notification ID. Earlier decisions stay in history without a
 new update after reapplication or admission by invitation. Personal
 and admin queues remain unavailable until admission.
+
+On the latest approved registration, the status and authorized inboxes
+show `currentMemberships` from live membership rows and active workspaces.
+An empty list means the account has no memberships. A later policy edit
+cannot change the displayed outcome, but a role change or removal can.
+Pending applicants see no workspace details. After approval the browser
+checks `/v1/me` again before offering Continue. A validated profile or
+enabled notes destination can resume. For a workspace bookmark, the browser
+checks the slug against the active workspace list and the current session's
+memberships, then verifies the permissions and features required by the route.
+Normal route and permission checks
+still apply. If the target is unavailable, Home checks verification and
+selects a workspace or opens setup. Rechecking a lost workspace request
+reply also leaves setup when the account has gained a membership.
 
 Registered people see **My access requests** on the welcome screen, Home
 and Profile. A session with `canRequestWorkspace` can submit a proposed

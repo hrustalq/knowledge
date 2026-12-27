@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * The console's rail (#1236): the member app's rail (apps/web app/shell/AppSidebar.vue),
- * reduced to what running the platform needs — the brand, four sections and the
+ * reduced to what running the platform needs — the brand, sections and the
  * way back. Below `lg` (the shell's one hinge, DESIGN.md) it becomes a header,
- * the four sections sharing its width as a tab row, so no drawer is needed.
+ * the sections wrapping into rows, so no drawer is needed.
  */
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
@@ -38,16 +38,16 @@ const auth = useAuthStore()
       </a>
     </div>
 
-    <nav class="grid grid-cols-4 gap-px px-2 pb-2 lg:flex lg:flex-col lg:pb-0" :aria-label="t('admin.nav.label')">
+    <nav class="grid grid-cols-2 gap-px sm:grid-cols-5 px-2 pb-2 lg:flex lg:flex-col lg:pb-0" :aria-label="t('admin.nav.label')">
       <RouterLink
         v-for="item in SECTION_NAV"
         :key="item.to"
         :to="item.to"
-        class="text-caption flex min-w-0 flex-col items-center gap-1 rounded-md px-1 py-1.5 transition-colors lg:flex-row lg:gap-2.5 lg:px-2.5 lg:text-sm"
+        class="text-caption flex min-w-0 flex-col items-center gap-1 rounded-md px-1 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-primary lg:flex-row lg:gap-2.5 lg:px-2.5 lg:text-sm"
         :class="route.path.startsWith(item.to) ? NAV_CURRENT : NAV_IDLE"
       >
         <component :is="item.icon" class="size-4 shrink-0" aria-hidden="true" />
-        <span class="max-w-full truncate">{{ t(item.labelKey) }}</span>
+        <span class="max-w-full text-center text-balance lg:text-left">{{ t(item.labelKey) }}</span>
       </RouterLink>
     </nav>
 

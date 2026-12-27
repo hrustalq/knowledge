@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { GraphModule } from '../graph/graph.module.js';
 import { RedisModule } from '../redis/redis.module.js';
 import { StorageModule } from '../storage/storage.module.js';
+import { AdminAccessController } from './admin-access.controller.js';
+import { AdminAccessService } from './admin-access.service.js';
 import { AdminConfigController } from './admin-config.controller.js';
 import { AdminErrorsController } from './admin-errors.controller.js';
 import { AdminErrorsService } from './admin-errors.service.js';
@@ -14,8 +16,8 @@ import { AuditRetentionSweeper } from './audit-retention.sweeper.js';
 /** The platform admin console's routes (#1235): API-only, every one @PlatformAdmin(). */
 @Module({
   imports: [RedisModule, StorageModule, GraphModule],
-  controllers: [AdminConfigController, AdminHealthController, AdminErrorsController, AdminNotesController],
+  controllers: [AdminAccessController, AdminConfigController, AdminHealthController, AdminErrorsController, AdminNotesController],
   // AuditRetentionSweeper (#1251): here because this module is API-only and loaded once, never by MCP.
-  providers: [AdminHealthService, AdminErrorsService, AdminNotesService, AuditRetentionSweeper],
+  providers: [AdminAccessService, AdminHealthService, AdminErrorsService, AdminNotesService, AuditRetentionSweeper],
 })
 export class AdminModule {}

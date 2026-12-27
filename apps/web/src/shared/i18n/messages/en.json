@@ -8955,6 +8955,7 @@
       "emptyFiltered": "Nothing matches these filters.",
       "actions": {
         "graph_query": "Graph query",
+        "acl_platform_policy_updated": "Registration and access settings saved",
         "acl_bypass": "Admin read past a restriction",
         "acl_update": "Page access changed",
         "acl_request": "Access requested",

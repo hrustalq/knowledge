@@ -4,6 +4,7 @@ import type {
   ActiveAgentRunsResponse,
   ActivityCalendarResponse,
   AddFindingTermResponse,
+  AdminAccessPolicyResponse,
   AdminConfigResponse,
   AdminErrorResponse,
   AdminErrorsResponse,
@@ -493,6 +494,7 @@ export interface ContractResponses {
   ActiveAgentRunsResponse: ActiveAgentRunsResponse;
   ActivityCalendarResponse: ActivityCalendarResponse;
   AddFindingTermResponse: AddFindingTermResponse;
+  AdminAccessPolicyResponse: AdminAccessPolicyResponse;
   AdminConfigResponse: AdminConfigResponse;
   AdminErrorResponse: AdminErrorResponse;
   AdminErrorsResponse: AdminErrorsResponse;

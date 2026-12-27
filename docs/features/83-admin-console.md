@@ -1,7 +1,7 @@
 # 83 — Platform admin console
 
 Milestone [#1235](https://github.com/hrustalq/knowledge/issues/1235). A separate web app for running the
-platform: configuration, monitoring, users and errors. Workspace settings keep workspace things.
+platform, including registration, configuration, monitoring, users and errors. Workspace settings keep workspace things.
 
 | Phase | Issue | PR | What landed |
 | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ There is no second sign-in: a signed-out visitor goes to the member app's `/logi
 `LoginPage` / the SSO completion follow a return path into the console with a full load (`isOtherApp`),
 because the member app's router cannot push there.
 
-The router renders nothing until `GET /v1/me` answers. A platform admin (`users.is_admin`) or the dev
+Except for the public operator setup link, the router waits until `GET /v1/me` answers. A platform admin (`users.is_admin`) or the dev
 principal gets the console. Anyone else, a workspace admin included, gets the 403 page, and the console
 calls no other route. A failed check shows a retry. This gate only keeps a non-admin from an empty console:
 **the API is the door**, and every `/v1/admin/*` route carries `@PlatformAdmin()`, enforced in `AclGuard`.
@@ -46,6 +46,30 @@ console ships in a member's bundle.
 Locally, `make dev` serves it on :5174 and `apps/web`'s Vite proxies `/admin` to it. Open
 `localhost:5173/admin`, where `/login` works. In production it needs the homelab `admin` Deployment
 ([#1274](https://github.com/hrustalq/knowledge/issues/1274)); until then `/admin` answers 404.
+
+## Registration & Access (#2018)
+
+The console opens at `/admin/access`. On fresh installations the checklist walks the
+first platform administrator through registration, email verification and workspace
+creation. Review the combined effect and confirm once, even when keeping every
+default. Leaving before confirmation leaves the installation unchanged. Upgrades
+open the independent settings with their imported values intact.
+
+Each later Save applies just its own section. Its preview uses the saved values
+of the other sections, even if they have unsaved edits. Opening registration
+can activate an existing automatic grant for every eligible uninvited signup.
+Check the workspace and role before saving. Workspace Admin grants control of
+the workspace and its members, without platform administration rights. A missing
+workspace receives no grants. Invitations, SSO and SCIM follow their own rules.
+Approval requests and editing automatic enrollment remain unavailable.
+
+If another console saves first, reload and review the current values before
+editing again. A last-login refusal instead requires a working administrator
+login under the proposed policy, such as a verified administrator account when
+requiring email verification. If another administrator has a working login,
+you can require verification before confirming your own address. The console
+warns you before saving and directs you to verify your email afterward. See [the access policy](../architecture/06-auth-acl.md#console-policy-edits-2018)
+for the API and audit record.
 
 ## Configuration
 

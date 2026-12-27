@@ -152,6 +152,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/admin/access-policy",
+      "tag": "admin",
+      "summary": "Read effective registration and workspace access settings (platform admin session)",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/access-policy",
+      "tag": "admin",
+      "summary": "Confirm all three settings on first run or save one section. Reload on stale revision (409).",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "GET",
       "path": "/v1/admin/config",
       "tag": "admin",
       "summary": "This API process's resolved environment, with each key's source; secrets only as set/unset (platform admin)",

@@ -22,6 +22,20 @@ export const REGISTRATION_MODES = ['open', 'approval-required', 'invitation-only
 export const WORKSPACE_CREATION_MODES = ['self-service', 'approval-required', 'admin-only'] as const;
 export const DEFAULT_MEMBERSHIP_ROLES = ['viewer', 'editor', 'admin'] as const satisfies readonly WorkspaceRole[];
 
+/** Effective platform settings for the console. A missing target cannot receive a grant. */
+export interface AdminAccessPolicyResponse {
+  revision: number;
+  firstRun: boolean;
+  passwordLogin: boolean;
+  workspaceName: string | null;
+  policy: {
+    registration: (typeof REGISTRATION_MODES)[number];
+    workspaceCreation: (typeof WORKSPACE_CREATION_MODES)[number];
+    requireVerifiedEmail: boolean;
+    defaultMembership: { workspaceId: string; role: (typeof DEFAULT_MEMBERSHIP_ROLES)[number] } | null;
+  };
+}
+
 /** Platform and workspace applications (#2020), independent of page and project ACLs. */
 export const ONBOARDING_REQUEST_KINDS = ['registration', 'workspace-creation', 'membership', 'elevation'] as const;
 export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
@@ -206,6 +220,7 @@ export function membershipSourceOf(stored: string): MembershipSource {
  */
 export const AUDIT_ACTIONS = [
   'graph.query',
+  'acl.platform_policy_updated',
   'acl.bypass',
   'acl.update',
   'acl.request',

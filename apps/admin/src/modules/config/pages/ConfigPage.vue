@@ -6,6 +6,7 @@
  * arrive as set/unset only; the API never sends their value.
  */
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useQuery } from '@tanstack/vue-query'
 import { Lock, SearchX } from 'lucide-vue-next'
@@ -77,6 +78,10 @@ const fromEnvCount = computed(() => config.data.value?.entries.filter((e) => e.s
           {{ t(`admin.config.groups.${group}`) }}
           <span class="text-muted-foreground text-caption font-sans font-normal">{{ entries.length }}</span>
         </h2>
+        <p v-if="group === 'auth'" class="text-muted-foreground text-sm">
+          {{ t('admin.config.importNote') }}
+          <RouterLink to="/access" class="text-primary underline underline-offset-2">{{ t('admin.nav.access') }}</RouterLink>
+        </p>
         <div class="divide-y rounded-lg border">
           <div
             v-for="entry in entries"

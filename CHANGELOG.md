@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform administrators can review Registration & Access on first setup,
+  then save registration, email verification and workspace creation separately.
+  The console previews inherited membership grants and flags workspace Admin
+  access. Conflicting saves require a reload. (#2018)
 - Workspace admins can opt into discovery by verified accounts or limit it
   to verified workspace domains. People can search from setup or their
   profile, request membership or a higher role, and check the decision.

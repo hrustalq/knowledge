@@ -1156,6 +1156,8 @@ They return `Cache-Control: no-store`.
   **Send once** posts the same selection with the nonce and `sendOnce: true`
   to `/send`. Every new send needs a review. The only possible suggestion
   is a goal ID. The person can choose it manually in the existing form.
+  A stale review clears the selected answers and refreshes the provider
+  and available choices. Sending again requires a new review.
 
 The latest review for an attempt expires in five minutes. Only a digest
 and expiry are stored against the attempt, which deletes the review on

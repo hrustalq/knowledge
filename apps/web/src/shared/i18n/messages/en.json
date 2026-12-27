@@ -14,6 +14,7 @@
       "unavailable": "No suggestion available. Choose a goal yourself.",
       "rate": "Too many requests. Try again in a minute or choose a goal yourself.",
       "budget": "This month’s AI budget is used up. Choose a goal yourself.",
+      "changed": "This review is no longer current. Check the provider, select answers again and review the data before sending.",
       "failed": "Couldn’t confirm this request. Check your selection or continue without AI."
     },
     "downloadFailed": "Could not load the questionnaire. Reloading the page will clear unsaved fields on this page.",

@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@knowledge/ui/button'
 import type { Locale, OnboardingAiOfferResponse, OnboardingAiReviewResponse, OnboardingQuestion } from '@knowledge/contracts'
-import { api } from '@/shared/api/queries'
+import { api, isApiRequestError } from '@/shared/api/queries'
 
 const props = defineProps<{ attemptId: string; question: OnboardingQuestion; saving: boolean }>()
 const { t, locale } = useI18n({ useScope: 'parent' })
@@ -26,9 +26,10 @@ const label = computed(() => {
 })
 
 // Never delay or disable the questionnaire while checking availability.
-onMounted(async () => {
+async function refreshOffer() {
   offer.value = await api.get(url, { path }).catch(() => undefined)
-})
+}
+onMounted(refreshOffer)
 
 async function edit() {
   review.value = undefined
@@ -65,8 +66,15 @@ async function submit() {
       else if (result.status === 'rate') error.value = t('questionnaire.ai.rate')
       else if (!label.value) error.value = t('questionnaire.ai.unavailable')
     }
-  } catch {
-    error.value = t('questionnaire.ai.failed')
+  } catch (e) {
+    if (isApiRequestError(e) && e.status === 409) {
+      // A consent or provider change invalidates every previous selection.
+      // Keep the private text, but never repeat a send automatically.
+      review.value = undefined
+      keys.value = []
+      await refreshOffer()
+      error.value = t(offer.value?.provider ? 'questionnaire.ai.changed' : 'questionnaire.ai.unavailable')
+    } else error.value = t('questionnaire.ai.failed')
   } finally {
     busy.value = false
     await nextTick()
@@ -76,7 +84,8 @@ async function submit() {
 </script>
 
 <template>
-  <div v-if="offer?.provider" ref="panel" class="ai min-w-0 space-y-3 border-t pt-3 text-sm">
+  <p v-if="open && !offer?.provider" ref="notice" role="alert" tabindex="-1" class="text-sm text-destructive focus-visible:outline-2 focus-visible:outline-primary">{{ error }}</p>
+  <div v-else-if="offer?.provider" ref="panel" class="ai min-w-0 space-y-3 border-t pt-3 text-sm">
     <Button v-if="!open" type="button" variant="outline" class="h-auto min-h-11 whitespace-normal" @click="edit">
       {{ t('questionnaire.ai.open') }}
     </Button>

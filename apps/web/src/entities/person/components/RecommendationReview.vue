@@ -40,7 +40,8 @@ const field = 'block min-h-11 w-full min-w-0 max-w-full rounded-md border bg-bac
 const button = 'min-h-11 h-auto max-w-full whitespace-normal'
 
 function toolName(id: CapabilityId) {
-  return questions.find(q => q.key === 'interests.' + id)?.prompt[lang.value] ?? TOOL_LABELS[id][lang.value]
+  // A pinned prompt may be a full question. Conflicts need the tool name.
+  return TOOL_LABELS[id][lang.value]
 }
 
 function startName(start: ProjectStart) {

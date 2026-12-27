@@ -659,12 +659,13 @@ test('a pinned older form still explains recommendations and workspace visibilit
   attempt.form = BUILTIN_QUESTIONNAIRE_V1
   attempt.quick = ['intentions', 'git-interest']
   attempt.state = 'in-progress'
-  attempt.draft = { intentions: ['personal-knowledge'] }
+  attempt.draft = { intentions: ['personal-knowledge', 'software-development'], 'git-interest': 'not-relevant' }
   await entry.press('Enter')
   await button(page, 'Сохранить для проверки').press('Enter')
   const dialog = page.getByRole('dialog')
   await expect(dialog.locator('[data-tool="personal-notes"]')).toContainText('Личные заметки')
-  await expect(dialog).toContainText(/администратор[ыа] платформы/i)
+  await expect(dialog.locator('[data-tool="git-remote"]')).toContainText('Удалённый доступ по Git')
+  await expect(dialog).toContainText('Администраторы платформы')
   expect(writes).toEqual([])
 })
 

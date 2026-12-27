@@ -1026,3 +1026,68 @@ test('returning to setup retains keyboard focus or announces a removed result', 
   await expect(dialog.getByRole('button', { name: /on this device/ })).toBeVisible()
   expect(writes).toEqual([])
 })
+
+test('a plan recovered from a different device cannot reuse local workspace or theme consent', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['ai-agents'] }
+  await page.evaluate(() => localStorage.setItem('kn_theme', 'light'))
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  await page.route(path, route => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toMatchObject({ workspaceId: null, workspace: { name: 'First plan' } })
+      return route.abort()
+    }
+    return route.fulfill({ json: {
+      attemptId: attempt.id, revision: 'other-device', state: 'applying', actions: [{ action: 'personal', status: 'pending' }],
+    } })
+  })
+  await page.route(path + '/step', route => {
+    expect(route.request().postDataJSON()).toEqual({ revision: 'other-device', action: 'personal', operation: 'run' })
+    return route.fulfill({ json: {
+      attemptId: attempt.id, revision: 'done', state: 'completed', display: { theme: 'dark' }, applyTheme: 'dark',
+      actions: [{ action: 'personal', status: 'succeeded', result: { id: 'saved', workspaceSlug: 'other' } }],
+    } })
+  })
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: 'Workspace name' }).fill('First plan')
+  await button(page, 'Confirm shared change').press('Enter')
+  await button(page, 'Apply confirmed changes').press('Enter')
+  await button(page, 'Retry').press('Enter')
+  await expect(dialog.getByRole('button', { name: /on this device/ })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBe('light')
+  expect(writes).toEqual([])
+})
+
+test('navigation during a pending refresh wins over restoring a removed link', async ({ page }) => {
+  const { entry, attempt } = await visit(page, 'en')
+  Object.assign(attempt, { hasActions: true, state: 'completed' })
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  const pending = holdResponse()
+  let initial = true
+  await page.route(path, async route => {
+    const result = initial ? { id: workspaceId, workspaceSlug: 'team' } : undefined
+    if (!initial) await pending.promise
+    initial = false
+    return route.fulfill({ json: {
+      attemptId: attempt.id, state: 'completed', revision: 'saved', actions: [{ action: 'workspace', status: 'succeeded', result }],
+    } })
+  })
+  await entry.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const link = dialog.getByRole('link', { name: /New workspace/ })
+  await link.focus()
+  const request = page.waitForRequest(path)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await request
+  try {
+    await page.keyboard.press('Tab')
+    await expect(button(page, 'Close').first()).toBeFocused()
+  } finally {
+    pending.release()
+  }
+  await expect(dialog.getByText(/no longer available/)).toBeVisible()
+  await expect(button(page, 'Close').first()).toBeFocused()
+})

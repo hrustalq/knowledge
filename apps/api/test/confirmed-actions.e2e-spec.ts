@@ -418,6 +418,27 @@ describe('confirmed questionnaire actions over HTTP (#2038)', () => {
     expect(row.application).not.toHaveProperty('personal');
   });
 
+  it.each(['workspace', 'personal'])('takes the user lock before the attempt for a %s write', async action => {
+    const { id, token, url, revision } = await isolatedReview();
+    const choice = action === 'workspace' ? { workspace: { name } } : { personal };
+    const { body: plan } = await post(url, { revision, workspaceId: null, ...choice }, token).expect(200);
+    let run: Promise<request.Response>;
+    await db.$transaction(async tx => {
+      // Hold the same user lock as AI admission, then read its attempt.
+      await tx.$executeRaw`SELECT id FROM users WHERE id = ${id}::uuid FOR UPDATE`;
+      run = post(url + '/step', { revision: plan.revision, action, operation: 'run' }, token).then(r => r);
+      await vi.waitFor(async () => {
+        const waiters = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT DISTINCT pid FROM pg_locks WHERE NOT granted
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        `;
+        expect(waiters).toHaveLength(1);
+      }, { timeout: 2000 });
+      await tx.$executeRaw`SELECT id FROM questionnaire_attempts WHERE id = ${plan.attemptId}::uuid FOR SHARE NOWAIT`;
+    });
+    expect(await run!).toMatchObject({ status: 200, body: { state: 'completed', actions: [{ action, status: 'succeeded' }] } });
+  });
+
   it('retries a busy blueprint after the competing transaction releases its lock', async () => {
     const { id, token, url, revision } = await isolatedReview();
     const reviewedBlueprint = { name: { en: 'Busy' }, tree: [] };

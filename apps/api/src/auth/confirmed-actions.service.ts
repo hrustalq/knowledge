@@ -153,8 +153,12 @@ export class ConfirmedActionsService {
 
   private change(principal: Principal, id: string, input: Step, failure?: EffectFailure) {
     return this.prisma.withTransaction(async () => {
-      if (!failure && input.action === 'personal' && input.operation === 'run') {
-        await this.lockPersonalWrite(principal, id, input);
+      if (!failure && input.operation === 'run') {
+        // AI admission locks the user before the attempt. Take the foreign
+        // key lock here, before a founding membership or first profile write
+        // could request it in the opposite order.
+        await this.prisma.$executeRaw`SELECT id FROM users WHERE id = ${principal.userId}::uuid FOR KEY SHARE`;
+        if (input.action === 'personal') await this.lockPersonalWrite(principal, id, input);
       }
       const row = await this.attempt(principal, id, true);
       const plan = this.plan(row, input.workspaceId);

@@ -65,11 +65,15 @@ async function recover() {
   }
 }
 
-async function step(action: SetupAction, operation: 'run' | 'skip') {
-  const body = { workspaceId: props.submission?.workspaceId, revision: progress.value!.revision, action, operation }
+async function step(action: SetupAction, operation: 'run' | 'skip', confirmedHere?: Submission) {
+  // Only a successful confirmation binds this browser's submission. A
+  // recovery read may instead return a plan confirmed on another device.
+  const body = { workspaceId: confirmedHere?.workspaceId, revision: progress.value!.revision, action, operation }
   const response = await api.post(`${actionsPath}/step`, { path, body })
   progress.value = response
-  if (!left && props.submission && response.applyTheme && initialTheme === getThemePreference()) setThemePreference(response.applyTheme)
+  if (!left && response.applyTheme && confirmedHere?.personal?.theme === response.applyTheme && initialTheme === getThemePreference()) {
+    setThemePreference(response.applyTheme)
+  }
 }
 
 async function begin() {
@@ -79,15 +83,13 @@ async function begin() {
   // recovering a lost response can only read, never authorize another step.
   for (const row of progress.value.actions) {
     if (left || row.status !== 'pending') return
-    await step(row.action, 'run')
+    await step(row.action, 'run', props.submission)
     if (progress.value.state === 'needs-attention') return
   }
 }
 
 async function run(task: () => Promise<void>, focus = true) {
   if (busy.value) return
-  const previous = document.activeElement
-  const restore = !focus && previous && results.value?.contains(previous)
   busy.value = true
   failed.value = false
   try {
@@ -103,11 +105,17 @@ async function run(task: () => Promise<void>, focus = true) {
   } finally {
     busy.value = false
     await nextTick()
-    // During a focus refresh keep controls mounted. If access or completion
-    // removed the active control, announce the updated status in its place.
-    if (!left && (focus || (restore && !previous.isConnected))) message.value?.focus()
+    if (!left && focus) message.value?.focus()
   }
 }
+// Capture focus before Vue patches the results, after any navigation
+// during the request. Only replace focus when that control disappears.
+watch([progress, failed], async () => {
+  const active = document.activeElement
+  if (!active || !results.value?.contains(active)) return
+  await nextTick()
+  if (!left && !active.isConnected) message.value?.focus()
+})
 onMounted(() => run(begin))
 useEventListener('focus', () => run(read, false))
 </script>

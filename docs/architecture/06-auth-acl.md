@@ -1403,9 +1403,11 @@ setup uses the latest successful spacing and guidance choices per setting.
 The completed display choices stay separate from pending interests. They
 survive deletion of one answer and loss of workspace membership. A full
 personal profile reset clears them. Workspace override results still require
-current membership. Personal interest writes acquire the destination
-profile lock before locking the attempt, in the same order as
-erasure. A scoped advisory lock serializes first writes.
+current membership. Each run takes a key-share lock on the user before
+locking the attempt, so creating the founding membership follows the same
+order as AI admission. Personal interest writes also acquire the destination
+profile lock before the attempt, in the same order as erasure. A scoped
+advisory lock serializes first writes.
 
 The attempt row lock serializes changes. The existing ambient transaction
 commits each effect and its receipt together. After a rollback a second

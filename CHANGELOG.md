@@ -66,6 +66,11 @@ in the pull request that introduces them — see
   Quick and Guided paths, keyboard navigation and editable review. People
   can retry a save, compare competing edits or leave through Explore
   without applying changes. (#2033)
+- Open **Personal setup questionnaire** in profile settings or on the
+  workspace setup screen. Quick covers goals and tool preferences. Guided
+  adds questions based on your answers. Save a private draft for review or
+  choose Explore to return without changing settings or creating resources.
+  Existing drafts keep their original questions. (#2034)
 - Signed-in users can read ranked setup suggestions and reasons at
   `/v1/me/personalization/recommendations` and its workspace counterpart.
   The API explains blocked requests and keeps deferred or rejected tools

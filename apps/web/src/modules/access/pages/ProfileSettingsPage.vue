@@ -33,7 +33,7 @@ import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Label } from '@knowledge/ui/label'
-import { AvatarPicker, DisplayPreferences, UserAvatar, WorkspaceDiscovery } from '@/entities/person'
+import { AvatarPicker, DisplayPreferences, PersonalQuestionnaire, UserAvatar, WorkspaceDiscovery } from '@/entities/person'
 import ConnectedAccounts from '@/modules/access/components/ConnectedAccounts.vue'
 import LinkedChatAccounts from '@/modules/access/components/LinkedChatAccounts.vue'
 import ActiveSessions from '@/modules/access/components/ActiveSessions.vue'
@@ -187,6 +187,7 @@ async function savePassword() {
             </div>
           </li>
 
+          <li v-if="auth.me.mode === 'session'" class="px-5 py-4"><PersonalQuestionnaire /></li>
           <DisplayPreferences />
         </ul>
       </section>

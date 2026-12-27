@@ -1,5 +1,9 @@
 {
   "questionnaire": {
+    "downloadFailed": "Could not load the questionnaire. Reloading the page will clear unsaved fields on this page.",
+    "reload": "Reload page",
+    "closeUnsaved": "Close with unsaved changes?",
+    "closeHint": "You may lose recent edits. Cancel to stay and check the save status.",
     "title": "Setup questionnaire",
     "privacy": "Your draft is private. Sharing an answer requires your permission.",
     "audience": {
@@ -16,14 +20,18 @@
       "review": "Review your answers",
       "conflict": "Choose which edits to keep",
       "closed": "This draft is no longer editable",
-      "finished": "Your choice is saved"
+      "finished": "Your choice is saved",
+      "style": "Working style",
+      "ecosystem": "Your existing tools and materials",
+      "collaboration": "Collaboration",
+      "display": "Display and guidance"
     },
     "guided": "Guided",
     "recommended": "Guided (recommended)",
     "quick": "Quick",
     "explore": "Explore on my own",
     "invalidText": "This edit contains unsupported text. Your previous answer is unchanged.",
-    "pathHint": "Quick covers the basics. Guided adds follow-up questions. Explore closes this draft without applying any changes.",
+    "pathHint": "Quick takes about a minute. Allow 3–5 minutes for Guided. Explore closes this draft without applying changes.",
     "depth": "Questionnaire length",
     "switch": "Change path",
     "loadFailed": "Couldn’t open your draft. Try again.",
@@ -40,7 +48,17 @@
     "compare": "Your draft changed elsewhere. Choose one version of each answer before continuing. This includes answers from inactive sections.",
     "same": "Your answers match the saved draft. Continue from the latest version.",
     "local": "This device",
-    "latest": "Latest saved version"
+    "latest": "Latest saved version",
+    "entry": "Personal setup questionnaire",
+    "reviewed": "Answers saved for review. No settings changed.",
+    "languageFailed": "Couldn’t load the language. Try again.",
+    "toolHint": "Choose how important each tool is to you. Leave it unanswered if you’re unsure.",
+    "displayHint": "These are preferences for review. Your current language and theme will stay as they are.",
+    "reviewHint": "Your priority goal is listed first. You can edit any answer. Saving keeps this draft private and leaves your settings unchanged.",
+    "otherLanguage": "Русский",
+    "searchTools": "Find a tool",
+    "noTools": "No matching tools. Try a different name.",
+    "editTools": "Edit tool preferences"
   },
   "scriptAccess": {
     "mcp": "MCP",

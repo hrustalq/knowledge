@@ -917,8 +917,11 @@ TAG=access-import docker compose -f docker-compose.prod.yml run --rm -T --no-dep
 
 4. Repeat the SQL read and compare the positive revision and policy to the
    expected settings. Resolve any discrepancy with traffic still stopped.
-   Remove the retired variable from the GitHub production environment only
-   after preserving the old configuration. The release operator can now tag
+   After preserving the old configuration, remove `AUTH_SIGNUP_ENABLED`
+   from GitHub **Settings → Environments → production**. Check both variables
+   and secrets, including any repository or organization defaults inherited
+   by this deployment. Keep the restricted rollback file offline. Do not
+   upload it as a new production configuration. The release operator can now tag
    that same promoted commit. The workflow's migration step will find the
    migrations applied. Before restoring traffic verify the new API's policy
    and effective access decisions. Allow the deployment's health and version
@@ -967,18 +970,35 @@ AUTH_REQUIRE_VERIFIED_EMAIL=true
 AUTH_DEFAULT_WORKSPACE_ID=
 ```
 
-For Compose, prepare a private copy of the old environment with these
-three values explicitly replaced. Keep one entry per key, preserve current
-database credentials and apply it as the deployment directory's `.env`
-with mode 600 **before** starting old services. A shell export or
-`--env-file` alone cannot replace the services' explicit `env_file: [.env]`.
-Keep the post-upgrade environment separately for redeployment. Validate
-the restricted file with the old image's validator while traffic is drained.
-With `PROMOTED` pointing to the new source and `ROLLBACK_TAG` set to the old
-version, run this in the deployment directory before bringing the stack up.
+Compose reads the service configuration from `env_file: [.env]`. Setting
+shell variables or using only `--env-file` does not replace that file.
+While traffic and automatic deployments are stopped, prepare a private
+copy of the old configuration with current database credentials and
+provider restrictions. Set `ROLLBACK_ENV` to its absolute path, `PROMOTED`
+to the new source tree and `ROLLBACK_TAG` to the old version.
+
+For the single-line files rendered by this repository's deployment
+workflow, run the following in the deployment directory. It keeps a
+separate backup for redeployment, replaces the three access settings and
+checks the result using the old image before starting any service.
 
 ```sh
-TAG="${ROLLBACK_TAG:?set the old version}" docker compose -f docker-compose.prod.yml \
+set -eu
+umask 077
+: "${ROLLBACK_ENV:?provide the reviewed legacy environment}"
+: "${PROMOTED:?provide the new checkout}"
+: "${ROLLBACK_TAG:?set the old version}"
+backup=$(mktemp -d "$HOME/knowledge-redeploy.XXXXXX")
+cp .env "$backup/post-upgrade.env"
+chmod 600 "$backup/post-upgrade.env"
+restricted=$(mktemp .env.rollback.XXXXXX)
+awk '!/^(AUTH_SIGNUP_ENABLED|AUTH_REQUIRE_VERIFIED_EMAIL|AUTH_DEFAULT_WORKSPACE_ID)=/' \
+  "$ROLLBACK_ENV" > "$restricted"
+printf '%s\n' 'AUTH_SIGNUP_ENABLED=false' 'AUTH_REQUIRE_VERIFIED_EMAIL=true' \
+  'AUTH_DEFAULT_WORKSPACE_ID=' >> "$restricted"
+chmod 600 "$restricted"
+mv "$restricted" .env
+TAG="$ROLLBACK_TAG" docker compose -f docker-compose.prod.yml \
   run --rm -T --no-deps api node --input-type=module \
   < "$PROMOTED/scripts/export-legacy-access.mjs"
 ```

@@ -3,7 +3,7 @@ import { parseQuestionnaire, type OnboardingQuestionnaire } from '@knowledge/con
 import { BUILTIN_QUESTIONNAIRE_V2 } from '@knowledge/contracts/onboarding/builtin';
 import { z } from 'zod';
 
-// No admin editor yet. The local form can only ask about local interests (#2030).
+// The admin working copy is never a publication. The local form can only ask about local interests (#2030).
 const local = parseQuestionnaire({
   scope: 'person-in-workspace',
   version: BUILTIN_QUESTIONNAIRE_V2.version,

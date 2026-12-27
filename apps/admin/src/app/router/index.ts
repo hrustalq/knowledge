@@ -4,6 +4,7 @@ import type { createI18nFor } from '@/shared/i18n'
 import { useAuthStore } from '@/stores/auth'
 import * as auth from '@/modules/auth/routes'
 import * as config from '@/modules/config/routes'
+import * as onboarding from '@/modules/onboarding/routes'
 import * as monitoring from '@/modules/monitoring/routes'
 import * as users from '@/modules/users/routes'
 import * as errors from '@/modules/errors/routes'
@@ -24,6 +25,7 @@ export function createRouter(): Router {
       { path: '/', redirect: '/access' },
       ...auth.routes,
       ...config.routes,
+      ...onboarding.routes,
       ...monitoring.routes,
       ...users.routes,
       ...errors.routes,

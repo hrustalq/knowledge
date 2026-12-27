@@ -5,6 +5,7 @@
   },
   "admin": {
     "ai": {
+      "settings": "AI settings",
       "title": "Onboarding → AI",
       "scope": "Offer help choosing a goal before someone joins a workspace. Each send needs their approval. Workspace budgets stay separate.",
       "on": "AI assistance is enabled",
@@ -45,7 +46,8 @@
       "monitoring": "Health of every store, queue and background process.",
       "users": "Every account on the platform, and the workspaces each one belongs to.",
       "errors": "Errors the platform logged, grouped by what they have in common.",
-      "access": "Set who can join the platform and create workspaces. Existing memberships stay unchanged."
+      "access": "Set who can join the platform and create workspaces. Existing memberships stay unchanged.",
+      "onboarding": "Edit the platform questionnaire. Saving a draft leaves current and new journeys unchanged."
     },
     "setup": {
       "title": "Set up administrator access",
@@ -403,6 +405,70 @@
       "targetGone": "This workspace is no longer available. Choose another one or disable automatic membership.",
       "noTargets": "Create a workspace before enabling automatic membership.",
       "refreshTargets": "Refresh workspaces"
+    },
+    "draft": {
+      "leave": "Leave without saving your questionnaire changes?",
+      "discard": "Discard changes",
+      "stay": "Keep editing",
+      "title": "Questionnaire draft",
+      "save": "Save draft",
+      "saved": "Draft saved. The published questionnaire is unchanged.",
+      "loadFailed": "Could not load the draft. Try again.",
+      "saveFailed": "Could not save the draft. Your edits are still here. Try again.",
+      "stale": "Another administrator saved a newer draft. Copy your edits before loading the latest version.",
+      "reload": "Discard my edits and reload",
+      "questions": "Questions",
+      "conditions": "Conditions",
+      "mappings": "Mappings",
+      "audiences": "Audiences",
+      "preview": "Preview",
+      "incomplete": "Questions with missing translations — {n}. You can save and finish later.",
+      "show": "Show first",
+      "needs": "Missing translation — {languages}",
+      "untitled": "Untitled question",
+      "question": "Selected question",
+      "add": "Add question",
+      "delete": "Remove question",
+      "empty": "Add a question in the first step.",
+      "linked": "Other questions depend on these answers. Remove their conditions before changing the type, mapping or referenced choices.",
+      "prompt": "Question text",
+      "en": "English",
+      "ru": "Russian",
+      "missing": "Missing translation",
+      "type": "Answer type",
+      "types": {
+        "select": "Single choice",
+        "multiselect": "Multiple choice",
+        "choice": "Capability interest",
+        "scale": "Experience scale",
+        "text": "Optional free text"
+      },
+      "required": "Required",
+      "choices": "Answer choices",
+      "remove": "Remove",
+      "removeChoice": "Remove choice {value}",
+      "addChoice": "Add {value}",
+      "conditionHint": "Show this question when any of these earlier answers match.",
+      "always": "Always shown",
+      "condition": "Condition {n}",
+      "removeCondition": "Remove condition {n}",
+      "addCondition": "Add condition",
+      "noSources": "Conditions need an earlier question with answer choices.",
+      "chooseMapping": "Choose an answer field in Mappings. You can save this question without one.",
+      "mappingHint": "Choose the field for this answer. Changing the field or type replaces incompatible choices and their translations.",
+      "key": "Answer field",
+      "unassigned": "Unassigned",
+      "duplicate": "Another question uses this field. Choose a unique field before publication.",
+      "audienceHint": "Who is this answer intended for? Sharing still requires consent.",
+      "audience": {
+        "personal": "Personal",
+        "workspace": "Shared with the workspace",
+        "platform": "Shared with the platform"
+      },
+      "previewHint": "Try answers to check the branches. Preview answers stay on this screen and are discarded when you leave this step.",
+      "language": "Preview language",
+      "reset": "Clear preview answers",
+      "noChoices": "No choices yet"
     }
   }
 }

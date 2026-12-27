@@ -5,6 +5,8 @@ import { AuthCoreModule } from './auth-core.module.js';
 import { MailQueueModule } from '../mail/mail-queue.module.js';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { AclGuard } from './acl.guard.js';
+import { AdminSetupController } from './admin-setup.controller.js';
+import { AdminSetupService } from './admin-setup.service.js';
 import { ApiKeysService } from './api-keys.service.js';
 import { AuthController } from './auth.controller.js';
 import { AuthFlowController } from './auth-flow.controller.js';
@@ -45,8 +47,9 @@ import { NotesCoreModule } from '../notes/notes-core.module.js';
     PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule,
     NotesCoreModule, AgentCoreModule, AiCoreModule, PublishingCoreModule,
   ],
-  controllers: [AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController, QuestionnaireAttemptController],
+  controllers: [AdminSetupController, AuthController, AuthFlowController, MeController, PersonalizationController, CapabilitiesController, QuestionnaireAttemptController],
   providers: [
+    AdminSetupService,
     CapabilitiesService,
     CapabilityResources,
     PersonalizationService,

@@ -1037,6 +1037,19 @@ model Session {
   @@map("sessions")
 }
 
+/// Operator-issued console setup (no user yet) or recovery (pinned to an existing admin).
+/// Separate from reset and verification tokens. A replacement invalidates earlier links.
+model AdminSetupLink {
+  tokenHash String    @id @map("token_hash")
+  email     String
+  userId    String?   @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+
+  @@map("admin_setup_links")
+}
+
 // Auth flow: single-use password-reset tokens (`kr_`; only the SHA-256 is stored).
 model PasswordResetToken {
   id        String    @id @default(uuid()) @db.Uuid

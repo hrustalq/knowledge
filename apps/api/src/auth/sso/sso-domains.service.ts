@@ -121,11 +121,11 @@ export class SsoDomainsService {
         throw new BadRequestException(t('error.sso.domainNoProvider', { domain: row.domain }));
       }
     }
-    const updated = await this.prisma.ssoDomain.update({
+    const updated = await this.policy.protectAdminLogin(() => this.prisma.ssoDomain.update({
       where: { domain: row.domain },
       data: { enforced, providerId },
       include: { provider: true },
-    });
+    }));
     const entry = {
       workspaceId,
       actor: principal.userId,
@@ -141,7 +141,8 @@ export class SsoDomainsService {
 
   async remove(workspaceId: string, raw: string, principal: Principal): Promise<void> {
     const row = await this.find(workspaceId, raw);
-    await this.prisma.ssoDomain.delete({ where: { domain: row.domain } });
+    // A hidden LDAP directory may be reachable only through this domain.
+    await this.policy.protectAdminLogin(() => this.prisma.ssoDomain.delete({ where: { domain: row.domain, workspaceId } }));
     void this.audit.record({
       workspaceId,
       actor: principal.userId,

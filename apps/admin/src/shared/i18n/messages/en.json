@@ -20,6 +20,24 @@
       "users": "Every account on the platform, and the workspaces each one belongs to.",
       "errors": "Errors the platform logged, grouped by what they have in common."
     },
+    "setup": {
+      "title": "Set up administrator access",
+      "recovery": "Recover administrator access",
+      "language": "Русский",
+      "checking": "Checking the link…",
+      "failed": "The request failed. Try again.",
+      "createHint": "Confirm the account to create the first platform administrator.",
+      "recoverHint": "Setting a new password signs this administrator out on other devices.",
+      "confirm": "I confirm this administrator account",
+      "password": "New password",
+      "hint": "Use 8 to 200 characters.",
+      "submit": "Open console",
+      "saving": "Saving…",
+      "expired": "This link has expired.",
+      "used": "This link has already been used.",
+      "invalid": "This link is invalid or has been replaced.",
+      "request": "Ask the server operator for a new link. It will be valid for 15 minutes."
+    },
     "gate": {
       "forbiddenTitle": "Platform admins only",
       "forbiddenDescription": "The admin console runs the whole platform, so it is open only to platform admins. A workspace admin manages a workspace from its settings.",
@@ -197,6 +215,7 @@
       "createdOn": "Created {date}",
       "lastSignIn": "Last sign-in",
       "neverSignedIn": "Never signed in",
+      "lastAdminNote": "Only this administrator can sign in. Set up another administrator login before disabling this account or removing its privileges.",
       "selfNote": "This is your account: you can't disable it or revoke your own platform admin.",
       "workspaces": "Workspaces",
       "noWorkspacesLong": "Not a member of any workspace.",

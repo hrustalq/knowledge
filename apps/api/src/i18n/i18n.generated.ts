@@ -848,6 +848,8 @@ export type I18nTranslations = {
         "user": {
             "notFound": string;
             "cannotDisableSelf": string;
+            "lastAdminLogin": string;
+            "adminLinkUnavailable": string;
             "cannotRemoveOwnAdmin": string;
         };
         "project": {

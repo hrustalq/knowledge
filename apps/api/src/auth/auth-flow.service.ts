@@ -366,7 +366,11 @@ export class AuthFlowService {
     const passwordHash = await hashPassword(newPassword);
     // One commit (#656): once the hash lands the old password no longer proves anything, so a retry cannot redo the revoke.
     await this.prisma.withTransaction(async () => {
-      await this.prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+      // A recovery or reset may have replaced the credential during scrypt.
+      const changed = await this.prisma.user.updateMany({
+        where: { id: user.id, passwordHash: user.passwordHash, disabledAt: null }, data: { passwordHash },
+      });
+      if (!changed.count) throw new UnauthorizedException(t('error.auth.currentPasswordIncorrect'));
       await this.sessions.revokeAllForUser(user.id, principal.sessionId);
       this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId: user.id }));
     });

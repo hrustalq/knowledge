@@ -416,6 +416,7 @@ describe('a verified, enforced domain refuses passwords', () => {
 
 function putWorld(providers = [ENFORCING_PROVIDER], env: Record<string, unknown> = {}) {
   const prisma = {
+    withTransaction: (fn: () => Promise<unknown>) => fn(), $executeRaw: vi.fn(), user: { findMany: async () => [] },
     workspaceSettings: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => ({})) },
     identityProvider: { findMany: vi.fn(async () => providers) },
   };
@@ -498,7 +499,7 @@ function domainWorld(opts: { txt?: string[] | Error; domains?: Row[]; admin?: bo
     },
   };
   const audit = { record: vi.fn(async () => undefined) };
-  const policy = { providersFor: vi.fn(async () => [ENFORCING_PROVIDER]) };
+  const policy = { protectAdminLogin: (fn: () => Promise<unknown>) => fn(), providersFor: vi.fn(async () => [ENFORCING_PROVIDER]) };
   const lookup = vi.fn(async () => {
     if (opts.txt instanceof Error) throw opts.txt;
     return opts.txt ?? [];

@@ -10,6 +10,9 @@
  */
 import { parseArgs } from 'node:util';
 import { PrismaClient } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { lockAdminLogins, preserveAdminLogin } from '../auth/admin-login.js';
+import { validateEnv } from '../config/env.js';
 import { mintToken } from '../auth/auth-tokens.js';
 
 const DEMO_WORKSPACE_ID = '11111111-1111-4111-8111-111111111111';
@@ -45,15 +48,21 @@ const prisma = new PrismaClient();
 try {
   const { token: key, tokenHash: apiKeyHash } = mintToken('kn_', 24);
 
-  await prisma.workspace.upsert({
-    where: { id: workspaceId },
-    update: { name: workspaceName },
-    create: { id: workspaceId, name: workspaceName },
-  });
-  const user = await prisma.user.upsert({
-    where: { email },
-    update: { displayName, isAdmin },
-    create: { email, displayName, isAdmin },
+  const user = await prisma.$transaction(async tx => {
+    const upsert = () => tx.user.upsert({
+      where: { email },
+      update: { displayName, isAdmin },
+      create: { email, displayName, isAdmin },
+    });
+    // --platform-admin false can demote an existing account.
+    if (isAdmin) await lockAdminLogins(tx);
+    const account = isAdmin ? await upsert() : await preserveAdminLogin(tx, new ConfigService(validateEnv(process.env)), upsert);
+    await tx.workspace.upsert({
+      where: { id: workspaceId },
+      update: { name: workspaceName },
+      create: { id: workspaceId, name: workspaceName },
+    });
+    return account;
   });
   // A new named key beside any the user already has (docs/features/33):
   // bootstrapping twice must not lock out a client configured with the first.

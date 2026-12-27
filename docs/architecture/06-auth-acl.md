@@ -555,6 +555,73 @@ creation and signup choices. Keep the old API out of rotation if it would
 widen access. Verify signup, workspace creation and verification on the
 rollback target before reopening traffic.
 
+### First administrator and recovery (#2016)
+
+Apply migration `20271226110000_admin_setup_links` and deploy the API and
+console together. Use `AUTH_MODE=api-key` and set `WEB_BASE_URL` to the
+public HTTPS origin (HTTP is accepted on loopback for local testing). Keep
+registration closed and normal verification enabled. SMTP and an existing
+browser session are unnecessary. The API still needs its normal PostgreSQL
+and Redis connections.
+
+1. Confirm the intended administrator's identity and address out of band.
+   Use an address accepted by both the browser email field and the API.
+   Quoted or non-ASCII local parts cannot be used for operator links.
+   Run this command in a trusted terminal in the API container, with the
+   API's environment. In a built checkout at the repository root use
+   `node --env-file=apps/api/.env apps/api/dist/scripts/admin-setup.main.js --email operator@example.org`.
+
+   ```sh
+   node dist/scripts/admin-setup.main.js --email operator@example.org
+   ```
+
+2. Give the printed link only to the intended administrator through a
+   private channel. Keep it out of logs and tickets. It expires in **15
+   minutes**. Issuing another link replaces every outstanding operator link.
+   Opening the page checks the link without spending it. The browser removes
+   the fragment, so reopen the original link after a reload.
+3. Check the displayed address, confirm the account, enter a new password
+   and open the console. Ask the operator to repeat step 1 for an expired,
+   used or replaced link. If the response was interrupted after submission,
+   try signing in with the new password before requesting another link.
+4. Check the platform audit for `auth.admin_link_issued` and
+   `auth.admin_link_redeemed` by `server-operator`. Compare the address,
+   operation and target user ID. Check a fresh password sign-in.
+
+With no enabled platform administrator, setup requires an unused address.
+Recovery requires the address of an enabled platform administrator. For
+legacy bootstrap addresses it normalizes casing at redemption. If multiple
+accounts match, resolve the ambiguity before issuing a link. Recovery
+preserves existing roles and keys, revokes sessions and spends pending reset,
+invite and verification links. An existing member cannot be promoted this
+way. For an SSO-only installation choose a configured break-glass address
+that can use a password. Check both the instance ceiling and any enforced
+domain. No link overrides these rules.
+
+The operator vouches for the confirmed address only. Redemption records its
+verification and opens an ordinary HttpOnly session in the same transaction
+as the password, token spend and audit entry. No workspace, membership,
+API key or grant is created. The older `make auth-bootstrap` command still
+provisions a workspace and key.
+
+The API serializes changes that could remove a console login on the
+`platform_access_policy` singleton. A 409 with reason `lastAdminLogin`
+means the change would leave no usable administrator. Set up and test a
+second sign-in first. The check counts enabled accounts that meet verification
+policy and have a permitted password or a linked, enabled provider supported
+by the deployment. A linked LDAP directory must have a login button or be
+discoverable by the administrator's email. Removing the only domain proof
+that offers a hidden directory can therefore be blocked. The guard cannot
+test availability of an external identity
+provider or protect direct SQL and environment changes. Test a break-glass
+login before changing deployment settings.
+
+**Rollback** stops link issuance. Let outstanding links expire before
+returning traffic to older images, which ignore the additive table and
+lack the guard. Keep the table, audit entries and redeemed account changes.
+Confirm the prior image can sign in with the administrator password and
+follow the access policy rollback checks above.
+
 ## Workspace invitations (#2023)
 
 A signed-in workspace admin creates, lists or revokes pending invitations at
@@ -620,7 +687,7 @@ discovery and enforcement all read it.
 `provider_id`, `idp_session_id` (OIDC `sid`, matched by back-channel logout),
 `ip`, `user_agent` and `last_seen_at`. `TokenAuthService` touches the last one
 at most once a minute and puts `authMethod`, `providerId` and
-`sessionCreatedAt` on the principal. Every kind ends in
+`sessionCreatedAt` on the principal. Ordinary sign-in ends in
 `AuthFlowService.issueSession`, the same call password login makes, so a
 provider's session differs from a password session only in those columns and
 in `identity_providers.session_ttl_hours`.
@@ -1356,6 +1423,7 @@ controllers, and controllers must not load in the worker
 
 ```
 POST /v1/auth/signup | login | forgot-password | reset-password   @Public()
+POST /v1/auth/admin-setup/inspect | redeem                       @Public(), operator link required
 POST /v1/auth/verify-email                                        @Public()
 POST /v1/auth/logout | resend-verification                        authenticated, @UnverifiedOk() (resend: rate-limited)
 POST /v1/auth/change-password                                     authenticated

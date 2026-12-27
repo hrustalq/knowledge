@@ -25,8 +25,8 @@ import { t } from '../../i18n/t.js';
 import { AuditService } from '../audit.service.js';
 import type { Principal } from '../principal.js';
 import type { CreateIdentityProviderDto, UpdateIdentityProviderDto } from './identity-providers.dto.js';
-import { OIDC_PRESETS, presetOf } from './oidc-presets.js';
-import { oidcConfigOf, OidcService } from './oidc.service.js';
+import { OIDC_PRESETS, oidcConfigOf, presetOf } from './oidc-presets.js';
+import { OidcService } from './oidc.service.js';
 import { liveIdpKinds } from './live-kinds.js';
 import { ldapConfigOf, ldapUrlProblem, userFilterValid } from './ldap-profile.js';
 import { LdapService } from './ldap.service.js';
@@ -127,10 +127,10 @@ export class IdentityProvidersService {
   ): Promise<IdentityProviderView> {
     const existing = await this.owned(workspaceId, providerId);
     const fields = await this.fields(existing, existing.kind as IdpKind, dto, principal, existing);
-    const row = await this.prisma.identityProvider.update({
+    const row = await this.policy.protectAdminLogin(() => this.prisma.identityProvider.update({
       where: { id: existing.id },
       data: { ...(dto.name !== undefined ? { name: dto.name.trim() } : {}), ...fields },
-    });
+    }));
     this.oidc.forget(row.id);
     void this.audit.record({ ...this.entry(principal, row, changedFields(dto)), action: 'sso.provider_updated' });
     this.policy.invalidate();
@@ -139,7 +139,7 @@ export class IdentityProvidersService {
 
   /** Deleting a provider also ends the sessions it vouched for: nothing stands behind them any more. */
   async remove(workspaceId: string, providerId: string, principal: Principal): Promise<void> {
-    await this.prisma.withTransaction(async () => {
+    await this.policy.protectAdminLogin(async () => {
       // Wait for in-flight issuers before scanning sessions. Their FOR SHARE
       // locks last through commit, and no new issuer can pass us before deletion.
       const [existing] = await this.prisma.$queryRaw<AuditedProvider[]>`

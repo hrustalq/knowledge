@@ -60,6 +60,13 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply `20271226110000_admin_setup_links` before deploying the API and
+  console. A trusted operator can [set up or recover the first administrator](docs/architecture/06-auth-acl.md#first-administrator-and-recovery-2016)
+  without SMTP using a single-use link valid for 15 minutes. Changes that
+  remove the last working administrator login are refused. For rollback,
+  stop issuing links, let outstanding links expire, keep the additive table
+  and confirm password access with the old image. (#2016)
+
 - Apply `20271226140000_workspace_invitations` and upgrade mail workers before
   enabling invitation creation. On rollback keep the table, drain new mail jobs
   and pause workspace deletion. See [invitation rollout](docs/architecture/06-auth-acl.md#workspace-invitations-2023).

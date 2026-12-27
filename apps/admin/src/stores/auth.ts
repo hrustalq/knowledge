@@ -1,7 +1,7 @@
 // Auth store: resolves /v1/me once per page load and drives the router guard,
 // like apps/web's stores/auth.ts. The session is the member app's HttpOnly
-// cookie (#650); nothing here can read it, and there is no sign-in here — a
-// signed-out visitor is sent to the member app's /login.
+// cookie (#650); nothing here can read it, and ordinary sign-in lives in
+// the member app. The public operator link bypasses this store.
 import { defineStore } from 'pinia'
 import type { MeResponse } from '@knowledge/contracts'
 import { fetchApi, isApiRequestError } from '@/shared/api/queries'

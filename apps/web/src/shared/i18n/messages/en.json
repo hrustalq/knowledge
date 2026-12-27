@@ -8881,6 +8881,8 @@
         "analytics_export": "Usage analytics exported",
         "merge-request_lint-override": "Style lint overridden on merge",
         "auth_login": "Signed in",
+        "auth_admin_link_issued": "Administrator link issued",
+        "auth_admin_link_redeemed": "Administrator link redeemed",
         "auth_login_failed": "Sign-in failed",
         "auth_logout": "Signed out",
         "auth_session_revoked": "Session revoked",

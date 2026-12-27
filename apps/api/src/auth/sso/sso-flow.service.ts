@@ -46,7 +46,7 @@ import { identityFromLdapEntry, ldapConfigOf } from './ldap-profile.js';
 import { LOGOUT_TOKEN_MAX_AGE_SEC } from './oidc.service.js';
 import { UUID_RE } from '@knowledge/contracts';
 import { hashToken } from '../auth-tokens.js';
-import { speaksFor } from './domain-proof.js';
+import { offeredForDomain } from './domain-proof.js';
 
 /** The fragment code's lifetime: long enough for one page load, short enough to be useless later. */
 const EXCHANGE_TTL_MS = 60_000;
@@ -160,10 +160,8 @@ export class SsoFlowService {
     // #1143: a button for a domain the provider's workspace never proved is a
     // phishing aid (sign-in would refuse it anyway). The enforced domain is
     // proven by definition, so its providers stay.
-    const viaEnforced = (r: (typeof rows)[number]) =>
-      !!enforced && (enforced.providerId ? r.id === enforced.providerId : r.workspaceId === enforced.workspaceId || r.platformWide);
     const offered = [];
-    for (const r of rows) if (viaEnforced(r) || (await speaksFor(this.prisma, r, domain))) offered.push(r);
+    for (const r of rows) if (await offeredForDomain(this.prisma, r, domain, enforced)) offered.push(r);
     const password = passwordAllowedFor(normalized, this.config);
     const signup = password && (!enforced || this.policy.isBreakGlass(normalized));
     return {
@@ -606,6 +604,9 @@ export class SsoFlowService {
   /** Re-lock after provisioning or spending the code. Session.providerId has no foreign key. */
   private issueSession(provider: IdentityProvider, userId: string, meta: RequestMeta, idpSessionId: string | null = null) {
     return this.withLiveProvider(provider, async (current) => {
+      // Match recovery's account-before-sessions order. Otherwise cleanup can
+      // hold an expired session while insertion waits for the account's key.
+      await this.prisma.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
       const user = await this.prisma.user.findUnique({ where: { id: userId } });
       if (!user || user.disabledAt) {
         throw new UnauthorizedException(t(current.kind === 'ldap' ? 'error.sso.ldapInvalidCredentials' : 'error.auth.accountDisabled'));

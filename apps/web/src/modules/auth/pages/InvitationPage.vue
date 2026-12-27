@@ -9,7 +9,10 @@ import { api, isApiRequestError } from '@/shared/api/queries'
 import { scopedPath } from '@/shared/route-scope'
 import { useAuthStore } from '@/stores/auth'
 import { clearInvitation, invitationEntry, invitationPath, takeInvitation } from '../model/invitation'
+import PersonalSetupOffer from '../components/PersonalSetupOffer.vue'
+import { setupOffer, type SetupOffer } from '../model/personal-setup'
 
+const offer = ref<SetupOffer & { owner: string }>()
 const auth = useAuthStore()
 const router = useRouter()
 const { t } = useI18n()
@@ -47,7 +50,25 @@ function continueTo(result: InvitationReviewResponse) {
   window.location.replace(path + '?invited=1')
 }
 
-async function checkRecipient(accept: boolean, rechecking: boolean, reviewId?: string) {
+async function accepted(result: InvitationReviewResponse) {
+  // Only an accepted grant can admit a previously restricted applicant.
+  const owner = result.acceptedUserId ?? auth.me?.userId
+  if (auth.registration || !auth.me?.emailVerified) await auth.reload()
+  if (owner && auth.me && auth.me.userId !== owner) {
+    error.value = 'wrongAccount'
+    return
+  }
+  if (owner && auth.me?.emailVerified && !auth.registration) {
+    const setup = await setupOffer()
+    if (setup) offer.value = { ...setup, owner }
+  }
+  if (!offer.value) continueTo(result)
+}
+
+type InvitationAction = 'review' | 'accept' | 'switch' | 'continue'
+
+async function checkRecipient(action: InvitationAction, rechecking: boolean, reviewId?: string) {
+  const accept = action === 'accept'
   // A restricted /me cannot tell us whether the address is verified.
   // Let review check it unless login already told us it needs proof.
   if (!accept && auth.me && !auth.me.emailVerified && !auth.registration) await auth.reload()
@@ -59,8 +80,13 @@ async function checkRecipient(accept: boolean, rechecking: boolean, reviewId?: s
   const result = accept
     ? await api.post('/v1/invitations/accept', { body: { token, reviewId } })
     : await api.post('/v1/invitations/review', { body: { token } })
-  if (accept && result.accepted) continueTo(result)
-  else review.value = result
+  if (accept && result.accepted) {
+    await accepted(result)
+  } else if (action === 'continue' && result.accepted) {
+    // Review again after the voluntary step. A removed grant must never
+    // be restored, and only the server knows the page's current location.
+    continueTo(result)
+  } else review.value = result
 }
 
 async function handleFailure(e: unknown, rechecking: boolean) {
@@ -83,16 +109,21 @@ async function handleFailure(e: unknown, rechecking: boolean) {
   }
 }
 
-async function check(action: 'review' | 'accept' | 'switch' = 'review') {
+let retryAction: InvitationAction = 'review'
+
+async function check(action: InvitationAction = 'review') {
   if (busy.value) return
   const accept = action === 'accept'
   if (accept && (!review.value || !hasSession.value)) return
+  // Retrying a destination check must never repeat acceptance or the offer.
+  retryAction = action === 'continue' ? 'continue' : 'review'
   busy.value = true
   // A restricted applicant cannot refresh /me. After preparation the
   // review endpoint can check the current verification state directly.
   const rechecking = error.value === 'emailUnverified'
   // Save this confirmation only for the current acceptance.
   const reviewId = accept ? review.value?.reviewId : undefined
+  offer.value = undefined
   review.value = undefined
   entry.value = undefined
   error.value = ''
@@ -114,7 +145,7 @@ async function check(action: 'review' | 'accept' | 'switch' = 'review') {
       entry.value = await invitationEntry(token, auth.authenticated)
       return
     }
-    await checkRecipient(accept, rechecking, reviewId)
+    await checkRecipient(action, rechecking, reviewId)
   } catch (e) {
     await handleFailure(e, rechecking)
   } finally {
@@ -150,7 +181,8 @@ onMounted(() => check())
 </script>
 
 <template>
-  <div class="w-full max-w-md">
+  <PersonalSetupOffer v-if="offer" :offer="offer" :owner="offer.owner" :busy="busy" @proceed="check('continue')" />
+  <div v-else class="w-full max-w-md">
     <Card class="gap-5 shadow-sm">
       <CardHeader>
         <h1 ref="heading" tabindex="-1" class="text-xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4">
@@ -200,7 +232,7 @@ onMounted(() => check())
         <Button v-else-if="error === 'registrationRequired'" class="min-h-11 w-full" variant="outline" as-child>
           <RouterLink to="/auth/registration">{{ t('auth.registration.title') }}</RouterLink>
         </Button>
-        <Button v-else-if="error === 'retry'" class="min-h-11 w-full" :disabled="busy" @click="check()">{{ t('common.retry') }}</Button>
+        <Button v-else-if="error === 'retry'" class="min-h-11 w-full" :disabled="busy" @click="check(retryAction)">{{ t('common.retry') }}</Button>
         <Button v-else-if="error && !['wrongAccount', 'session', 'signOutFailed'].includes(error)" class="min-h-11 w-full" variant="outline" as-child>
           <RouterLink :to="hasSession ? '/' : '/login'">{{ t(hasSession ? 'common.continue' : 'auth.backToLogin') }}</RouterLink>
         </Button>

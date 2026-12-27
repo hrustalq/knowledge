@@ -44,6 +44,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   const as = (id: string) => ({ Authorization: 'Bearer ' + tokens.get(id) });
   const profile = '/v1/me/personalization';
   const personal = profile + '/attempts';
+  const offer = profile + '/setup-offer';
   const local = (id: string) => profile + '/workspaces/' + id + '/attempts';
   const start = (path = personal, user = alice) => http().post(path).set(as(user)).send({}).expect(200);
   const patch = (path: string, revision: string, edit: object = {}, user = alice) =>
@@ -90,12 +91,14 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   beforeEach(async () => {
     vi.restoreAllMocks();
     await db.questionnaireAttempt.deleteMany({ where });
+    await db.personalSetupDecline.deleteMany({ where });
   });
 
   afterAll(async () => {
     await db.auditLog.deleteMany({ where: { actor: admin, action: 'acl.onboarding_draft_saved' } });
     await db.adminQuestionnaireDraft.deleteMany({ where: { updatedBy: admin } });
     await db.questionnaireAttempt.deleteMany({ where });
+    await db.personalSetupDecline.deleteMany({ where });
     await db.workspacePersonalization.deleteMany({ where });
     await db.personalProfile.deleteMany({ where });
     await db.workspaceMember.deleteMany({ where });
@@ -106,6 +109,68 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     await db.workspace.deleteMany({ where: { id: { in: [one, two] } } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app?.close();
+  });
+
+  it('declines once across sessions without creating attempts, exposing the choice or requiring membership (#2039)', async () => {
+    const decline = (id: string) => http().put(offer).set(as(id)).send({ expectedUserId: alice })
+      .expect('Cache-Control', 'no-store').expect(200, { setupOfferDeclined: true });
+    await Promise.all([decline(alice), decline('second')]);
+    await http().get(personal).set(as('second')).expect('Cache-Control', 'no-store')
+      .expect(200, { attempts: [], setupOfferDeclined: true });
+    for (const id of [bob, admin, waiting]) {
+      await http().get(personal).set(as(id)).expect(200, { attempts: [], setupOfferDeclined: false });
+    }
+    await http().get(local(one)).set(as(alice)).expect(200, { attempts: [] });
+    await http().get(local(one) + '?projectId=' + project).set(as(alice)).expect(200, { attempts: [] });
+    await http().put(offer).set(as(waiting)).send({ expectedUserId: waiting }).expect(200, { setupOfferDeclined: true });
+    expect(await db.questionnaireAttempt.count({ where })).toBe(0);
+    expect(await db.personalProfile.count({ where })).toBe(0);
+  });
+
+  it('checks the account before opening a private draft or creating a new one (#2039)', async () => {
+    const body = { expectedUserId: alice };
+    await http().post(personal).set(as(bob)).send(body).expect(412);
+    expect(await db.questionnaireAttempt.count({ where })).toBe(0);
+    const { body: draft } = await start(personal, bob);
+    await http().post(personal + '?resumeResults=true').set(as(bob)).send(body).expect(412);
+    await http().post(personal).set(as(bob)).send({ expectedUserId: bob }).expect(200, draft);
+    await http().post(personal).set(as(bob)).send({ expectedUserId: 'invalid' }).expect(400);
+    await http().post(local(one)).set(as(alice)).send(body).expect(400);
+  });
+
+  it('keeps Explore separate and preserves another device’s draft and revision through decline and resume (#2039)', async () => {
+    const { body: first } = await start();
+    await patch(personal + '/' + first.id, first.revision, { action: 'skip', depth: 'explore' }).expect(200);
+    const { body: next } = await start(personal, 'second');
+    const path = personal + '/' + next.id;
+    const saved = await patch(path, next.revision, {
+      changes: { intentions: ['research'] }, depth: 'quick', cursor: 'intentions',
+    }, 'second').expect(200);
+    const before = (await http().get(personal).set(as(alice)).expect(200)).body;
+    expect(before).toMatchObject({
+      setupOfferDeclined: false, attempts: [{ id: next.id, state: 'in-progress' }, { id: first.id, state: 'skipped' }],
+    });
+    await http().put(offer).set(as(alice)).send({ expectedUserId: alice }).expect(200);
+    await http().get(personal).set(as('second')).expect(200, { ...before, setupOfferDeclined: true });
+    expect((await start(personal, 'second')).body).toEqual(saved.body);
+    await http().delete(path).set(as('second')).send({ revision: saved.body.revision }).expect(204);
+    await http().get(path).set(as(alice)).expect(404);
+    await http().get(personal).set(as(alice)).expect(200, { attempts: [before.attempts[1]], setupOfferDeclined: true });
+  });
+
+  it('rejects stale accounts, extra fields and API keys before saving a setup preference (#2039)', async () => {
+    const body = { expectedUserId: alice };
+    await http().put(offer).send(body).expect(401);
+    await http().put(offer).set(as(bob)).send(body).expect(412);
+    await http().put(offer).set(as(admin)).send(body).expect(412);
+    for (const invalid of [{}, { expectedUserId: 'bad' }, { ...body, userId: bob }, { ...body, workspaceId: one }]) {
+      await http().put(offer).set(as(alice)).send(invalid).expect(400);
+    }
+    const { token, tokenHash } = mintToken('kn_');
+    await db.apiKey.create({ data: { userId: alice, name: 'offer', scope: 'write', keyHash: tokenHash, prefix: token.slice(0, 11) } });
+    await http().get(personal).set('Authorization', 'Bearer ' + token).expect(403);
+    await http().put(offer).set('Authorization', 'Bearer ' + token).send(body).expect(403);
+    expect(await db.personalSetupDecline.count({ where })).toBe(0);
   });
 
   it('keeps the platform working copy private and isolated from new and resumed attempts (#2052)', async () => {
@@ -205,7 +270,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     expect(resolved.body.draft).toEqual({ responsibilities: 'Resolved' });
     await http().delete(path).set(as('second')).send({ revision: resolved.body.revision }).expect(204);
     await patch(path, resolved.body.revision, { changes }).expect(404);
-    await http().get(personal).set(as(alice)).expect(200, { attempts: [] });
+    await http().get(personal).set(as(alice)).expect(200, { attempts: [], setupOfferDeclined: false });
   });
 
   it('resumes the immutable old release across depth switches and uses the current one only for a new attempt', async () => {
@@ -430,6 +495,8 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     }).expect(200);
     const inspected = (await http().get(privacy).set(as('second')).expect(200)).body;
     expect(inspected.answers.every((a: { decided: boolean }) => !a.decided)).toBe(true);
+    await http().put(offer).set(as(alice)).send({ expectedUserId: alice }).expect(200);
+    await http().get(privacy).set(as('second')).expect(200, inspected);
     const writes = await Promise.all([
       patch(nextPath, saved.body.revision, { changes: { 'git-rating': 'advanced' } }),
       http().delete(privacy).set(as('second')).send({ key: 'experience.git', revision: inspected.revision }).expect(200),
@@ -449,6 +516,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     expect((await http().get(nextPath).set(as(alice))).body.draft).toEqual({ intentions: ['other'] });
     await http().put(profile).set(as(alice)).set('If-Match', replacement.headers.etag).send({}).expect(200);
     expect((await http().get(nextPath).set(as(alice))).body.draft).toEqual({});
+    expect((await http().get(personal).set(as('second')).expect(200)).body.setupOfferDeclined).toBe(true);
     await http().get(localPath).set(as(alice)).expect(200, localEdit.body);
     await http().put(profile + '/workspaces/' + two).set(as(alice)).send({}).expect(200);
     expect((await http().get(localPath).set(as(alice))).body.draft).toEqual({});

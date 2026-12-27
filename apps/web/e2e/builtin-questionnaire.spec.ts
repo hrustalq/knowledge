@@ -72,7 +72,7 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
     if (req.resourceType() === 'eventsource') return route.fulfill({ status: 204 })
     const path = new URL(req.url()).pathname.split('/v1/')[1]!
     if (path === endpoint && req.method() === 'POST') {
-      expect(req.postDataJSON()).toEqual({})
+      expect(req.postDataJSON()).toEqual({ expectedUserId: 'writer' })
       starts++
     } else if (path === endpoint + '/personal' && req.method() === 'PATCH') {
       const patch = req.postDataJSON()

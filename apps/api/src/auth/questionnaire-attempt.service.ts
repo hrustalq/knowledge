@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, PreconditionFailedException } from '@nestjs/common';
 import type { QuestionnaireAttempt } from '@prisma/client';
 import {
   evaluateQuestionnaire, parseQuestionnaireAnswer,
@@ -14,7 +14,7 @@ import { AccessService } from './access.service.js';
 import { FeaturesService } from './features.service.js';
 import { answers } from './personalization.dto.js';
 import type { Principal } from './principal.js';
-import { deleteAttempt, editAttempt, startAttempt } from './questionnaire-attempt.dto.js';
+import { declineSetupOffer, deleteAttempt, editAttempt, startAttempt, startPersonalAttempt } from './questionnaire-attempt.dto.js';
 import { QuestionnairePublications, readPublication, unavailableQuestions } from './questionnaire-publication.js';
 
 type Context = { workspaceId: string; projectId?: string };
@@ -86,8 +86,29 @@ export class QuestionnaireAttemptService {
     return { userId: principal.userId, workspaceId, projectId };
   }
 
-  async list(principal: Principal, context?: Context): Promise<QuestionnaireAttemptsResponse> {
-    const where = await this.owner(principal, context);
+  async listPersonal(principal: Principal) {
+    const owner = await this.owner(principal);
+    const [summaries, decline] = await Promise.all([
+      this.summaries(owner),
+      this.prisma.personalSetupDecline.findUnique({ where: { userId: owner.userId } }),
+    ]);
+    return { ...summaries, setupOfferDeclined: !!decline };
+  }
+
+  async declineSetup(principal: Principal, body: unknown) {
+    const { userId } = await this.owner(principal);
+    const { expectedUserId } = answers(declineSetupOffer, body);
+    // A stale tab may share a session cookie with a newly signed-in account.
+    if (expectedUserId !== userId) throw new PreconditionFailedException(t('error.setupAccountChanged'));
+    await this.prisma.personalSetupDecline.createMany({ data: { userId }, skipDuplicates: true });
+    return { setupOfferDeclined: true };
+  }
+
+  async list(principal: Principal, context: Context) {
+    return this.summaries(await this.owner(principal, context));
+  }
+
+  private async summaries(where: Owner): Promise<QuestionnaireAttemptsResponse> {
     const rows = await this.prisma.questionnaireAttempt.findMany({
       where, select: summaryFields, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
@@ -95,8 +116,10 @@ export class QuestionnaireAttemptService {
   }
 
   async start(principal: Principal, body: unknown, context?: Context, resumeResults = false) {
-    answers(startAttempt, body);
+    const expected = context ? undefined : answers(startPersonalAttempt, body).expectedUserId;
+    if (context) answers(startAttempt, body);
     const owner = await this.owner(principal, context);
+    if (expected && expected !== owner.userId) throw new PreconditionFailedException(t('error.setupAccountChanged'));
     const row = await this.prisma.$transaction(async tx => {
       // A tombstone cannot pass between creation and workspace teardown.
       if (owner.workspaceId) {

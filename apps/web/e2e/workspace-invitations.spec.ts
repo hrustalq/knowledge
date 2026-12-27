@@ -658,3 +658,97 @@ for (const reason of ['wrongAccount', 'revoked']) {
     expect(state.accepts).toBe(0)
   })
 }
+
+for (const outcome of ['current', 'hidden', 'revoked'] as const) {
+  test(`personal setup rechecks the accepted destination without granting twice · ${outcome}`, async ({ page }) => {
+    const state = await setup(page)
+    let offers = 0
+    await page.route('**/v1/me/personalization/attempts', route => {
+      expect(route.request().method()).toBe('GET')
+      expect(state.accepts).toBe(1)
+      offers++
+      return route.fulfill({ json: { attempts: [] } })
+    })
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+    const proceed = page.getByRole('button', { name: 'Continue to destination' })
+    await expect(proceed).toBeVisible()
+    expect(page.url()).not.toContain(token)
+    expect(offers).toBe(1)
+    if (outcome === 'revoked') state.reason = 'revoked'
+    else {
+      await page.route('**/v1/invitations/review', route => {
+        expect(route.request().postDataJSON()).toEqual({ token })
+        const destination = outcome === 'hidden' ? null : { ...review.destination, documentSlug: 'updated' }
+        return route.fulfill({ json: { ...review, accepted: true, destination, destinationUnavailable: !destination } })
+      })
+    }
+    await proceed.press('Enter')
+    if (outcome === 'revoked') {
+      await expect(page.getByRole('alert')).toContainText('revoked')
+      await expect(page.getByRole('link', { name: 'Continue' })).toBeVisible()
+      await expect(page.getByText('Handbook')).toHaveCount(0)
+    } else {
+      await expect(page).toHaveURL(outcome === 'hidden' ? '/acme?invited=1' : '/acme/manuals/documents/updated?invited=1')
+    }
+    expect(state.accepts).toBe(1)
+    expect(state.scopedReads).toBe(0)
+  })
+}
+
+test('an accepted invitation binds setup to the account shown before opening', async ({ page }) => {
+  const state = await setup(page)
+  await page.route('**/v1/me/personalization/attempts*', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { attempts: [], setupOfferDeclined: false } })
+    expect(route.request().postDataJSON()).toEqual({ expectedUserId: account.userId })
+    return route.fulfill({ status: 412, json: {} })
+  })
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+  await page.getByRole('button', { name: 'Personalize now' }).press('Enter')
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeFocused()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  expect(state.accepts).toBe(1)
+})
+
+test('retry after a failed invitation destination check keeps setup dismissed', async ({ page }) => {
+  const state = await setup(page)
+  let offers = 0
+  await page.route('**/v1/me/personalization/attempts', route => {
+    offers++
+    return route.fulfill({ json: { attempts: [], setupOfferDeclined: false } })
+  })
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+  await page.route('**/v1/invitations/review', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await page.getByRole('button', { name: 'Continue to destination' }).press('Enter')
+  await page.getByRole('button', { name: 'Retry' }).press('Enter')
+  await expect(page).toHaveURL('/acme/manuals/documents/handbook?invited=1')
+  expect(state.accepts).toBe(1)
+  expect(offers).toBe(1)
+})
+
+test('a different account after restricted invitation acceptance cannot receive the setup offer', async ({ page }) => {
+  const state = await setup(page)
+  const reviewId = 'a'.repeat(64)
+  let summaries = 0
+  await page.route('**/v1/me', route => state.accepts
+    ? route.fulfill({ json: { ...account, userId: 'replacement' } })
+    : route.fulfill(restricted))
+  await page.route('**/v1/invitations/review', route => route.fulfill({ json: { ...review, reviewId } }))
+  await page.route('**/v1/invitations/accept', route => {
+    expect(route.request().postDataJSON()).toEqual({ token, reviewId })
+    state.accepts++
+    return route.fulfill({ json: { ...review, accepted: true, acceptedUserId: account.userId } })
+  })
+  await page.route('**/v1/me/personalization/attempts*', route => {
+    summaries++
+    return route.fulfill({ json: { attempts: [] } })
+  })
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+  await expect(page.getByRole('alert')).toContainText('another account')
+  await expect(page.getByRole('button', { name: 'Personalize now' })).toHaveCount(0)
+  expect(summaries).toBe(0)
+  expect(state.accepts).toBe(1)
+})

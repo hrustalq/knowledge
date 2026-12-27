@@ -25,7 +25,6 @@ import { registrationReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
 import { isApiRequestError } from '@/shared/api/queries'
-import { getWorkspaceId } from '@/shared/api/api'
 import { ownPath, reauthKindOf, ssoErrorOf, ssoStartUrl } from '@/modules/auth/model/sso'
 import { isOtherApp } from '@/shared/utils/own-path'
 import { Button } from '@knowledge/ui/button'
@@ -61,7 +60,7 @@ const reauth = computed(() => {
 })
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const providersFor = computed(() =>
-  typeof route.query.workspaceId === 'string' && UUID.test(route.query.workspaceId) ? route.query.workspaceId : getWorkspaceId(),
+  typeof route.query.workspaceId === 'string' && UUID.test(route.query.workspaceId) ? route.query.workspaceId : undefined,
 )
 
 /** null until probed, and stays null when SSO is off. */

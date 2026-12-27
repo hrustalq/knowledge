@@ -356,8 +356,10 @@ callbacks check the same rule. Live credentials are checked again on the
 periodic connection check. API keys retain their own scope restrictions.
 
 After any required verification, the web router sends a non-admin session with no
-memberships from home or Pages to `/setup/workspace` before reading workspace
-permissions or features. The welcome screen shows creation only when
+memberships from workspace tools to `/setup/workspace` before reading workspace
+permissions or features. A link naming an unavailable workspace goes to
+`/404`. OAuth consent and site sign-in perform their own checks without
+selecting a demo workspace. The welcome screen shows creation only when
 `me.canCreateWorkspace` is true. Otherwise it explains who can grant access
 and how to use an invitation. **Check access** refreshes `/v1/me` and the
 discovery list. A new membership starts a fresh load at Home with the same
@@ -369,7 +371,9 @@ recordings or settings navigation when the session has no memberships.
 `me.notesEnabled` must be explicitly true to offer Notes. A verified account
 can also discover workspaces. If verification is optional, setup offers
 the confirmation page before discovery becomes available. Signup and required
-verification preserve an unscoped personal return path. **Check access** on
+verification preserve validated personal, independent and workspace
+bookmarks. [Optional personal setup](11-web-modules.md#personal-entry-2039)
+keeps the query and fragment through the handoff. **Check access** on
 the verification page lets the original tab resume after a different tab
 confirms the address. A membership discovered on Profile takes effect in
 the workspace shell only after navigation runs the workspace guards.
@@ -1142,8 +1146,12 @@ stays intact. A conflicting role or an inactive SCIM record blocks acceptance.
 A retry after success checks current access and cannot restore a removed grant.
 The destination uses the project's current visibility and the page ACL under
 the proposed role. A moved, deleted, archived or hidden page resolves to the
-workspace home without disclosing its title. The initial landing skips the
-optional workspace purpose interview.
+workspace home without disclosing its title. The acceptance response includes
+`acceptedUserId` for the signed-in recipient. The web app keeps personal
+setup bound to that account even when admission requires a session reload.
+Continuing from that offer calls `/review` again
+using the tab’s invitation credential. Only the new response determines the
+destination. The initial landing skips the optional workspace purpose interview.
 
 **Rollout and rollback.** Apply `20271226140000_workspace_invitations` before
 the worker, API and web upgrades. Upgrade all mail workers before allowing
@@ -1598,6 +1606,32 @@ reset to an empty profile also clears unsaved profile choices held in drafts.
 Workspace erasure includes its project drafts. These changes invalidate
 outstanding draft revisions in the same transaction. Project deletion
 cascades to its attempts. Workspace teardown sweeps its own attempts only.
+
+### Personal setup offer (#2039)
+
+Only the session owner's personal `GET /v1/me/personalization/attempts`
+includes `setupOfferDeclined` alongside the summaries. Workspace and
+project lists omit it. Both the personal list and the following write
+require a session and return `Cache-Control: no-store`.
+
+The personal questionnaire sends the displayed account’s `expectedUserId`
+to `POST /v1/me/personalization/attempts` on each start or resume. A
+different session owner gets 412 before the server reads or creates a
+draft. Older clients may still send `{}`. Workspace attempts keep their
+existing request format.
+
+After confirmation, send `PUT /v1/me/personalization/setup-offer` with
+`{"expectedUserId":"<uuid>"}` from the account shown when the offer opened.
+The server compares it to the authenticated owner and returns 412 on a
+mismatch. Repeating the request returns `{"setupOfferDeclined":true}`
+without creating or editing a questionnaire or changing profile consent.
+The private marker survives attempt erasure, profile reset and workspace
+deletion. It is listed for deletion with the account.
+
+Apply `20271227170000_personal_setup_offer` before upgrading the API, then
+deploy the web app. The new table starts empty. Existing skips remain
+ordinary questionnaire history. On rollback leave the table in place.
+Earlier APIs ignore it and cannot save or enforce the preference.
 
 ### Confirmed actions (#2038)
 

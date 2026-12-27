@@ -59,9 +59,9 @@ const ssrCtx = new AsyncLocalStorage<SsrRequestContext>()
  */
 async function prefetchShell(router: Router, pinia: Pinia, queryClient: QueryClient) {
   const auth = useAuthStore(pinia)
-  // The same test app/App.vue makes between the signed-out card and the shell.
+  // Independent tools and setup screens have no workspace shell to prefetch.
   const { meta } = router.currentRoute.value
-  if (meta.public || meta.authCard || !auth.authenticated || auth.verificationPending || auth.needsWorkspace) return
+  if (!meta.scope || !auth.authenticated || auth.verificationPending || auth.needsWorkspace) return
 
   // The guard has resolved both rosters and the path before any scoped read.
   const documents = useDocumentsStore(pinia)

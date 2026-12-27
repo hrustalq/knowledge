@@ -2,6 +2,7 @@ import { computed, reactive } from 'vue'
 import type { Pinia } from 'pinia'
 import type { RouteLocationRaw, RouteLocationNormalized, RouteRecordRaw, Router } from 'vue-router'
 import type { DocumentLocationResponse, DocumentTreeNode } from '@knowledge/contracts'
+import { UUID_RE } from '@knowledge/contracts/ids'
 import { DEMO_WORKSPACE_ID, setActiveProject, setActiveWorkspace } from '@/shared/api/api'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { isModulePath, memberPath, scopedPath, supportsProject, type PathScope } from '@/shared/route-scope'
@@ -10,10 +11,9 @@ import { useProjectsStore } from '@/stores/projects'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import { useAuthStore } from '@/stores/auth'
 
-const independent = /^\/(?:login|signup|forgot-password|reset-password|verify-email|403|404|auth|oauth|site-sign-in|setup\/workspace|admin)(?:[/?#]|$)/
+const independent = /^\/(?:login|signup|forgot-password|reset-password|verify-email|403|404|auth|oauth|site-sign-in|setup\/(?:workspace|personal)|admin)(?:[/?#]|$)/
 const documentLink = /^\/documents\/([^/?#]+)/
 const projectLink = /^\/(settings\/)?projects\/([^/?#]+)/
-const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 
 /** Keep the original module paths as entry points for bookmarks and ID-only links. */
 export function scopedRoutes(routes: RouteRecordRaw[]): RouteRecordRaw[] {
@@ -129,7 +129,7 @@ export function createRouteScope(router: Router, pinia: Pinia) {
   async function legacyDocument(to: RouteLocationNormalized) {
     if (to.params.workspaceSlug || !documentLink.test(to.path)) return
     const id = String(to.params.id)
-    if (!uuid.test(id)) return null
+    if (!UUID_RE.test(id)) return null
     // Publishing can move the page to another project, changing its URL.
     const cached = router.currentRoute.value.path.endsWith('/edit') ? undefined : page(id)
     return cached ?? await api.get('/v1/documents/{id}/location', { path: { id } })
@@ -138,7 +138,7 @@ export function createRouteScope(router: Router, pinia: Pinia) {
   // A project bookmark may name a workspace other than the first one.
   async function legacyProjectWorkspace(to: RouteLocationNormalized) {
     const id = projectLink.exec(to.path)?.[2]
-    if (!id || !uuid.test(id) || projectById.value.has(id)) return
+    if (!id || !UUID_RE.test(id) || projectById.value.has(id)) return
     const project = await api.get('/v1/projects/{id}', { path: { id } })
     return project.workspaceId
   }

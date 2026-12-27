@@ -412,6 +412,12 @@ export interface QuestionnaireAttemptsResponse {
   attempts: QuestionnaireAttemptSummary[];
 }
 
+export interface PersonalSetupOfferResponse {
+  setupOfferDeclined: boolean;
+}
+
+export interface PersonalQuestionnaireAttemptsResponse extends QuestionnaireAttemptsResponse, PersonalSetupOfferResponse {}
+
 export interface QuestionnaireAttemptResponse extends QuestionnaireAttemptSummary, QuestionnairePath {
   workspaceId: string | null;
   projectId: string | null;

@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
-defineProps<{ disabled?: boolean }>()
+const props = defineProps<{ disabled?: boolean; refreshing?: boolean; entryLabel?: string; expectedUserId?: string }>()
+const emit = defineEmits<{ closed: [] }>()
 type Form = typeof import('./QuestionnaireForm.vue').default
 const QuestionnaireForm = shallowRef<Form>()
 const loadFailed = ref(false)
@@ -23,7 +24,7 @@ const reviewed = ref(false)
 let lifetime: AbortController | undefined
 watch([() => auth.me?.userId, () => route.meta.scope?.workspaceId], () => finish(false))
 watch(open, async (visible, _, onCleanup) => {
-  if (!visible) return
+  if (!visible) return emit('closed')
   lifetime = new AbortController()
   onCleanup(() => lifetime?.abort())
   reviewed.value = false
@@ -41,6 +42,8 @@ function reload() {
 }
 
 async function changeOpen(visible: boolean) {
+  // While summaries refresh the trigger still receives focus on close.
+  if (visible && props.refreshing) return
   if (!visible && form.value?.hasUnsavedChanges()) {
     const current = form.value
     const leave = await confirm({
@@ -81,8 +84,8 @@ function finish(saved: boolean) {
        workspace selection, even when the person has no membership yet. -->
   <Dialog v-if="auth.me?.mode === 'session' && !auth.verificationPending" :key="auth.me.userId" :open="open" @update:open="changeOpen">
     <DialogTrigger as-child>
-      <Button :id="entryId" type="button" variant="outline" class="h-auto min-h-10 max-w-full whitespace-normal" :disabled="disabled">
-        {{ t('questionnaire.entry') }}
+      <Button :id="entryId" type="button" variant="outline" class="h-auto min-h-10 max-w-full whitespace-normal" :class="{ 'w-full min-h-11': entryLabel }" :disabled="disabled" :aria-disabled="refreshing || undefined">
+        {{ entryLabel ?? t('questionnaire.entry') }}
       </Button>
     </DialogTrigger>
     <p v-if="reviewed" role="status" class="mt-2 text-sm text-muted-foreground">{{ t('questionnaire.reviewed') }}</p>
@@ -96,7 +99,7 @@ function finish(saved: boolean) {
         <Button type="button" variant="outline" @click="reload">{{ t('questionnaire.reload') }}</Button>
       </div>
       <p v-else-if="!QuestionnaireForm" role="status" class="p-4">{{ t('common.loading') }}</p>
-      <QuestionnaireForm v-else ref="form" :preview="route.meta.scope ?? {}" @reviewed="preview" @done="finish(!!form?.reviewReady())" @skipped="finish(false)" />
+      <QuestionnaireForm v-else ref="form" :expected-user-id="props.expectedUserId ?? auth.me.userId" :preview="route.meta.scope ?? {}" @reviewed="preview" @done="finish(!!form?.reviewReady())" @skipped="finish(false)" />
     </DialogContent>
   </Dialog>
 </template>

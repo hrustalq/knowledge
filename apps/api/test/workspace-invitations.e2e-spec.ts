@@ -258,10 +258,12 @@ describe('workspace invitations (#2023)', () => {
     await post(user.auth, 'ki_' + '0'.repeat(64)).expect(410);
     await post(user.auth, token, 'accept?role=admin').expect(400);
     await server.http.post('/v1/invitations/accept').set('Authorization', user.auth).send({ token, role: 'admin' }).expect(400);
-    expect((await post(user.auth, token, 'review').expect(200)).body).toMatchObject({ accepted: false, role: 'viewer' });
+    const preview = (await post(user.auth, token, 'review').expect(200)).body;
+    expect(preview).toMatchObject({ accepted: false, role: 'viewer' });
+    expect(preview).not.toHaveProperty('acceptedUserId');
     expect(await grants(user.id)).toEqual([]);
     const results = await Promise.all([post(user.auth, token), post(user.auth, token)]);
-    for (const res of results) expect(res.body).toMatchObject({ accepted: true, role: 'viewer' });
+    for (const res of results) expect(res.body).toMatchObject({ accepted: true, acceptedUserId: user.id, role: 'viewer' });
     expect(await grants(user.id)).toMatchObject([{ workspaceId, role: 'viewer', source: 'manual', trustedOperator: false }]);
     await entryFor(token).expect(410);
     expect(changed).toHaveBeenCalledExactlyOnceWith(workspaceId, [user.id]);

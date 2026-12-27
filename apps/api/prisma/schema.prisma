@@ -948,6 +948,14 @@ model OnboardingAiReview {
   @@map("onboarding_ai_reviews")
 }
 
+// #2039. Independent of attempts and profile revisions.
+// No relation on directory users or workspaces.
+model PersonalSetupDecline {
+  userId String @id @map("user_id") @db.Uuid
+
+  @@map("personal_setup_declines")
+}
+
 // #2032. There is at most one open attempt per owner and exact context
 // (partial unique index in SQL). A project deletion erases its drafts.
 model QuestionnaireAttempt {

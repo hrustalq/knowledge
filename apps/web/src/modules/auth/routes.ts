@@ -1,6 +1,9 @@
 import type { RouteRecordRaw } from 'vue-router'
 
+export const PERSONAL_SETUP_PATH = '/setup/personal'
+
 export const routes: RouteRecordRaw[] = [
+  { path: PERSONAL_SETUP_PATH, component: () => import('./pages/PersonalSetupPage.vue'), meta: { authCard: true } },
   // Auth flow (public). `authCard`: one card in one unchanging shell, so a
   // move between any two of them animates the card and not the page — see
   // the cardSwap branch in installViewTransitions().
@@ -20,5 +23,5 @@ export const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', component: () => import('./pages/NotFoundPage.vue'), meta: { public: true } },
   // A member signing in to a published site (issue #77 phase 3): needs the
   // app's session, so the guard sends anyone signed out through /login.
-  { path: '/site-sign-in', component: () => import('./pages/SiteSignInPage.vue') },
+  { path: '/site-sign-in', component: () => import('./pages/SiteSignInPage.vue'), meta: { independent: true, authCard: true } },
 ]

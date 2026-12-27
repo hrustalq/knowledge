@@ -7,8 +7,8 @@ export type Context = { workspaceId: string; projectId?: string }
 const personal = '/v1/me/personalization/attempts'
 const workspace = '/v1/me/personalization/workspaces/{id}/attempts'
 
-export function openAttempt(context?: Context, resumeResults = false): Promise<Attempt> {
-  if (!context) return api.post(personal, { body: {}, query: { resumeResults: resumeResults || undefined } })
+export function openAttempt(context?: Context, resumeResults = false, expectedUserId?: string): Promise<Attempt> {
+  if (!context) return api.post(personal, { body: { expectedUserId }, query: { resumeResults: resumeResults || undefined } })
   return api.post(workspace, { path: { id: context.workspaceId }, query: { projectId: context.projectId }, body: {} })
 }
 

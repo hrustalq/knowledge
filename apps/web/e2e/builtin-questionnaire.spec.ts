@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { App } from 'vue'
-import { CAPABILITY_IDS } from '@knowledge/contracts/capabilities'
-import { evaluateQuestionnaire, type QuestionnaireAttemptResponse } from '@knowledge/contracts/onboarding'
+import { CAPABILITY_CATALOGUE, CAPABILITY_IDS } from '@knowledge/contracts/capabilities'
+import { BUILTIN_QUESTIONNAIRE_V1, evaluateQuestionnaire, type QuestionnaireAttemptResponse } from '@knowledge/contracts/onboarding'
 import { BUILTIN_QUESTIONNAIRE_V2 as form } from '@knowledge/contracts/onboarding/builtin'
 import { hydrated } from './fixtures/editor-ai-panel'
 
@@ -29,7 +29,26 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
   const writes: string[] = []
   let starts = 0
   let revisions = 0
+  const grants = { 'workspace:view': true, 'workspace:contribute': false, 'workspace:admin': false }
+  const access = {
+    workspaceId: member ? workspaceId : null, projectId: null,
+    capabilities: CAPABILITY_IDS.map(capabilityId => {
+      const scope = CAPABILITY_CATALOGUE[capabilityId].scope
+      const row = { capabilityId, hidden: false, blockedBy: null }
+      if (scope !== 'person' && !member) return { ...row, status: 'missing-prerequisite', reason: 'workspace', actions: ['create-workspace'] }
+      if (scope === 'project') return { ...row, status: 'missing-prerequisite', reason: 'project', actions: ['create-project'] }
+      return { ...row, status: 'enabled', reason: null, actions: ['setup'] }
+    }),
+  }
+  const blueprints = ['construction', 'discovery', 'team'].map(key => ({
+    key, version: 1, builtIn: key !== 'team', enabled: true,
+    blueprint: { name: { en: key, ru: key }, tree: [{ title: { en: key + ' overview', ru: 'Обзор ' + key } }] },
+  }))
   const replies: Record<string, unknown> = {
+    [member ? 'me/personalization/workspaces/' + workspaceId + '/capabilities' : 'me/personalization/capabilities']: access,
+    blueprints: { blueprints },
+    'me/personalization': { profile: {} },
+    [`me/personalization/workspaces/${workspaceId}`]: { workspaceId, overrides: {} },
     me: {
       userId: 'writer', displayName: 'Alex', email: 'alex@example.test', mode: 'session',
       emailVerified: true, isAdmin: false, canCreateWorkspace: true, emailVerificationRequired: true,
@@ -40,7 +59,7 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
       workspaceId, name: 'Acme', slug: 'acme', kind: member ? 'elevation' : 'membership',
       roles: member ? ['editor'] : ['viewer'], request: null,
     }] },
-    'me/permissions': { 'workspace:view': true },
+    'me/permissions': grants,
     [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: true },
     [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
     'auth/url-ticket': { ticket: 'kt_fixture' },
@@ -74,7 +93,7 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
       if (!member) expect(path).not.toMatch(/^(workspaces|projects|me\/permissions)/)
       return route.fulfill({ json: replies[path] ?? { items: [], sessions: [], projects: [], counts: {}, entries: [], unread: 0 } })
     }
-    const view = evaluateQuestionnaire(form, attempt.draft, attempt)
+    const view = evaluateQuestionnaire(attempt.form, attempt.draft, attempt)
     if (!view.ok) throw Error('Invalid draft')
     expect(attempt.cursor === null || view.active.includes(attempt.cursor)).toBeTruthy()
     attempt.active = view.active
@@ -87,12 +106,12 @@ async function visit(page: Page, language: 'en' | 'ru', member = false) {
   await expect(entry).toBeVisible()
   await expect(page).toHaveURL(destination)
   expect(starts).toBe(0)
-  return { entry, attempt, destination, writes }
+  return { entry, attempt, destination, writes, grants, access, blueprints }
 }
 
 const question = (page: Page, id: string) => page.locator(`[data-question="${id}"]`)
 const button = (page: Page, name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true })
-const heading = (page: Page) => page.getByRole('region', { name: /Setup questionnaire|Анкета настройки/ }).getByRole('heading')
+const heading = (page: Page) => page.getByRole('region', { name: /Setup questionnaire|Анкета настройки/ }).getByRole('heading', { level: 2 })
 
 for (const language of ['en', 'ru'] as const) {
   for (const guided of [false, true]) {
@@ -186,6 +205,11 @@ for (const language of ['en', 'ru'] as const) {
         await step('Review your answers', 'Проверьте ответы')
         await expect(page.getByRole('dialog').getByText(/Git remote access|Удалённый доступ по Git/)).toBeVisible()
         await button(page, ru ? 'Сохранить для проверки' : 'Save for review').press('Enter')
+        await step('Review recommendations', 'Проверьте рекомендации')
+        await expect(page.getByRole('heading', { level: 3 }).filter({ hasText: /Personal changes|Личные изменения/ })).toBeVisible()
+        await expect(page.getByRole('dialog').getByRole('heading', { level: 3 })).toHaveCount(4)
+        expect(await page.getByRole('dialog').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        await button(page, ru ? 'Закрыть предпросмотр' : 'Close preview').press('Enter')
         await expect(entry).toBeFocused()
         const milliseconds = Math.round(performance.now() - start)
         await testInfo.attach('automated walkthrough (mock HTTP, includes assertions)', {
@@ -416,6 +440,11 @@ for (const action of ['Save for review', 'Explore on my own']) {
       pending.release()
     }
     await expect.poll(() => attempt.state).toBe(action === 'Save for review' ? 'ready-for-review' : 'skipped')
+    if (action === 'Save for review') {
+      await expect(page.getByRole('alertdialog')).toHaveCount(0)
+      await expect(heading(page)).toHaveText('Review recommendations')
+      await button(page, 'Close preview').press('Enter')
+    }
     await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
     await expect(entry).toBeFocused()
   })
@@ -437,6 +466,235 @@ test('switching accounts dismisses the previous person’s close warning', async
   })
   await expect(page.locator('[role="alertdialog"], [role="dialog"]')).toHaveCount(0)
   await expect(entry).toBeVisible()
+})
+
+test('Guided review keeps Git out, previews current project contents and checks each audience separately', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 })
+  const { entry, attempt, writes, grants, blueprints } = await visit(page, 'en', true)
+  await page.evaluate(() => localStorage.setItem('kn_theme', 'light'))
+  grants['workspace:contribute'] = true
+  attempt.state = 'in-progress'
+  attempt.draft = {
+    intentions: ['software-development'], style: 'construction', 'git-interest': 'not-relevant',
+    'page-writing-interest': 'later', 'architecture-diagrams-interest': 'essential',
+    ecosystem: ['clients', 'repositories'], theme: 'dark',
+  }
+  await entry.press('Enter')
+  const preview = () => button(page, 'Save for review').press('Enter')
+  await preview()
+  await expect(heading(page)).toBeFocused()
+  const dialog = page.getByRole('dialog')
+  const tool = (id: string) => dialog.locator('[data-tool="' + id + '"]')
+  const git = tool('git-remote').getByRole('combobox')
+  const project = dialog.getByRole('region', { name: 'Project contents' })
+  const method = project.getByRole('combobox')
+  await expect(method).toHaveValue('construction')
+  await expect(project).toContainText('construction overview')
+  await expect(project).toContainText('works without “Git remote access”')
+  await expect(git).toHaveValue('not-relevant')
+  await expect(tool('architecture-diagrams')).toContainText('Needs “Write pages”')
+  await expect(tool('architecture-diagrams')).toContainText('Requires a project')
+  await expect(dialog.getByRole('combobox', { name: /theme/ })).toHaveValue('omit')
+  const clients = dialog.getByRole('checkbox', { name: /Include “Connect AI clients”/ })
+  await expect(clients).not.toBeChecked()
+  await expect(dialog.getByRole('button', { name: 'Confirm selected connections' })).toHaveCount(0)
+  await expect(dialog.getByRole('checkbox', { name: /Include “Import repositories”/ })).toHaveCount(0)
+  const shortcut = tool('project-blueprints').getByRole('combobox')
+  await shortcut.press('Home')
+  await expect(shortcut).toHaveValue('essential')
+  await method.press('ArrowDown')
+  await method.press('ArrowDown')
+  await expect(project).toContainText('team overview')
+  await expect(git).toHaveValue('not-relevant')
+  await expect(shortcut).toHaveValue('essential')
+  await method.press('Home')
+  await expect(project).toContainText('works without “Git remote access”')
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await button(page, 'Edit answers').press('Enter')
+  await preview()
+  await expect(shortcut).toHaveValue('essential')
+  const name = dialog.getByRole('textbox', { name: 'Project name' })
+  await name.fill('Engineering')
+  const shared = button(page, 'Confirm shared change')
+  const external = button(page, 'Confirm selected connections')
+  await shared.press('Enter')
+  await expect(shared).toHaveAttribute('aria-pressed', 'true')
+  await expect(shared).toBeFocused()
+  await clients.press('Space')
+  await expect(shared).toHaveAttribute('aria-pressed', 'true')
+  await expect(external).toHaveAttribute('aria-pressed', 'false')
+  await external.press('Enter')
+  await expect(external).toHaveAttribute('aria-pressed', 'true')
+  await expect(shared).toHaveAttribute('aria-pressed', 'true')
+  blueprints[0]!.blueprint.tree[0]!.title.en = 'New title'
+  await shared.press('Enter')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(project).toContainText('New title')
+  await expect(shared).toHaveAttribute('aria-pressed', 'false')
+  await expect(external).toHaveAttribute('aria-pressed', 'false')
+  await expect(name).toHaveValue('Engineering')
+  grants['workspace:contribute'] = false
+  await shared.press('Enter')
+  await expect(shared).toHaveCount(0)
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(dialog).toContainText('do not have permission')
+  await expect(shortcut).toHaveValue('essential')
+  await expect(git).toHaveValue('not-relevant')
+  await page.keyboard.press('Escape')
+  await expect(entry).toBeFocused()
+  expect(attempt.draft['git-interest']).toBe('not-relevant')
+  expect(attempt.draft['project-blueprints-interest']).toBeUndefined()
+  expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBe('light')
+  expect(writes).toEqual([])
+})
+
+test('Quick review rejects a shared proposal and recovers from a failed permission check without effects', async ({ page }) => {
+  const { entry, attempt, writes, access } = await visit(page, 'ru')
+  attempt.state = 'in-progress'
+  attempt.depth = 'quick'
+  attempt.draft = { intentions: ['personal-knowledge'], 'file-import-interest': 'essential', style: 'construction', ecosystem: ['clients'] }
+  await entry.press('Enter')
+  await button(page, 'Сохранить для проверки').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const shared = button(page, 'Подтвердить общее изменение')
+  const toggle = dialog.getByRole('checkbox', { name: 'Отказаться от общего изменения' })
+  await expect(dialog).toContainText('Сначала выберите пространство')
+  await expect(dialog).not.toContainText('Подключение ИИ-клиентов')
+  await expect(dialog).not.toContainText(/construction/i)
+  await shared.press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('Укажите название')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await toggle.press('Space')
+  await expect(shared).toHaveCount(0)
+  const select = dialog.getByRole('combobox', { name: 'Импорт файлов' })
+  await select.press('End')
+  await expect(select).toHaveValue('omit')
+  await page.route('**/personalization/capabilities', route => route.fulfill({ status: 403, json: {} }), { times: 1 })
+  await button(page, 'Подтвердить личный выбор').press('Enter')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(dialog.getByRole('alert')).toContainText('Не удалось проверить')
+  await expect(dialog.getByRole('combobox')).toHaveCount(0)
+  await button(page, 'Повторить').press('Enter')
+  await expect(select).toHaveValue('omit')
+  await expect(toggle).toBeChecked()
+  await toggle.press('Space')
+  await dialog.getByRole('textbox').fill('Личное')
+  for (const row of access.capabilities) row.actions = row.actions.filter(action => action !== 'create-workspace')
+  await shared.press('Enter')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(shared).toHaveCount(0)
+  await button(page, 'Закрыть предпросмотр').press('Enter')
+  await expect(entry).toBeFocused()
+  expect(attempt.draft['file-import-interest']).toBe('essential')
+  expect(writes).toEqual([])
+})
+
+test('external selections survive unrelated answers but need fresh confirmation', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  attempt.state = 'in-progress'
+  attempt.draft = { ecosystem: ['clients'], intentions: ['ai-agents'] }
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const clients = dialog.getByRole('checkbox', { name: /Include “Connect AI clients”/ })
+  const consent = button(page, 'Confirm selected connections')
+  await clients.press('Space')
+  await consent.press('Enter')
+  await expect(consent).toHaveAttribute('aria-pressed', 'true')
+  async function changeEcosystem(label: string) {
+    await button(page, 'Edit answers').press('Enter')
+    await dialog.getByRole('button', { name: /Edit answer to “What do you already use/ }).press('Enter')
+    await question(page, 'ecosystem').getByRole('checkbox', { name: label }).press('Space')
+    await button(page, 'Next').press('Enter')
+    await button(page, 'Next').press('Enter')
+    await button(page, 'Save for review').press('Enter')
+  }
+  await changeEcosystem('Documents and files')
+  await expect(clients).toBeChecked()
+  await expect(consent).toHaveAttribute('aria-pressed', 'false')
+  await changeEcosystem('AI clients')
+  await expect(clients).not.toBeChecked()
+  await expect(consent).toHaveCount(0)
+  expect(writes).toEqual([])
+})
+
+test('editing priority preserves keyboard focus and proposal order', async ({ page }) => {
+  const { entry, attempt } = await visit(page, 'en', true)
+  attempt.state = 'in-progress'
+  attempt.draft = {
+    'search-interest': 'interested', 'project-blueprints-interest': 'interested', 'personal-notes-interest': 'interested',
+  }
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const rows = page.getByRole('dialog').locator('[data-tool]')
+  const notes = rows.locator('select').last()
+  await expect(rows.last()).toHaveAttribute('data-tool', 'personal-notes')
+  await notes.press('Home')
+  await expect(rows.last()).toHaveAttribute('data-tool', 'personal-notes')
+  await expect(notes).toHaveValue('essential')
+  await expect(notes).toBeFocused()
+})
+
+test('only the selected project shows methodology conflicts', async ({ page }) => {
+  const { entry, attempt, grants } = await visit(page, 'en', true)
+  grants['workspace:contribute'] = true
+  attempt.state = 'in-progress'
+  attempt.draft = { style: 'construction', 'git-interest': 'not-relevant', 'project-blueprints-interest': 'later' }
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  const project = dialog.getByRole('region', { name: 'Project contents' })
+  const choice = project.getByRole('combobox')
+  await expect(choice).toHaveValue('freeform')
+  await expect(project).not.toContainText('Construction works without')
+  await choice.selectOption('construction')
+  await expect(project).toContainText('Construction works without')
+  await dialog.getByRole('checkbox', { name: 'Skip this shared change' }).press('Space')
+  await expect(project).toContainText('No project or pages included')
+  await expect(project).not.toContainText('Construction works without')
+})
+
+test('a pinned older form still explains recommendations and workspace visibility in Russian', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'ru')
+  attempt.form = BUILTIN_QUESTIONNAIRE_V1
+  attempt.quick = ['intentions', 'git-interest']
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['personal-knowledge', 'software-development'], 'git-interest': 'not-relevant' }
+  await entry.press('Enter')
+  await button(page, 'Сохранить для проверки').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.locator('[data-tool="personal-notes"]')).toContainText('Личные заметки')
+  await expect(dialog.locator('[data-tool="git-remote"]')).toContainText('Удалённый доступ по Git')
+  await expect(dialog).toContainText('Администраторы платформы')
+  expect(writes).toEqual([])
+})
+
+test('a saved hidden choice wins over a preset and a stale draft invalidates connection confirmation', async ({ page }) => {
+  const { entry, attempt, access, writes, grants } = await visit(page, 'en', true)
+  grants['workspace:contribute'] = true
+  attempt.state = 'in-progress'
+  attempt.draft = { style: 'construction', intentions: ['ai-agents'] }
+  access.capabilities.find(item => item.capabilityId === 'git-remote')!.hidden = true
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Construction works without “Git remote access”')
+  await expect(dialog.locator('[data-tool="git-remote"]')).toContainText('keeps this tool hidden')
+  await expect(dialog.getByRole('combobox', { name: 'Git remote access' })).toHaveCount(0)
+  const clients = dialog.getByRole('checkbox', { name: /Include “Connect AI clients”/ })
+  await clients.press('Space')
+  const external = button(page, 'Confirm selected connections')
+  await external.press('Enter')
+  await expect(external).toHaveAttribute('aria-pressed', 'true')
+  await external.press('Enter')
+  await expect(external).toHaveAttribute('aria-pressed', 'false')
+  attempt.revision = 'changed-elsewhere'
+  await external.press('Enter')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await expect(external).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(entry).toBeFocused()
+  expect(writes).toEqual([])
 })
 
 test('personal AI follows the interview language and refreshes consent before a new send', async ({ page }) => {

@@ -62,6 +62,16 @@ export interface Recipient {
   locale: Locale;
 }
 
+export function requestUpdateMail(locale: Locale, status: string, applicant: boolean, url: string): RenderedMail {
+  return layout({
+    subject: t('mail.request.subject', undefined, locale),
+    greeting: t(applicant ? 'mail.request.applicant' : 'mail.request.review', undefined, locale),
+    paragraphs: [t('mail.request.' + status, undefined, locale)],
+    action: { label: t('mail.request.action', undefined, locale), url },
+    footer: t('mail.request.footer', undefined, locale),
+  });
+}
+
 export function verifyEmailMail(to: Recipient, url: string, hours: number): RenderedMail {
   const l = to.locale;
   return layout({

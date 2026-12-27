@@ -909,3 +909,189 @@ test('personal links cannot interrupt pending workspace creation', async ({ page
   }
   await expect(page.getByLabel('Project name')).toBeVisible()
 })
+
+for (const locale of ['en', 'ru']) {
+  test(`request creation, withdrawal and all personal outcomes by keyboard, ${locale}`, async ({ page, baseURL }) => {
+    const ru = locale === 'ru'
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 320, height: 800 })
+    await setup(page, { ...account, canCreateWorkspace: false })
+    await page.route('**/v1/me', route => route.fulfill({ json: { ...account, canCreateWorkspace: false, canRequestWorkspace: true } }))
+    const row = {
+      id: 'creation', kind: 'workspace-creation', workspaceName: 'New team', status: 'pending', justification: 'Handbook',
+      notificationId: 'notice', createdAt: '2026-12-01', expiresAt: '2026-12-31',
+    }
+    const history = ['expired', 'rejected', 'approved'].map(status => ({
+      ...row, status, id: status, notificationId: null, reason: 'Decision ' + status,
+    }))
+    let submitted = false
+    await page.route('**/v1/me/requests', route => route.fulfill({ json: { items: submitted ? [row, ...history] : history } }))
+    await page.route('**/v1/platform-requests/workspace-creation', route => {
+      expect(route.request().postDataJSON()).toEqual({ name: row.workspaceName, expectedCount: history.length, justification: row.justification })
+      submitted = true
+      return route.fulfill({ json: row })
+    })
+    await page.route('**/v1/platform-requests/creation/withdraw', route => {
+      row.status = 'withdrawn'
+      return route.fulfill({ json: row })
+    })
+    await page.goto('/')
+    await hydrated(page)
+    const region = page.getByRole('region', { name: /My access requests|Мои заявки на доступ/ })
+    await region.getByRole('button', { name: /History|История/ }).press('Enter')
+    await expect(region.getByRole('article')).toHaveCount(3)
+    await page.getByText(ru ? 'Запросить пространство' : 'Request a workspace', { exact: true }).press('Enter')
+    const form = page.locator('details form')
+    await form.locator('input').fill(' New team ')
+    await form.locator('textarea').fill(' Handbook ')
+    await form.locator('textarea').press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(region.getByRole('article')).toHaveCount(1)
+    await expect(region.getByRole('article')).toContainText(/Pending|На рассмотрении/)
+    await page.getByText(ru ? 'Запросить пространство' : 'Request a workspace', { exact: true }).press('Enter')
+    await form.locator('input').fill(' New team ')
+    await form.locator('textarea').fill('Second draft')
+    await expect(form.getByRole('status')).toContainText(/already pending|уже на рассмотрении/)
+    await expect(form.locator('button')).toBeDisabled()
+    await form.locator('input').press('Enter')
+    await expect(form.locator('textarea')).toHaveValue('Second draft')
+    const withdraw = region.getByRole('button', { name: /Withdraw request|Отозвать заявку/ })
+    await withdraw.press('Enter')
+    await expect(region.getByRole('alert')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(withdraw).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(region.getByRole('article')).toHaveCount(4)
+    await expect(form.locator('textarea')).toHaveValue('Second draft')
+    await expect(form.locator('button')).toBeEnabled()
+    await expect(region).toContainText(/Withdrawn|Отозвана/)
+    await expect(region).toContainText(/Expired|Срок истёк/)
+    await expect(region).toContainText(/Approved|Одобрена/)
+    await expect(region).toContainText(/Rejected|Отклонена/)
+    await expect(region).toContainText('Decision rejected')
+    await expect(withdraw).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
+
+  test(`local admin sees only the workspace queue and can reject with a reason, ${locale}`, async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 800 })
+    await setup(page, { ...account, memberships: [member] })
+    const application = {
+      id: 'local', workspaceId, kind: 'elevation', requestedRole: 'admin', applicant: 'member@example.test',
+      createdAt: '2026-11-05', expiresAt: '2026-12-05', status: 'pending', reason: '', canApprove: true,
+    }
+    await page.route('**/v1/platform-requests', () => { throw new Error('Platform query in workspace queue') })
+    await page.route(`**/v1/workspaces/${workspaceId}/features`, route => route.fulfill({ json: { disabled: [], purposeAsked: true } }))
+    await page.route(`**/v1/workspaces/${workspaceId}/members`, route => route.fulfill({ json: { members: [] } }))
+    await page.route(`**/v1/workspaces/${workspaceId}/requests`, route => route.fulfill({ json: { items: [application] } }))
+    await page.route(`**/v1/workspaces/${workspaceId}/requests/local/decision`, route => {
+      expect(route.request().postDataJSON()).toEqual({ decision: 'reject', reason: 'Ask your team lead' })
+      application.status = 'rejected'
+      application.reason = 'Ask your team lead'
+      return route.fulfill({ json: application })
+    })
+    await page.goto('/acme/settings/access?tab=requests')
+    await hydrated(page)
+    const region = page.getByRole('region', { name: /Membership and role requests|Вступление и смена роли/ })
+    await expect(region).toContainText('member@example.test')
+    await region.getByRole('textbox').fill('Ask your team lead')
+    await region.getByRole('button', { name: /Reject|Отклонить/ }).press('Enter')
+    await expect(region).toContainText('Ask your team lead')
+    await expect(region.getByRole('textbox')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  })
+}
+
+test('registration applications check the address before collecting a password or justification', async ({ page }) => {
+  await setup(page, null)
+  const options = { enabled: true, providers: [], signupEnabled: false, registrationRequestEnabled: true, emailVerificationRequired: true }
+  await page.route('**/v1/auth/sso/providers*', route => route.fulfill({ json: options }))
+  await page.route('**/v1/auth/sso/discover', route => {
+    const enforced = route.request().postDataJSON().email === account.email
+    return route.fulfill({ json: { ...options, method: 'password', enforced, passwordAllowed: true, registrationRequestEnabled: !enforced } })
+  })
+  await page.goto('/login')
+  await page.getByRole('link', { name: 'Apply for registration' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Apply for registration' })).toBeVisible()
+  const email = page.locator('#email')
+  await email.fill(account.email)
+  await email.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('through your organization')
+  await expect(page.locator('#password, textarea')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Use another address' }).press('Enter')
+  await email.fill('applicant@other.test')
+  await email.press('Enter')
+  await expect(page.locator('#name')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Submit application' })).toBeVisible()
+  await expect(page.locator('textarea')).toBeVisible()
+})
+
+for (const outcome of ['approved', 'delayed', 'unsent']) {
+  test('a lost workspace request reply checks history before retry: ' + outcome, async ({ page }) => {
+    await setup(page, { ...account, canCreateWorkspace: false })
+    await page.route('**/v1/me', route => route.fulfill({ json: { ...account, canCreateWorkspace: false, canRequestWorkspace: true } }))
+    const older = {
+      id: 'older', kind: 'workspace-creation', workspaceName: 'Design', status: 'rejected',
+      createdAt: '2026-12-01', expiresAt: '2026-12-31', closedAt: '2026-12-02',
+    }
+    let posts = 0
+    let checks = 0
+    let unavailable = true
+    let committed = outcome === 'approved'
+    await page.route('**/v1/me/requests', route => {
+      if (unavailable) return route.fulfill({ status: 503, json: {} })
+      if (posts && ++checks === 1) return route.fulfill({ status: 503, json: {} })
+      const approved = { ...older, id: 'new', status: 'approved', notificationId: 'notice' }
+      return route.fulfill({ json: { items: posts && committed ? [approved, older] : [older] } })
+    })
+    await page.route('**/v1/platform-requests/workspace-creation', route => {
+      posts++
+      expect(route.request().postDataJSON().expectedCount).toBe(1)
+      return route.fulfill({ status: 503, json: {} })
+    })
+    await page.goto('/')
+    await hydrated(page)
+    const open = page.getByText('Request a workspace', { exact: true })
+    await open.press('Enter')
+    const form = page.locator('details form')
+    await form.locator('input').fill('Design')
+    await form.locator('textarea').fill('Proposal')
+    await expect(form.locator('button')).toBeDisabled()
+    expect(posts).toBe(0)
+    unavailable = false
+    const region = page.getByRole('region', { name: 'My access requests' })
+    await region.getByRole('button').first().press('Enter')
+    await expect(form.locator('button')).toBeEnabled()
+    await form.locator('textarea').press('Tab')
+    await page.keyboard.press('Enter')
+    const check = form.getByRole('button', { name: 'Check my requests' })
+    await check.press('Enter')
+    await expect(check).toBeEnabled()
+    await check.press('Enter')
+    await expect(check).toHaveCount(0)
+    if (committed) {
+      await expect(page.getByRole('article')).toContainText('Approved')
+      await expect(form).toBeHidden()
+      await open.press('Enter')
+      await expect(form.locator('input')).toHaveValue('')
+      await expect(form.locator('button')).toBeDisabled()
+    } else {
+      await expect(form.locator('input')).toHaveValue('Design')
+      await expect(form.locator('textarea')).toHaveValue('Proposal')
+      await expect(form.locator('button')).toBeEnabled()
+    }
+    expect(posts).toBe(1)
+    if (outcome === 'delayed') {
+      // The original commit and approval arrive after reconciliation.
+      // An independent refresh must not reset the retry precondition.
+      committed = true
+      await region.getByRole('button').first().press('Enter')
+      await expect(region.getByRole('article')).toContainText('Approved')
+      await form.locator('button').press('Enter')
+      await check.press('Enter')
+      await expect(form).toBeHidden()
+      expect(posts).toBe(2)
+    }
+  })
+}

@@ -1,2 +1,5 @@
 export { default as ProjectOverridesNote } from './components/ProjectOverridesNote.vue'
 export { default as ProjectDestination } from './components/ProjectDestination.vue'
+export { default as BlueprintTreePreview } from './components/BlueprintTreePreview.vue'
+export { itemTitles } from './model/item-titles'
+export { projectStarts, suggestStart, type ProjectStart, type WorkingStyle } from './model/project-method'

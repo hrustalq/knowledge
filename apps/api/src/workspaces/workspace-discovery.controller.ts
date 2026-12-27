@@ -57,6 +57,37 @@ export class WorkspaceDiscoveryController {
 
   // Before membership, never resolve a supplied workspace through the ACL
   // guard. It would reveal existence and possibly the workspace SSO policy.
+  @Get('me/requests')
+  @Returns('RequestInboxResponse')
+  @ApiOperation({ summary: 'My application history, including requests for workspaces no longer discoverable' })
+  mine(@CurrentPrincipal() actor: Principal) {
+    return this.discovery.mine(actor);
+  }
+
+  @Post('me/request-notifications/:id/read')
+  @HttpCode(200)
+  @Returns('RequestNotificationResponse')
+  @ApiOperation({ summary: 'Dismiss one of my request notifications' })
+  read(@CurrentPrincipal() actor: Principal, @Param('id', ParseUuidPipe) id: string) {
+    return this.discovery.read(actor, id);
+  }
+
+  @Post('me/workspace-discovery/requests/:id/withdraw')
+  @HttpCode(200)
+  @Returns('WorkspaceRequestResponse')
+  @ApiOperation({ summary: 'Withdraw my pending membership or elevation request, even after discovery closes' })
+  withdraw(@CurrentPrincipal() actor: Principal, @Param('id', ParseUuidPipe) id: string) {
+    return this.discovery.withdraw(actor, id);
+  }
+
+  @Get('workspaces/:id/requests')
+  @Access('admin', 'workspace', { fresh: true, localAdmin: true })
+  @Returns('RequestInboxResponse')
+  @ApiOperation({ summary: 'Membership and elevation review queue with decision history (local admin)' })
+  queue(@CurrentPrincipal() actor: Principal, @Param('id', ParseUuidPipe) id: string) {
+    return this.discovery.queue(actor, id);
+  }
+
   @Get('me/workspace-discovery')
   @Returns('WorkspaceDiscoveryResponse')
   @ApiOperation({ summary: 'Workspaces open to my verified account and my latest requests' })

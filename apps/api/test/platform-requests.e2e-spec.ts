@@ -35,6 +35,10 @@ import { AclEventsService } from '../src/permissions/acl-events.service.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
 import { createPrismaService, PrismaService } from '../src/prisma/prisma.service.js';
 import { PublicRateLimiter } from '../src/public/public-rate-limit.js';
+import { RequestNotificationSweeper } from '../src/auth/request-notification.sweeper.js';
+import { deliverRequestUpdate } from '../src/mail/request-update.js';
+import { WorkspaceDiscoveryController } from '../src/workspaces/workspace-discovery.controller.js';
+import { WorkspaceDiscoveryService } from '../src/workspaces/workspace-discovery.service.js';
 import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
 import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
 import { noAuthPolicy, platformPolicy } from './auth-policy-fakes.js';
@@ -88,9 +92,9 @@ async function backdate(id: string) {
 beforeAll(async () => {
   const audit = new AuditService(db);
   const mod = await Test.createTestingModule({
-    controllers: [AuthFlowController, AuthController, MeController, PlatformRequestsController, WorkspacesController],
+    controllers: [AuthFlowController, AuthController, MeController, PlatformRequestsController, WorkspacesController, WorkspaceDiscoveryController],
     providers: [
-      AuthFlowService, SessionsService, TokenAuthService, OnboardingRequestsService, PlatformRequestsService,
+      AuthFlowService, SessionsService, TokenAuthService, OnboardingRequestsService, PlatformRequestsService, WorkspaceDiscoveryService,
       { provide: PrismaService, useValue: db }, { provide: ConfigService, useValue: config },
       { provide: AuditService, useValue: audit }, { provide: AuthPolicyService, useValue: noAuthPolicy },
       { provide: PlatformAccessPolicyService, useValue: platform }, { provide: UrlTicketsService, useValue: tickets },
@@ -369,18 +373,28 @@ describe('platform applications (#2021)', () => {
     const accepted = responses.find(r => r.status === 201)!;
     const next = accepted.body.registrationRequestId;
     expect(next).not.toBe(id);
+    // Mailbox proof must not release a delayed refusal for the previous application.
+    const obsolete = await db.requestNotification.findFirstOrThrow({ where: { requestId: id, status, userId } });
+    const send = vi.fn();
+    await deliverRequestUpdate(db, { send } as never, obsolete.id, 'https://example.test/');
+    expect(send).not.toHaveBeenCalled();
     expect(accepted.body.me).toMatchObject({ userId, emailVerified: true, displayName: 'Owner', memberships: [] });
     const owner = { Cookie: accepted.headers['set-cookie'][0].split(';')[0] };
     await http.get(path).set(headers).expect(401);
     await http.post('/v1/auth/login').send(credentials).expect(401);
     await http.post('/v1/auth/reset-password').send({ token: older, password: 'old link' }).expect(400);
     await http.get('/v1/me').set(owner).expect(403);
-    expect((await http.get(path).set(owner).expect(200)).body.status).toBe(status);
+    expect((await http.get(path).set(owner).expect(200)).body).toMatchObject({ status, notificationId: null });
     expect((await http.get(base + '/' + next).set(owner).expect(200)).body).toMatchObject({ status: 'pending', justification: 'Again' });
     expect((await http.post('/v1/auth/login').send(fresh).expect(200)).body.registrationRequestId).toBe(next);
     await result(id).expect(409);
     await result(next).expect(200);
     await http.get('/v1/me').set(owner).expect(200);
+    const history = (await http.get('/v1/me/requests').set(owner).expect(200)).body.items;
+    expect(history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, status, notificationId: null }),
+      expect.objectContaining({ id: next, status: 'approved', notificationId: expect.any(String) }),
+    ]));
     await http.get('/v1/me').set(headers).expect(401);
     await http.get('/v1/me').set(bearer(key.token)).expect(401);
     expect(await db.onboardingRequest.count({ where: { ownerId: userId } })).toBe(2);
@@ -403,6 +417,21 @@ describe('platform applications (#2021)', () => {
     expect(login.body.me).toMatchObject({ emailVerified: true, memberships: [] });
     await http.get('/v1/me').set('Cookie', login.headers['set-cookie'][0].split(';')[0]).expect(403);
     expect(await db.onboardingRequest.count({ where: { ownerId: userId } })).toBe(1);
+  });
+
+  it('rejects a late retry even after the first creation request has been approved', async () => {
+    const name = randomUUID();
+    const submit = (expectedCount: number) => http.post(base + '/workspace-creation')
+      .set(bearer(registered)).send({ name: ' ' + name + ' ', expectedCount });
+    await submit(-1).expect(400);
+    const replies = await Promise.all([submit(0), submit(0)]);
+    expect(replies.map(reply => reply.status).sort()).toEqual([201, 409]);
+    const { id, ownerId } = replies.find(reply => reply.status === 201)!.body;
+    await result(id).expect(200);
+    await submit(0).expect(409);
+    expect(await db.onboardingRequest.count({ where: { ownerId, workspaceName: name } })).toBe(1);
+    // A fresh, intentional application can use the updated history.
+    await submit(1).expect(201);
   });
 
   it('lets a registered nonmember keep personal tools and serializes independent approvals into one creation', async () => {
@@ -441,5 +470,96 @@ describe('platform applications (#2021)', () => {
     }
     await result(id).expect(409);
     expect(await db.workspace.count({ where: { name } })).toBe(0);
+  });
+});
+
+describe('personal and reviewer request inboxes (#2025)', () => {
+  // Dispatch scans the whole installation. Run only on a dedicated test database.
+  it.skipIf(process.env.REQUEST_MAIL_EMPTY_DB !== 'yes')('persists expiry during a stalled enqueue and leases only current registration mail', async () => {
+    const { id, userId, headers, credentials } = await apply();
+    await http.post(base + '/' + id + '/withdraw').set(headers).expect(200);
+    await http.post('/v1/auth/forgot-password').send(credentials).expect(200);
+    const res = await http.post('/v1/auth/registration-requests')
+      .send({ ...credentials, resetToken: links.get(userId) }).expect(201);
+    const next = res.body.registrationRequestId;
+    const old = await db.requestNotification.findFirstOrThrow({ where: { requestId: id, status: 'withdrawn', userId } });
+    const current = await db.requestNotification.findFirstOrThrow({ where: { requestId: next, status: 'pending', userId } });
+    const queued = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<void>();
+    const enqueue = vi.fn(async () => { queued.resolve(); await blocked.promise; });
+    const sweeper = new RequestNotificationSweeper(db, new ConfigService({ MAIL_NOTIFICATIONS_ENABLED: true }), { enqueue } as never);
+    const running = sweeper.sweep();
+    try {
+      await queued.promise;
+      await backdate(next);
+      await sweeper.sweep();
+      expect((await db.onboardingRequest.findUniqueOrThrow({ where: { id: next } })).status).toBe('expired');
+      expect(await db.requestNotification.count({ where: { requestId: next, status: 'expired', userId } })).toBe(1);
+      expect(enqueue).toHaveBeenCalledWith({ template: 'request-update', notificationId: current.id });
+      expect(enqueue).not.toHaveBeenCalledWith({ template: 'request-update', notificationId: old.id });
+    } finally {
+      blocked.resolve();
+      await running;
+    }
+  });
+
+  it('resumes restricted registration without exposing the queue, then reconciles a stale review', async () => {
+    const { headers, id, credentials } = await apply();
+    const read = () => http.get(base + '/registration').set(headers).expect(200);
+    const queue = async () => (await http.get(base).set(bearer(admin)).expect(200)).body.items.find((item: { id: string }) => item.id === id);
+    await http.get(base).set(headers).expect(403);
+    await http.get(base).set(bearer(registered)).expect(403);
+    await http.get('/v1/me/requests').set(headers).expect(403);
+    const pending = (await read()).body;
+    const notice = await db.requestNotification.findFirstOrThrow({
+      where: { requestId: id, userId: pending.ownerId, status: 'pending', readAt: null },
+    });
+    expect(pending).toMatchObject({ id, status: 'pending', emailVerified: false, notificationId: notice.id });
+    const reviewer = await http.get(base + '/' + id + '/review').set(bearer(admin)).expect(200);
+    expect(reviewer.body).not.toHaveProperty('notificationId');
+    await db.requestNotification.update({ where: { id: notice.id }, data: { readAt: new Date() } });
+    expect((await read()).body.notificationId).toBeNull();
+    expect(await queue()).toMatchObject({ id, status: 'pending', justification: 'Join', applicant: credentials.email, canApprove: false });
+    await http.post(base + '/' + id + '/withdraw').set(headers).expect(200);
+    await result(id).expect(409);
+    const closed = (await read()).body;
+    expect(closed).toMatchObject({ status: 'withdrawn', reason: null, closedAt: expect.any(String), notificationId: expect.any(String) });
+    expect(await queue()).toMatchObject({ status: 'withdrawn', closedAt: closed.closedAt, canApprove: false });
+    const updates = await db.requestNotification.findMany({
+      where: { requestId: id, status: 'withdrawn', userId: closed.ownerId }, select: { id: true },
+    });
+    expect(updates).toEqual([{ id: closed.notificationId }]);
+  });
+
+  it('delivers only the current event once across worker retries and honors actor and recipient boundaries', async () => {
+    const submit = await http.post(base + '/workspace-creation').set(bearer(registered))
+      .send({ name: 'Private team', justification: 'Private project' }).expect(201);
+    const { id: requestId, ownerId } = submit.body;
+    const owner = bearer(registered);
+    const read = async () => (await http.get('/v1/me/requests').set(owner).expect(200)).body.items
+      .find((item: { id: string }) => item.id === requestId);
+    const pending = await read();
+    expect(pending).toMatchObject({ applicant: null, status: 'pending', notificationId: expect.any(String) });
+    await result(requestId, admin, 'rejected', 'Private explanation').expect(200);
+    const rejected = await read();
+    expect(rejected).toMatchObject({ status: 'rejected', reason: 'Private explanation', reviewerId: null });
+    const reviewer = await app.get(TokenAuthService).resolve(admin);
+    expect(await db.requestNotification.count({ where: { requestId, status: 'rejected', userId: reviewer.userId } })).toBe(0);
+    const { notificationId } = rejected;
+    const send = vi.fn().mockRejectedValueOnce(new Error('relay down')).mockResolvedValue(undefined);
+    const deliver = (id: string) => deliverRequestUpdate(db, { send } as never, id, 'https://example.test/');
+    await deliver(pending.notificationId);
+    expect(send).not.toHaveBeenCalled();
+    await expect(deliver(notificationId)).rejects.toThrow('relay down');
+    await Promise.all([deliver(notificationId), deliver(notificationId)]);
+    await deliver(notificationId);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(send.mock.calls.map(call => call[1]))).not.toMatch(/Private|[a-f0-9]{8}-/);
+    expect(await db.requestNotification.count({ where: { requestId, userId: ownerId, emailedAt: { not: null } } })).toBe(1);
+    const dismiss = '/v1/me/request-notifications/' + notificationId + '/read';
+    await http.post(dismiss).set(bearer(other)).expect(200);
+    expect((await read()).notificationId).toBe(notificationId);
+    await http.post(dismiss).set(owner).expect(200);
+    expect((await read()).notificationId).toBeNull();
   });
 });

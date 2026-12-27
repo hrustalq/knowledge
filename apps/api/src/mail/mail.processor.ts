@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { hashToken } from '../auth/auth-tokens.js';
 import { asLocale } from '../i18n/locale.js';
 import { t } from '../i18n/t.js';
+import { deliverRequestUpdate } from './request-update.js';
 import { MAIL_QUEUE } from './mail.constants.js';
 import { isMailedReason, type MailJob } from './mail.types.js';
 import {
@@ -72,6 +73,9 @@ export class MailProcessor extends WorkerHost implements OnModuleInit, OnModuleD
         const locale = user ? asLocale(user.locale) : data.locale;
         return this.transport.send(invitation.email, workspaceInviteMail(locale, url, hours));
       }
+      case 'request-update':
+        if (!this.config.get('MAIL_NOTIFICATIONS_ENABLED', { infer: true })) return;
+        return deliverRequestUpdate(this.prisma, this.transport, data.notificationId, this.config.get('WEB_BASE_URL', { infer: true }));
       case 'notification':
         return this.sendNotification(data.notificationId);
       default: {

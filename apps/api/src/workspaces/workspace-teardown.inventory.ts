@@ -221,6 +221,7 @@ export const WORKSPACE_TEARDOWN = {
 
   OnboardingRequestEvent: 'parent',
   OnboardingAiReview: 'parent',
+  RequestNotification: 'parent',
   AssistantMessage: 'parent',
   AssistantThreadShare: 'parent',
   ProjectCommitParent: 'parent',

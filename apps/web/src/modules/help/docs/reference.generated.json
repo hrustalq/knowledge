@@ -2442,6 +2442,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/platform-requests",
+      "tag": "auth",
+      "summary": "Registration and creation review queue with decision history",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "GET",
       "path": "/v1/platform-requests/{id}",
       "tag": "auth",
       "summary": "Read your own registration or workspace creation request",
@@ -2475,6 +2485,16 @@
       "path": "/v1/platform-requests/{id}/withdraw",
       "tag": "auth",
       "summary": "Withdraw your own pending platform request",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform-requests/registration",
+      "tag": "auth",
+      "summary": "Resume my latest registration status after reloading a restricted session",
       "role": null,
       "source": null,
       "public": false,
@@ -8151,6 +8171,26 @@
       "platformAdmin": false
     },
     {
+      "method": "POST",
+      "path": "/v1/me/request-notifications/{id}/read",
+      "tag": "workspaces",
+      "summary": "Dismiss one of my request notifications",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/requests",
+      "tag": "workspaces",
+      "summary": "My application history, including requests for workspaces no longer discoverable",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "GET",
       "path": "/v1/me/workspace-discovery",
       "tag": "workspaces",
@@ -8165,6 +8205,16 @@
       "path": "/v1/me/workspace-discovery/{id}/requests",
       "tag": "workspaces",
       "summary": "Request membership or a higher workspace role",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/workspace-discovery/requests/{id}/withdraw",
+      "tag": "workspaces",
+      "summary": "Withdraw my pending membership or elevation request, even after discovery closes",
       "role": null,
       "source": null,
       "public": false,
@@ -8405,6 +8455,16 @@
       "path": "/v1/workspaces/{id}/purpose/interview",
       "tag": "workspaces",
       "summary": "One round of the purpose interview (workspace admin): questions, or the uses picked from the catalogue",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/{id}/requests",
+      "tag": "workspaces",
+      "summary": "Membership and elevation review queue with decision history (local admin)",
       "role": "admin",
       "source": "workspace",
       "public": false,

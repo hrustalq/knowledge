@@ -106,7 +106,7 @@ describe('direct access policy enforcement (#2017)', () => {
       for (const registration of ['invitation-only', 'approval-required'] as const) {
         policy.registration = registration;
         const options = await http.get('/v1/auth/sso/providers').expect(200);
-        expect(options.body).toEqual({ enabled: false, providers: [], passwordLogin: true, signupEnabled: false, emailVerificationRequired: true });
+        expect(options.body).toEqual({ enabled: false, providers: [], passwordLogin: true, signupEnabled: false, registrationRequestEnabled: registration === 'approval-required', emailVerificationRequired: true });
         await http.post('/v1/auth/signup').send({ ...credentials, via: 'sso', eligible: true }).expect(403);
       }
       expect(prisma.user.findUnique).not.toHaveBeenCalled();

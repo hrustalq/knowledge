@@ -626,6 +626,7 @@ describe('discovery and login buttons', () => {
       providers: [{ id: p.id, name: 'Keycloak', kind: 'oidc', preset: 'keycloak' }],
       passwordAllowed: false,
       signupEnabled: false,
+      registrationRequestEnabled: false,
       emailVerificationRequired: false,
       enforced: false,
     });

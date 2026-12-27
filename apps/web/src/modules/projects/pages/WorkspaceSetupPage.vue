@@ -6,7 +6,7 @@ import type { CreateWorkspaceResponse } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
 import { Input } from '@knowledge/ui/input'
-import { DisplayPreferences, PersonalQuestionnaire, WorkspaceDiscovery } from '@/entities/person'
+import { DisplayPreferences, PersonalQuestionnaire, PersonalRequests, WorkspaceDiscovery } from '@/entities/person'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
@@ -26,6 +26,7 @@ const role = ref<typeof roles[number] | null>(null)
 const workspace = ref<CreateWorkspaceResponse | null>(null)
 const canCreate = computed(() => auth.me?.canCreateWorkspace === true)
 const pending = ref<'create' | 'check' | 'signOut' | null>(null)
+const inbox = ref<InstanceType<typeof PersonalRequests>>()
 const discovery = ref<InstanceType<typeof WorkspaceDiscovery>>()
 const requesting = ref(false)
 const busy = computed(() => pending.value !== null || requesting.value)
@@ -73,7 +74,7 @@ async function checkAccess() {
       window.location.replace('/')
       return
     }
-    await discovery.value?.refresh()
+    await Promise.all([discovery.value?.refresh(), inbox.value?.refresh()])
     checked.value = true
   } catch {
     error.value = t('workspaceSetup.checkFailed')
@@ -103,6 +104,7 @@ async function signOut() {
           {{ workspace ? t('workspaceSetup.created', { name: workspace.name }) : t('workspaceSetup.welcome', { name: auth.me?.displayName }) }}
         </h1>
         <CardDescription v-if="workspace">{{ t('nav.firstProjectHint') }} {{ t('workspaceSetup.next') }}</CardDescription>
+        <CardDescription v-else-if="auth.me?.canRequestWorkspace">{{ t('auth.applications.createHint') }}</CardDescription>
         <CardDescription v-else>{{ t(canCreate ? 'workspaceSetup.intro' : 'workspaceSetup.noAccess') }}</CardDescription>
       </CardHeader>
       <CardContent class="space-y-5">
@@ -172,7 +174,12 @@ async function signOut() {
               </Button>
             </div>
           </section>
+
+          <PersonalRequests
+            ref="inbox" :disabled="busy" @sending="requesting = $event" @changed="discovery?.refresh()"
+          />
           <WorkspaceDiscovery
+            @submitted="inbox?.refresh()"
             v-if="auth.needsWorkspace && auth.me?.mode === 'session' && auth.me.emailVerified"
             ref="discovery"
             class="border-t pt-4"

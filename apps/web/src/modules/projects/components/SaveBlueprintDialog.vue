@@ -27,7 +27,7 @@ import { Label } from '@knowledge/ui/label'
 import { Textarea } from '@knowledge/ui/textarea'
 import { RadioGroup, RadioGroupItem } from '@knowledge/ui/radio-group'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
-import BlueprintTreePreview from '@/modules/projects/components/BlueprintTreePreview.vue'
+import { BlueprintTreePreview } from '@/entities/project'
 import { cloneJson, countPages, typedText } from '@/modules/projects/model/blueprint-tree'
 import type { ScaffoldOrigin } from '@/modules/projects/model/scaffold-machine'
 

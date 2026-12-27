@@ -418,7 +418,7 @@ for a name and password. A failed check offers a retry. Invited signup
 checks the invitation's own `signupAllowed` with the token held in the tab.
 A query parameter alone cannot open that form.
 
-`GET /v1/auth/sso/providers` reports `signupEnabled` and
+`GET /v1/auth/sso/providers` reports `signupEnabled`, `registrationRequestEnabled` and
 `emailVerificationRequired` even with SSO disabled. The first flag describes
 public password signup. `POST /v1/auth/sso/discover` checks the password ceiling,
 break-glass exceptions and enforced domains for the address, without an account
@@ -509,7 +509,7 @@ for #2026. All authenticated actions below require a real login session.
 
 `PlatformRequestResponse` covers only registration and creation. Keep
 membership and elevation (#2022) under workspace authority, including on
-rejection. Queue listings and notifications belong to #2025. A justification
+rejection. A justification
 or reason can contain up to 2,000 characters. Applications last 30 days.
 Status reads settle overdue requests through the shared expiry operation.
 The database clock decides the outcome of late actions. A duplicate pending
@@ -670,7 +670,7 @@ can be requested. The deadline is 30 days. A retry returns the existing
 request, even after a decision. To apply again after a terminal outcome,
 send its ID as `previousRequestId`. A competing role returns 409. A past
 deadline appears as expired on read and is recorded in history on the
-next decision or reapplication.
+next expiry sweep, decision or reapplication.
 
 An explicit local admin can send `decision` (`approve` or `reject`) and an
 optional `reason` to `POST /v1/workspaces/:id/requests/:requestId/decision`.
@@ -681,11 +681,51 @@ grant transaction and uses the stored role. An intervening membership,
 a lost membership during elevation or an identity-managed role prevents
 a conflicting grant. Elevation preserves capabilities and trusted operator
 status. The existing sign-in policy continues to govern workspace access.
-The full review queue and notifications are separate work (#2025).
 
 Apply `20271226150000_workspace_discovery` before upgrading. Its single
 column defaults to private for both existing rows and new writes from
 older APIs. Leave it in place on rollback. Older versions ignore it.
+
+### Applicant and review inboxes (#2025)
+
+The public registration form uses `registrationRequestEnabled` to offer an
+application. An invited signup uses its invitation as before. A restricted
+session can reload `/auth/registration` without knowing its request ID.
+`GET /v1/platform-requests/registration` finds the latest registration for
+the session owner. It also reports verification, decision time and the owner's
+current unread notification ID. Earlier decisions stay in history without a
+new update after reapplication or admission by invitation. Personal
+and admin queues remain unavailable until admission.
+
+Registered people see **My access requests** on the welcome screen, Home
+and Profile. A session with `canRequestWorkspace` can submit a proposed
+name and optional justification. The form waits for a successful inbox read
+and sends `expectedCount`, the number of prior applications for this exact
+trimmed name. The server checks it under a per-owner, per-name transaction
+lock. A stale retry returns 409 even after approval. The form retains the
+original count across ambiguous failures until the submission is reconciled.
+The welcome screen's **Check access**
+also refreshes memberships. Each inbox includes pending requests, unread
+updates and a history of closed requests with reasons. Only a request
+with an opening event appears, so an invitation grant creates no review.
+
+| Inbox | Read endpoint | Authority |
+| --- | --- | --- |
+| Personal | `GET /v1/me/requests` | Session owner. Workspace names follow current discovery. |
+| Console → Access requests | `GET /v1/platform-requests` | Platform admin, registration and creation only |
+| Settings → Access → Requests | `GET /v1/workspaces/:id/requests` | Current explicit local admin, membership and elevation only |
+
+The two reviewer lists exclude self-review and recheck the live session and
+authority in the read transaction. Every grant still uses the original
+decision handler and its locked policy checks. A stale or interrupted write
+requires refreshing the queue before another decision. The page and project
+request controls retain their own access checks.
+
+Owners can use `POST /v1/me/workspace-discovery/requests/:id/withdraw` even
+when the workspace has left discovery. Platform applications keep their
+existing withdrawal route. `POST /v1/me/request-notifications/:id/read`
+dismisses only the signed-in recipient's update. A later change has a new
+notification ID. See [mail delivery and retries](../features/41-mail.md#access-request-updates-2025).
 
 ### Access policy migration and rollback (#2015)
 

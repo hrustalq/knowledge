@@ -171,3 +171,28 @@ describe('verified workspace discovery (#2022)', () => {
     await expect(discovery.decide(outsider, otherId, request.id, 'approve')).resolves.toMatchObject({ status: 'approved' });
   });
 });
+
+describe('local review and status after discovery closes (#2025)', () => {
+  it('retains personal history without disclosing private names and refuses stale, foreign and implicit reviewers', async () => {
+    await discovery.configure(outsider, otherId, 'verified');
+    const { id } = await discovery.submit(applicant, otherId, 'admin', 'Operations');
+    const queue = () => discovery.queue(outsider, otherId);
+    const mine = async () => (await discovery.mine({ ...applicant, emailVerified: true })).items.find(row => row.id === id);
+    const pending = (await queue()).items.find(row => row.id === id)!;
+    expect(pending).toMatchObject({ applicant: applicant.email, justification: 'Operations', requestedRole: 'admin', status: 'pending' });
+    expect((await mine())?.workspaceName).toContain(otherId);
+    await expect(discovery.queue(platform, otherId)).rejects.toThrow(ForbiddenException);
+    await expect(discovery.queue(admin, otherId)).rejects.toThrow(ForbiddenException);
+    await expect(discovery.withdraw(outsider, id)).rejects.toThrow(NotFoundException);
+    await discovery.configure(outsider, otherId, 'private');
+    expect(await mine()).toMatchObject({ workspaceName: null, status: 'pending' });
+    expect((await queue()).items.find(row => row.id === id)?.canApprove).toBe(false);
+    await discovery.withdraw(applicant, id);
+    await expect(discovery.decide(outsider, otherId, id, 'approve')).rejects.toThrow(ConflictException);
+    expect(await mine()).toMatchObject({ status: 'withdrawn', closedAt: expect.any(String) });
+    expect((await queue()).items.find(row => row.id === id)).toMatchObject({ status: 'withdrawn', canApprove: false });
+    expect(await db.workspaceMember.count({ where: { workspaceId: otherId, userId } })).toBe(0);
+    expect(await db.requestNotification.count({ where: { requestId: id, userId: platform.userId } })).toBe(0);
+    expect(await db.requestNotification.count({ where: { requestId: id, userId: outsider.userId } })).toBe(2);
+  });
+});

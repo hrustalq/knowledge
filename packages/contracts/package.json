@@ -19,6 +19,8 @@
     "./api/test-chain": "./src/api/test-chain.ts",
     "./member-path": "./src/member-path/index.ts",
     "./identity": "./src/identity/index.ts",
+    "./onboarding/tools": "./src/onboarding/tools.ts",
+    "./onboarding/recommendations": "./src/onboarding/recommendations.ts",
     "./onboarding/builtin": "./src/onboarding/builtin.ts",
     "./onboarding": "./src/onboarding/index.ts",
     "./capabilities": "./src/capabilities/index.ts",

@@ -21571,6 +21571,9 @@
       "canCreateWorkspace": {
         "type": "boolean"
       },
+      "canRequestWorkspace": {
+        "type": "boolean"
+      },
       "notesEnabled": {
         "type": "boolean"
       },
@@ -26678,6 +26681,15 @@
       "conflicts"
     ]
   },
+  "OnboardingRequestKind": {
+    "type": "string",
+    "enum": [
+      "registration",
+      "workspace-creation",
+      "membership",
+      "elevation"
+    ]
+  },
   "OnboardingRequestStatus": {
     "type": "string",
     "enum": [
@@ -27094,6 +27106,17 @@
         "nullable": true
       },
       "createdWorkspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "closedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "emailVerified": {
+        "type": "boolean"
+      },
+      "notificationId": {
         "type": "string",
         "nullable": true
       },
@@ -30759,6 +30782,111 @@
     "required": [
       "issue",
       "deduplicated"
+    ]
+  },
+  "RequestInboxItem": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/OnboardingRequestKind"
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "workspaceName": {
+        "type": "string",
+        "nullable": true
+      },
+      "requestedRole": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RequestedWorkspaceRole"
+          }
+        ],
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/OnboardingRequestStatus"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "closedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "justification": {
+        "type": "string",
+        "nullable": true
+      },
+      "reason": {
+        "type": "string",
+        "nullable": true
+      },
+      "applicant": {
+        "type": "string",
+        "nullable": true
+      },
+      "reviewerId": {
+        "type": "string",
+        "nullable": true
+      },
+      "canApprove": {
+        "type": "boolean"
+      },
+      "notificationId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "workspaceId",
+      "workspaceName",
+      "requestedRole",
+      "status",
+      "createdAt",
+      "expiresAt",
+      "closedAt",
+      "justification",
+      "reason",
+      "applicant",
+      "reviewerId",
+      "canApprove",
+      "notificationId"
+    ]
+  },
+  "RequestInboxResponse": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RequestInboxItem"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "RequestNotificationResponse": {
+    "type": "object",
+    "properties": {
+      "read": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "read"
     ]
   },
   "RequestableAccessLevel": {
@@ -34873,6 +35001,9 @@
       "signupEnabled": {
         "type": "boolean"
       },
+      "registrationRequestEnabled": {
+        "type": "boolean"
+      },
       "emailVerificationRequired": {
         "type": "boolean"
       }
@@ -34998,6 +35129,9 @@
         "type": "boolean"
       },
       "signupEnabled": {
+        "type": "boolean"
+      },
+      "registrationRequestEnabled": {
         "type": "boolean"
       },
       "emailVerificationRequired": {

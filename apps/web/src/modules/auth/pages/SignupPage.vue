@@ -8,6 +8,7 @@ import { personalReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
+import { Textarea } from '@knowledge/ui/textarea'
 import { Input } from '@knowledge/ui/input'
 
 const { t } = useI18n()
@@ -25,6 +26,9 @@ const displayName = ref('')
 const password = ref('')
 const confirm = ref('')
 const busy = ref(false)
+const justification = ref('')
+const applying = ref(false)
+const alert = ref<HTMLElement>()
 
 // Never draw a password form from the URL alone, including during SSR.
 const step = ref<'loading' | 'failed' | 'closed' | 'email' | 'blocked' | 'form'>('loading')
@@ -50,7 +54,8 @@ async function loadOptions() {
       const options = await auth.loginOptions()
       emailFirst.value = options.enabled
       verificationRequired.value = options.emailVerificationRequired
-      if (options.signupEnabled !== true) step.value = 'closed'
+      applying.value = options.registrationRequestEnabled === true
+      if (!applying.value && options.signupEnabled !== true) step.value = 'closed'
       else step.value = emailFirst.value ? 'email' : 'form'
     }
   } catch (e) {
@@ -81,7 +86,8 @@ async function checkEmail() {
   try {
     const found = await auth.discover(email.value)
     verificationRequired.value = found.emailVerificationRequired
-    step.value = found.signupEnabled === true && found.passwordAllowed ? 'form' : 'blocked'
+    applying.value = found.registrationRequestEnabled === true
+    step.value = (applying.value || found.signupEnabled === true) && found.passwordAllowed ? 'form' : 'blocked'
     focusField(step.value === 'form' ? 'name' : 'signup-recovery')
   } catch {
     error.value = t('auth.optionsFailed')
@@ -107,6 +113,12 @@ async function submit() {
       await router.replace(invitationPath)
       return
     }
+    if (applying.value) {
+      const body = { email: email.value, displayName: displayName.value, password: password.value, justification: justification.value.trim() || undefined }
+      auth.adoptSession(await api.post('/v1/auth/registration-requests', { body }))
+      await router.replace('/auth/registration')
+      return
+    }
     await auth.signup(email.value, displayName.value, password.value)
     await router.push(destination ?? '/documents')
   } catch (e) {
@@ -126,6 +138,8 @@ async function submit() {
       return
     }
     error.value = (e as Error).message
+    await nextTick()
+    alert.value?.focus()
   } finally {
     busy.value = false
   }
@@ -136,9 +150,9 @@ async function submit() {
   <div class="w-full max-w-[25rem] [overflow-wrap:anywhere]">
     <Card class="border-0 bg-transparent shadow-none sm:border sm:bg-card sm:shadow-sm">
       <CardHeader class="text-center">
-        <h1 data-slot="card-title" class="leading-none font-semibold">{{ t(step === 'closed' || step === 'blocked' ? 'auth.signupUnavailable' : 'auth.createAccount') }}</h1>
+        <h1 data-slot="card-title" class="leading-none font-semibold">{{ t(step === 'closed' || step === 'blocked' ? 'auth.signupUnavailable' : applying ? 'auth.applications.apply' : 'auth.createAccount') }}</h1>
         <CardDescription v-if="step === 'email' || step === 'form'">
-          {{ t('auth.signUpJoinHint') }}
+          {{ t(applying ? 'auth.applications.visibility' : 'auth.signUpJoinHint') }}
           {{ verificationRequired ? t('auth.verifyRequiredHint') : '' }}
         </CardDescription>
       </CardHeader>
@@ -186,8 +200,12 @@ async function submit() {
             <label class="text-sm font-medium" for="confirm">{{ t('auth.confirmPassword') }}</label>
             <Input id="confirm" v-model="confirm" type="password" required autocomplete="new-password" />
           </div>
-          <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-          <Button class="min-h-11 w-full" type="submit" :disabled="busy">{{ busy ? t('auth.creating') : t('auth.signUp') }}</Button>
+          <label v-if="applying" class="block space-y-1 text-sm">
+            <span>{{ t('auth.registration.justification') }}</span>
+            <Textarea v-model="justification" rows="2" maxlength="2000" :disabled="busy" />
+          </label>
+          <p v-if="error" ref="alert" tabindex="-1" role="alert" class="text-sm text-destructive">{{ error }}</p>
+          <Button class="min-h-11 w-full" type="submit" :disabled="busy">{{ busy ? t('auth.creating') : t(applying ? 'auth.applications.submit' : 'auth.signUp') }}</Button>
         </form>
         <p v-if="step !== 'closed' && step !== 'blocked'" :inert="busy" class="inert:opacity-50 mt-3 text-center text-sm text-muted-foreground">
           {{ t('auth.alreadyHaveAccount') }}

@@ -139,6 +139,15 @@ export function useQuestionnaire(initial: Attempt) {
     if (!saving.value) inFlight = flush()
   }
 
+  function editReview() {
+    if (finished.value?.state !== 'ready-for-review') return
+    saved = finished.value
+    local.value = saved
+    finished.value = undefined
+    action.value = 'save'
+    closed.value = false
+  }
+
   function retry() {
     failed.value = false
     if (!saving.value) inFlight = flush()
@@ -154,5 +163,5 @@ export function useQuestionnaire(initial: Attempt) {
     save({ cursor: view.value.sections[0]?.[0]?.id ?? null })
   }
 
-  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve, resume }
+  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve, resume, editReview }
 }

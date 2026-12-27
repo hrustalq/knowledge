@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { OnboardingRequest, Prisma } from '@prisma/client';
 import type { PlatformRequestResponse } from '@knowledge/contracts/identity';
 import { AclEventsService } from '../permissions/acl-events.service.js';
+import { lockSubject } from '../common/subject-lock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from './audit.service.js';
 import { AuthPolicyService } from './auth-policy.service.js';
@@ -12,7 +13,7 @@ import { passwordAllowedFor } from './password-policy.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { registrationDecision, workspaceCreationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
 import type { Principal } from './principal.js';
-import { applicationDeadline, unapprovedRegistration } from './registration.js';
+import { applicationDeadline, latestRegistration, unapprovedRegistration } from './registration.js';
 import { createWorkspace } from './workspace-creation.js';
 
 interface Applicant {
@@ -33,12 +34,20 @@ export class PlatformRequestsService {
     private readonly aclEvents: AclEventsService,
   ) {}
 
-  async submit(actor: Principal, name: string, justification?: string) {
+  async submit(actor: Principal, name: string, justification?: string, expectedCount?: number) {
     return this.db.withTransaction(async () => {
       const policy = await this.platform.readForWrite();
       const owner = await this.account(actor.userId);
       await this.checkCreation(this.db, policy, actor.userId, owner);
       const target = { kind: 'workspace-creation', workspaceName: name.trim() } as const;
+      // The pending-only index stops concurrent applications, but a delayed
+      // retry could arrive after approval. Check the append-only history under
+      // the same lock for every writer, including clients without a baseline.
+      await lockSubject(this.db, `workspace-request:${actor.userId}:${target.workspaceName}`);
+      if (expectedCount !== undefined) {
+        const count = await this.db.onboardingRequest.count({ where: { ownerId: actor.userId, ...target } });
+        if (count !== expectedCount) throw new ConflictException();
+      }
       // An overdue application must not occupy the pending slot forever.
       const previous = await this.db.onboardingRequest.findFirst({ where: { ownerId: actor.userId, ...target, status: 'pending' } });
       if (previous) await this.requests.expire(previous.id);
@@ -59,6 +68,26 @@ export class PlatformRequestsService {
       throw new NotFoundException();
     }
     return { ...request, kind: request.kind } as const;
+  }
+
+  async list(actor: Principal) {
+    const { policy } = await this.platform.read();
+    const inbox = await this.requests.inbox(actor, { type: 'platform', policy });
+    for (const item of inbox.items) {
+      if (item.canApprove && item.kind === 'registration') item.canApprove = await this.eligiblePassword(item.applicant!);
+    }
+    return inbox;
+  }
+
+  private async eligiblePassword(email: string) {
+    return passwordAllowedFor(email, this.config) &&
+      (this.policy.isBreakGlass(email) || !(await this.policy.enforcedDomainFor(email)));
+  }
+
+  async registration(actor: Principal) {
+    const current = await latestRegistration(this.db, actor.userId);
+    if (!current) throw new NotFoundException();
+    return this.status(actor, current.id);
   }
 
   async status(actor: Principal, id: string, review = false) {
@@ -99,8 +128,7 @@ export class PlatformRequestsService {
     tx: Prisma.TransactionClient, row: Readonly<OnboardingRequest>, owner: Applicant, policy: PlatformAccessPolicy, reviewerId: string,
   ) {
     if (row.kind === 'registration') {
-      const eligible = passwordAllowedFor(owner.email, this.config) &&
-        (this.policy.isBreakGlass(owner.email) || !(await this.policy.enforcedDomainFor(owner.email)));
+      const eligible = await this.eligiblePassword(owner.email);
       const result = registrationDecision(policy, { via: 'direct', eligible, emailVerified: owner.emailVerified });
       if (result.outcome !== 'approval-required') throw new ForbiddenException();
       // The decision admits a direct signup exactly once. Use the default
@@ -141,15 +169,31 @@ export class PlatformRequestsService {
   }
 
   private async view(actor: Principal, id: string): Promise<PlatformRequestResponse> {
-    const row = await this.requests.history(actor, id);
-    if (row.kind !== 'registration' && row.kind !== 'workspace-creation') throw new NotFoundException();
-    return {
-      id, ownerId: row.ownerId, kind: row.kind, workspaceName: row.workspaceName,
-      createdWorkspaceId: row.kind === 'workspace-creation' && row.status === 'approved' ? row.id : null,
-      createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(),
-      status: row.status as PlatformRequestResponse['status'],
-      justification: row.events.find(event => event.status === 'pending')?.reason ?? null,
-      reason: row.events.find(event => event.status !== 'pending')?.reason ?? null,
-    };
+    // Keep history's request and owner locks through the notification lookup.
+    return this.db.withTransaction(async () => {
+      const row = await this.requests.history(actor, id);
+      if (row.kind !== 'registration' && row.kind !== 'workspace-creation') throw new NotFoundException();
+      const closed = row.events.find(event => event.status !== 'pending');
+      const response: PlatformRequestResponse = {
+        id, ownerId: row.ownerId, kind: row.kind, workspaceName: row.workspaceName,
+        createdWorkspaceId: row.kind === 'workspace-creation' && row.status === 'approved' ? row.id : null,
+        createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(),
+        status: row.status as PlatformRequestResponse['status'],
+        closedAt: closed?.occurredAt.toISOString() ?? null,
+        justification: row.events.find(event => event.status === 'pending')?.reason ?? null,
+        reason: closed?.reason ?? null,
+      };
+      if (row.kind !== 'registration' || row.ownerId !== actor.userId) return response;
+      response.emailVerified = actor.emailVerified;
+      response.notificationId = null;
+      const latest = await latestRegistration(this.db, actor.userId);
+      if (latest?.id !== row.id) return response;
+      const notification = await this.db.requestNotification.findFirst({
+        where: { requestId: row.id, status: row.status, userId: actor.userId, readAt: null },
+        select: { id: true },
+      });
+      response.notificationId = notification?.id ?? null;
+      return response;
+    });
   }
 }

@@ -1,3 +1,4 @@
+import { RequestNotificationSweeper } from '../auth/request-notification.sweeper.js';
 import { MailQueueModule } from '../mail/mail-queue.module.js';
 import { InvitationsController } from './invitations.controller.js';
 import { InvitationsService } from './invitations.service.js';
@@ -27,6 +28,6 @@ import { VoiceModule } from '../voice/voice.module.js';
 @Module({
   imports: [MailQueueModule, PrismaModule, AuthCoreModule, PermissionsCoreModule, ProjectsModule, StorageModule, GraphModule, FulltextModule, ReadCacheCoreModule, VoiceModule],
   controllers: [WorkspacesController, InvitationsController, WorkspaceDiscoveryController],
-  providers: [InvitationsService, WorkspacesService, WorkspaceDiscoveryService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
+  providers: [RequestNotificationSweeper, InvitationsService, WorkspacesService, WorkspaceDiscoveryService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
 })
 export class WorkspacesModule {}

@@ -318,6 +318,7 @@ its files went when that differed from the plan; the rest moved as listed.
 | `document`       | **done:** MarkdownView, DiffView, page-refs, glossary (+ the glossary store and GlossaryCard), embeds, thread-anchors, page-source, the verification badge/bar/ui/tone with WorkItemChips, OwnerPicker, tag-options, ActivityFeed, TreeRow/TreeBranch (the reader's site tree draws with them), the export dialog (also as `LazyExportDialog`) and format picker. DocumentCanvas went to `merge-request`, GenerativeUiBlock and DocumentPickerWidget to `assistant` |
 | `search`         | **done:** use-search, app-search-source, SearchWidget with its filters, panel, results and facets, SearchSheetFrame, FacetFields; the reader and the documents search page read them. SearchSheet, ChatSearchWidget and search-ui.store stay in documents |
 | `person`         | **done:** UserChip, UserCard, UserAvatar (out of `widgets/`: they read the members composable), use-members and use-agent-names, the actor helpers split out of `mr-ui`, AvatarPicker, [QuestionnaireForm](#questionnaire-form-2033) |
+| `project`        | ProjectDestination, ProjectOverridesNote, project starting points and BlueprintTreePreview shared by new projects and the personal setup review |
 | `merge-request`  | **done:** MergeRequestList, MergeRequestCard, MergeRequestReview (shared with Assistant Chat), ThreadCard, CommentComposer, mr-ui and DocumentCanvas. ThreadCard uses `agent-learning` for the teaching dialog. |
 | `rich-editor`    | **done:** RichEditor with its extensions, nodes, menus and dialogs, CollabDraftBadge, use-collab (behind `loadCollab()`), editor-streams, working-copy, use-embed-status, use-attachments, ImportStepper/ParseProgress; the module keeps EditorPage, ImportPage, the import wizard parts, CollabPresence/CollabStatus, EditorAiPanel and use-working-copy; page-source went to `document` |
 | `api-operation`  | **done:** the operation embed/picker/ref/index/endpoint, ApiReferenceView and TestFixtureView (lazy), ApiChangesPanel, ApiDriftCheck, the try console and suite runner they open, api-spec, api-block-rows, schema-tree, use-operation, use-api-reference; the module keeps its pages, the fixture editor rows and QaEnvironments |
@@ -379,7 +380,8 @@ workspace setup screen, even when workspace creation is unavailable.
 session and verification guards. The dialog keeps the underlying page,
 URL, selected workspace and unsent workspace name intact. Closing returns
 focus to the opener. Wait for **Saved** before leaving to resume on another
-device. **Save for review** leaves an editable private attempt. **Explore on
+device. **Save for review** opens the [recommendation preview](#recommendation-review-2037)
+and leaves an editable private attempt. **Explore on
 my own** closes it as skipped, including when every question is unanswered.
 Neither choice changes settings, creates shared content or starts a connection.
 
@@ -407,7 +409,7 @@ question data with intercepted session and attempt HTTP. Keyboard checks
 include focus, one-column phone choices, editable review, retry, explicit
 conflict comparison and returning to the original screen.
 
-**Walkthrough evidence, 2026-12-27.** One headless Chromium run per cell
+**Walkthrough evidence before the recommendation preview, 2026-12-27.** One headless Chromium run per cell
 on the production build, measured by Playwright from activating the entry
 through focus returning after review. Times include assertions and mock HTTP.
 The script selects controls directly by accessible name or question ID and
@@ -431,6 +433,53 @@ button. Switching from Quick tools to Guided could bypass new questions
 above the cursor. It now starts at the first newly available section.
 No people were timed or interviewed. The human targets and prompt clarity
 still need validation with readers in each language.
+
+### Recommendation review (#2037)
+
+After **Save for review**, Quick and Guided use the same page in the dialog.
+**Edit answers** returns to the saved answers. Revisiting the preview keeps
+manual edits, except when you explicitly change the corresponding answer.
+Editing one ecosystem option preserves unrelated connection choices.
+Returning to the preview still requires fresh confirmation.
+**Close preview** or Escape discards preview choices and confirmations.
+Only the private questionnaire attempt persists.
+
+- **Personal changes** explains suggested shortcuts and display choices.
+  Rejecting a change leaves the existing setting alone. Hiding a shortcut
+  keeps it out of recommendations without changing permission or disconnecting
+  a service. A manually chosen browser theme takes precedence by default.
+- **Shared changes** lets you name or skip a workspace before joining one,
+  or a project in the current workspace. Availability and grants control
+  which proposal you can confirm. The creator is the first member. Platform
+  administrators can access a workspace without joining it.
+- **Project contents** shows the permitted starting points and localized
+  page tree from [project setup](../features/73-project-scaffolding.md#choosing-a-methodology-2036).
+  Choose Blank to omit the contents or skip the shared change to omit the
+  project. Confirm the name and contents together. Construction works without
+  Git remote access. A rejected tool stays out of the suggestions.
+- **External consent** explains what a connection could disclose. Each
+  available connection starts unchecked. Checking a box and confirming
+  the selection previews intent only. No provider receives data or access.
+
+`PersonalQuestionnaire` passes the route scope as the optional preview target
+to `QuestionnaireForm`. The attempt stays personal even in a workspace.
+`RecommendationReview` reads the accepted revision, personal preferences,
+current availability and, for a workspace, local overrides, grants and
+permitted blueprints. It uses the shared `recommendationsV1` evaluator with
+active answers only. The API routes for saved recommendations continue
+to evaluate the saved profile independently. The review reads again on
+window focus and before confirming each group. A changed snapshot clears
+confirmations. A failed check hides proposals and offers Retry.
+
+Confirmation state lives only in the mounted review. A future executor
+must check the attempt revision, owner, target, permissions, availability
+and exact reviewed blueprint again, require the relevant consents and
+record applied actions for replay. No application request is sent here.
+
+Run the production walkthroughs above for the English and Russian review,
+keyboard focus, changed access and unchanged resources. The HTTP fixtures
+supply current capabilities and blueprints and track writes separately from
+the private attempt.
 
 ## The module map
 

@@ -108,6 +108,8 @@ export class AuthFlowService {
     const { policy } = await this.platform.read();
     return {
       signupEnabled: directSignup(policy, passwordAllowed) !== null,
+      registrationRequestEnabled: this.config.get('AUTH_MODE', { infer: true }) === 'api-key' &&
+        directSignup(policy, passwordAllowed, true) !== null,
       emailVerificationRequired: policy.requireVerifiedEmail,
     };
   }
@@ -591,7 +593,7 @@ export class AuthFlowService {
       : issued.registration;
     if (application) {
       const me = toMeResponse({ ...principal, isAdmin: false }, [], policy, false);
-      return { token, expiresAt: session.expiresAt.toISOString(), registrationRequestId: application.id, me: { ...me, canCreateWorkspace: false } };
+      return { token, expiresAt: session.expiresAt.toISOString(), registrationRequestId: application.id, me: { ...me, canCreateWorkspace: false, canRequestWorkspace: false } };
     }
     const memberships = await this.prisma.workspaceMember.findMany({ where: { userId: user.id, workspace: { deletedAt: null } } });
     const me = toMeResponse(

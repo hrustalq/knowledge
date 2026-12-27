@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
-defineProps<{ disabled?: boolean }>()
+defineProps<{ disabled?: boolean; entryLabel?: string }>()
+const emit = defineEmits<{ closed: [] }>()
 type Form = typeof import('./QuestionnaireForm.vue').default
 const QuestionnaireForm = shallowRef<Form>()
 const loadFailed = ref(false)
@@ -23,7 +24,7 @@ const reviewed = ref(false)
 let lifetime: AbortController | undefined
 watch([() => auth.me?.userId, () => route.meta.scope?.workspaceId], () => finish(false))
 watch(open, async (visible, _, onCleanup) => {
-  if (!visible) return
+  if (!visible) return emit('closed')
   lifetime = new AbortController()
   onCleanup(() => lifetime?.abort())
   reviewed.value = false
@@ -81,8 +82,8 @@ function finish(saved: boolean) {
        workspace selection, even when the person has no membership yet. -->
   <Dialog v-if="auth.me?.mode === 'session' && !auth.verificationPending" :key="auth.me.userId" :open="open" @update:open="changeOpen">
     <DialogTrigger as-child>
-      <Button :id="entryId" type="button" variant="outline" class="h-auto min-h-10 max-w-full whitespace-normal" :disabled="disabled">
-        {{ t('questionnaire.entry') }}
+      <Button :id="entryId" type="button" variant="outline" class="h-auto min-h-10 max-w-full whitespace-normal" :class="{ 'w-full min-h-11': entryLabel }" :disabled="disabled">
+        {{ entryLabel ?? t('questionnaire.entry') }}
       </Button>
     </DialogTrigger>
     <p v-if="reviewed" role="status" class="mt-2 text-sm text-muted-foreground">{{ t('questionnaire.reviewed') }}</p>

@@ -356,8 +356,10 @@ callbacks check the same rule. Live credentials are checked again on the
 periodic connection check. API keys retain their own scope restrictions.
 
 After any required verification, the web router sends a non-admin session with no
-memberships from home or Pages to `/setup/workspace` before reading workspace
-permissions or features. The welcome screen shows creation only when
+memberships from workspace tools to `/setup/workspace` before reading workspace
+permissions or features. A link naming an unavailable workspace goes to
+`/404`. OAuth consent and site sign-in perform their own checks without
+selecting a demo workspace. The welcome screen shows creation only when
 `me.canCreateWorkspace` is true. Otherwise it explains who can grant access
 and how to use an invitation. **Check access** refreshes `/v1/me` and the
 discovery list. A new membership starts a fresh load at Home with the same
@@ -369,7 +371,9 @@ recordings or settings navigation when the session has no memberships.
 `me.notesEnabled` must be explicitly true to offer Notes. A verified account
 can also discover workspaces. If verification is optional, setup offers
 the confirmation page before discovery becomes available. Signup and required
-verification preserve an unscoped personal return path. **Check access** on
+verification preserve validated personal, independent and workspace
+bookmarks. [Optional personal setup](11-web-modules.md#personal-entry-2039)
+keeps the query and fragment through the handoff. **Check access** on
 the verification page lets the original tab resume after a different tab
 confirms the address. A membership discovered on Profile takes effect in
 the workspace shell only after navigation runs the workspace guards.
@@ -950,8 +954,10 @@ stays intact. A conflicting role or an inactive SCIM record blocks acceptance.
 A retry after success checks current access and cannot restore a removed grant.
 The destination uses the project's current visibility and the page ACL under
 the proposed role. A moved, deleted, archived or hidden page resolves to the
-workspace home without disclosing its title. The initial landing skips the
-optional workspace purpose interview.
+workspace home without disclosing its title. After acceptance, the web app
+can offer personal setup. Continuing from that offer calls `/review` again
+using the tab’s invitation credential. Only the new response determines the
+destination. The initial landing skips the optional workspace purpose interview.
 
 **Rollout and rollback.** Apply `20271226140000_workspace_invitations` before
 the worker, API and web upgrades. Upgrade all mail workers before allowing

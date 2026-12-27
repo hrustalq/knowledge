@@ -14,11 +14,11 @@ import { useAuthStore } from '@/stores/auth'
 import { useFeaturesStore } from '@/stores/features'
 import { isWorkspaceAction, usePermissionsStore } from '@/stores/permissions'
 import { isWorkspaceFeature } from '@knowledge/contracts'
-import { reauthKindOf } from '@/modules/auth'
+import { personalReturn, reauthKindOf, registrationReturn } from '@/modules/auth'
 import * as access from '@/modules/access/routes'
 import * as apiReference from '@/modules/api-reference/routes'
 import * as assistant from '@/modules/assistant/routes'
-import * as auth from '@/modules/auth/routes'
+import { routes as authRoutes, PERSONAL_SETUP_PATH } from '@/modules/auth/routes'
 import * as captures from '@/modules/captures/routes'
 import * as connectors from '@/modules/connectors/routes'
 import * as documents from '@/modules/documents/routes'
@@ -44,7 +44,7 @@ export function createRouter() {
     history: import.meta.env.SSR ? createMemoryHistory() : createWebHistory(),
     routes: scopedRoutes([
       ...home.routes,
-      ...auth.routes,
+      ...authRoutes,
       ...connectors.routes,
       ...documents.routes,
       ...editor.routes,
@@ -110,44 +110,35 @@ export function createRouter() {
 /**
  * Auth guard (runs on SSR and client): resolves /v1/me once, then
  * - unauthenticated on a protected route → /login (401 flow)
- * - authenticated on /login|/signup → /, unless /login was asked to
+ * - authenticated on /login|/signup → a validated return or /, unless asked to
  *   sign them in again (`?reauth=`, a workspace's sign-in policy, #75) — the
  *   bounce back would 403 straight into /login again, forever
  * - a route whose `meta.permission` the caller lacks → /403: an admin-only
  *   settings page refuses here rather than opening read-only
  * - unconfirmed address under AUTH_REQUIRE_VERIFIED_EMAIL → /verify-email
  *   (docs/features/41); every other route would only answer 403 anyway
- * - a session with no workspace arriving at home or Pages → /setup/workspace
+ * - a personal landing → optional setup, after identity and verification
+ * - workspace-only pages without a membership → /setup/workspace or /404
  * - a route whose `meta.feature` the workspace switched off (#604) → / (the home)
  * - the admin of a workspace whose purpose was never asked (#934) → /setup/purpose, once
  */
 export function installAuthGuard(router: Router, pinia: Pinia) {
   const scope = createRouteScope(router, pinia)
-  router.beforeEach(async (to) => {
+  router.beforeEach(async (to, from) => {
     const auth = useAuthStore(pinia)
     await auth.ensureLoaded()
-    if (auth.authenticated && ((to.path === '/login' && !reauthKindOf(to.query.reauth)) || to.path === '/signup')) {
-      return { path: '/' }
-    }
-    // Applicant login carries no workspace access. Public invitation and
-    // SSO returns still need to reach the server for an eligibility check.
-    if (to.meta.public) return true
-    if (auth.registration) {
-      if (to.meta.personal || to.params.workspaceSlug) return { path: '/auth/registration', query: { redirect: to.fullPath } }
-      return { path: '/auth/registration' }
-    }
-    if (!auth.authenticated) {
-      return { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
-    }
+    const identity = identityRedirect(router, to, auth)
+    if (identity !== null) return identity
+    const offer = personalEntry(router, to, from, auth)
+    if (offer !== null) return offer
     // Setup has no workspace to read features or permissions from.
     const early = beforeWorkspace(to, auth)
     if (early !== null) return early
     const resolved = await scope.guard(to)
-    if (resolved !== true) return resolved
+    if (resolved !== true || !to.meta.scope) return resolved
     const features = useFeaturesStore(pinia)
     const permissions = usePermissionsStore(pinia)
-    // Without a membership there is no tenant to ask, even on an independent route.
-    if (!auth.needsWorkspace) await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
+    await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
     const redirect = refusal(to, auth, features, permissions)
     if (redirect && to.meta.scope && redirect.path !== '/403') {
       const { workspaceSlug } = to.meta.scope
@@ -158,11 +149,43 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
   return scope.context
 }
 
+function identityRedirect(router: Router, to: RouteLocationNormalized, auth: ReturnType<typeof useAuthStore>) {
+  if (auth.authenticated && ((to.path === '/login' && !reauthKindOf(to.query.reauth)) || to.path === '/signup')) {
+    return registrationReturn(router, to.query.redirect) ?? '/'
+  }
+  // Applicant login carries no workspace access. Public invitation and
+  // SSO returns still need to reach the server for an eligibility check.
+  if (to.meta.public) return true
+  if (auth.registration || auth.verificationPending) {
+    const path = auth.registration ? '/auth/registration' : '/verify-email'
+    const setup = to.matched.at(-1)?.path === PERSONAL_SETUP_PATH
+    const bookmark = setup ? to.query.redirect : to.fullPath
+    return { path, query: { redirect: registrationReturn(router, bookmark) } }
+  }
+  if (!auth.authenticated) {
+    return { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
+  }
+  return null
+}
+
+/** Offer once on entry, never on internal links or when leaving setup.
+ * A direct /setup/personal URL has the same allowlist. */
+function personalEntry(router: Router, to: RouteLocationNormalized, from: RouteLocationNormalized, auth: ReturnType<typeof useAuthStore>) {
+  const setup = to.matched.at(-1)?.path === PERSONAL_SETUP_PATH
+  const landing = from === START_LOCATION || (from.meta.public && from.meta.authCard)
+  if (!setup && !(landing && to.meta.personal)) return null
+  const bookmark = setup ? to.query.redirect : to.fullPath
+  const redirect = auth.me?.mode === 'session' && personalReturn(router, bookmark, !!auth.me.notesEnabled)
+  if (redirect && auth.needsWorkspace && router.resolve(redirect).params.workspaceSlug) return { path: '/404' }
+  if (setup) return redirect ? true : { path: '/' }
+  if (redirect) return { path: PERSONAL_SETUP_PATH, query: { redirect } }
+  return null
+}
+
 /** The signup, sign-in and verification landings. Personal notes, OAuth and
  * other independent destinations must stay reachable without a workspace. */
-function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query' | 'meta' | 'fullPath'>, auth: ReturnType<typeof useAuthStore>) {
+function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query' | 'meta' | 'params'>, auth: ReturnType<typeof useAuthStore>) {
   if (auth.verificationPending) {
-    if (to.meta.personal) return { path: '/verify-email', query: { redirect: to.fullPath } }
     return { path: '/verify-email' }
   }
   const path = to.matched.at(-1)?.path
@@ -171,7 +194,13 @@ function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query' |
     if (auth.needsWorkspace || (to.query.create === '1' && auth.me?.canCreateWorkspace)) return true
     return { path: '/' }
   }
-  if (auth.needsWorkspace && (path === '/' || path === '/documents')) return { path: projects.WORKSPACE_SETUP_PATH }
+  if (to.meta.independent) return true
+  // Platform admins may have no workspace at all on a fresh installation.
+  if (to.meta.personal && !to.params.workspaceSlug && auth.me?.mode === 'session' && !auth.me.memberships.length) return true
+  if (auth.needsWorkspace) {
+    if (to.params.workspaceSlug) return { path: '/404' }
+    return { path: projects.WORKSPACE_SETUP_PATH }
+  }
   return null
 }
 
@@ -181,7 +210,7 @@ function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query' |
  * never fetched for a route the guard would turn away.
  */
 export function refusal(
-  to: Pick<RouteLocationNormalized, 'meta' | 'matched' | 'path' | 'fullPath' | 'query'>,
+  to: Pick<RouteLocationNormalized, 'meta' | 'matched' | 'path' | 'fullPath' | 'query' | 'params'>,
   auth: ReturnType<typeof useAuthStore>,
   features: ReturnType<typeof useFeaturesStore>,
   permissions: ReturnType<typeof usePermissionsStore>,
@@ -199,7 +228,8 @@ export function refusal(
   // set the flag in the store before navigating, so this cannot loop.
   // The first landing after acceptance goes straight to the approved
   // destination. This skips only a voluntary interview, never a guard.
-  if (to.query.invited !== '1' && !features.purposeAsked && permissions.allows('workspace:admin') && memberPath(to.path) !== access.PURPOSE_SETUP_PATH) {
+  if (to.meta.personal || to.query.invited === '1') return null
+  if (!features.purposeAsked && permissions.allows('workspace:admin') && memberPath(to.path) !== access.PURPOSE_SETUP_PATH) {
     return { path: access.PURPOSE_SETUP_PATH, query: to.fullPath === '/' ? {} : { next: to.fullPath } }
   }
   return null

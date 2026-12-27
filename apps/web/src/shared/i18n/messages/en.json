@@ -47,6 +47,17 @@
     "leave": "Discard unsaved edits?",
     "leaveHint": "Leaving this page will discard your changes to the workspace draft."
   },
+  "personalSetup": {
+    "title": "Optional personal setup",
+    "intro": "Choose your goals and tools in a short questionnaire, or go straight to your destination. You can start later from Profile.",
+    "resume": "Your private draft is saved. Resume here or go straight to your destination and finish later from Profile.",
+    "continue": "Continue to destination",
+    "start": "Personalize now",
+    "openDraft": "Resume setup",
+    "decline": "Don’t ask again",
+    "confirm": "This closes your current questionnaire without applying its answers. You can start a new one from Profile.",
+    "failed": "Couldn’t confirm your choice. Reload to check your latest draft, or continue without changing it."
+  },
   "questionnaire": {
     "ai": {
       "open": "Get help choosing a goal",

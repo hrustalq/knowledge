@@ -377,6 +377,26 @@ The text stays out of autosave. **Add to my draft** saves only the
 autosave with the returned revision. The dialog uses the questionnaire's
 language even if it differs from the account preference.
 
+### Personal entry (#2039)
+
+A signed-in person following a Profile or enabled personal Notes link can
+choose **Continue to destination** or open the questionnaire. The router
+checks registration and required verification first. It accepts only
+personal routes at `/setup/personal`, preserving the query and fragment.
+Continue refreshes the session and runs the normal destination guards.
+An invitation uses the same offer after acceptance, with a fresh
+[recipient and destination check](06-auth-acl.md#workspace-invitations-2023) on Continue. OAuth consent,
+site sign-in and ordinary navigation inside the app bypass the offer.
+
+Reading private attempt summaries creates nothing. Continue dismisses
+the offer for this visit. **Don’t ask again** asks for confirmation, then
+closes the personal attempt as skipped at its current revision. With no
+draft, confirmation starts an empty attempt for that decision. Cancelling
+the prompt writes nothing. A completed or skipped personal attempt
+suppresses automatic offers across devices while its history is retained.
+The questionnaire stays available from Profile and workspace setup.
+If summaries are unavailable, navigation continues without the offer.
+
 ### Built-in setup (#2034)
 
 Choose **Personal setup questionnaire** in Settings → Profile or on the

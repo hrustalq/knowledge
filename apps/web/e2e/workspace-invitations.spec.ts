@@ -658,3 +658,40 @@ for (const reason of ['wrongAccount', 'revoked']) {
     expect(state.accepts).toBe(0)
   })
 }
+
+for (const outcome of ['current', 'hidden', 'revoked'] as const) {
+  test(`personal setup rechecks the accepted destination without granting twice · ${outcome}`, async ({ page }) => {
+    const state = await setup(page)
+    let offers = 0
+    await page.route('**/v1/me/personalization/attempts', route => {
+      expect(route.request().method()).toBe('GET')
+      expect(state.accepts).toBe(1)
+      offers++
+      return route.fulfill({ json: { attempts: [] } })
+    })
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+    const proceed = page.getByRole('button', { name: 'Continue to destination' })
+    await expect(proceed).toBeVisible()
+    expect(page.url()).not.toContain(token)
+    expect(offers).toBe(1)
+    if (outcome === 'revoked') state.reason = 'revoked'
+    else {
+      await page.route('**/v1/invitations/review', route => {
+        expect(route.request().postDataJSON()).toEqual({ token })
+        const destination = outcome === 'hidden' ? null : { ...review.destination, documentSlug: 'updated' }
+        return route.fulfill({ json: { ...review, accepted: true, destination, destinationUnavailable: !destination } })
+      })
+    }
+    await proceed.press('Enter')
+    if (outcome === 'revoked') {
+      await expect(page.getByRole('alert')).toContainText('revoked')
+      await expect(page.getByRole('link', { name: 'Continue' })).toBeVisible()
+      await expect(page.getByText('Handbook')).toHaveCount(0)
+    } else {
+      await expect(page).toHaveURL(outcome === 'hidden' ? '/acme?invited=1' : '/acme/manuals/documents/updated?invited=1')
+    }
+    expect(state.accepts).toBe(1)
+    expect(state.scopedReads).toBe(0)
+  })
+}

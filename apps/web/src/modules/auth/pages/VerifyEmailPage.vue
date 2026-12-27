@@ -11,7 +11,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, isApiRequestError } from '@/shared/api/queries'
-import { personalReturn } from '../model/personal-return'
+import { registrationReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
@@ -21,7 +21,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const destination = computed(() => personalReturn(router, route.query.redirect) ?? '/documents')
+const destination = computed(() => registrationReturn(router, route.query.redirect) ?? '/documents')
 const token = computed(() => (typeof route.query.token === 'string' ? route.query.token : ''))
 /** Only meaningful with a token; the redeem runs after hydration, never during SSR. */
 const state = ref<'checking' | 'done' | 'failed' | 'retry' | 'refresh'>('checking')

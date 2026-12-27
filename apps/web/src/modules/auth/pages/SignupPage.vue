@@ -4,7 +4,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
-import { personalReturn, registrationReturn } from '../model/personal-return'
+import { registrationReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
@@ -17,7 +17,6 @@ const auth = useAuthStore()
 const router = useRouter()
 
 const route = useRoute()
-const destination = personalReturn(router, route.query.redirect)
 const returnTo = registrationReturn(router, route.query.redirect)
 const login = returnTo ? { path: '/login', query: { redirect: returnTo } } : '/login'
 const invited = route.query.invited === '1'
@@ -121,7 +120,7 @@ async function submit() {
       return
     }
     await auth.signup(email.value, displayName.value, password.value)
-    await router.push(destination ?? '/documents')
+    await router.push(returnTo ?? '/documents')
   } catch (e) {
     if (invited && isApiRequestError(e) && [403, 409, 410].includes(e.status)) {
       if (e.details?.reason === 'wrongAccount') {

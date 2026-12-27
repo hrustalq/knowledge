@@ -17,6 +17,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- After you accept an invitation or follow a link to Profile or personal
+  Notes, you can continue straight to your destination, resume private
+  setup on another device or choose **Don’t ask again**. (#2039)
 - Optional AI can suggest a goal or a workspace tool in the setup
   questionnaire. Review the provider, model and data before sending.
   **Add to my draft** rechecks access and saves just that answer.

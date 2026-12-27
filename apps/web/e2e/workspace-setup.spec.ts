@@ -858,3 +858,48 @@ test('login resumes personal Notes after confirmation in another tab, including 
   await expect(page.getByRole('button', { name: 'New note' }).first()).toBeVisible()
   expect(state.scopedReads).toBe(0)
 })
+
+test('retry after a failed account refresh never redeems the verification link twice', async ({ page }) => {
+  const state = await setup(page, { ...account, emailVerified: false, emailVerificationRequired: true })
+  let redemptions = 0
+  await page.route('**/v1/auth/verify-email', async route => {
+    redemptions++
+    state.me = account
+    await page.route('**/v1/me', r => r.fulfill({ status: 503, json: {} }), { times: 1 })
+    await route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/verify-email?token=kv_once&redirect=/settings/profile')
+  await expect(page.getByRole('alert')).toContainText('Couldn’t check your access')
+  await expect(page.getByRole('link', { name: 'Continue' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Check access' }).press('Enter')
+  await expect(page.getByText('Your email is confirmed.')).toBeVisible()
+  await page.getByRole('link', { name: 'Continue' }).press('Enter')
+  await expect(page).toHaveURL('/settings/profile')
+  expect(redemptions).toBe(1)
+})
+
+test('personal links cannot interrupt pending workspace creation', async ({ page }) => {
+  await setup(page, { ...account, notesEnabled: true, emailVerified: false })
+  const release = holdResponse()
+  await page.route('**/v1/workspaces', async route => {
+    await release.promise
+    await route.fallback()
+  })
+  await page.goto('/setup/workspace')
+  const links = page.getByRole('region', { name: 'Your account' }).getByRole('link')
+  await expect(links).toHaveCount(3)
+  await page.getByLabel('Workspace name').fill('Acme')
+  const sent = page.waitForRequest('**/v1/workspaces')
+  await page.getByRole('button', { name: 'Create workspace' }).press('Enter')
+  await sent
+  try {
+    await expect(page.getByRole('region', { name: 'Your account' })).toHaveAttribute('inert', '')
+    for (const link of await links.all()) {
+      await link.focus()
+      await expect(link).not.toBeFocused()
+    }
+  } finally {
+    release.resolve()
+  }
+  await expect(page.getByLabel('Project name')).toBeVisible()
+})

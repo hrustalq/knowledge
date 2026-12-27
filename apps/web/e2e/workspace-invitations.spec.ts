@@ -442,3 +442,38 @@ test('an altered invitation URL cannot reuse even a valid fragment', async ({ pa
   await expect(page.getByText('Handbook')).toHaveCount(0)
   expect(state.accepts).toBe(0)
 })
+
+for (const reason of ['wrongAccount', 'revoked']) {
+  test('invited signup recovers from ' + reason + ' without consuming the grant', async ({ page }) => {
+    const state = await setup(page)
+    state.loggedIn = false
+    let submitted = false
+    const status = reason === 'wrongAccount' ? 403 : 410
+    const refusal = { status, json: {
+      path: 'invitations/signup', requestId: 'test', timestamp: '', statusCode: status,
+      message: 'refused', code: 'FORBIDDEN', details: { reason },
+    } }
+    await page.route('**/v1/invitations/entry', route => route.fulfill(submitted && status === 410
+      ? refusal : { json: { signupAllowed: true, workspaceId, ssoRequired: false, ssoEnabled: false, providers: [] } }))
+    await page.route('**/v1/invitations/signup', route => {
+      submitted = true
+      return route.fulfill(refusal)
+    })
+    await page.goto(url)
+    await page.getByRole('link', { name: 'Create account' }).press('Enter')
+    await page.locator('#name').fill('Ada')
+    await page.locator('#email').fill(reason === 'wrongAccount' ? 'other@example.test' : account.email)
+    await page.locator('#password').fill('test-password')
+    await page.locator('#confirm').fill('test-password')
+    await page.locator('#confirm').press('Enter')
+    if (reason === 'wrongAccount') {
+      await expect(page.getByRole('alert')).toContainText('another account')
+      await expect(page.locator('#email')).toBeFocused()
+      await expect(page.locator('#name')).toHaveValue('Ada')
+    } else {
+      await expect(page.getByRole('alert')).toContainText('revoked')
+      await expect(page.getByRole('button', { name: 'Sign up' })).toHaveCount(0)
+    }
+    expect(state.accepts).toBe(0)
+  })
+}

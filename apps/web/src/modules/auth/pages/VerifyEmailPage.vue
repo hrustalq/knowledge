@@ -24,7 +24,7 @@ const auth = useAuthStore()
 const destination = computed(() => personalReturn(router, route.query.redirect) ?? '/documents')
 const token = computed(() => (typeof route.query.token === 'string' ? route.query.token : ''))
 /** Only meaningful with a token; the redeem runs after hydration, never during SSR. */
-const state = ref<'checking' | 'done' | 'failed' | 'retry'>('checking')
+const state = ref<'checking' | 'done' | 'failed' | 'retry' | 'refresh'>('checking')
 const busy = ref(false)
 const error = ref('')
 const status = ref('')
@@ -40,8 +40,9 @@ async function redeem() {
   try {
     await api.post('/v1/auth/verify-email', { body: { token: link } })
     if (link !== token.value) return
-    if (auth.authenticated) await auth.reload()
-    if (link === token.value) state.value = 'done'
+    // A consumed link cannot be retried. Only the account read can.
+    state.value = auth.authenticated ? 'refresh' : 'done'
+    if (auth.authenticated) await checkVerification()
   } catch (e) {
     if (link !== token.value) return
     state.value = isApiRequestError(e) && e.status === 400 ? 'failed' : 'retry'
@@ -59,12 +60,15 @@ async function checkVerification() {
   busy.value = true
   error.value = ''
   status.value = ''
+  const link = token.value
   try {
-    auth.adopt(await api.get('/v1/me'))
-    if (!auth.me?.emailVerified) status.value = t('auth.verifyRequiredHint')
-    else if (token.value) state.value = 'done'
+    const me = await api.get('/v1/me')
+    if (link !== token.value) return
+    auth.adopt(me)
+    if (!me.emailVerified) status.value = t('auth.verifyRequiredHint')
+    else if (link) state.value = 'done'
   } catch {
-    error.value = t('workspaceSetup.checkFailed')
+    if (link === token.value) error.value = t('workspaceSetup.checkFailed')
   } finally {
     busy.value = false
   }
@@ -119,11 +123,11 @@ async function signOut() {
           <p v-if="state === 'checking'" class="text-muted-foreground" aria-live="polite">{{ t('auth.verifyChecking') }}</p>
           <p v-else-if="state === 'done'" aria-live="polite">{{ t('auth.verifyDone') }}</p>
           <p v-else-if="state === 'failed'" class="text-destructive" role="alert">{{ t('auth.verifyFailed') }}</p>
-          <template v-else>
+          <template v-else-if="state === 'retry'">
             <p role="alert" class="text-destructive">{{ t('auth.verifyRetry') }}</p>
-            <Button class="w-full" @click="redeem">{{ t('common.retry') }}</Button>
+            <Button class="w-full" :disabled="busy" @click="redeem">{{ t('common.retry') }}</Button>
           </template>
-          <Button v-if="state !== 'checking' && !auth.verificationPending" class="w-full" as-child>
+          <Button v-if="state !== 'checking' && state !== 'refresh' && !auth.verificationPending" class="w-full" as-child>
             <RouterLink :to="auth.authenticated ? destination : '/login'">
               {{ auth.authenticated ? t('auth.verifyContinue') : t('auth.backToLogin') }}
             </RouterLink>
@@ -156,7 +160,7 @@ async function signOut() {
             <RouterLink to="/login">{{ t('auth.backToLogin') }}</RouterLink>
           </Button>
         </template>
-        <Button v-if="auth.verificationPending && (!token || state !== 'checking')" class="w-full" variant="outline" :disabled="busy" @click="checkVerification">
+        <Button v-if="(auth.verificationPending || state === 'refresh') && (!token || state !== 'checking')" class="w-full" variant="outline" :disabled="busy" @click="checkVerification">
           {{ t('workspaceSetup.check') }}
         </Button>
         <Button v-if="auth.authenticated && !auth.me?.emailVerified && (!token || state !== 'checking')" class="w-full" variant="ghost" :disabled="busy" @click="signOut">{{ t('auth.verifySignOut') }}</Button>

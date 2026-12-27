@@ -53,7 +53,11 @@ async function loadOptions() {
       if (options.signupEnabled !== true) step.value = 'closed'
       else step.value = emailFirst.value ? 'email' : 'form'
     }
-  } catch {
+  } catch (e) {
+    if (invited && isApiRequestError(e) && e.status === 410) {
+      await router.replace(invitationPath)
+      return
+    }
     step.value = 'failed'
   }
   if (step.value === 'form') focusField('name')
@@ -106,12 +110,19 @@ async function submit() {
     await auth.signup(email.value, displayName.value, password.value)
     await router.push(destination ?? '/documents')
   } catch (e) {
-    if (isApiRequestError(e) && e.status === 403) {
-      if (invited) await router.replace(invitationPath)
-      else {
-        step.value = e.details?.reason === 'ssoRequiredForDomain' ? 'blocked' : 'closed'
-        focusField('signup-recovery')
+    if (invited && isApiRequestError(e) && [403, 409, 410].includes(e.status)) {
+      if (e.details?.reason === 'wrongAccount') {
+        error.value = t('invitation.wrongAccount')
+        focusField('email')
+      } else {
+        // The invitation may have expired or the address may now need login.
+        await router.replace(invitationPath)
       }
+      return
+    }
+    if (isApiRequestError(e) && e.status === 403) {
+      step.value = e.details?.reason === 'ssoRequiredForDomain' ? 'blocked' : 'closed'
+      focusField('signup-recovery')
       return
     }
     error.value = (e as Error).message
@@ -178,7 +189,7 @@ async function submit() {
           <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
           <Button class="min-h-11 w-full" type="submit" :disabled="busy">{{ busy ? t('auth.creating') : t('auth.signUp') }}</Button>
         </form>
-        <p v-if="step !== 'closed' && step !== 'blocked'" class="mt-3 text-center text-sm text-muted-foreground">
+        <p v-if="step !== 'closed' && step !== 'blocked'" :inert="busy" class="inert:opacity-50 mt-3 text-center text-sm text-muted-foreground">
           {{ t('auth.alreadyHaveAccount') }}
           <RouterLink class="inline-flex min-h-11 items-center underline focus-visible:ring-2 focus-visible:ring-ring" :to="invited ? invitationPath : login">{{ t('auth.logIn') }}</RouterLink>
         </p>

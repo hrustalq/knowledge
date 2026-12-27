@@ -153,7 +153,7 @@ async function signOut() {
             </Button>
           </form>
 
-          <section v-if="auth.needsWorkspace" aria-labelledby="personal-title" class="space-y-3 text-sm" :class="{ 'border-t pt-4': canCreate }">
+          <section v-if="auth.needsWorkspace" aria-labelledby="personal-title" :inert="busy" class="space-y-3 text-sm inert:opacity-50" :class="{ 'border-t pt-4': canCreate }">
             <h2 id="personal-title" class="font-semibold">{{ t('workspaceSetup.personal') }}</h2>
             <p v-if="auth.me?.emailVerified" class="text-muted-foreground">{{ t('auth.verifyDone') }}</p>
             <template v-else>

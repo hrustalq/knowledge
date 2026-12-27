@@ -667,12 +667,19 @@ The public registration form uses `registrationRequestEnabled` to offer an
 application. An invited signup uses its invitation as before. A restricted
 session can reload `/auth/registration` without knowing its request ID.
 `GET /v1/platform-requests/registration` finds the latest registration for
-the session owner. It also reports verification and decision time. Personal
+the session owner. It also reports verification, decision time and the owner's
+current unread notification ID. Earlier decisions stay in history without a
+new update after reapplication or admission by invitation. Personal
 and admin queues remain unavailable until admission.
 
 Registered people see **My access requests** on the welcome screen, Home
 and Profile. A session with `canRequestWorkspace` can submit a proposed
-name and optional justification. The welcome screen's **Check access**
+name and optional justification. The form waits for a successful inbox read
+and sends `expectedCount`, the number of prior applications for this exact
+trimmed name. The server checks it under a per-owner, per-name transaction
+lock. A stale retry returns 409 even after approval. The form retains the
+original count across ambiguous failures until the submission is reconciled.
+The welcome screen's **Check access**
 also refreshes memberships. Each inbox includes pending requests, unread
 updates and a history of closed requests with reasons. Only a request
 with an opening event appears, so an invitation grant creates no review.

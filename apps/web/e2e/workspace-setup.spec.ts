@@ -599,7 +599,7 @@ for (const locale of ['en', 'ru']) {
     let submitted = false
     await page.route('**/v1/me/requests', route => route.fulfill({ json: { items: submitted ? [row, ...history] : history } }))
     await page.route('**/v1/platform-requests/workspace-creation', route => {
-      expect(route.request().postDataJSON()).toEqual({ name: row.workspaceName, justification: row.justification })
+      expect(route.request().postDataJSON()).toEqual({ name: row.workspaceName, expectedCount: history.length, justification: row.justification })
       submitted = true
       return route.fulfill({ json: row })
     })
@@ -666,8 +666,8 @@ for (const locale of ['en', 'ru']) {
   })
 }
 
-for (const committed of [true, false]) {
-  test('a lost workspace request reply checks history before retry, committed: ' + committed, async ({ page }) => {
+for (const outcome of ['approved', 'delayed', 'unsent']) {
+  test('a lost workspace request reply checks history before retry: ' + outcome, async ({ page }) => {
     await setup(page, { ...account, canCreateWorkspace: false })
     await page.route('**/v1/me', route => route.fulfill({ json: { ...account, canCreateWorkspace: false, canRequestWorkspace: true } }))
     const older = {
@@ -676,23 +676,32 @@ for (const committed of [true, false]) {
     }
     let posts = 0
     let checks = 0
+    let unavailable = true
+    let committed = outcome === 'approved'
     await page.route('**/v1/me/requests', route => {
+      if (unavailable) return route.fulfill({ status: 503, json: {} })
       if (posts && ++checks === 1) return route.fulfill({ status: 503, json: {} })
       const approved = { ...older, id: 'new', status: 'approved', notificationId: 'notice' }
       return route.fulfill({ json: { items: posts && committed ? [approved, older] : [older] } })
     })
     await page.route('**/v1/platform-requests/workspace-creation', route => {
       posts++
+      expect(route.request().postDataJSON().expectedCount).toBe(1)
       return route.fulfill({ status: 503, json: {} })
     })
     await page.goto('/')
     await hydrated(page)
-    await expect(page.getByRole('button', { name: /History/ })).toBeVisible()
     const open = page.getByText('Request a workspace', { exact: true })
     await open.press('Enter')
     const form = page.locator('details form')
     await form.locator('input').fill('Design')
     await form.locator('textarea').fill('Proposal')
+    await expect(form.locator('button')).toBeDisabled()
+    expect(posts).toBe(0)
+    unavailable = false
+    const region = page.getByRole('region', { name: 'My access requests' })
+    await region.getByRole('button').first().press('Enter')
+    await expect(form.locator('button')).toBeEnabled()
     await form.locator('textarea').press('Tab')
     await page.keyboard.press('Enter')
     const check = form.getByRole('button', { name: 'Check my requests' })
@@ -712,5 +721,16 @@ for (const committed of [true, false]) {
       await expect(form.locator('button')).toBeEnabled()
     }
     expect(posts).toBe(1)
+    if (outcome === 'delayed') {
+      // The original commit and approval arrive after reconciliation.
+      // An independent refresh must not reset the retry precondition.
+      committed = true
+      await region.getByRole('button').first().press('Enter')
+      await expect(region.getByRole('article')).toContainText('Approved')
+      await form.locator('button').press('Enter')
+      await check.press('Enter')
+      await expect(form).toBeHidden()
+      expect(posts).toBe(2)
+    }
   })
 }

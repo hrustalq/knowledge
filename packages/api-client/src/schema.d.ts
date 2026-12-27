@@ -11304,6 +11304,8 @@ export interface components {
         WorkspaceRequestDto: {
             /** @example Platform Team */
             name: string;
+            /** @description Number of previous applications by this owner for the same trimmed name, including closed requests. */
+            expectedCount?: number;
             justification?: string;
         };
         PlatformDecisionDto: {

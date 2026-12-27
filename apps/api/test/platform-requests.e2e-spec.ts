@@ -347,6 +347,11 @@ describe('platform applications (#2021)', () => {
     await result(id).expect(409);
     await result(next).expect(200);
     await http.get('/v1/me').set(owner).expect(200);
+    const history = (await http.get('/v1/me/requests').set(owner).expect(200)).body.items;
+    expect(history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, status, notificationId: null }),
+      expect.objectContaining({ id: next, status: 'approved', notificationId: expect.any(String) }),
+    ]));
     await http.get('/v1/me').set(headers).expect(401);
     await http.get('/v1/me').set(bearer(key.token)).expect(401);
     expect(await db.onboardingRequest.count({ where: { ownerId: userId } })).toBe(2);
@@ -369,6 +374,21 @@ describe('platform applications (#2021)', () => {
     expect(login.body.me).toMatchObject({ emailVerified: true, memberships: [] });
     await http.get('/v1/me').set('Cookie', login.headers['set-cookie'][0].split(';')[0]).expect(403);
     expect(await db.onboardingRequest.count({ where: { ownerId: userId } })).toBe(1);
+  });
+
+  it('rejects a late retry even after the first creation request has been approved', async () => {
+    const name = randomUUID();
+    const submit = (expectedCount: number) => http.post(base + '/workspace-creation')
+      .set(bearer(registered)).send({ name: ' ' + name + ' ', expectedCount });
+    await submit(-1).expect(400);
+    const replies = await Promise.all([submit(0), submit(0)]);
+    expect(replies.map(reply => reply.status).sort()).toEqual([201, 409]);
+    const { id, ownerId } = replies.find(reply => reply.status === 201)!.body;
+    await result(id).expect(200);
+    await submit(0).expect(409);
+    expect(await db.onboardingRequest.count({ where: { ownerId, workspaceName: name } })).toBe(1);
+    // A fresh, intentional application can use the updated history.
+    await submit(1).expect(201);
   });
 
   it('lets a registered nonmember keep personal tools and serializes independent approvals into one creation', async () => {

@@ -465,6 +465,9 @@ describe('workspace invitations (#2023)', () => {
     const send = vi.fn();
     await deliverRequestUpdate(db, { send } as never, obsolete.id, 'https://example.test/');
     expect(send).not.toHaveBeenCalled();
+    const admitted = await auth.resolve(current.token);
+    const history = await server.app.get(OnboardingRequestsService).inbox(admitted, { type: 'personal' });
+    expect(history.items.find(item => item.id === id)).toMatchObject({ status: 'withdrawn', notificationId: null });
     expect(await db.onboardingRequestEvent.count({ where: { requestId: id } })).toBe(2);
     expect(await db.onboardingRequest.count({ where: { ownerId: userId, status: 'pending' } })).toBe(0);
     await db.workspaceInvitation.delete({ where: { id: invitationId } });

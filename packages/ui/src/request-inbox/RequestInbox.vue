@@ -52,7 +52,7 @@ const { t } = useI18n()
 const heading = useId()
 const title = ref<HTMLElement>()
 const feedback = ref<HTMLElement>()
-const loading = ref(false)
+const loading = ref(true)
 const sending = ref(false)
 const busy = computed(() => loading.value || sending.value || props.disabled)
 const items = ref<Item[]>([])
@@ -102,7 +102,7 @@ async function refresh(focus = true) {
 }
 onMounted(() => refresh(false))
 defineExpose({
-  snapshot: () => items.value,
+  snapshot: () => loading.value || error.value ? undefined : items.value,
   refresh(focus = true) {
     history.value = false
     return refresh(focus)

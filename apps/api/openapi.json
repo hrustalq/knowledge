@@ -61209,6 +61209,11 @@
             "type": "string",
             "example": "Platform Team"
           },
+          "expectedCount": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Number of previous applications by this owner for the same trimmed name, including closed requests."
+          },
           "justification": {
             "type": "string",
             "maxLength": 2000

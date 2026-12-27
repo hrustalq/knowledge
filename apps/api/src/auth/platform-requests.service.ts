@@ -1,7 +1,8 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { OnboardingRequest, Prisma } from '@prisma/client';
 import type { PlatformRequestResponse } from '@knowledge/contracts/identity';
+import { lockSubject } from '../common/subject-lock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from './audit.service.js';
 import { AuthPolicyService } from './auth-policy.service.js';
@@ -30,12 +31,20 @@ export class PlatformRequestsService {
     private readonly audit: AuditService,
   ) {}
 
-  async submit(actor: Principal, name: string, justification?: string) {
+  async submit(actor: Principal, name: string, justification?: string, expectedCount?: number) {
     return this.db.withTransaction(async () => {
       const policy = await this.platform.readForWrite();
       const owner = await this.account(actor.userId);
       await this.checkCreation(this.db, policy, actor.userId, owner);
       const target = { kind: 'workspace-creation', workspaceName: name.trim() } as const;
+      // The pending-only index stops concurrent applications, but a delayed
+      // retry could arrive after approval. Check the append-only history under
+      // the same lock for every writer, including clients without a baseline.
+      await lockSubject(this.db, `workspace-request:${actor.userId}:${target.workspaceName}`);
+      if (expectedCount !== undefined) {
+        const count = await this.db.onboardingRequest.count({ where: { ownerId: actor.userId, ...target } });
+        if (count !== expectedCount) throw new ConflictException();
+      }
       // An overdue application must not occupy the pending slot forever.
       const previous = await this.db.onboardingRequest.findFirst({ where: { ownerId: actor.userId, ...target, status: 'pending' } });
       if (previous) await this.requests.expire(previous.id);

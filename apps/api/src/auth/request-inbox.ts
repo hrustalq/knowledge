@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { RequestInboxItem, RequestInboxResponse } from '@knowledge/contracts/identity';
+import { currentRegistrationNotice } from './registration.js';
 import type { PlatformAccessPolicy } from './platform-access-policy.js';
 
 export type InboxScope =
@@ -47,6 +48,7 @@ export async function requestInbox(db: Prisma.TransactionClient, scope: InboxSco
       LEFT JOIN users u ON u.id = r.owner_id
       LEFT JOIN request_notifications n ON n.request_id = r.id AND n.status = r.status
         AND n.user_id = ${userId}::uuid AND n.read_at IS NULL
+        AND ${currentRegistrationNotice}
         AND (r.status <> 'pending' OR r.expires_at > statement_timestamp())
      WHERE ${predicate(scope, userId)}
      ORDER BY COALESCE(closed.occurred_at, opened.occurred_at) DESC, r.id DESC

@@ -39,22 +39,28 @@ function refresh() {
 }
 defineExpose({ refresh })
 
-// Keep the pre-submit snapshot through failed refreshes. Approval may already
-// have moved the submitted request into history before its response was lost.
-let previous = new Set<string>()
+// Keep the original precondition through a lost reply, even if a later
+// refresh sees the commit before the user retries.
+const attempts = new Map<string, number>()
+const applications = computed(() => inbox.value?.snapshot()?.filter(item =>
+  item.kind === 'workspace-creation' && item.workspaceName === name.value.trim()))
+
 function clearForm() {
+  attempts.clear()
   name.value = ''
   justification.value = ''
   if (form.value) form.value.open = false
 }
 
 async function submit() {
-  if (busy.value || !name.value.trim() || failed.value) return
-  previous = new Set(inbox.value?.snapshot().map(item => item.id))
+  const target = name.value.trim()
+  if (busy.value || !target || failed.value || !applications.value) return
+  const expectedCount = attempts.get(target) ?? applications.value.length
+  attempts.set(target, expectedCount)
   setBusy(true)
   try {
     await api.post('/v1/platform-requests/workspace-creation', {
-      body: { name: name.value.trim(), justification: justification.value.trim() || undefined },
+      body: { name: target, expectedCount, justification: justification.value.trim() || undefined },
     })
     clearForm()
     await inbox.value?.refresh()
@@ -71,12 +77,11 @@ async function check() {
   setBusy(true)
   try {
     await auth.reload()
-    const current = inbox.value
-    if (!current || !await current.refresh()) return
-    const found = current.snapshot().some(item =>
-      item.kind === 'workspace-creation' && item.workspaceName === name.value.trim() &&
-      (item.status === 'pending' || !previous.has(item.id)))
-    if (found) clearForm()
+    if (!await inbox.value?.refresh()) return
+    const rows = applications.value
+    const previous = attempts.get(name.value.trim())
+    if (!rows || previous === undefined) return
+    if (rows.length > previous || rows.some(item => item.status === 'pending')) clearForm()
     failed.value = false
   } finally {
     setBusy(false)
@@ -103,7 +108,7 @@ async function check() {
           <p ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('auth.applications.requestFailed') }}</p>
           <Button type="button" :disabled="busy" @click="check">{{ t('auth.applications.check') }}</Button>
         </template>
-        <Button v-else type="submit" :disabled="!name.trim() || busy">{{ t('auth.applications.submit') }}</Button>
+        <Button v-else type="submit" :disabled="!name.trim() || !applications || busy">{{ t('auth.applications.submit') }}</Button>
       </form>
     </details>
     <RequestInbox

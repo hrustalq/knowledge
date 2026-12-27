@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { currentRegistrationNotice } from '../auth/registration.js';
 import { asLocale } from '../i18n/locale.js';
 import { requestUpdateMail } from './mail.templates.js';
 import type { MailTransport } from './mail.transport.js';
@@ -32,11 +33,7 @@ export const eligibleRequestMail = Prisma.sql`
   AND NOT EXISTS (
     SELECT FROM notification_preferences p WHERE p.user_id = u.id AND p.workspace_id = r.workspace_id AND NOT p.email_directed
   )
-  AND (r.kind <> 'registration' OR r.owner_id <> u.id OR NOT EXISTS (
-    SELECT FROM onboarding_requests newer
-    WHERE newer.owner_id = r.owner_id AND newer.kind = 'registration'
-      AND (newer.created_at, newer.id) > (r.created_at, r.id)
-  ))
+  AND ${currentRegistrationNotice}
 `;
 
 /** Only an opaque notification ID crosses Redis. Re-resolve the recipient,

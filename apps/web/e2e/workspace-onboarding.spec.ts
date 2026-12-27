@@ -5,7 +5,8 @@ const workspaceId = '5499a01b-4667-4adb-b3b0-1a1633eb8db7'
 const routePath = '/acme/settings/onboarding'
 const empty = { welcome: { en: '', ru: '' }, resources: [], tasks: [], questions: [] }
 
-async function workspace(page: Page, locale: string) {
+async function workspace(page: Page, locale: string, access: 'local' | 'platform' | 'dev' = 'local') {
+  const local = access === 'local'
   let draft: WorkspaceOnboardingResponse = {
     revision: null, content: empty, capabilities: ['search', 'file-import'],
     inherited: { version: 2, questions: [{
@@ -38,8 +39,11 @@ async function workspace(page: Page, locale: string) {
     }
     const replies: Record<string, unknown> = {
       'auth/url-ticket': { ticket: 'kt_fixture' },
-      me: { mode: 'session', userId: 'alex', displayName: 'Alex', emailVerified: true, locale, memberships: [{ workspaceId, role: 'admin' }] },
-      'me/permissions': { 'workspace:admin': true, 'workspace:view': true },
+      me: {
+        mode: access === 'dev' ? 'dev' : 'session', isAdmin: !local, userId: 'alex', displayName: 'Alex', emailVerified: true, locale,
+        memberships: local ? [{ workspaceId, role: 'admin' }] : [],
+      },
+      'me/permissions': { 'workspace:admin': true, 'workspace:local-admin': local, 'workspace:view': true },
       workspaces: { workspaces: [{ workspaceId, name: 'Acme', slug: 'acme' }] },
       [`workspaces/${workspaceId}/features`]: { workspaceId, disabled: [], unavailable: [], purposeAsked: true },
       [`workspaces/${workspaceId}/editing-policy`]: { publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } },
@@ -48,6 +52,33 @@ async function workspace(page: Page, locale: string) {
     return route.fulfill({ json: replies[path] ?? { items: [], documents: [], entries: [], unread: 0 } })
   })
   return writes
+}
+
+async function checkQuickNav(page: Page, label: string, allowed: boolean) {
+  await page.keyboard.press('Control+p')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('combobox').fill(label)
+  await expect(dialog.getByRole('option', { name: new RegExp(label) })).toHaveCount(allowed ? 1 : 0)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+}
+
+for (const access of ['platform', 'dev'] as const) {
+  test(`implicit ${access} access hides onboarding and refuses its direct URL`, async ({ page }) => {
+    await workspace(page, 'en', access)
+    const reads: string[] = []
+    page.on('request', request => {
+      if (request.url().includes('/v1/workspaces/' + workspaceId + '/onboarding')) reads.push(request.url())
+    })
+    await page.goto('/acme/settings/features')
+    await expect(page.locator('a[href$="/settings/security"]').first()).toBeVisible()
+    await expect(page.locator('a[href$="/settings/onboarding"]')).toHaveCount(0)
+    await checkQuickNav(page, 'Onboarding', false)
+    await page.goto(routePath)
+    await expect(page).toHaveURL(/\/403$/)
+    await expect(page.locator('form.onboarding')).toHaveCount(0)
+    expect(reads).toEqual([])
+  })
 }
 
 for (const locale of ['en', 'ru']) {
@@ -66,6 +97,7 @@ for (const locale of ['en', 'ru']) {
       await expect(welcome).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('lang', locale)
       await expect(page.getByRole('link', { name: /Onboarding|Адаптация/ }).first()).toBeVisible()
+      if (width === 1280) await checkQuickNav(page, locale === 'ru' ? 'Адаптация' : 'Onboarding', true)
       await welcome.fill('Welcome')
       await expect(form.getByRole('status')).toContainText(/missing|переводов нет/)
       await page.keyboard.press('Tab')
@@ -110,6 +142,15 @@ for (const locale of ['en', 'ru']) {
       await expect(preview.getByRole('textbox')).toHaveCount(0)
       await preview.getByRole('combobox').selectOption(locale === 'ru' ? 'en' : 'ru')
       await expect(preview).toContainText(locale === 'ru' ? 'Handbook' : 'Справочник')
+      const translatedWelcome = locale === 'ru' ? welcome : russian
+      const translatedResource = form.locator(locale === 'ru' ? '#resources0en' : '#resources0ru')
+      await translatedWelcome.fill('   ')
+      await translatedResource.fill('   ')
+      const missing = preview.getByText(locale === 'ru' ? 'Нет перевода' : 'Missing translation', { exact: true })
+      await expect(missing).toHaveCount(2)
+      await translatedWelcome.fill(locale === 'ru' ? 'Welcome' : 'Привет')
+      await translatedResource.fill(locale === 'ru' ? 'Handbook' : 'Справочник')
+      await expect(missing).toHaveCount(0)
       await fits()
       await save.press('Enter')
       await expect(form.getByRole('status')).toHaveText(/Draft saved|Черновик сохранён/)

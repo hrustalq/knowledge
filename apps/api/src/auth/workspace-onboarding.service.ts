@@ -2,16 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import {
-  CAPABILITY_IDS, isCapabilityId, isOnboardingResource, isProfileText, WORKSPACE_ONBOARDING_LIMITS as limits,
+  CAPABILITY_IDS, isOnboardingResource, isProfileText, WORKSPACE_ONBOARDING_LIMITS as limits,
   type WorkspaceOnboardingResponse,
 } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CapabilitiesService } from './capabilities.service.js';
+import { FeaturesService } from './features.service.js';
 import { OnboardingRequestsService } from './onboarding-requests.service.js';
 import { answers } from './personalization.dto.js';
 import type { Principal } from './principal.js';
-import { QuestionnairePublications } from './questionnaire-publication.js';
+import { QuestionnairePublications, unavailableQuestions } from './questionnaire-publication.js';
 
 function localized(max: number) {
   const copy = z.string().max(max).trim().refine(value => !value || isProfileText(value));
@@ -38,16 +39,16 @@ export class WorkspaceOnboardingService {
     private readonly authority: OnboardingRequestsService,
     private readonly publications: QuestionnairePublications,
     private readonly availability: CapabilitiesService,
+    private readonly features: FeaturesService,
   ) {}
 
   private async preview(actor: Principal, workspaceId: string) {
     const capabilities = await this.availability.workspaceOptions(actor, workspaceId);
     const { form } = this.publications.current('person-in-workspace');
+    const unavailable = await unavailableQuestions(form, workspaceId, this.features);
     // Only published workspace interests. Never read the platform working copy or an attempt.
     const questions = form.questions.flatMap(q => {
-      if (q.type !== 'choice') return [];
-      const id = q.key.slice('interests.'.length);
-      if (!isCapabilityId(id) || !capabilities.includes(id)) return [];
+      if (q.type !== 'choice' || unavailable.includes(q.id)) return [];
       return [{ prompt: q.prompt, audience: q.audience, options: q.options.map(option => option.label) }];
     });
     return { capabilities, inherited: { version: form.version, questions } };

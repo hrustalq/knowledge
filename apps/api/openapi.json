@@ -95320,6 +95320,9 @@
           "workspace:admin": {
             "type": "boolean"
           },
+          "workspace:local-admin": {
+            "type": "boolean"
+          },
           "workspace:history": {
             "type": "boolean"
           },
@@ -95345,6 +95348,7 @@
           "workspace:view",
           "workspace:contribute",
           "workspace:admin",
+          "workspace:local-admin",
           "workspace:history",
           "workspace:publish-direct",
           "api-test-suites:generate",

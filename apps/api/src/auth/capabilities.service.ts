@@ -108,7 +108,7 @@ export class CapabilitiesService {
   async workspaceOptions(principal: Principal, workspaceId: string): Promise<CapabilityId[]> {
     const ids = CAPABILITY_IDS.filter(id => CAPABILITY_CATALOGUE[id].scope !== 'person');
     const decisions = await runInAccessContext({ ...newAccessContext(), fresh: true },
-      () => this.decisionsFor(principal, workspaceId, undefined, ids));
+      () => this.decisionsFor(principal, workspaceId, undefined, 'shared', ids));
     return ids.filter((_, i) => {
       const status = decisions[i]!.status;
       return status === 'enabled' || status === 'missing-prerequisite';
@@ -116,10 +116,11 @@ export class CapabilitiesService {
   }
 
   private async decisionsFor(
-    principal: Principal, workspaceId?: string, projectId?: string, ids: readonly CapabilityId[] = CAPABILITY_IDS,
+    principal: Principal, workspaceId: string | undefined, projectId: string | undefined,
+    audience: 'personal' | 'shared', ids: readonly CapabilityId[] = CAPABILITY_IDS,
   ) {
     if (principal.mode === 'api-key') throw new ForbiddenException(t('error.auth.sessionRequired'));
-    const ws = workspaceId ? await this.context(principal, workspaceId, projectId) : null;
+    const ws = workspaceId ? await this.context(principal, workspaceId, projectId, audience) : null;
     const create = !ws && workspaceCreationRefusal(principal, (await this.platform.read()).policy) === null;
     const unavailable = this.features.unavailable();
     const platform = this.platformRestrictions();
@@ -167,7 +168,7 @@ export class CapabilitiesService {
   }
 
   private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
-    const results = await this.decisionsFor(principal, workspaceId, projectId);
+    const results = await this.decisionsFor(principal, workspaceId, projectId, 'personal');
     // Apply only the owner's display choices, after every access decision. Never pass answers
     // to a workspace service, an agent or a provider.
     const { profile } = (await this.personalization.profile(principal)).body;
@@ -201,7 +202,7 @@ export class CapabilitiesService {
     return off;
   }
 
-  private async context(principal: Principal, workspaceId: string, projectId?: string) {
+  private async context(principal: Principal, workspaceId: string, projectId: string | undefined, audience: 'personal' | 'shared') {
     const scope = await this.permissions.scopeFor(principal, workspaceId);
     const [resources, rights, disabled, publishing, capture] = await Promise.all([
       this.resources.inScope(scope, projectId),
@@ -217,8 +218,8 @@ export class CapabilitiesService {
       const agent = await this.agents.resolve(workspaceId, 'tester');
       tester = { enabled: agent.enabled, ready: agent.config.enabled && !agent.missing.length };
     }
-    // Git accepts keys only, even for someone viewing this preview through SSO.
-    const gitKeys = principal.mode === 'dev' || principal.isAdmin
+    // Git accepts keys only. An editor's personal exemption cannot authorize a shared task.
+    const gitKeys = (audience === 'personal' && (principal.mode === 'dev' || principal.isAdmin))
       || allowsApiKeys(await this.authPolicy.effective(workspaceId));
     return { workspaceId, projectId, resources, rights, disabled, publishing, capture, tester, gitKeys };
   }

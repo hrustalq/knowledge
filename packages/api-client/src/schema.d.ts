@@ -20672,6 +20672,7 @@ export interface components {
             "workspace:view": boolean;
             "workspace:contribute": boolean;
             "workspace:admin": boolean;
+            "workspace:local-admin": boolean;
             "workspace:history": boolean;
             "workspace:publish-direct": boolean;
             "api-test-suites:generate": boolean;

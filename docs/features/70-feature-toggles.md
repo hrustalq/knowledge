@@ -133,8 +133,10 @@ specific target, current access, budgets and any operation-specific limits.
 Sign in with an explicit administrator membership and open **Workspace
 settings → Onboarding**. The draft belongs to this workspace. The combined
 preview shows your unsaved additions alongside the inherited tool questions
-from the current published workspace questionnaire. Switch the preview
-language to check English and Russian. Edits to the
+from the current published workspace questionnaire. It uses the same feature
+switches as a new attempt. Personal interests such as connected clients and
+personal notes can appear here even though they cannot be shared tasks.
+Switch the preview language to check English and Russian. Edits to the
 [platform draft](83-admin-console.md#onboarding-questionnaire-drafts-2052)
 stay in the console. Neither editor changes new or resumed attempts.
 
@@ -146,9 +148,11 @@ stay in the console. Neither editor changes new or resumed attempts.
 - Use an absolute HTTPS resource address of up to 1,024 characters without
   a username or password. The preview displays the address as plain text.
 - Choose a workspace or project tool for each task. The server checks
-  availability on every read and save. A tool may still require a project
-  or another prerequisite. If a tool becomes unavailable, choose another
-  or remove the task. Saving never grants access or runs a task.
+  availability on every read and save. A platform administrator’s exemption
+  from an API key restriction cannot make Git available as a shared task.
+  A tool may still require a project or another prerequisite. If a tool
+  becomes unavailable, choose another or remove the task. Saving never
+  grants access or runs a task.
 - Local prompts describe private, optional answers. The editor has no
   answer inputs, sharing controls, profile mappings or scripts. Administrators
   cannot read members’ answers here.
@@ -164,8 +168,10 @@ Session-only `GET /v1/workspaces/:id/onboarding` returns the current revision,
 local content, eligible tool IDs and inherited copy. A workspace with no row
 starts empty with a null revision. Send only `revision` and `content` to
 `PUT` at the same path. Both routes require local admin membership, even
-for platform administrators. The write holds that membership and session
-through commit. A concurrent first save or stale replacement returns 409.
+for platform administrators. The settings links and route check
+`workspace:local-admin` in `GET /v1/me/permissions`. The write holds that
+membership and session through commit. A concurrent first save or stale
+replacement returns 409.
 The server rejects extra fields, including policy, audience and workspace
 overrides. Preview and save never read personal profiles or attempts.
 

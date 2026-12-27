@@ -5,7 +5,7 @@ import { usePermission } from '@/stores/permissions'
 import WorkspaceOnboardingEditor from '../components/WorkspaceOnboardingEditor.vue'
 
 const { t } = useI18n()
-const admin = usePermission('workspace:admin')
+const admin = usePermission('workspace:local-admin')
 </script>
 
 <template>

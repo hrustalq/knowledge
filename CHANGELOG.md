@@ -30,6 +30,9 @@ in the pull request that introduces them — see
   a verified invitation without another approval. Earlier decisions stay
   in the history. Workspace approval creates one workspace and makes the
   applicant its founding admin. (#2021)
+- Approving an eligible registration now grants the default workspace and
+  role configured at decision time. Existing and managed roles take
+  precedence. Signing in again never restores a removed grant. (#2024)
 - Platform administrators can review Registration & Access on first setup,
   then save registration, email verification and workspace creation separately.
   The console previews inherited membership grants and flags workspace Admin

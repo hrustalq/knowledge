@@ -30,7 +30,7 @@ function fixture(freshInstall: boolean | null = false) {
     return { count: 1 };
   });
   const findFirst = vi.fn(async ({ where }) => where.id === demo ? { id: demo } : null);
-  const db = { platformAccessPolicy: { findUniqueOrThrow, updateMany }, workspace: { findFirst } };
+  const db = { withTransaction: (fn: () => Promise<unknown>) => fn(), $executeRaw: vi.fn(), user: { findMany: async () => [] }, platformAccessPolicy: { findUniqueOrThrow, updateMany }, workspace: { findFirst } };
   const hgetall = vi.fn(async () => ({ [field]: beat() }));
   const service = (env = {}) => new PlatformAccessPolicyService(
     db as never, new ConfigService<Env, true>(validateEnv({ ...base, ...env })), { client: { hgetall } } as never,

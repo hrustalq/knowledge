@@ -1,3 +1,4 @@
+import { preserveAdminLogin } from '../auth/admin-login.js';
 import { unapprovedRegistration } from '../auth/registration.js';
 import { claimUnverifiedAccount } from '../auth/account-claim.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
@@ -76,7 +77,7 @@ export class ScimService {
     private readonly roleSync: RoleSyncService,
     private readonly sessions: SessionsService,
     private readonly audit: AuditService,
-    config: ConfigService<Env, true>,
+    private readonly config: ConfigService<Env, true>,
   ) {
     this.base = `${config.get('API_PUBLIC_URL', { infer: true }).replace(/\/+$/, '')}/v1/scim/v2`;
     this.maxPage = config.get('AUTH_SCIM_MAX_PAGE', { infer: true });
@@ -111,11 +112,16 @@ export class ScimService {
     return this.render(caller.workspaceId, await this.loadUser(caller.workspaceId, id));
   }
 
+  /** A directory with domain authority can clear a password, move an address or disable an account. */
+  private changeUser<T>(change: () => Promise<T>): Promise<T> {
+    return this.prisma.withTransaction(() => preserveAdminLogin(this.prisma, this.config, change), SCIM_TX);
+  }
+
   async createUser(caller: ScimCaller, body: unknown): Promise<Doc> {
     const f = readUserDoc(body);
     const ws = caller.workspaceId;
     // One commit (#656): the retry 409s userExists, so a row whose offboard failed would never be offboarded.
-    const userId = await this.prisma.withTransaction(async () => {
+    const userId = await this.changeUser(async () => {
       const clash = await this.prisma.scimUser.findFirst({
         where: { workspaceId: ws, OR: [{ userName: f.userName }, ...(f.externalId ? [{ externalId: f.externalId }] : [])] },
       });
@@ -185,7 +191,7 @@ export class ScimService {
       if (!f.active) await this.offboard(ws, user.id, authority);
       await this.roleSync.applyScim(ws, [user.id]);
       return user.id;
-    }, SCIM_TX);
+    });
     return this.render(ws, await this.loadUser(ws, userId));
   }
 
@@ -206,7 +212,7 @@ export class ScimService {
     const rec = await this.loadUser(ws, id);
     const authority = await this.domainAuthority(ws, rec.user.email);
     // One commit (#656): the IdP's retry 404s in loadUser, so a deleted row whose offboard failed stays signed in.
-    await this.prisma.withTransaction(async () => {
+    await this.changeUser(async () => {
       await this.prisma.scimGroupMember.deleteMany({ where: { userId: rec.userId, group: { workspaceId: ws } } });
       await this.prisma.scimUser.deleteMany({ where: { workspaceId: ws, userId: rec.userId } });
       await this.roleSync.applyScim(ws, [rec.userId]);
@@ -219,7 +225,7 @@ export class ScimService {
         ok: true,
         target: rec.userId,
       });
-    }, SCIM_TX);
+    });
   }
 
   private async update(caller: ScimCaller, rec: ScimUserRecord, f: ScimUserFields): Promise<Doc> {
@@ -233,7 +239,7 @@ export class ScimService {
     }
 
     // One commit (#656): a retry sees active=false already stored, so a deactivation whose offboard failed is never retried.
-    await this.prisma.withTransaction(async () => {
+    await this.changeUser(async () => {
       // The global account moves only under a domain this workspace has proven.
       const authority = await this.domainAuthority(ws, rec.user.email);
       const account: Prisma.UserUpdateInput = {};
@@ -287,7 +293,7 @@ export class ScimService {
           target: rec.userId,
         });
       }
-    }, SCIM_TX);
+    });
     return this.render(ws, await this.loadUser(ws, rec.userId));
   }
 

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   memberCapabilitiesOf,
@@ -10,6 +10,7 @@ import {
   type WorkspaceRole,
 } from '@knowledge/contracts';
 import type { Prisma, User, WorkspaceMember } from '@prisma/client';
+import { preserveAdminLogin, workingAdminIds, lockAdminLogins } from '../auth/admin-login.js';
 import type { AuditEntryInput } from '../auth/audit.service.js';
 import { unapprovedRegistration } from '../auth/registration.js';
 import { hashPassword } from '../auth/password.js';
@@ -52,7 +53,11 @@ export class UsersService {
       this.prisma.session.groupBy({ by: ['userId'], _max: { createdAt: true } }),
     ]);
     const last = new Map(signIns.map((r) => [r.userId, r._max.createdAt]));
-    return { users: users.map((u) => this.toSummary(u, last.get(u.id) ?? null)) };
+    const working = await workingAdminIds(this.prisma, this.config, 2);
+    return {
+      users: users.map((u) => this.toSummary(u, last.get(u.id) ?? null)),
+      lastAdminId: working.length === 1 ? working[0] : null,
+    };
   }
 
   async create(actor: Principal, dto: CreateUserDto, ip: string | null = null): Promise<UserSummary> {
@@ -63,6 +68,7 @@ export class UsersService {
     // The account and its invite link commit together (#816), as signup's do (#658):
     // an account with no password and no link is unreachable, and a retry 409s.
     const user = await this.prisma.withTransaction(async () => {
+      if (dto.isAdmin) await lockAdminLogins(this.prisma);
       const created = await this.prisma.user.create({
         data: {
           email,
@@ -104,11 +110,13 @@ export class UsersService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException(t('error.user.notFound', { id: userId }));
 
-    // Lock-out protection: admins cannot disable or de-admin themselves.
-    if (actor.userId === userId && dto.disabled === true) {
+    // PostgreSQL accepts mixed-case UUIDs. Compare canonical account IDs,
+    // not the caller's spelling of the route parameter.
+    const self = actor.userId === user.id;
+    if (self && dto.disabled === true) {
       throw new BadRequestException(t('error.user.cannotDisableSelf'));
     }
-    if (actor.userId === userId && dto.isAdmin === false) {
+    if (self && dto.isAdmin === false) {
       throw new BadRequestException(t('error.user.cannotRemoveOwnAdmin'));
     }
 
@@ -119,15 +127,36 @@ export class UsersService {
     if (dto.password !== undefined) data.passwordHash = await hashPassword(dto.password);
 
     // Disabling or overriding the password invalidates existing logins, in the same commit (#656).
-    const updated = await this.prisma.withTransaction(async () => {
+    const update = async () => {
       if ((dto.isAdmin === true || (user.isAdmin && dto.disabled === false)) && await unapprovedRegistration(this.prisma, userId)) {
         throw new ConflictException(t('error.auth.registrationRequired'));
       }
       if (dto.disabled === true || dto.password !== undefined) {
+        // Recovery locks the account before revoking sessions. Hashing can
+        // outlast that recovery, so recheck a self-override under the lock.
+        await this.prisma.$executeRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+        if (self && actor.mode !== 'dev') {
+          const now = new Date();
+          const credential = actor.mode === 'session' && actor.sessionId
+            ? { sessions: { some: { id: actor.sessionId, revokedAt: null, expiresAt: { gt: now } } } }
+            : actor.apiKey && { apiKeys: { some: {
+                id: actor.apiKey.id, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+              } } };
+          const current = credential && await this.prisma.user.findUnique({
+            where: { id: userId, disabledAt: null, isAdmin: true, passwordHash: user.passwordHash, ...credential },
+            select: { id: true },
+          });
+          if (!current) throw new UnauthorizedException(t('error.auth.invalidSession'));
+        }
         await this.sessions.revokeAllForUser(userId);
       }
       if (dto.password !== undefined) this.prisma.onCommit(() => this.mail.enqueue({ template: 'password-changed', userId }));
       return this.prisma.user.update({ where: { id: userId }, data, include: SUMMARY_INCLUDE });
+    };
+    const updated = await this.prisma.withTransaction(async () => {
+      if (dto.disabled === true || dto.isAdmin === false) return preserveAdminLogin(this.prisma, this.config, update);
+      if (dto.isAdmin || dto.disabled === false) await lockAdminLogins(this.prisma);
+      return update();
     });
     // The platform-admin flag reaches every workspace (#1297): one frame per
     // membership. A workspace they only visit as admin hears it on reconnect.

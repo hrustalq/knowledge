@@ -8914,6 +8914,8 @@
         "analytics_export": "Выгружена аналитика использования",
         "merge-request_lint-override": "Слияние в обход проверки стиля",
         "auth_login": "Вход",
+        "auth_admin_link_issued": "Ссылка для администратора выдана",
+        "auth_admin_link_redeemed": "Ссылка для администратора использована",
         "auth_login_failed": "Неудачный вход",
         "auth_logout": "Выход",
         "auth_session_revoked": "Сеанс завершён",

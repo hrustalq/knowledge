@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { type Prisma, PrismaClient } from '@prisma/client';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../src/auth/audit.service.js';
+import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
+import { PlatformAccessPolicyService } from '../src/auth/platform-access-policy.service.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
@@ -66,7 +68,7 @@ async function fixture(kind: 'oidc' | 'ldap' = 'oidc', groups: string[] = []) {
   } as never;
   const ldap = { authenticate: async () => ({ ok: true, entry: { entryUUID: 'person', mail: email } }) } as never;
   const sso = new SsoFlowService(db, config, oidc, login, flow, audit, noAuthPolicy, {} as never, ldap);
-  const providers = new IdentityProvidersService(db, config, oidc, audit, noAuthPolicy, {} as never, ldap);
+  const providers = new IdentityProvidersService(db, config, oidc, audit, new AuthPolicyService(db, config, audit), {} as never, ldap);
   const meta = { ip: '127.0.0.1', userAgent: null };
   const callback = (value = state) => sso.callback(id, new URLSearchParams({ state: value }), meta);
   const start = async () => {
@@ -159,7 +161,8 @@ describe('SSO provisioning (#2017)', () => {
   });
 
   it('workspace deletion waits for the provider before locking keys needed by a claim', async () => {
-    const { id, workspaceId, email, platform, cleanup } = await fixture();
+    const { id, workspaceId, email, cleanup } = await fixture();
+    const platform = new PlatformAccessPolicyService(db, fakeConfig() as never, {} as never);
     const workspaces = new WorkspacesService(db, { record: vi.fn() } as never, { preview: async () => ({}) } as never,
       { sweep: vi.fn() } as never, platform, {} as never, {} as never);
     let deletion: Promise<unknown> | undefined;
@@ -189,6 +192,9 @@ describe('SSO provisioning (#2017)', () => {
     let deletion: Promise<void> | undefined;
     const issue = flow.issueSession.bind(flow);
     vi.spyOn(flow, 'issueSession').mockImplementationOnce(async (...args) => {
+      // Recovery takes this lock before revoking sessions. Sign-in must
+      // already hold the account before cleanup can lock expired sessions.
+      expect(await peer.$queryRaw`SELECT id FROM users WHERE id = ${args[0].id}::uuid FOR UPDATE SKIP LOCKED`).toEqual([]);
       const issued = await issue(...args);
       expect(await peer.session.count({ where: { providerId: id } })).toBe(0);
       expect(await peer.$queryRaw`SELECT id FROM identity_providers WHERE id = ${id}::uuid FOR SHARE NOWAIT`).toEqual([{ id }]);

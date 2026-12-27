@@ -1460,6 +1460,56 @@
       "counts"
     ]
   },
+  "AdminSetupPreview": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "setup",
+              "recovery"
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "email",
+          "mode",
+          "expiresAt"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "expired",
+              "used",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ]
+      }
+    ]
+  },
   "AdminTick": {
     "type": "object",
     "properties": {
@@ -20741,10 +20791,15 @@
         "items": {
           "$ref": "#/components/schemas/UserSummary"
         }
+      },
+      "lastAdminId": {
+        "type": "string",
+        "nullable": true
       }
     },
     "required": [
-      "users"
+      "users",
+      "lastAdminId"
     ]
   },
   "ListWorkflowRunsResponse": {

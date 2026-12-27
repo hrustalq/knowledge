@@ -33,8 +33,8 @@ import { AuthFlowService } from '../auth-flow.service.js';
 import type { Issued } from '../session-cookie.js';
 import { passwordAllowedFor } from '../password-policy.js';
 import { AuthPolicyService } from '../auth-policy.service.js';
-import { OIDC_PRESETS, presetOf } from './oidc-presets.js';
-import { LOGOUT_TOKEN_MAX_AGE_SEC, oidcConfigOf, OidcService, type LogoutClaims } from './oidc.service.js';
+import { OIDC_PRESETS, oidcConfigOf, presetOf } from './oidc-presets.js';
+import { LOGOUT_TOKEN_MAX_AGE_SEC, OidcService, type LogoutClaims } from './oidc.service.js';
 import { SsoLoginService, type SsoLoginOutcome } from './sso-login.service.js';
 import { ssoEnabled } from './sso-enabled.guard.js';
 import { liveIdpKinds } from './live-kinds.js';
@@ -45,7 +45,7 @@ import { LDAP_DEFAULT_GROUPS_ATTRIBUTE, LdapService } from './ldap.service.js';
 import { identityFromLdapEntry, ldapConfigOf } from './ldap-profile.js';
 import { UUID_RE } from '@knowledge/contracts';
 import { hashToken } from '../auth-tokens.js';
-import { speaksFor } from './domain-proof.js';
+import { offeredForDomain } from './domain-proof.js';
 
 /** The fragment code's lifetime: long enough for one page load, short enough to be useless later. */
 const EXCHANGE_TTL_MS = 60_000;
@@ -194,10 +194,8 @@ export class SsoFlowService {
     // #1143: a button for a domain the provider's workspace never proved is a
     // phishing aid (sign-in would refuse it anyway). The enforced domain is
     // proven by definition, so its providers stay.
-    const viaEnforced = (r: (typeof rows)[number]) =>
-      !!enforced && (enforced.providerId ? r.id === enforced.providerId : r.workspaceId === enforced.workspaceId || r.platformWide);
     const offered = [];
-    for (const r of rows) if (viaEnforced(r) || (await speaksFor(this.prisma, r, domain))) offered.push(r);
+    for (const r of rows) if (await offeredForDomain(this.prisma, r, domain, enforced)) offered.push(r);
     const password = passwordAllowedFor(normalized, this.config);
     const signup = password && (!enforced || this.policy.isBreakGlass(normalized));
     return {

@@ -68,6 +68,19 @@ export function redactParams(value: unknown, depth = 0): unknown {
   );
 }
 
+/** Also used by the operator CLI, where the transaction belongs to Prisma directly. */
+export async function writeRequiredAudit(tx: Prisma.TransactionClient, entry: AuditEntryInput): Promise<void> {
+  await tx.auditLog.create({
+    data: {
+      ...entry,
+      error: entry.error?.slice(0, 2000),
+      params: cappedParams(redactParams(entry.params) as Record<string, unknown>),
+      ip: entry.ip ?? null,
+      target: entry.target ?? null,
+    },
+  });
+}
+
 /**
  * The security audit trail (plan.md §11, #75): trusted-operator graph queries,
  * ACL bypasses and changes, and sign-ins, with actor, target and outcome.
@@ -99,15 +112,7 @@ export class AuditService {
 
   /** A required audit row joins the caller's transaction and fails the operation on error. */
   async recordRequired(entry: AuditEntryInput): Promise<void> {
-    await this.prisma.auditLog.create({
-      data: {
-        ...entry,
-        error: entry.error?.slice(0, 2000),
-        params: cappedParams(redactParams(entry.params) as Record<string, unknown>),
-        ip: entry.ip ?? null,
-        target: entry.target ?? null,
-      },
-    });
+    await writeRequiredAudit(this.prisma, entry);
   }
 
   /** One workspace's trail, newest first. */

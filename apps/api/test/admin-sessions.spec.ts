@@ -110,7 +110,8 @@ describe('UsersService — account writes and what the console reads (#1239)', (
 
   function writes(found: object) {
     const prisma = {
-      user: { findUnique: vi.fn(async () => found), update: vi.fn(async () => row({ disabledAt: new Date() })) },
+      $executeRaw: vi.fn(),
+      user: { findMany: async () => [], findUnique: vi.fn(async () => found), update: vi.fn(async () => row({ disabledAt: new Date() })) },
       session: { updateMany: vi.fn(async () => ({ count: 2 })), findFirst: vi.fn(async () => ({ createdAt: new Date('2026-11-01T00:00:00Z') })) },
       withTransaction: <T>(fn: () => Promise<T>) => fn(),
       onCommit: (fn: () => void) => fn(),
@@ -143,7 +144,7 @@ describe('UsersService — account writes and what the console reads (#1239)', (
   it('lists each user with the newest session as last sign-in and live workspaces by name', async () => {
     const prisma = {
       user: {
-        findMany: vi.fn(async () => [
+        findMany: vi.fn(async ({ where }) => where?.isAdmin ? [] : [
           row({ memberships: [{ workspaceId: 'w1', role: 'editor', trustedOperator: false, source: 'manual', capabilities: [], workspace: { name: 'Docs' } }] }),
           row({ id: 'u-new' }),
         ]),

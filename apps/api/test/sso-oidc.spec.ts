@@ -534,6 +534,12 @@ describe('OIDC sign-in', () => {
     expect(await h.sso.start(p.id, '/documents', BROWSER)).toBe(`${WEB}/login?error=provider-error`);
   });
 
+  it('uses the parsed protocol for mixed-case HTTP issuers on private deployments', async () => {
+    const h = harness(fakeConfig({ AUTH_SSO_ALLOW_PRIVATE_URLS: true }));
+    const p = h.provider({ config: { issuer: op.issuer.replace('http:', 'HTTP:'), clientId: 'knowledge', scopes: [] } });
+    expect(await h.sso.start(p.id, '/documents', BROWSER)).toContain(op.issuer + '/authorize');
+  });
+
   it('refuses a private issuer unless AUTH_SSO_ALLOW_PRIVATE_URLS', async () => {
     const h = harness(fakeConfig({ AUTH_SSO_ALLOW_PRIVATE_URLS: false }));
     const p = h.provider();

@@ -1,4 +1,7 @@
 import { generateKeyPairSync, randomBytes, sign, X509Certificate } from 'node:crypto';
+import type { IdentityProvider } from '@prisma/client';
+import { decryptSecret } from '../../ai/secret-box.js';
+import { slots } from '../../ai/secret-slots.js';
 
 /**
  * The SP's own signing/decryption key pair for a SAML provider (#75 phase 6),
@@ -49,6 +52,10 @@ const time = (d: Date): Buffer => {
 export interface SpKeyPair {
   privateKeyPem: string;
   certPem: string;
+}
+
+export function readSpKey(provider: Pick<IdentityProvider, 'id' | 'workspaceId' | 'secretCipher'>, key: Buffer | null): string | null {
+  return decryptSecret(provider.secretCipher, key, slots.identityProviderSecret(provider));
 }
 
 export function generateSpKeyPair(commonName: string, now = new Date()): SpKeyPair {

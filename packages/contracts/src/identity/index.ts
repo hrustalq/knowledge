@@ -203,6 +203,8 @@ export const AUDIT_ACTIONS = [
   'merge-request.lint-override',
   'auth.login',
   'auth.login_failed',
+  'auth.admin_link_issued',
+  'auth.admin_link_redeemed',
   'auth.logout',
   'auth.session_revoked',
   'sso.provider_created',
@@ -1013,6 +1015,11 @@ export interface AuthSessionResponse {
   me: MeResponse;
 }
 
+/** POST /v1/auth/admin-setup/inspect. Only a usable link discloses its target. */
+export type AdminSetupPreview =
+  | { state: 'ready'; email: string; mode: 'setup' | 'recovery'; expiresAt: string }
+  | { state: 'expired' | 'used' | 'invalid' };
+
 // POST /v1/auth/logout
 export interface LogoutResponse {
   ok: boolean;
@@ -1084,6 +1091,8 @@ export interface UserSummary {
 // GET /v1/users
 export interface ListUsersResponse {
   users: UserSummary[];
+  /** Only this enabled platform administrator can sign in. Rechecked on write. */
+  lastAdminId: string | null;
 }
 
 // ---------------------------------------------------------------------------

@@ -34,6 +34,7 @@ export const USER_TEARDOWN = {
   OnboardingRequest: 'delete', // Includes justifications and decisions through the event FK.
   Session: 'delete',
   PasswordResetToken: 'delete',
+  AdminSetupLink: 'delete',
   WorkspaceMember: 'delete',
   UserGroupMember: 'delete',
   AiUserBudget: 'delete',

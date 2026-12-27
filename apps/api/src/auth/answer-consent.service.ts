@@ -108,10 +108,10 @@ export class AnswerConsentService {
     };
   }
 
-  /** The caller holds the personal profile lock through reservation. Include
+  /** The caller holds the corresponding profile lock through reservation. Include
    * the revision so even withdrawal followed by a new grant voids a review. */
-  async providerSelection(tx: Prisma.TransactionClient, principal: Principal) {
-    const { answers, revision } = await this.snapshot(tx, await this.scope(principal));
+  async providerSelection(tx: Prisma.TransactionClient, principal: Principal, workspaceId?: string) {
+    const { answers, revision } = await this.snapshot(tx, await this.scope(principal, workspaceId));
     return { revision, answers: answers.filter(a => a.providerAllowed).map(({ key, value }) => ({ key, value })) };
   }
 

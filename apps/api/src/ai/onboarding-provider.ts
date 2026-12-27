@@ -1,8 +1,11 @@
-import { PROFILE_GOALS, type OnboardingAiResultResponse } from '@knowledge/contracts';
-import type { OnboardingAi, Prisma } from '@prisma/client';
+import { CAPABILITY_IDS, PROFILE_GOALS, type OnboardingAiResultResponse } from '@knowledge/contracts';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { readCapped } from '../common/read-capped.js';
 import { wrapUntrusted } from '../common/untrusted.js';
+import type { ResolvedAiConfig } from './ai-config.service.js';
+import { estimateTokens, type AiUsageTokens } from './ai-usage.service.js';
+import { providerHeaders } from './provider-headers.js';
 import { providerFetch } from './provider-endpoint.js';
 
 // Both windows use the database clock AFTER acquiring the singleton lock.
@@ -20,38 +23,73 @@ export async function onboardingSpend(db: Prisma.TransactionClient) {
 const completion = z.object({
   choices: z.array(z.object({
     finish_reason: z.literal('stop'),
-    message: z.object({ content: z.string().max(256), refusal: z.null().optional() }),
+    message: z.object({
+      content: z.string().max(256), refusal: z.null().optional(),
+      tool_calls: z.null().optional(), function_call: z.null().optional(),
+    }),
   })).length(1),
 });
-const suggestion = z.strictObject({ goal: z.enum(PROFILE_GOALS) });
+const goal = z.strictObject({ goal: z.enum(PROFILE_GOALS) });
+const tool = z.strictObject({ capabilityId: z.enum(CAPABILITY_IDS) });
+const count = z.int().nonnegative().max(2_147_483_647);
+const reported = z.object({
+  usage: z.object({
+    prompt_tokens: count, completion_tokens: count, total_tokens: count,
+    prompt_cache_hit_tokens: count.optional(), cost: z.number().nonnegative().optional(),
+  }),
+});
 
-// One bounded classification only. Never forward upstream errors, free text,
-// tool calls or credentials into the questionnaire or the logs.
-export async function suggestGoal(
-  provider: Pick<OnboardingAi, 'baseUrl' | 'model'>, apiKey: string, data: string,
-): Promise<OnboardingAiResultResponse> {
+type Connection = Pick<ResolvedAiConfig, 'baseUrl' | 'model' | 'apiKey'> &
+  Partial<Pick<ResolvedAiConfig, 'provider' | 'timeoutMs' | 'privateOk' | 'providerLimits'>>;
+
+// One bounded request. The public vocabulary is constant: never disclose
+// permissions, existing choices or the workspace's enabled subset in the prompt.
+export async function suggestAnswer(
+  provider: Connection, data: string, kind: 'goal' | 'tool',
+): Promise<{ result: OnboardingAiResultResponse; tokens: AiUsageTokens }> {
+  const instruction = kind === 'goal'
+    ? 'Suggest one onboarding goal. Return only {"goal":"id"} using one of ' + PROFILE_GOALS.join(', ')
+    : 'Suggest one tool of interest. Return only {"capabilityId":"id"} using one of ' + CAPABILITY_IDS.join(', ');
+  const user = wrapUntrusted(data, 'onboarding', 'brief');
+  const promptTokens = estimateTokens(instruction + user);
+  let tokens: AiUsageTokens = { promptTokens, completionTokens: 0, totalTokens: promptTokens, estimated: true };
+  const unavailable = () => ({ result: { status: 'unavailable' } as const, tokens });
   try {
-    const response = await providerFetch(false)(provider.baseUrl + '/chat/completions', {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+    const response = await providerFetch(provider.privateOk ?? false)(provider.baseUrl + '/chat/completions', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.min(provider.timeoutMs ?? 10_000, 10_000)),
+      headers: {
+        'Content-Type': 'application/json', ...providerHeaders(provider.provider),
+        ...(provider.apiKey && { Authorization: 'Bearer ' + provider.apiKey }),
+      },
       body: JSON.stringify({
-        model: provider.model, max_tokens: 64,
-        messages: [
-          { role: 'system', content: 'Suggest one onboarding goal. Return only {"goal":"id"} using one of ' + PROFILE_GOALS.join(', ') },
-          { role: 'user', content: wrapUntrusted(data, 'onboarding', 'brief') },
-        ],
+        model: provider.model, max_tokens: Math.min(64, provider.providerLimits?.outputLimit ?? 64),
+        messages: [{ role: 'system', content: instruction }, { role: 'user', content: user }],
       }),
     });
     if (!response.ok) {
       await response.body?.cancel();
-      return { status: 'unavailable' };
+      return unavailable();
     }
     const { bytes, whole } = await readCapped(response, 16_384);
-    if (!whole) return { status: 'unavailable' };
-    const { choices } = completion.parse(JSON.parse(new TextDecoder().decode(bytes)));
-    const { goal } = suggestion.parse(JSON.parse(choices[0]!.message.content));
-    return { status: 'suggested', goal };
+    if (!whole) return unavailable();
+    const raw: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    // Count billed refusals and malformed proposals too, without logging content.
+    const usage = reported.safeParse(raw).data?.usage;
+    if (usage && usage.total_tokens >= usage.prompt_tokens + usage.completion_tokens && usage.total_tokens > 0) {
+      tokens = {
+        promptTokens: usage.prompt_tokens, completionTokens: usage.completion_tokens, totalTokens: usage.total_tokens,
+        cachedPromptTokens: usage.prompt_cache_hit_tokens, reportedCost: usage.cost, estimated: false,
+      };
+    }
+    const { choices } = completion.parse(raw);
+    const content = choices[0]!.message.content;
+    if (tokens.estimated) {
+      const completionTokens = estimateTokens(content);
+      tokens = { ...tokens, completionTokens, totalTokens: promptTokens + completionTokens };
+    }
+    const proposal = (kind === 'goal' ? goal : tool).parse(JSON.parse(content));
+    return { result: { status: 'suggested', ...proposal }, tokens };
   } catch {
-    return { status: 'unavailable' };
+    return unavailable();
   }
 }

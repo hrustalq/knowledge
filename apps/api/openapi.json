@@ -5497,6 +5497,13 @@
                       "minLength": 1,
                       "maxLength": 128
                     }
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "goal",
+                      "tool"
+                    ]
                   }
                 },
                 "required": [
@@ -5599,6 +5606,13 @@
                       "maxLength": 128
                     }
                   },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "goal",
+                      "tool"
+                    ]
+                  },
                   "nonce": {
                     "type": "string",
                     "format": "uuid",
@@ -5656,6 +5670,619 @@
           }
         },
         "summary": "Send one unchanged review and suggest a goal without applying any edits",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/onboarding-ai/{attemptId}/confirm": {
+      "post": {
+        "operationId": "OnboardingAiController_confirm",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nonce": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "accept": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "goal": {
+                    "type": "string",
+                    "enum": [
+                      "personal-knowledge",
+                      "team-knowledge",
+                      "research",
+                      "software-development",
+                      "system-documentation",
+                      "api-contracts",
+                      "meetings",
+                      "publication",
+                      "ai-agents",
+                      "exploration",
+                      "other"
+                    ]
+                  },
+                  "capabilityId": {
+                    "type": "string",
+                    "enum": [
+                      "page-writing",
+                      "page-templates",
+                      "project-blueprints",
+                      "file-import",
+                      "web-sources",
+                      "search",
+                      "knowledge-graph",
+                      "assisted-research",
+                      "decision-capture",
+                      "git-remote",
+                      "repository-import",
+                      "architecture-diagrams",
+                      "api-reference",
+                      "api-testing",
+                      "test-fixtures",
+                      "page-comments",
+                      "merge-review",
+                      "knowledge-health",
+                      "conflict-resolution",
+                      "ai-chat",
+                      "connected-clients",
+                      "agent-runs",
+                      "agent-memory",
+                      "workflows",
+                      "personal-notes",
+                      "workspace-recordings",
+                      "share-links",
+                      "published-sites",
+                      "export",
+                      "usage-analytics",
+                      "search-gaps"
+                    ]
+                  }
+                },
+                "required": [
+                  "nonce",
+                  "accept"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Accept one current suggestion into my private draft",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}": {
+      "get": {
+        "operationId": "OnboardingAiController_workspaceOffer",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingAiOfferResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Show this workspace’s provider and my eligible answers",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/review": {
+      "post": {
+        "operationId": "OnboardingAiController_workspaceReview",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "keys": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "goal",
+                      "tool"
+                    ]
+                  }
+                },
+                "required": [
+                  "revision",
+                  "text",
+                  "keys"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingAiReviewResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Review the exact data for this workspace’s provider",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/send": {
+      "post": {
+        "operationId": "OnboardingAiController_workspaceSend",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "keys": {
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "goal",
+                      "tool"
+                    ]
+                  },
+                  "nonce": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "sendOnce": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  }
+                },
+                "required": [
+                  "revision",
+                  "text",
+                  "keys",
+                  "nonce",
+                  "sendOnce"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingAiResultResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send once to this workspace’s provider for a goal or tool proposal",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/confirm": {
+      "post": {
+        "operationId": "OnboardingAiController_workspaceConfirm",
+        "parameters": [
+          {
+            "name": "attemptId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nonce": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "accept": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ]
+                  },
+                  "goal": {
+                    "type": "string",
+                    "enum": [
+                      "personal-knowledge",
+                      "team-knowledge",
+                      "research",
+                      "software-development",
+                      "system-documentation",
+                      "api-contracts",
+                      "meetings",
+                      "publication",
+                      "ai-agents",
+                      "exploration",
+                      "other"
+                    ]
+                  },
+                  "capabilityId": {
+                    "type": "string",
+                    "enum": [
+                      "page-writing",
+                      "page-templates",
+                      "project-blueprints",
+                      "file-import",
+                      "web-sources",
+                      "search",
+                      "knowledge-graph",
+                      "assisted-research",
+                      "decision-capture",
+                      "git-remote",
+                      "repository-import",
+                      "architecture-diagrams",
+                      "api-reference",
+                      "api-testing",
+                      "test-fixtures",
+                      "page-comments",
+                      "merge-review",
+                      "knowledge-health",
+                      "conflict-resolution",
+                      "ai-chat",
+                      "connected-clients",
+                      "agent-runs",
+                      "agent-memory",
+                      "workflows",
+                      "personal-notes",
+                      "workspace-recordings",
+                      "share-links",
+                      "published-sites",
+                      "export",
+                      "usage-analytics",
+                      "search-gaps"
+                    ]
+                  }
+                },
+                "required": [
+                  "nonce",
+                  "accept"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionnaireAttemptResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Recheck this workspace’s policy and accept one proposal into my draft",
         "tags": [
           "auth"
         ]
@@ -100098,6 +100725,9 @@
                 ]
               }
             ]
+          },
+          "capabilityId": {
+            "$ref": "#/components/schemas/CapabilityId"
           }
         },
         "required": [

@@ -902,6 +902,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/onboarding-ai/{attemptId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept one current suggestion into my private draft */
+        post: operations["OnboardingAiController_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show this workspace’s provider and my eligible answers */
+        get: operations["OnboardingAiController_workspaceOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review the exact data for this workspace’s provider */
+        post: operations["OnboardingAiController_workspaceReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send once to this workspace’s provider for a goal or tool proposal */
+        post: operations["OnboardingAiController_workspaceSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recheck this workspace’s policy and accept one proposal into my draft */
+        post: operations["OnboardingAiController_workspaceConfirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/sso/providers": {
         parameters: {
             query?: never;
@@ -21752,6 +21837,7 @@ export interface components {
             /** @enum {string} */
             status: "suggested" | "unavailable" | "budget" | "rate";
             goal?: components["schemas"]["CapabilityGoal"] | "other";
+            capabilityId?: components["schemas"]["CapabilityId"];
         };
         OnboardingAiReviewResponse: {
             nonce: string;
@@ -27466,6 +27552,8 @@ export interface operations {
                     revision: number;
                     text: string;
                     keys: string[];
+                    /** @enum {string} */
+                    kind?: "goal" | "tool";
                 };
             };
         };
@@ -27516,6 +27604,8 @@ export interface operations {
                     revision: number;
                     text: string;
                     keys: string[];
+                    /** @enum {string} */
+                    kind?: "goal" | "tool";
                     /** Format: uuid */
                     nonce: string;
                     /** @enum {boolean} */
@@ -27530,6 +27620,270 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnboardingAiResultResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    OnboardingAiController_confirm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    nonce: string;
+                    /** @enum {boolean} */
+                    accept: true;
+                    /** @enum {string} */
+                    goal?: "personal-knowledge" | "team-knowledge" | "research" | "software-development" | "system-documentation" | "api-contracts" | "meetings" | "publication" | "ai-agents" | "exploration" | "other";
+                    /** @enum {string} */
+                    capabilityId?: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    OnboardingAiController_workspaceOffer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAiOfferResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    OnboardingAiController_workspaceReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    text: string;
+                    keys: string[];
+                    /** @enum {string} */
+                    kind?: "goal" | "tool";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAiReviewResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    OnboardingAiController_workspaceSend: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    text: string;
+                    keys: string[];
+                    /** @enum {string} */
+                    kind?: "goal" | "tool";
+                    /** Format: uuid */
+                    nonce: string;
+                    /** @enum {boolean} */
+                    sendOnce: true;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnboardingAiResultResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    OnboardingAiController_workspaceConfirm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                attemptId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    nonce: string;
+                    /** @enum {boolean} */
+                    accept: true;
+                    /** @enum {string} */
+                    goal?: "personal-knowledge" | "team-knowledge" | "research" | "software-development" | "system-documentation" | "api-contracts" | "meetings" | "publication" | "ai-agents" | "exploration" | "other";
+                    /** @enum {string} */
+                    capabilityId?: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

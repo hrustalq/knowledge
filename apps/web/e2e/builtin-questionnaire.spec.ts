@@ -1091,3 +1091,90 @@ test('navigation during a pending refresh wins over restoring a removed link', a
   await expect(dialog.getByText(/no longer available/)).toBeVisible()
   await expect(button(page, 'Close').first()).toBeFocused()
 })
+
+for (const language of ['en', 'ru'] as const) {
+  for (const width of [320, 1280]) {
+    test(`Workspace AI · ${language} · ${width}px · accept a goal, recheck a tool and finish manually`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 740 })
+      const ru = language === 'ru'
+      const { entry, attempt, writes } = await visit(page, language, true)
+      const dialog = page.getByRole('dialog')
+      const endpoint = '**/v1/me/onboarding-ai/personal/workspaces/' + workspaceId
+      const provider = { baseUrl: 'https://workspace.example/v1', model: 'team-model', revision: 8 }
+      const press = (en: string, russian: string) => button(page, ru ? russian : en).press('Enter')
+      let sends = 0
+      let confirmations = 0
+      let personal = 0
+      await page.route('**/v1/me/onboarding-ai/personal', route => {
+        personal++
+        return route.abort()
+      })
+      await page.route(endpoint, route => route.fulfill({ json: { provider, answers: [] } }))
+      await page.route(endpoint + '/review', route => {
+        const { text, kind } = route.request().postDataJSON()
+        const data = JSON.stringify({ text, answers: [] })
+        return route.fulfill({ json: { ...provider, nonce: kind ?? 'goal', data } })
+      })
+      await page.route(endpoint + '/send', route => {
+        const body = route.request().postDataJSON()
+        expect(body).toMatchObject({ revision: 8, nonce: body.kind ?? 'goal', sendOnce: true })
+        sends++
+        if (sends === 3) return route.abort('internetdisconnected')
+        if (sends === 4) return route.fulfill({ json: { status: 'unavailable' } })
+        const proposal = body.kind === 'tool' ? { capabilityId: 'search' } : { goal: 'research' }
+        return route.fulfill({ json: { status: 'suggested', ...proposal } })
+      })
+      await page.route(endpoint + '/confirm', route => {
+        const body = route.request().postDataJSON()
+        confirmations++
+        if (body.capabilityId) {
+          expect(body).toEqual({ nonce: 'tool', accept: true, capabilityId: 'search' })
+          return route.fulfill({ status: 409, json: {} })
+        }
+        expect(body).toEqual({ nonce: 'goal', accept: true, goal: 'research' })
+        attempt.draft.intentions = ['research']
+        attempt.revision = 'confirmed'
+        return route.fulfill({ json: attempt })
+      })
+      await entry.press('Enter')
+      await press('Quick', 'Быстро')
+      await press('Get help choosing a goal', 'Помочь с выбором цели')
+      const send = async () => {
+        await dialog.getByRole('textbox').fill('Research')
+        await press('Review data', 'Проверить данные')
+        await expect(dialog.locator('pre')).toHaveText('{"text":"Research","answers":[]}')
+        await expect(dialog.getByText(/workspace.example.*team-model/).last()).toBeVisible()
+        await press('Send once', 'Отправить один раз')
+      }
+      await send()
+      await expect(dialog.getByText(/Suggested goal|Предложенная цель/)).toBeFocused()
+      expect(attempt.draft).toEqual({})
+      await page.keyboard.press('Tab')
+      const accept = button(page, ru ? 'Добавить в черновик' : 'Add to my draft')
+      await expect(accept).toBeFocused()
+      await expect(accept).toHaveCSS('outline-style', 'solid')
+      await page.keyboard.press('Enter')
+      await expect(dialog.getByText(/Added to your draft|Добавлено в черновик/)).toBeFocused()
+      await expect(question(page, 'intentions').getByRole('checkbox', { checked: true })).toHaveCount(1)
+      await press('Next', 'Вперёд')
+      await press('Get help choosing a tool', 'Помочь с выбором инструмента')
+      await send()
+      await expect(dialog.getByText(/Suggested tool|Предложенный инструмент/)).toBeFocused()
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      expect(attempt.draft).toEqual({ intentions: ['research'] })
+      await accept.press('Enter')
+      for (let i = 0; i < 3; i++) {
+        if (i) await send()
+        await expect(dialog.getByRole('alert')).toBeFocused()
+        await expect(dialog.getByRole('alert')).toHaveCSS('outline-style', 'solid')
+        await expect(accept).toHaveCount(0)
+      }
+      await press('Continue without AI', 'Продолжить без ИИ')
+      await press('Next', 'Вперёд')
+      await press('Save for review', 'Сохранить для проверки')
+      await expect.poll(() => attempt.state).toBe('ready-for-review')
+      expect(attempt.draft).toEqual({ intentions: ['research'] })
+      expect({ sends, confirmations, personal, writes }).toEqual({ sends: 4, confirmations: 2, personal: 0, writes: [] })
+    })
+  }
+}

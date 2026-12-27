@@ -7,6 +7,26 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminOnboardingAiController } from '../src/admin/admin-onboarding-ai.controller.js';
 import { AdminOnboardingAiService } from '../src/admin/admin-onboarding-ai.service.js';
+import { AgentRegistryService } from '../src/agents/agent-registry.service.js';
+import { AiConfigService } from '../src/ai/ai-config.service.js';
+import { AiUsageService } from '../src/ai/ai-usage.service.js';
+import { AiModelsService } from '../src/ai/ai-models.service.js';
+import { SourcePolicyService } from '../src/ai/source-policy.service.js';
+import { AccessService } from '../src/auth/access.service.js';
+import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
+import { CapabilitiesService } from '../src/auth/capabilities.service.js';
+import { CapabilityResources } from '../src/auth/capability-resources.js';
+import { EditingPolicyService } from '../src/auth/editing-policy.service.js';
+import { FeaturesService } from '../src/auth/features.service.js';
+import { PersonalizationService } from '../src/auth/personalization.service.js';
+import { QuestionnaireAttemptService } from '../src/auth/questionnaire-attempt.service.js';
+import { NoteSettingsService } from '../src/notes/note-settings.service.js';
+import { AccessCacheService } from '../src/permissions/access-cache.service.js';
+import { AccessPoliciesService } from '../src/permissions/access-policies.service.js';
+import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
+import { PermissionService } from '../src/permissions/permission.service.js';
+import { PermissionsResolver } from '../src/permissions/permissions.resolver.js';
+import { PublishingSettingsService } from '../src/publishing/publishing-settings.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
 import { AuditService } from '../src/auth/audit.service.js';
@@ -27,7 +47,7 @@ vi.mock('../src/common/safe-fetch.js', () => ({ safeFetch: vi.fn() }));
 const fetch = vi.mocked(safeFetch);
 
 // The settings and ledger are installation-wide. Opt in only on a disposable database.
-describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('pre-workspace AI (#2057)', () => {
+describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('optional onboarding AI (#2057, #2058)', () => {
   const db = createPrismaService();
   const admin = randomUUID();
   const people = [randomUUID(), randomUUID()];
@@ -59,10 +79,16 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('pre-workspace AI 
       revision: 1, budgetMonth: null, reservedCents: 0, enabled: false, apiKeyCipher: null, baseUrl: '', model: '', monthlyCents: 0, requestCents: 0, perMinute: 0,
     } });
     await db.onboardingAiReservation.deleteMany();
-    await db.onboardingAiReview.deleteMany({ where: { attemptId: { in: attempts } } });
+    await db.questionnaireAttempt.deleteMany({ where: { id: { in: attempts } } });
+    await db.aiUsage.deleteMany({ where: { workspaceId } });
+    await db.workspaceSettings.deleteMany({ where: { workspaceId } });
+    await db.aiSettings.update({ where: { workspaceId }, data: {
+      provider: 'deepseek', model: 'workspace-only', enforceBudget: false, chatModelId: null,
+    } });
     await db.workspaceMember.deleteMany({ where: { workspaceId } });
     await db.answerConsent.deleteMany({ where: { userId: { in: people } } });
     await db.personalProfile.deleteMany({ where: { userId: { in: people } } });
+    await db.workspacePersonalization.deleteMany({ where: { workspaceId } });
   };
 
   beforeAll(async () => {
@@ -74,9 +100,14 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('pre-workspace AI 
       providers: [
         { provide: PrismaService, useValue: db },
         { provide: ConfigService, useValue: new ConfigService({
-          AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, SETTINGS_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+          ACCESS_CACHE_TTL_MS: 60_000, ASSISTANT_PROVIDER: 'none', ASSISTANT_BASE_URL: '', ASSISTANT_TIMEOUT_MS: 2000,
+          WEB_ACCESS_MODE: 'off', TRANSCRIPTION_PROVIDER: 'none', AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, SETTINGS_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
         }) },
         { provide: PlatformAccessPolicyService, useValue: platformPolicy({ requireVerifiedEmail: true }) },
+        AgentRegistryService, AiConfigService, AiUsageService, AiModelsService, SourcePolicyService,
+        AccessService, AuthPolicyService, EditingPolicyService, CapabilitiesService, CapabilityResources, FeaturesService, PersonalizationService,
+        QuestionnaireAttemptService, QuestionnairePublications, NoteSettingsService, AccessCacheService, AccessPoliciesService,
+        AccessPolicyRegistry, PermissionService, PermissionsResolver, PublishingSettingsService,
         AdminOnboardingAiService, OnboardingAiService, AnswerConsentService, AuditService, SessionsService, TokenAuthService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: AclGuard },
@@ -92,13 +123,13 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('pre-workspace AI 
     }
     await db.workspace.create({ data: { id: workspaceId, name: workspaceId } });
     await db.aiSettings.create({ data: { workspaceId, provider: 'deepseek', model: 'workspace-only' } });
-    await db.questionnaireAttempt.createMany({ data: people.map((userId, i) => ({
-      userId, id: attempts[i], publication: new QuestionnairePublications().current('person'), draft: { responsibilities: 'Private draft' },
-    })) });
   });
 
   beforeEach(async () => {
     await reset();
+    await db.questionnaireAttempt.createMany({ data: people.map((userId, i) => ({
+      userId, id: attempts[i], publication: new QuestionnairePublications().current('person'), draft: { responsibilities: 'Private draft' },
+    })) });
     fetch.mockReset().mockImplementation(async () => Response.json({ choices: [
       { message: { content: '{"goal":"personal-knowledge"}' }, finish_reason: 'stop' },
     ] }));
@@ -264,4 +295,179 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('pre-workspace AI 
       expect(await db.aiSettings.findUnique({ where: { workspaceId } })).toMatchObject({ model: 'workspace-only' });
     });
   }
+
+  it('confirms only the reviewed goal once, preserving previous choices and never applying setup', async () => {
+    await enable();
+    const where = { id: attempts[0] };
+    await db.questionnaireAttempt.update({ where, data: { draft: { intentions: ['research'] } } });
+    const send = await reviewed();
+    const accept = { nonce: send.nonce, goal: 'personal-knowledge', accept: true };
+    await post('confirm', accept).expect(409);
+    await post('send', send).expect(200, { status: 'suggested', goal: accept.goal });
+    expect((await db.questionnaireAttempt.findUniqueOrThrow({ where })).draft).toEqual({ intentions: ['research'] });
+    await post('confirm', { ...accept, accept: false }).expect(400);
+    await post('confirm', { ...accept, goal: 'meetings' }).expect(409);
+    const confirmed = await post('confirm', accept).expect(200);
+    expect(confirmed.body).toMatchObject({ draft: { intentions: ['research', accept.goal] }, state: 'in-progress' });
+    await post('confirm', accept).expect(409);
+    expect(await db.personalProfile.count()).toBe(0);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  const scoped = () => url() + '/workspaces/' + workspaceId;
+  const workspacePost = (part: string, data: object) => http().post(scoped() + '/' + part).set(as(people[0]!)).send(data);
+  const workspaceOffer = () => http().get(scoped()).set(as(people[0]!));
+  async function join(role = 'viewer') {
+    await db.workspaceMember.create({ data: { workspaceId, userId: people[0]!, role } });
+  }
+  async function workspaceReview(kind = 'goal') {
+    const { body: { provider } } = await workspaceOffer().expect(200);
+    expect(provider.model).toBe('workspace-only');
+    const data = { ...input, kind, revision: provider.revision };
+    const { body: review } = await workspacePost('review', data).expect(200);
+    expect(review.data).toBe(JSON.stringify({ text: input.text, answers: [] }));
+    return { ...data, nonce: review.nonce, sendOnce: true };
+  }
+  const toolResponse = (capabilityId = 'usage-analytics') => Response.json({
+    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ capabilityId }) } }],
+    usage: { prompt_tokens: 22, completion_tokens: 8, total_tokens: 30 },
+  });
+
+  it('routes only to the selected workspace, meters its tokens and checks its own budget', async () => {
+    await enable();
+    await join();
+    await http().get(url()).set(as(people[0]!)).expect(200, { provider: null, answers: [] });
+    const sent = await workspaceReview('tool');
+    fetch.mockResolvedValueOnce(toolResponse('search'));
+    await workspacePost('send', sent).expect(200, { status: 'suggested', capabilityId: 'search' });
+    const [target, request] = fetch.mock.calls[0]!;
+    expect(target).not.toContain(config.baseUrl);
+    expect(request!.body).toContain('workspace-only');
+    expect(request!.body).not.toContain('Private draft');
+    expect(JSON.stringify(request)).not.toContain(apiKey);
+    expect(await db.aiUsage.findMany()).toMatchObject([{ workspaceId, userId: people[0], totalTokens: 30, estimated: false }]);
+    const confirmed = await workspacePost('confirm', { nonce: sent.nonce, accept: true, capabilityId: 'search' }).expect(200);
+    expect(confirmed.body.draft).toEqual({ responsibilities: 'Private draft', 'search-interest': 'interested' });
+    await db.aiSettings.update({ where: { workspaceId }, data: { enforceBudget: true, workspaceMonthlyTokenBudget: 30 } });
+    const blocked = await workspaceReview();
+    await workspacePost('send', blocked).expect(200, { status: 'budget' });
+    await workspacePost('send', blocked).expect(409);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(await db.onboardingAiReservation.count()).toBe(0);
+    expect((await db.onboardingAi.findFirstOrThrow()).reservedCents).toBe(0);
+  });
+
+  it('rechecks permissions after receiving output and at acceptance, including a newly disabled tool', async () => {
+    await join('admin');
+    const send = await workspaceReview('tool');
+    fetch.mockResolvedValueOnce(toolResponse());
+    await workspacePost('send', send).expect(200, { status: 'suggested', capabilityId: 'usage-analytics' });
+    await db.workspaceSettings.create({ data: { workspaceId, disabledFeatures: ['analytics'] } });
+    await workspacePost('confirm', { nonce: send.nonce, accept: true, capabilityId: 'usage-analytics' }).expect(409);
+    await db.workspaceSettings.delete({ where: { workspaceId } });
+    const pending = await workspaceReview('tool');
+    fetch.mockImplementationOnce(async () => {
+      await db.workspaceMember.updateMany({ where: { workspaceId }, data: { role: 'viewer' } });
+      return toolResponse();
+    });
+    await workspacePost('send', pending).expect(200, { status: 'unavailable' });
+    expect((await db.questionnaireAttempt.findUniqueOrThrow({ where: { id: attempts[0] } })).draft)
+      .toEqual({ responsibilities: 'Private draft' });
+  });
+
+  it('withdrawal invalidates workspace reviews and previously displayed proposals', async () => {
+    await join();
+    const userId = people[0]!;
+    const { revision } = await db.personalProfile.create({ data: { userId, answers: { responsibilities: 'Editor' } } });
+    await db.answerConsent.create({ data: { userId, revision, answerKey: 'responsibilities', audience: 'personal', providerAllowed: true } });
+    const { body: { provider } } = await workspaceOffer().expect(200);
+    const selected = { ...input, revision: provider.revision, keys: ['responsibilities'] };
+    const { body } = await workspacePost('review', selected).expect(200);
+    const actor = await app.get(TokenAuthService).resolveSessionCookie(sessions.get(userId)!);
+    const changeConsent = (revision: string, providerAllowed: boolean) => app.get(AnswerConsentService)
+      .decide(actor, { revision, key: 'responsibilities', audience: 'personal', providerAllowed });
+    const withdrawn = await changeConsent(revision, false);
+    await workspacePost('send', { ...selected, nonce: body.nonce, sendOnce: true }).expect(409);
+    expect(fetch).not.toHaveBeenCalled();
+    const granted = await changeConsent(withdrawn.revision!, true);
+    const { body: { nonce } } = await workspacePost('review', selected).expect(200);
+    await workspacePost('send', { ...selected, nonce, sendOnce: true }).expect(200, { status: 'suggested', goal: 'personal-knowledge' });
+    await changeConsent(granted.revision!, false);
+    await workspacePost('confirm', { nonce, goal: 'personal-knowledge', accept: true }).expect(409);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a valid catalogue ID excluded from the pinned form or already answered', async () => {
+    await join();
+    const publication = new QuestionnairePublications().current('person');
+    const where = { id: attempts[0] };
+    await db.questionnaireAttempt.delete({ where });
+    await db.questionnaireAttempt.create({ data: {
+      id: attempts[0], userId: people[0]!, draft: { 'ai-chat-interest': 'later' },
+      publication: {
+        ...publication, quick: publication.quick.filter(id => id !== 'search-interest'),
+        form: { ...publication.form, questions: publication.form.questions.filter(q => q.id !== 'search-interest') },
+      },
+    } });
+    for (const id of ['search', 'ai-chat']) {
+      fetch.mockResolvedValueOnce(toolResponse(id));
+      await workspacePost('send', await workspaceReview('tool')).expect(200, { status: 'unavailable' });
+    }
+    expect((await db.questionnaireAttempt.findUniqueOrThrow({ where })).draft).toEqual({ 'ai-chat-interest': 'later' });
+  });
+
+  it('keeps local answers in their own scope and respects a previously hidden preference', async () => {
+    await join();
+    const userId = people[0]!;
+    const personal = await db.personalProfile.create({ data: { userId, answers: { responsibilities: 'Editor' } } });
+    const local = await db.workspacePersonalization.create({ data: {
+      userId, workspaceId, overrides: { interests: [{ capabilityId: 'search', interest: 'later' }] },
+    } });
+    await db.answerConsent.createMany({ data: [
+      { userId, revision: personal.revision, answerKey: 'responsibilities', audience: 'personal', providerAllowed: true },
+      { userId, revision: local.revision, answerKey: 'interests.search', audience: 'personal', workspaceId, providerAllowed: true },
+    ] });
+    await db.questionnaireAttempt.delete({ where: { id: attempts[0] } });
+    await db.questionnaireAttempt.create({ data: {
+      id: attempts[0], userId, workspaceId, publication: new QuestionnairePublications().current('person-in-workspace'),
+    } });
+    const { body } = await workspaceOffer().expect(200);
+    expect(body.answers).toEqual([{ key: 'interests.search', value: 'later' }]);
+    await workspacePost('review', { ...input, revision: body.provider.revision, keys: ['responsibilities'] }).expect(409);
+    fetch.mockResolvedValueOnce(toolResponse('search'));
+    await workspacePost('send', await workspaceReview('tool')).expect(200, { status: 'unavailable' });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0]![1]!.body).not.toContain('Editor');
+  });
+
+  it('discards a late completion after a newer review without cancelling the new selection', async () => {
+    await enable();
+    const first = await reviewed();
+    let replacement: Awaited<ReturnType<typeof reviewed>> | undefined;
+    fetch.mockImplementationOnce(async () => {
+      replacement = await reviewed();
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{"goal":"research"}' } }] });
+    });
+    await post('send', first).expect(200, { status: 'unavailable' });
+    await post('confirm', { nonce: first.nonce, accept: true, goal: 'research' }).expect(409);
+    await post('send', replacement!).expect(200, { status: 'suggested', goal: 'personal-knowledge' });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('never falls back after model replacement, unavailable route, policy change or lost access', async () => {
+    await enable();
+    await join();
+    const sent = await workspaceReview();
+    await db.aiSettings.update({ where: { workspaceId }, data: { model: 'changed' } });
+    await workspacePost('send', sent).expect(409);
+    await db.aiSettings.update({ where: { workspaceId }, data: { chatModelId: randomUUID() } });
+    await workspaceOffer().expect(200, { provider: null, answers: [] });
+    await db.aiSettings.update({ where: { workspaceId }, data: { chatModelId: null } });
+    await db.workspaceSettings.create({ data: { workspaceId, disabledFeatures: ['assistant'] } });
+    await workspacePost('send', sent).expect(404);
+    await db.workspaceMember.deleteMany({ where: { workspaceId } });
+    await workspacePost('send', sent).expect(403);
+    await post('send', { ...sent, revision: 3 }).expect(409);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });

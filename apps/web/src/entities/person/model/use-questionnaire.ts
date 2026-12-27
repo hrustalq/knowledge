@@ -44,6 +44,7 @@ export function useQuestionnaire(initial: Attempt) {
   const latest = shallowRef<Attempt>()
   const saving = ref(false)
   const failed = ref(false)
+  const confirming = ref(false)
   const closed = ref(!editable(initial))
   const finished = shallowRef<Attempt | undefined>(initial.hasActions ? initial : undefined)
   let inFlight: Promise<void> | undefined
@@ -139,6 +140,22 @@ export function useQuestionnaire(initial: Attempt) {
     if (!saving.value) inFlight = flush()
   }
 
+  // Confirmation is itself a revision-checked draft save. Serialize it with
+  // autosave and use the returned revision for the next ordinary manual edit.
+  async function confirmSuggestion(request: () => Promise<Attempt>) {
+    if (saving.value || failed.value || closed.value || latest.value) throw new Error('Draft not ready')
+    confirming.value = saving.value = true
+    try {
+      const result = await request()
+      if (result.id !== saved.id || result.workspaceId !== saved.workspaceId || result.projectId !== saved.projectId) {
+        throw new Error('Unexpected draft')
+      }
+      local.value = saved = result
+    } finally {
+      confirming.value = saving.value = false
+    }
+  }
+
   function editReview() {
     if (finished.value?.state !== 'ready-for-review') return
     saved = finished.value
@@ -163,5 +180,5 @@ export function useQuestionnaire(initial: Attempt) {
     save({ cursor: view.value.sections[0]?.[0]?.id ?? null })
   }
 
-  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve, resume, editReview }
+  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve, resume, editReview, confirming, confirmSuggestion }
 }

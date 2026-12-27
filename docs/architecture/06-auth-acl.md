@@ -1230,46 +1230,61 @@ targeting that workspace while keeping the personal answers.
 
 ### One-time onboarding AI review (#2057)
 
-The [console provider](../features/83-admin-console.md#onboarding--ai-2057)
-is optional. The session-only `/v1/me/onboarding-ai/:attemptId` routes
-require a personal, editable attempt owned by the caller and no membership
-in a live workspace. No workspace or project context can be supplied.
-They return `Cache-Control: no-store`.
+The session-only `/v1/me/onboarding-ai/:attemptId` routes require an
+editable attempt owned by the caller. Every response uses
+`Cache-Control: no-store`. The choice of endpoint determines who pays.
 
-- GET returns the provider URL, model and settings revision plus eligible
-  personal answers. A null provider leaves the questionnaire unchanged.
-- POST `/review` with that revision, up to 12 selected answer keys and up
-  to 500 characters of new text. The API constructs the exact JSON from
-  the text and currently permitted answers. The response includes this
-  JSON, provider, model and a nonce. Review never calls the provider.
-- **Continue without AI** discards the selection and nonce locally.
-  **Send once** posts the same selection with the nonce and `sendOnce: true`
-  to `/send`. Every new send needs a review. The only possible suggestion
-  is a goal ID. The person can choose it manually in the existing form.
-  A stale review clears the selected answers and refreshes the provider
-  and available choices. Sending again requires a new review.
+- Before selection, the [console provider](../features/83-admin-console.md#onboarding--ai-2057)
+  is available only for a personal attempt with no live workspace membership.
+  It can propose a goal. Admission serializes on the platform row, checks
+  the rolling minute and UTC month, and reserves the configured cents before
+  HTTP. Only the ID, timestamp and reserved cents enter the ledger. There
+  are no workspace usage rows, retries or refunds on ambiguous failures.
+- After selection, append `/workspaces/:id` to the base path, including
+  for a personal attempt opened in workspace settings. A local attempt
+  must match that workspace and retain project access. The API checks
+  membership, sign-in policy, the assistant switch, AI chat availability
+  and the current chat route. An unavailable routed model disables help.
+  Workspace and user token budgets apply through `AiUsageService`. The
+  workspace records the call as `suggest` even for a refusal. This path
+  never reads the platform provider, reserves its funds or retries there.
 
-The latest review for an attempt expires in five minutes. Only a digest
-and expiry are stored against the attempt, which deletes the review on
-erasure. The digest binds the nonce, user, session, attempt and revision,
-personal profile revision, provider settings and data. The API locks
-the profile and attempt and reads `AnswerConsentService.providerSelection`
-again on admission. A changed or withdrawn answer, stale settings, a
-different session or replay fails closed. No draft, identity or workspace
-data enters the request. The provider receives the reviewed JSON wrapped
-as untrusted input and a fixed list of goal IDs. Its retention policy
-applies to data already sent.
+GET returns the provider URL, model, revision and eligible answers from
+the attempt's own profile scope. POST `/review` with that revision, up to
+12 selected keys, up to 500 characters of text and optionally
+`kind: 'tool'` in a workspace. Review returns the exact JSON, provider,
+model and nonce without contacting a provider. **Continue without AI**
+discards the selection and nonce locally. **Send once** posts the same
+selection with the nonce and `sendOnce: true` to `/send`. The provider
+receives the reviewed JSON wrapped as untrusted input and a fixed public
+vocabulary. The prompt omits drafts, identities and permission decisions.
+The provider's retention policy applies to data already sent.
 
-Admission serializes on the platform row across API processes. It consumes
-the review, checks both limits and commits a reservation before making one
-bounded HTTP request. It updates the current UTC month's reserved total
-in the same transaction without changing the settings revision. The
-rolling minute counts recent ledger entries across month boundaries.
-The ledger retains only a random ID, timestamp and
-reserved cents. There are no retries or refunds on ambiguous failures.
-No workspace usage rows are written. Refusal, invalid output, timeout or
-exhaustion leaves the deterministic form usable. Workspace AI policy and
-the full recommendation flow are separate (#2058).
+The latest review expires in five minutes. Only a digest and expiry are
+stored on the attempt's review row. The digest binds the nonce, session,
+owner, attempt revision, profile revision, destination, kind and data.
+Admission locks the profile and attempt, rereads consent and consumes
+the review before making a single bounded request outside the transaction.
+A pending digest prevents replay and keeps a slow reply from replacing a
+newer review. Erasing an attempt removes the row.
+
+### Accepting a proposal (#2058)
+
+The provider may return one goal ID or, on the tools step, one capability
+ID. Refusals, tool calls, extra fields, unknown IDs, truncated and malformed
+replies yield no proposal. The server checks the pinned active question
+and the live catalogue when the response arrives and again at acceptance.
+A tool must be enabled, visible and unanswered. The server fixes the tool
+answer to `interested` and appends a goal after existing choices.
+
+Only **Add to my draft** posts `accept: true`, the nonce and the proposed
+ID to `/confirm`. The server checks the proposal digest against current
+consent, session, destination and attempt, then consumes it and saves one
+draft answer in the same transaction. This grants no permission, shares
+no answers and runs no setup action. The ordinary preview and confirmation
+still govern application. A changed provider, withdrawn consent, stale
+draft or revoked permission requires a fresh review. The manual form stays
+available without provider access.
 
 ### Onboarding questionnaires (#2031)
 

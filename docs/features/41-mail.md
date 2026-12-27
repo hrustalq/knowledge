@@ -55,7 +55,7 @@ API (auth flow, users, announce)          worker
 
 ### Access request updates (#2025)
 
-Deploy `20271227110000_request_notifications` before the API and update
+Deploy `20271227130000_request_notifications` before the API and update
 mail workers before starting the new producer. An insert trigger on
 `onboarding_request_events` writes one notification per event and recipient
 in the grant transaction. It covers older writers and credential-time expiry.

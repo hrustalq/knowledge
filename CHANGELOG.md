@@ -104,7 +104,7 @@ in the pull request that introduces them — see
 
 ### Operations
 
-- Apply `20271227110000_request_notifications` and upgrade mail workers
+- Apply `20271227130000_request_notifications` and upgrade mail workers
   before the API. For rollback, stop the producer and drain new jobs
   before downgrading workers. Keep the additive table and trigger.
   See [request mail](docs/features/41-mail.md#access-request-updates-2025). (#2025)

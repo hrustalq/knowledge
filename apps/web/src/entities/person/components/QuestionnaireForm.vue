@@ -3,10 +3,11 @@ import { nextTick, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@knowledge/ui/button'
 import { openAttempt, useQuestionnaire, type Context, type QuestionnaireSession } from '../model/use-questionnaire'
+import type { ReviewContext } from '../model/recommendation-review'
 import QuestionnaireEditor from './QuestionnaireEditor.vue'
 
-const props = defineProps<{ context?: Context }>()
-const emit = defineEmits<{ reviewed: [id: string, revision: string]; skipped: [] }>()
+const props = defineProps<{ context?: Context; preview?: ReviewContext }>()
+const emit = defineEmits<{ reviewed: [id: string, revision: string]; skipped: []; done: [] }>()
 const { t } = useI18n()
 const editor = shallowRef<QuestionnaireSession>()
 // Keep unresolved writes in this mounted form only, never on disk or in a
@@ -21,7 +22,10 @@ function unresolved(session?: QuestionnaireSession) {
   return !!session && (session.saving.value || session.failed.value || !!session.latest.value)
 }
 
-defineExpose({ hasUnsavedChanges: () => unresolved(editor.value) || suspended.size > 0 })
+defineExpose({
+  hasUnsavedChanges: () => unresolved(editor.value) || suspended.size > 0,
+  reviewReady: () => editor.value?.finished.value?.state === 'ready-for-review',
+})
 
 async function load() {
   const current = ++generation
@@ -59,7 +63,7 @@ watch([() => props.context?.workspaceId, () => props.context?.projectId], load)
 
 <template>
   <section class="mx-auto w-full max-w-2xl space-y-5 p-4 wrap-anywhere" :aria-label="t('questionnaire.title')">
-    <QuestionnaireEditor v-if="editor" :key="editor.local.value.id" :session="editor" />
+    <QuestionnaireEditor v-if="editor" :key="editor.local.value.id" :session="editor" :preview="preview" @done="emit('done')" />
     <template v-else-if="failed">
       <p ref="error" role="alert" tabindex="-1" class="focus:outline-2 focus:outline-primary">{{ t('questionnaire.loadFailed') }}</p>
       <Button type="button" variant="outline" @click="load">{{ t('common.retry') }}</Button>

@@ -9,7 +9,7 @@
 import { useI18n } from 'vue-i18n'
 import { Layers } from 'lucide-vue-next'
 import { blueprintText, type BlueprintNode, type Locale } from '@knowledge/contracts'
-import BlueprintTreePreview from '@/modules/projects/components/BlueprintTreePreview.vue'
+import { BlueprintTreePreview } from '@/entities/project'
 
 defineProps<{ tree: BlueprintNode[]; locale: Locale }>()
 

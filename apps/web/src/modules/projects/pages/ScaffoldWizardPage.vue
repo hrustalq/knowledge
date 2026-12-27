@@ -47,7 +47,7 @@ import BlueprintConventions from '@/modules/projects/components/BlueprintConvent
 import ProjectBlueprintPicker from '@/modules/projects/components/ProjectBlueprintPicker.vue'
 import BlueprintDescribePanel from '@/modules/projects/components/BlueprintDescribePanel.vue'
 import BlueprintSectionMap from '@/modules/projects/components/BlueprintSectionMap.vue'
-import BlueprintTreePreview from '@/modules/projects/components/BlueprintTreePreview.vue'
+import { BlueprintTreePreview } from '@/entities/project'
 import SaveBlueprintDialog from '@/modules/projects/components/SaveBlueprintDialog.vue'
 import ProjectAvatar from '@/modules/projects/components/ProjectAvatar.vue'
 import { EMOJI_CHOICES } from '@/modules/projects/model/avatar'

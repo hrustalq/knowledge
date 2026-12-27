@@ -34,7 +34,7 @@ import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Textarea } from '@knowledge/ui/textarea'
 import { PromptFields, submitOnEnter, type PromptValues } from '@/entities/assistant'
-import BlueprintTreePreview from '@/modules/projects/components/BlueprintTreePreview.vue'
+import { BlueprintTreePreview } from '@/entities/project'
 import { cloneJson, countPages } from '@/modules/projects/model/blueprint-tree'
 import {
   answersOf,

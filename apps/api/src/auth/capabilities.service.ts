@@ -18,7 +18,7 @@ import { newAccessContext, runInAccessContext } from './access-context.js';
 import { allowsApiKeys, AuthPolicyService } from './auth-policy.service.js';
 import { CapabilityResources } from './capability-resources.js';
 import { FeaturesService } from './features.service.js';
-import { recommendationsV1 } from './onboarding-recommendations.js';
+import { recommendationsV1 } from '@knowledge/contracts/onboarding/recommendations';
 import { listedAnswers } from './personalization-answers.js';
 import { PersonalizationService } from './personalization.service.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';

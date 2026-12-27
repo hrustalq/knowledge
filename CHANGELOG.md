@@ -91,6 +91,10 @@ in the pull request that introduces them — see
   Discovery, Construction and team blueprints before creating shared pages.
   Freeform opens the editor, Import opens the file importer, Blank creates
   an empty project on confirmation and Skip creates nothing. (#2036)
+- Quick and Guided setup now preview personal changes, shared resources,
+  project contents and external connections together. Edit or reject
+  suggestions and check each audience separately. Closing keeps the private
+  answers and discards the preview without applying changes. (#2037)
 
 ### Changed
 

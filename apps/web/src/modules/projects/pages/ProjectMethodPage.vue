@@ -14,9 +14,8 @@ import { scopedPath, useRouteScope } from '@/shared/route-scope'
 import { usePermission } from '@/stores/permissions'
 import { useProjectsStore } from '@/stores/projects'
 import { useWorkspacesStore } from '@/stores/workspaces'
-import BlueprintTreePreview from '../components/BlueprintTreePreview.vue'
 import { countPages } from '../model/blueprint-tree'
-import { projectStarts, suggestStart, type ProjectStart, type WorkingStyle } from '../model/project-method'
+import { BlueprintTreePreview, projectStarts, suggestStart, type ProjectStart, type WorkingStyle } from '@/entities/project'
 import { createProject } from '../model/scopes'
 
 const { t, locale } = useI18n()

@@ -29,7 +29,7 @@ import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import ProjectAvatar from '@/modules/projects/components/ProjectAvatar.vue'
-import BlueprintTreePreview from '@/modules/projects/components/BlueprintTreePreview.vue'
+import { BlueprintTreePreview } from '@/entities/project'
 import { countPages } from '@/modules/projects/model/blueprint-tree'
 import type { ScaffoldOrigin } from '@/modules/projects/model/scaffold-machine'
 

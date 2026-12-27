@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { confirm } from '@knowledge/ui/confirm'
 import { Button } from '@knowledge/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@knowledge/ui/dialog'
+import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
 defineProps<{ disabled?: boolean }>()
@@ -13,18 +14,18 @@ const loadFailed = ref(false)
 const title = ref<HTMLElement>()
 const entryId = useId()
 const auth = useAuthStore()
+const route = useRoute()
 const { t } = useI18n()
 const form = ref<InstanceType<Form>>()
 const open = ref(false)
 const reviewed = ref(false)
 
 let lifetime: AbortController | undefined
-watch(() => auth.me?.userId, () => finish(false))
+watch([() => auth.me?.userId, () => route.meta.scope?.workspaceId], () => finish(false))
 watch(open, async (visible, _, onCleanup) => {
   if (!visible) return
-  const controller = new AbortController()
-  lifetime = controller
-  onCleanup(() => controller.abort())
+  lifetime = new AbortController()
+  onCleanup(() => lifetime?.abort())
   reviewed.value = false
   if (QuestionnaireForm.value || loadFailed.value) return
   try {
@@ -50,6 +51,7 @@ async function changeOpen(visible: boolean) {
     }, lifetime?.signal)
     if (!leave || current !== form.value) return
   }
+  if (!visible) reviewed.value = !!form.value?.reviewReady()
   open.value = visible
 }
 
@@ -61,7 +63,14 @@ function restoreFocus(event: Event) {
   document.getElementById(entryId)?.focus()
 }
 
+function preview() {
+  // An in-flight save can finish while a discard warning owns focus.
+  lifetime?.abort()
+  lifetime = new AbortController()
+}
+
 function finish(saved: boolean) {
+  lifetime?.abort()
   open.value = false
   reviewed.value = saved
 }
@@ -87,7 +96,7 @@ function finish(saved: boolean) {
         <Button type="button" variant="outline" @click="reload">{{ t('questionnaire.reload') }}</Button>
       </div>
       <p v-else-if="!QuestionnaireForm" role="status" class="p-4">{{ t('common.loading') }}</p>
-      <QuestionnaireForm v-else ref="form" @reviewed="finish(true)" @skipped="finish(false)" />
+      <QuestionnaireForm v-else ref="form" :preview="route.meta.scope ?? {}" @reviewed="preview" @done="finish(true)" @skipped="finish(false)" />
     </DialogContent>
   </Dialog>
 </template>

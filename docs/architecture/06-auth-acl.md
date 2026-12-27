@@ -1203,6 +1203,49 @@ for other answers. Each write rotates the revision. Erasing and re-entering
 a value always starts private. Workspace teardown also deletes decisions
 targeting that workspace while keeping the personal answers.
 
+### One-time onboarding AI review (#2057)
+
+The [console provider](../features/83-admin-console.md#onboarding--ai-2057)
+is optional. The session-only `/v1/me/onboarding-ai/:attemptId` routes
+require a personal, editable attempt owned by the caller and no membership
+in a live workspace. No workspace or project context can be supplied.
+They return `Cache-Control: no-store`.
+
+- GET returns the provider URL, model and settings revision plus eligible
+  personal answers. A null provider leaves the questionnaire unchanged.
+- POST `/review` with that revision, up to 12 selected answer keys and up
+  to 500 characters of new text. The API constructs the exact JSON from
+  the text and currently permitted answers. The response includes this
+  JSON, provider, model and a nonce. Review never calls the provider.
+- **Continue without AI** discards the selection and nonce locally.
+  **Send once** posts the same selection with the nonce and `sendOnce: true`
+  to `/send`. Every new send needs a review. The only possible suggestion
+  is a goal ID. The person can choose it manually in the existing form.
+  A stale review clears the selected answers and refreshes the provider
+  and available choices. Sending again requires a new review.
+
+The latest review for an attempt expires in five minutes. Only a digest
+and expiry are stored against the attempt, which deletes the review on
+erasure. The digest binds the nonce, user, session, attempt and revision,
+personal profile revision, provider settings and data. The API locks
+the profile and attempt and reads `AnswerConsentService.providerSelection`
+again on admission. A changed or withdrawn answer, stale settings, a
+different session or replay fails closed. No draft, identity or workspace
+data enters the request. The provider receives the reviewed JSON wrapped
+as untrusted input and a fixed list of goal IDs. Its retention policy
+applies to data already sent.
+
+Admission serializes on the platform row across API processes. It consumes
+the review, checks both limits and commits a reservation before making one
+bounded HTTP request. It updates the current UTC month's reserved total
+in the same transaction without changing the settings revision. The
+rolling minute counts recent ledger entries across month boundaries.
+The ledger retains only a random ID, timestamp and
+reserved cents. There are no retries or refunds on ambiguous failures.
+No workspace usage rows are written. Refusal, invalid output, timeout or
+exhaustion leaves the deterministic form usable. Workspace AI policy and
+the full recommendation flow are separate (#2058).
+
 ### Onboarding questionnaires (#2031)
 
 Use `parseQuestionnaire` and `evaluateQuestionnaire` from

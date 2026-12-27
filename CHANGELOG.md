@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform administrators can configure a separate provider, model and
+  spending and rate limits in Onboarding → AI. Assistance starts off.
+  The personal questionnaire can suggest a goal after a one-time review
+  of exactly what will be sent. Declining leaves the form usable. (#2057)
 - Applicants can track requests, read reasons and withdraw from their
   personal landing page. Platform and workspace administrators have
   separate review queues. In-app and email updates omit private answers.
@@ -110,6 +114,10 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply `20271227110000_onboarding_ai` before upgrading. Configure a dedicated
+  key and a conservative per-call reservation before enabling assistance.
+  Disable it before rollback and retain the additive tables. See the
+  [operator steps](docs/features/83-admin-console.md#onboarding--ai-2057). (#2057)
 - Apply `20271227130000_request_notifications` and upgrade mail workers
   before the API. For rollback, stop the producer and drain new jobs
   before downgrading workers. Keep the additive table and trigger.

@@ -10,6 +10,7 @@ import type {
   AdminErrorsResponse,
   AdminHealthResponse,
   AdminNotesResponse,
+  AdminOnboardingAiResponse,
   AdminSetupPreview,
   AgentLearningSummary,
   AgentOutcomesResponse,
@@ -344,6 +345,9 @@ import type {
   NotificationUnreadCountResponse,
   OAuthDecisionResponse,
   OAuthRequestView,
+  OnboardingAiOfferResponse,
+  OnboardingAiResultResponse,
+  OnboardingAiReviewResponse,
   OnboardingRecommendationsResponse,
   PageInsightsResponse,
   PersonalProfileResponse,
@@ -503,6 +507,7 @@ export interface ContractResponses {
   AdminErrorsResponse: AdminErrorsResponse;
   AdminHealthResponse: AdminHealthResponse;
   AdminNotesResponse: AdminNotesResponse;
+  AdminOnboardingAiResponse: AdminOnboardingAiResponse;
   AdminSetupPreview: AdminSetupPreview;
   AgentLearningSummary: AgentLearningSummary;
   AgentOutcomesResponse: AgentOutcomesResponse;
@@ -837,6 +842,9 @@ export interface ContractResponses {
   NotificationUnreadCountResponse: NotificationUnreadCountResponse;
   OAuthDecisionResponse: OAuthDecisionResponse;
   OAuthRequestView: OAuthRequestView;
+  OnboardingAiOfferResponse: OnboardingAiOfferResponse;
+  OnboardingAiResultResponse: OnboardingAiResultResponse;
+  OnboardingAiReviewResponse: OnboardingAiReviewResponse;
   OnboardingRecommendationsResponse: OnboardingRecommendationsResponse;
   PageInsightsResponse: PageInsightsResponse;
   PersonalProfileResponse: PersonalProfileResponse;

@@ -38,7 +38,7 @@ const auth = useAuthStore()
       </a>
     </div>
 
-    <nav class="grid grid-cols-2 gap-px sm:grid-cols-6 px-2 pb-2 lg:flex lg:flex-col lg:pb-0" :aria-label="t('admin.nav.label')">
+    <nav class="grid grid-cols-2 gap-px sm:grid-cols-4 px-2 pb-2 lg:flex lg:flex-col lg:pb-0" :aria-label="t('admin.nav.label')">
       <RouterLink
         v-for="item in SECTION_NAV"
         :key="item.to"

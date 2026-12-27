@@ -59,6 +59,44 @@ export interface OnboardingQuestionnaire {
   readonly questions: readonly OnboardingQuestion[];
 }
 
+// The editor can hold blank copy, an unassigned mapping and empty choices.
+// Keep these working types separate from immutable, publishable definitions.
+export const DRAFT_QUESTION_TYPES = ['select', 'multiselect', 'choice', 'scale', 'text'] as const;
+export interface DraftQuestion {
+  id: string;
+  type: typeof DRAFT_QUESTION_TYPES[number];
+  key: string;
+  prompt: Record<Locale, string>;
+  audience: AnswerAudience;
+  required: boolean;
+  options: { value: string; label: Record<Locale, string> }[];
+  whenAny: OnboardingCondition[];
+}
+
+export interface AdminQuestionnaireDraftResponse {
+  revision: string | null;
+  questions: DraftQuestion[];
+}
+
+export const DRAFT_MAPPINGS: Record<DraftQuestion['type'], readonly string[]> = {
+  select: Object.keys(selections),
+  multiselect: ['goals', 'ecosystem'],
+  choice: CAPABILITY_IDS.map(id => 'interests.' + id),
+  scale: EXPERIENCE_DOMAINS.map(domain => 'experience.' + domain),
+  text: Object.keys(PROFILE_TEXT_LIMITS),
+};
+
+export function draftOptionValues({ type, key }: Pick<DraftQuestion, 'type' | 'key'>): readonly string[] {
+  if (!DRAFT_MAPPINGS[type].includes(key)) return [];
+  switch (type) {
+    case 'select': return selections[key as keyof typeof selections];
+    case 'multiselect': return key === 'goals' ? PROFILE_GOALS : ecosystem;
+    case 'choice': return CAPABILITY_INTERESTS;
+    case 'scale': return EXPERIENCE_LEVELS;
+    case 'text': return [];
+  }
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
@@ -196,7 +234,7 @@ export function parseQuestionnaireAnswer(question: OnboardingQuestion, value: un
   return typeof value === 'string' && allowed.has(value) ? value : null;
 }
 
-function matches(condition: OnboardingCondition, value: PersonalizationAnswer['value'] | undefined): boolean {
+export function matchesOnboardingCondition(condition: OnboardingCondition, value: PersonalizationAnswer['value'] | undefined): boolean {
   if (condition.op === 'includes') return Array.isArray(value) && value.includes(condition.value);
   return value === condition.value;
 }
@@ -220,8 +258,8 @@ export function evaluateQuestionnaire(
   for (const q of form.questions) {
     if (path?.depth === 'explore' || path?.unavailable.includes(q.id)) continue;
     if (path?.depth === 'quick' && !path.quick.includes(q.id)) continue;
-    if (q.when && !matches(q.when, values.get(q.when.questionId))) continue;
-    if (q.whenAny && !q.whenAny.some(c => matches(c, values.get(c.questionId)))) continue;
+    if (q.when && !matchesOnboardingCondition(q.when, values.get(q.when.questionId))) continue;
+    if (q.whenAny && !q.whenAny.some(c => matchesOnboardingCondition(c, values.get(c.questionId)))) continue;
     active.push(q.id);
     const raw = draft[q.id];
     if (!Object.hasOwn(draft, q.id) || (q.type === 'multiselect' && Array.isArray(raw) && !raw.length)) {

@@ -1389,6 +1389,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/onboarding/questionnaire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the platform questionnaire draft or the initial built-in copy */
+        get: operations["AdminQuestionnaireController_read"];
+        /** Save the working copy without publishing. Use null for the first revision. Stale edits return 409. */
+        put: operations["AdminQuestionnaireController_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces": {
         parameters: {
             query?: never;
@@ -16125,6 +16143,10 @@ export interface components {
             lastSeenAt: string;
             live: boolean;
         };
+        AdminQuestionnaireDraftResponse: {
+            revision: string | null;
+            questions: components["schemas"]["DraftQuestion"][];
+        };
         AdminQueue: {
             name: string;
             counts: {
@@ -19275,6 +19297,26 @@ export interface components {
             connectorId: string;
             title: string;
             paths: string[];
+        };
+        DraftQuestion: {
+            id: string;
+            /** @enum {string} */
+            type: "select" | "multiselect" | "choice" | "scale" | "text";
+            key: string;
+            prompt: {
+                en: string;
+                ru: string;
+            };
+            audience: components["schemas"]["AnswerAudience"];
+            required: boolean;
+            options: {
+                value: string;
+                label: {
+                    en: string;
+                    ru: string;
+                };
+            }[];
+            whenAny: components["schemas"]["OnboardingCondition"][];
         };
         DraftWorkflowResponse: {
             enabled: boolean;
@@ -29121,6 +29163,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminNotesResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AdminQuestionnaireController_read: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminQuestionnaireDraftResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AdminQuestionnaireController_save: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string | null;
+                    questions: {
+                        id: string;
+                        /** @enum {string} */
+                        type: "select" | "multiselect" | "choice" | "scale" | "text";
+                        key: string;
+                        prompt: {
+                            en: string;
+                            ru: string;
+                        };
+                        required: boolean;
+                        /** @enum {string} */
+                        audience: "personal" | "workspace" | "platform";
+                        options: {
+                            value: string;
+                            label: {
+                                en: string;
+                                ru: string;
+                            };
+                        }[];
+                        whenAny: {
+                            questionId: string;
+                            /** @enum {string} */
+                            op: "equals" | "includes";
+                            value: string;
+                        }[];
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminQuestionnaireDraftResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

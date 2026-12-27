@@ -251,6 +251,7 @@ export const WORKSPACE_TEARDOWN = {
 
   Workspace: 'platform',
   PlatformAccessPolicy: 'platform',
+  AdminQuestionnaireDraft: 'platform',
   OnboardingAi: 'platform',
   OnboardingAiReservation: 'platform',
   User: 'platform',

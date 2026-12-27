@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform admins can edit and preview bilingual questionnaires under
+  **Onboarding**. Save incomplete translations, conditions, mappings and
+  answer audiences, then resume in either language. Drafts leave new and
+  ongoing journeys unchanged. (#2052)
 - Platform administrators can configure a separate provider, model and
   spending and rate limits in Onboarding → AI. Assistance starts off.
   The personal questionnaire can suggest a goal after a one-time review
@@ -118,6 +122,9 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply `20271227120000_admin_questionnaire_draft` before upgrading the API.
+  Keep the [draft table](docs/features/83-admin-console.md#onboarding-questionnaire-drafts-2052)
+  on rollback. Older versions ignore it. (#2052)
 - Apply `20271227110000_onboarding_ai` before upgrading. Configure a dedicated
   key and a conservative per-call reservation before enabling assistance.
   Disable it before rollback and retain the additive tables. See the

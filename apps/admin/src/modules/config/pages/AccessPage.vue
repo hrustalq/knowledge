@@ -93,6 +93,15 @@ function changes(policy: Policy, section?: Section) {
   }
 }
 
+// A last-login refusal may have sent the admin to verify in another tab.
+// Read the session directly, bypassing the console's cached /me.
+async function confirmedInAnotherTab() {
+  const identity = await api.get('/v1/me').catch(() => null)
+  if (!identity?.emailVerified || !identity.isAdmin || identity.userId !== auth.me?.userId) return false
+  auth.me = identity
+  return true
+}
+
 async function save(section?: Section) {
   if (busy.value || stale.value || !current.value || !draft.value) return
   const patch = changes(draft.value, section)
@@ -102,7 +111,9 @@ async function save(section?: Section) {
   saved.value = ''
   try {
     current.value = await api.patch(path, { body: { revision: current.value.revision, ...patch } })
-    if (current.value.policy.requireVerifiedEmail && unverified.value) return requireVerification(true)
+    if (current.value.policy.requireVerifiedEmail && unverified.value && !(await confirmedInAnotherTab())) {
+      return requireVerification(true)
+    }
     saved.value = section ? t('admin.access.sectionSaved', { section: t(`admin.access.${section}`) }) : t('admin.access.saved')
   } catch (e) {
     if (errorReason(e) === 'emailUnverified') return requireVerification(false)

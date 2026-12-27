@@ -205,3 +205,30 @@ test('a verification requirement from another console replaces the blocked form'
   await expect(page.getByRole('status')).toHaveCount(0)
   await expect(page.getByRole('button')).toHaveCount(0)
 })
+
+test('retry keeps the console open after the last admin verifies in another tab', async ({ page }) => {
+  let verified = false
+  await page.route('**/v1/me', route => route.fulfill({ json: {
+    userId: 'admin', locale: 'en', mode: 'session', isAdmin: true, emailVerified: verified, emailVerificationRequired: verified,
+  } }))
+  await page.route('**/v1/admin/access-policy', route => {
+    if (route.request().method() === 'PATCH' && !verified) {
+      return route.fulfill({ status: 409, json: {
+        statusCode: 409, code: 'CONFLICT', message: '', path: '', timestamp: '', requestId: '', details: { reason: 'lastAdminLogin' },
+      } })
+    }
+    return route.fulfill({ json: {
+      ...initial, revision: verified ? 2 : 1, firstRun: false, policy: { ...initial.policy, requireVerifiedEmail: verified },
+    } })
+  })
+  await page.goto('/admin/access')
+  await radio(page, /^Required$/).check()
+  await button(page, saveEmail).click()
+  await expect(page.getByText(/block the last administrator login/)).toBeVisible()
+  verified = true
+  await button(page, saveEmail).press('Enter')
+  await expect(page.getByRole('status')).toContainText('settings saved')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await radio(page, /^Open$/).check()
+  await expect(button(page, saveRegistration)).toBeEnabled()
+})

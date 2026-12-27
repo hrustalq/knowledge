@@ -358,6 +358,7 @@
       "saveSection": "Save — {section}",
       "saved": "Access settings saved.",
       "sectionSaved": "{section} settings saved.",
+      "recheck": "Check verification again",
       "verifyWarning": "Your email is unverified. If you require verification, you’ll need to verify your address before you can use the console again.",
       "verifyTitle": "Verify your email to continue",
       "verifyHint": "Email verification is required for this account. Verify your address, then return to the console.",

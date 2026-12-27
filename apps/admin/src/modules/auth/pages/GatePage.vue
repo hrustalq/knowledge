@@ -28,7 +28,10 @@ function retry() {
       </h1>
       <p v-if="auth.verificationSaved" role="status">{{ t('admin.access.saved') }}</p>
       <p>{{ t('admin.access.verifyHint') }}</p>
-      <Button as="a" href="/verify-email">{{ t('admin.access.verify') }}</Button>
+      <div class="flex flex-wrap gap-2">
+        <Button as="a" href="/verify-email">{{ t('admin.access.verify') }}</Button>
+        <Button as="a" href="/admin/access" variant="outline">{{ t('admin.access.recheck') }}</Button>
+      </div>
     </section>
     <PageState
       v-else

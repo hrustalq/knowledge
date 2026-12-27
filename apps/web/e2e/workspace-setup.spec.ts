@@ -45,6 +45,7 @@ async function setup(page: Page, initial: typeof account | null) {
     if (path === 'me/permissions' || path?.startsWith('workspaces/') || path === 'projects') state.scopedReads++
     const admin = state.me?.memberships.some(m => m.role === 'admin')
     const replies: Record<string, unknown> = {
+      'auth/sso/providers': { signupEnabled: true, enabled: false },
       'me/workspace-discovery': { workspaces: [] },
       'me/permissions': { 'workspace:admin': admin, 'workspace:contribute': admin, 'workspace:view': true },
       workspaces: { workspaces: [{ workspaceId, name: 'Acme', slug: 'acme', memberCount: 1 }] },
@@ -580,3 +581,87 @@ test('a member can ask for a higher role from profile without a justification', 
   await section.getByRole('button', { name: 'Send request' }).click()
   await expect(section.getByRole('status')).toContainText('Request sent · Admin')
 })
+
+for (const locale of ['en', 'ru']) {
+  test(`request creation, withdrawal and all personal outcomes by keyboard, ${locale}`, async ({ page, baseURL }) => {
+    const ru = locale === 'ru'
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 320, height: 800 })
+    await setup(page, { ...account, canCreateWorkspace: false })
+    await page.route('**/v1/me', route => route.fulfill({ json: { ...account, canCreateWorkspace: false, canRequestWorkspace: true } }))
+    const row = {
+      id: 'creation', kind: 'workspace-creation', workspaceName: 'New team', status: 'pending', justification: 'Handbook',
+      notificationId: 'notice', createdAt: '2026-12-01', expiresAt: '2026-12-31',
+    }
+    const history = ['expired', 'rejected', 'approved'].map(status => ({
+      ...row, status, id: status, notificationId: null, reason: 'Decision ' + status,
+    }))
+    let submitted = false
+    await page.route('**/v1/me/requests', route => route.fulfill({ json: { items: submitted ? [row, ...history] : history } }))
+    await page.route('**/v1/platform-requests/workspace-creation', route => {
+      expect(route.request().postDataJSON()).toEqual({ name: row.workspaceName, justification: row.justification })
+      submitted = true
+      return route.fulfill({ json: row })
+    })
+    await page.route('**/v1/platform-requests/creation/withdraw', route => {
+      row.status = 'withdrawn'
+      return route.fulfill({ json: row })
+    })
+    await page.goto('/')
+    await hydrated(page)
+    const region = page.getByRole('region', { name: /My access requests|Мои заявки на доступ/ })
+    await region.getByRole('button', { name: /History|История/ }).press('Enter')
+    await expect(region.getByRole('article')).toHaveCount(3)
+    await page.getByText(ru ? 'Запросить пространство' : 'Request a workspace', { exact: true }).press('Enter')
+    const form = page.locator('details form')
+    await form.locator('input').fill(' New team ')
+    await form.locator('textarea').fill(' Handbook ')
+    await form.locator('textarea').press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(region.getByRole('article')).toHaveCount(1)
+    await expect(region.getByRole('article')).toContainText(/Pending|На рассмотрении/)
+    const withdraw = region.getByRole('button', { name: /Withdraw request|Отозвать заявку/ })
+    await withdraw.press('Enter')
+    await expect(region.getByRole('alert')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(withdraw).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(region.getByRole('article')).toHaveCount(4)
+    await expect(region).toContainText(/Withdrawn|Отозвана/)
+    await expect(region).toContainText(/Expired|Срок истёк/)
+    await expect(region).toContainText(/Approved|Одобрена/)
+    await expect(region).toContainText(/Rejected|Отклонена/)
+    await expect(region).toContainText('Decision rejected')
+    await expect(withdraw).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
+
+  test(`local admin sees only the workspace queue and can reject with a reason, ${locale}`, async ({ page, baseURL }) => {
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 360, height: 800 })
+    await setup(page, { ...account, memberships: [member] })
+    const application = {
+      id: 'local', workspaceId, kind: 'elevation', requestedRole: 'admin', applicant: 'member@example.test',
+      createdAt: '2026-11-05', expiresAt: '2026-12-05', status: 'pending', reason: '', canApprove: true,
+    }
+    await page.route('**/v1/platform-requests', () => { throw new Error('Platform query in workspace queue') })
+    await page.route(`**/v1/workspaces/${workspaceId}/features`, route => route.fulfill({ json: { disabled: [], purposeAsked: true } }))
+    await page.route(`**/v1/workspaces/${workspaceId}/members`, route => route.fulfill({ json: { members: [] } }))
+    await page.route(`**/v1/workspaces/${workspaceId}/requests`, route => route.fulfill({ json: { items: [application] } }))
+    await page.route(`**/v1/workspaces/${workspaceId}/requests/local/decision`, route => {
+      expect(route.request().postDataJSON()).toEqual({ decision: 'reject', reason: 'Ask your team lead' })
+      application.status = 'rejected'
+      application.reason = 'Ask your team lead'
+      return route.fulfill({ json: application })
+    })
+    await page.goto('/acme/settings/access?tab=requests')
+    await hydrated(page)
+    const region = page.getByRole('region', { name: /Membership and role requests|Вступление и смена роли/ })
+    await expect(region).toContainText('member@example.test')
+    await region.getByRole('textbox').fill('Ask your team lead')
+    await region.getByRole('button', { name: /Reject|Отклонить/ }).press('Enter')
+    await expect(region).toContainText('Ask your team lead')
+    await expect(region.getByRole('textbox')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  })
+}

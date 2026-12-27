@@ -43,6 +43,23 @@ export class PlatformRequestsController {
     return this.requests.submit(actor, dto.name, dto.justification);
   }
 
+  @Get()
+  @PlatformAdmin()
+  @Returns('RequestInboxResponse')
+  @ApiOperation({ summary: 'Registration and creation review queue with decision history' })
+  list(@CurrentPrincipal() actor: Principal) {
+    return this.requests.list(actor);
+  }
+
+  @Get('registration')
+  @UnverifiedOk()
+  @ApplicantOk()
+  @Returns('PlatformRequestResponse')
+  @ApiOperation({ summary: 'Resume my latest registration status after reloading a restricted session' })
+  registration(@CurrentPrincipal() actor: Principal) {
+    return this.requests.registration(actor);
+  }
+
   @Get(':id')
   @UnverifiedOk()
   @ApplicantOk()

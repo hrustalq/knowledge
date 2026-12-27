@@ -10,7 +10,7 @@ import { passwordAllowedFor } from './password-policy.js';
 import { PlatformAccessPolicyService } from './platform-access-policy.service.js';
 import { registrationDecision, workspaceCreationDecision, type PlatformAccessPolicy } from './platform-access-policy.js';
 import type { Principal } from './principal.js';
-import { applicationDeadline, unapprovedRegistration } from './registration.js';
+import { applicationDeadline, latestRegistration, unapprovedRegistration } from './registration.js';
 import { createWorkspace } from './workspace-creation.js';
 
 interface Applicant {
@@ -58,6 +58,26 @@ export class PlatformRequestsService {
     return { ...request, kind: request.kind } as const;
   }
 
+  async list(actor: Principal) {
+    const { policy } = await this.platform.read();
+    const inbox = await this.requests.inbox(actor, { type: 'platform', policy });
+    for (const item of inbox.items) {
+      if (item.canApprove && item.kind === 'registration') item.canApprove = await this.eligiblePassword(item.applicant!);
+    }
+    return inbox;
+  }
+
+  private async eligiblePassword(email: string) {
+    return passwordAllowedFor(email, this.config) &&
+      (this.policy.isBreakGlass(email) || !(await this.policy.enforcedDomainFor(email)));
+  }
+
+  async registration(actor: Principal) {
+    const current = await latestRegistration(this.db, actor.userId);
+    if (!current) throw new NotFoundException();
+    return this.status(actor, current.id);
+  }
+
   async status(actor: Principal, id: string, review = false) {
     const request = await this.find(id, review ? undefined : actor.userId);
     await this.requests.expireIfDue(request);
@@ -96,8 +116,7 @@ export class PlatformRequestsService {
     tx: Prisma.TransactionClient, row: Readonly<OnboardingRequest>, owner: Applicant, policy: PlatformAccessPolicy, reviewerId: string,
   ) {
     if (row.kind === 'registration') {
-      const eligible = passwordAllowedFor(owner.email, this.config) &&
-        (this.policy.isBreakGlass(owner.email) || !(await this.policy.enforcedDomainFor(owner.email)));
+      const eligible = await this.eligiblePassword(owner.email);
       const result = registrationDecision(policy, { via: 'direct', eligible, emailVerified: owner.emailVerified });
       if (result.outcome !== 'approval-required') throw new ForbiddenException();
       // The guarded status change itself admits this account.
@@ -138,6 +157,8 @@ export class PlatformRequestsService {
       createdWorkspaceId: row.kind === 'workspace-creation' && row.status === 'approved' ? row.id : null,
       createdAt: row.createdAt.toISOString(), expiresAt: row.expiresAt.toISOString(),
       status: row.status as PlatformRequestResponse['status'],
+      closedAt: row.events.find(event => event.status !== 'pending')?.occurredAt.toISOString() ?? null,
+      emailVerified: row.kind === 'registration' && row.ownerId === actor.userId ? actor.emailVerified : undefined,
       justification: row.events.find(event => event.status === 'pending')?.reason ?? null,
       reason: row.events.find(event => event.status !== 'pending')?.reason ?? null,
     };

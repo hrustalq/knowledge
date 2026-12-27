@@ -42,6 +42,33 @@ export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
 export const ONBOARDING_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'expired'] as const;
 export type OnboardingRequestStatus = (typeof ONBOARDING_REQUEST_STATUSES)[number];
 
+/** Personal history or one authorized review queue. Free text stays on these authenticated views. */
+export interface RequestInboxResponse {
+  items: RequestInboxItem[];
+}
+export interface RequestInboxItem {
+  id: string;
+  kind: OnboardingRequestKind;
+  workspaceId: string | null;
+  workspaceName: string | null;
+  requestedRole: RequestedWorkspaceRole | null;
+  status: OnboardingRequestStatus;
+  createdAt: string;
+  expiresAt: string;
+  closedAt: string | null;
+  justification: string | null;
+  reason: string | null;
+  /** Reviewer-only identity fields. */
+  applicant: string | null;
+  reviewerId: string | null;
+  canApprove: boolean;
+  notificationId: string | null;
+}
+
+export interface RequestNotificationResponse {
+  read: boolean;
+}
+
 /** Platform admission only. Workspace-local requests have a different reviewer. */
 export interface PlatformRequestResponse {
   id: string;
@@ -49,6 +76,8 @@ export interface PlatformRequestResponse {
   ownerId: string;
   workspaceName: string | null;
   createdWorkspaceId: string | null;
+  closedAt?: string | null;
+  emailVerified?: boolean;
   status: OnboardingRequestStatus;
   createdAt: string;
   expiresAt: string;
@@ -773,6 +802,7 @@ export interface SsoProvidersResponse {
   passwordLogin: boolean;
   /** Direct password signup is open at the instance level. Discovery also checks the domain. */
   signupEnabled: boolean;
+  registrationRequestEnabled?: boolean;
   /** An unverified session needs to confirm its address before accessing protected routes. */
   emailVerificationRequired: boolean;
 }
@@ -791,6 +821,7 @@ export interface SsoDiscoverResponse {
   passwordAllowed: boolean;
   /** Direct password signup is open for this domain. Never says whether an account exists. */
   signupEnabled: boolean;
+  registrationRequestEnabled?: boolean;
   /** The same verification gate as on the initial login options. */
   emailVerificationRequired: boolean;
 }
@@ -883,6 +914,7 @@ export interface MeResponse {
   emailVerificationRequired: boolean;
   /** POST /v1/workspaces permits direct creation for this caller under current policy and key scope. */
   canCreateWorkspace: boolean;
+  canRequestWorkspace?: boolean;
   /**
    * Notes are available to this caller **now** — `NOTES_ENABLED` (the server
    * ceiling) AND their own switch (`PATCH /v1/me/notes`). False means every

@@ -397,6 +397,8 @@ import type {
   RepoGuidanceImportResponse,
   RepoWikiInfo,
   ReportKnowledgeIssueResponse,
+  RequestInboxResponse,
+  RequestNotificationResponse,
   ResendVerificationResponse,
   ReserveManualSkillImportResponse,
   ResetPasswordResponse,
@@ -888,6 +890,8 @@ export interface ContractResponses {
   RepoGuidanceImportResponse: RepoGuidanceImportResponse;
   RepoWikiInfo: RepoWikiInfo;
   ReportKnowledgeIssueResponse: ReportKnowledgeIssueResponse;
+  RequestInboxResponse: RequestInboxResponse;
+  RequestNotificationResponse: RequestNotificationResponse;
   ResendVerificationResponse: ResendVerificationResponse;
   ReserveManualSkillImportResponse: ReserveManualSkillImportResponse;
   ResetPasswordResponse: ResetPasswordResponse;

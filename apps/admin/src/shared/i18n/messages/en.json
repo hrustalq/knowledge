@@ -5,12 +5,14 @@
   },
   "admin": {
     "title": "Admin",
+    "requestSession": "Sign in with a platform administrator account to review requests.",
     "nav": {
       "label": "Console sections",
       "config": "Configuration",
       "monitoring": "Monitoring",
       "users": "Users",
       "errors": "Errors",
+      "requests": "Access requests",
       "access": "Registration & Access"
     },
     "backToApp": "Back to the app",

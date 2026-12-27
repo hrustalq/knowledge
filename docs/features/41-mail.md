@@ -19,6 +19,7 @@ looking at the app.
 | You have been invited     | an admin creates a user with no password                       | `/reset-password?token=kr_…&invite=1`    |
 | Workspace invitation      | a workspace admin chooses an address and fixed role             | `/auth/invitation#ki_…`                  |
 | Your password was changed | reset, change-password, an admin's password override           | `/forgot-password` ("if this wasn't you") |
+| Access request update | Registration, workspace creation, membership or role request changes | Home, the console queue or workspace Access |
 | Mentioned / review / assigned | a notification row with reason `mention`, `review-requested` or `assigned` | the page or merge request        |
 
 Messages for existing accounts are rendered in the recipient's `users.locale` (en, ru) from
@@ -51,6 +52,35 @@ API (auth flow, users, announce)          worker
   language and whether the account is still enabled when the message leaves.
   Tokens do travel in the job, because only their hash is stored. Failed jobs
   are dropped after a day so tokens don't sit in Redis.
+
+### Access request updates (#2025)
+
+Deploy `20271227110000_request_notifications` before the API and update
+mail workers before starting the new producer. An insert trigger on
+`onboarding_request_events` writes one notification per event and recipient
+in the grant transaction. It covers older writers and credential-time expiry.
+An existing decision stays in history without generating retroactive mail.
+The applicant and current reviewers receive updates. Reviewers who made
+the decision are excluded. Only the current state appears as unread.
+Deleting a request cascades through its events and notifications.
+
+Every 30 seconds the API settles overdue requests and leases up to 100
+current notifications for five minutes. A missed enqueue becomes eligible
+again. BullMQ removes exhausted jobs to free their IDs for the next lease.
+Jobs contain just the template and notification ID. The
+worker checks the current event, active verified recipient, local or
+platform reviewer authority and workspace directed-email preference.
+`MAIL_NOTIFICATIONS_ENABLED=false` stops dispatch. A message gives the
+state and a link. Justifications, decision reasons and questionnaire
+answers stay out of the job and email.
+
+A guarded claim before sending suppresses concurrent workers and replay
+after success. Reported transport failures release the claim for retry.
+SMTP cannot guarantee exactly-once receipt across an ambiguous relay
+failure. A worker crash after claiming can lose the email. The in-app
+notice remains available. On rollback stop the producer first, drain
+`request-update` jobs before downgrading workers, and keep the additive
+table and trigger in place.
 
 ### Transport
 

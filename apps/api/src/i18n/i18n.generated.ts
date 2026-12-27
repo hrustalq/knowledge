@@ -2123,6 +2123,18 @@ export type I18nTranslations = {
     };
     "mail": {
         "greeting": string;
+        "request": {
+            "subject": string;
+            "applicant": string;
+            "review": string;
+            "pending": string;
+            "approved": string;
+            "rejected": string;
+            "withdrawn": string;
+            "expired": string;
+            "action": string;
+            "footer": string;
+        };
         "verifyEmail": {
             "subject": string;
             "body": string;

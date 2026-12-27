@@ -232,3 +232,43 @@ test('retry keeps the console open after the last admin verifies in another tab'
   await radio(page, /^Open$/).check()
   await expect(button(page, saveRegistration)).toBeEnabled()
 })
+
+for (const locale of ['en', 'ru']) {
+  for (const width of [320, 1280]) {
+    test(`platform queue reconciles a withdrawal before another decision, ${locale} at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      const application = {
+        id: 'registration', kind: 'registration', applicant: 'applicant@example.test', status: 'pending',
+        createdAt: '2026-11-05', expiresAt: '2026-12-05', justification: 'Handbooks', canApprove: true,
+        notificationId: 'update',
+      }
+      let writes = 0
+      await page.route('**/v1/me', route => route.fulfill({ json: { locale, mode: 'session', isAdmin: true } }))
+      await page.route('**/v1/platform-requests', route => route.fulfill({ json: { items: [application] } }))
+      await page.route('**/v1/platform-requests/registration/decision', route => {
+        expect(route.request().postDataJSON()).toEqual({ decision: 'approved', reason: 'Reviewed' })
+        writes++
+        application.status = 'withdrawn'
+        return route.fulfill({ status: 409, json: {} })
+      })
+      await page.goto('/admin/access')
+      await page.getByRole('link', { name: /Access requests|Заявки на доступ/ }).press('Enter')
+      const article = page.getByRole('article')
+      await expect(article).toContainText('Handbooks')
+      const approve = button(page, /^Approve$|^Одобрить$/)
+      await expect(approve).toBeDisabled()
+      await article.getByRole('textbox').fill('  Reviewed ')
+      await page.keyboard.press('Tab')
+      await expect(approve).toBeFocused()
+      expect(await approve.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid')
+      await fits(page, width)
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('alert')).toBeFocused()
+      await expect(approve).toHaveCount(0)
+      await button(page, /Refresh requests|Обновить заявки/).press('Enter')
+      await expect(article).toContainText(/Withdrawn|Отозвана/)
+      await expect(approve).toHaveCount(0)
+      expect(writes).toBe(1)
+    })
+  }
+}

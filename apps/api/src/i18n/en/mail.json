@@ -1,5 +1,17 @@
 {
   "greeting": "Hi {name},",
+  "request": {
+    "subject": "Access request update",
+    "applicant": "Your access request has an update.",
+    "review": "A request in your review queue has changed.",
+    "pending": "Pending review",
+    "approved": "Approved",
+    "rejected": "Rejected",
+    "withdrawn": "Withdrawn",
+    "expired": "Expired",
+    "action": "Open requests",
+    "footer": "Sign in to view the details."
+  },
   "verifyEmail": {
     "subject": "Confirm your email address",
     "body": "Confirm that this address belongs to you so it can be used to reach you. The link is valid for {hours} hours.",

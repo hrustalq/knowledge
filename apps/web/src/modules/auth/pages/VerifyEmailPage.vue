@@ -77,7 +77,8 @@ async function signOut() {
           <p v-else-if="state === 'done'" aria-live="polite">{{ t('auth.verifyDone') }}</p>
           <p v-else class="text-destructive" aria-live="polite">{{ t('auth.verifyFailed') }}</p>
           <Button v-if="state !== 'checking'" class="w-full" as-child>
-            <RouterLink :to="auth.authenticated ? '/documents' : '/login'">
+            <RouterLink v-if="auth.registration" to="/auth/registration">{{ t('auth.registration.title') }}</RouterLink>
+            <RouterLink v-else :to="auth.authenticated ? '/documents' : '/login'">
               {{ auth.authenticated ? t('auth.verifyContinue') : t('auth.backToLogin') }}
             </RouterLink>
           </Button>

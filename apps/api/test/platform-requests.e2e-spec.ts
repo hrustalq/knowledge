@@ -35,6 +35,9 @@ import { AclEventsService } from '../src/permissions/acl-events.service.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
 import { createPrismaService, PrismaService } from '../src/prisma/prisma.service.js';
 import { PublicRateLimiter } from '../src/public/public-rate-limit.js';
+import { deliverRequestUpdate } from '../src/mail/request-update.js';
+import { WorkspaceDiscoveryController } from '../src/workspaces/workspace-discovery.controller.js';
+import { WorkspaceDiscoveryService } from '../src/workspaces/workspace-discovery.service.js';
 import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
 import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
 import { noAuthPolicy, platformPolicy } from './auth-policy-fakes.js';
@@ -86,9 +89,9 @@ async function backdate(id: string) {
 beforeAll(async () => {
   const audit = new AuditService(db);
   const mod = await Test.createTestingModule({
-    controllers: [AuthFlowController, AuthController, MeController, PlatformRequestsController, WorkspacesController],
+    controllers: [AuthFlowController, AuthController, MeController, PlatformRequestsController, WorkspacesController, WorkspaceDiscoveryController],
     providers: [
-      AuthFlowService, SessionsService, TokenAuthService, OnboardingRequestsService, PlatformRequestsService,
+      AuthFlowService, SessionsService, TokenAuthService, OnboardingRequestsService, PlatformRequestsService, WorkspaceDiscoveryService,
       { provide: PrismaService, useValue: db }, { provide: ConfigService, useValue: config },
       { provide: AuditService, useValue: audit }, { provide: AuthPolicyService, useValue: noAuthPolicy },
       { provide: PlatformAccessPolicyService, useValue: platform }, { provide: UrlTicketsService, useValue: tickets },
@@ -398,5 +401,56 @@ describe('platform applications (#2021)', () => {
     }
     await result(id).expect(409);
     expect(await db.workspace.count({ where: { name } })).toBe(0);
+  });
+});
+
+describe('personal and reviewer request inboxes (#2025)', () => {
+  it('resumes restricted registration without exposing the queue, then reconciles a stale review', async () => {
+    const { headers, id, credentials } = await apply();
+    const read = () => http.get(base + '/registration').set(headers).expect(200);
+    const queue = async () => (await http.get(base).set(bearer(admin)).expect(200)).body.items.find((item: { id: string }) => item.id === id);
+    await http.get(base).set(headers).expect(403);
+    await http.get(base).set(bearer(registered)).expect(403);
+    await http.get('/v1/me/requests').set(headers).expect(403);
+    expect((await read()).body).toMatchObject({ id, status: 'pending', emailVerified: false });
+    expect(await queue()).toMatchObject({ id, status: 'pending', justification: 'Join', applicant: credentials.email, canApprove: false });
+    await http.post(base + '/' + id + '/withdraw').set(headers).expect(200);
+    await result(id).expect(409);
+    const closed = (await read()).body;
+    expect(closed).toMatchObject({ status: 'withdrawn', reason: null, closedAt: expect.any(String) });
+    expect(await queue()).toMatchObject({ status: 'withdrawn', closedAt: closed.closedAt, canApprove: false });
+    expect(await db.requestNotification.count({ where: { requestId: id, status: 'withdrawn', userId: closed.ownerId } })).toBe(1);
+  });
+
+  it('delivers only the current event once across worker retries and honors actor and recipient boundaries', async () => {
+    const submit = await http.post(base + '/workspace-creation').set(bearer(registered))
+      .send({ name: 'Private team', justification: 'Private project' }).expect(201);
+    const { id: requestId, ownerId } = submit.body;
+    const owner = bearer(registered);
+    const read = async () => (await http.get('/v1/me/requests').set(owner).expect(200)).body.items
+      .find((item: { id: string }) => item.id === requestId);
+    const pending = await read();
+    expect(pending).toMatchObject({ applicant: null, status: 'pending', notificationId: expect.any(String) });
+    await result(requestId, admin, 'rejected', 'Private explanation').expect(200);
+    const rejected = await read();
+    expect(rejected).toMatchObject({ status: 'rejected', reason: 'Private explanation', reviewerId: null });
+    const reviewer = await app.get(TokenAuthService).resolve(admin);
+    expect(await db.requestNotification.count({ where: { requestId, status: 'rejected', userId: reviewer.userId } })).toBe(0);
+    const { notificationId } = rejected;
+    const send = vi.fn().mockRejectedValueOnce(new Error('relay down')).mockResolvedValue(undefined);
+    const deliver = (id: string) => deliverRequestUpdate(db, { send } as never, id, 'https://example.test/');
+    await deliver(pending.notificationId);
+    expect(send).not.toHaveBeenCalled();
+    await expect(deliver(notificationId)).rejects.toThrow('relay down');
+    await Promise.all([deliver(notificationId), deliver(notificationId)]);
+    await deliver(notificationId);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(send.mock.calls.map(call => call[1]))).not.toMatch(/Private|[a-f0-9]{8}-/);
+    expect(await db.requestNotification.count({ where: { requestId, userId: ownerId, emailedAt: { not: null } } })).toBe(1);
+    const dismiss = '/v1/me/request-notifications/' + notificationId + '/read';
+    await http.post(dismiss).set(bearer(other)).expect(200);
+    expect((await read()).notificationId).toBe(notificationId);
+    await http.post(dismiss).set(owner).expect(200);
+    expect((await read()).notificationId).toBeNull();
   });
 });

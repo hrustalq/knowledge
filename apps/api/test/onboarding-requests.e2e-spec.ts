@@ -175,6 +175,7 @@ describe('onboarding request history (#2020, PostgreSQL)', () => {
     else await requests.approve(reviewer, id, membership.kind, grant, 'too late');
     expect(grant).not.toHaveBeenCalled();
     await expect(requests.withdraw(owner, id)).rejects.toThrow(ConflictException);
+    expect(await db.requestNotification.count({ where: { requestId: id, status: 'expired', userId: owner.userId } })).toBe(1);
     expect(await requests.history(owner, id)).toMatchObject({
       status: 'expired', events: [{ status: 'pending' }, { status: 'expired', actorId: null, reason: null }],
     });
@@ -224,6 +225,10 @@ describe('onboarding request history (#2020, PostgreSQL)', () => {
       events: [{ status: 'pending' }, { status, actorId: actor.userId, reason: actor === owner ? null : actor.email }],
     });
     await expect(requests.approve(reviewer, id, 'membership', grant)).rejects.toThrow(ConflictException);
+    const delivered = await db.requestNotification.findMany({
+      where: { requestId: id, userId: owner.userId, status: { not: 'pending' } }, select: { status: true },
+    });
+    expect(delivered).toEqual([{ status }]);
     expect(grant).toHaveBeenCalledTimes(status === 'approved' ? 1 : 0);
     const where = { workspaceId, userId: owner.userId };
     const members = await db.workspaceMember.findMany({ where, select: { role: true } });

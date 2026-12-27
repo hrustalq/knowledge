@@ -1218,8 +1218,26 @@ model OnboardingRequestEvent {
 
   request OnboardingRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
+  notifications RequestNotification[]
+
   @@id([requestId, status])
   @@map("onboarding_request_events")
+}
+
+/// Per-event personal inbox and mail outbox, including people with no workspace.
+model RequestNotification {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestId     String    @map("request_id") @db.Uuid
+  status        String
+  userId        String    @map("user_id") @db.Uuid
+  readAt        DateTime? @map("read_at") @db.Timestamptz
+  emailedAt     DateTime? @map("emailed_at") @db.Timestamptz
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+
+  event OnboardingRequestEvent @relation(fields: [requestId, status], references: [requestId, status], onDelete: Cascade)
+
+  @@unique([requestId, status, userId])
+  @@map("request_notifications")
 }
 
 /// Somebody refused a page or project asking for a level on it (#76, phase 5).

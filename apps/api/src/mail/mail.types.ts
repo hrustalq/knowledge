@@ -23,4 +23,5 @@ export type MailJob =
   | { template: 'password-reset'; userId: string; token: string }
   | { template: 'invite'; userId: string; token: string; inviter: string | null }
   | { template: 'password-changed'; userId: string }
+  | { template: 'request-update'; notificationId: string }
   | { template: 'notification'; notificationId: string };

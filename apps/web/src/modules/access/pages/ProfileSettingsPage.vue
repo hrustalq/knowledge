@@ -33,12 +33,14 @@ import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Label } from '@knowledge/ui/label'
-import { AvatarPicker, DisplayPreferences, UserAvatar, WorkspaceDiscovery } from '@/entities/person'
+import { AvatarPicker, DisplayPreferences, PersonalRequests, UserAvatar, WorkspaceDiscovery } from '@/entities/person'
 import ConnectedAccounts from '@/modules/access/components/ConnectedAccounts.vue'
 import LinkedChatAccounts from '@/modules/access/components/LinkedChatAccounts.vue'
 import ActiveSessions from '@/modules/access/components/ActiveSessions.vue'
 import VoiceProfileSection from '@/modules/access/components/VoiceProfileSection.vue'
 
+const inbox = ref<InstanceType<typeof PersonalRequests>>()
+const discovery = ref<InstanceType<typeof WorkspaceDiscovery>>()
 const { t } = useI18n()
 const auth = useAuthStore()
 
@@ -273,7 +275,9 @@ async function savePassword() {
       </section>
     </div>
 
+    <PersonalRequests ref="inbox" class="max-w-lg" @changed="discovery?.refresh()" />
     <WorkspaceDiscovery
+      ref="discovery" @submitted="inbox?.refresh()"
       v-if="auth.me?.mode === 'session' && auth.me.emailVerified"
       class="max-w-lg border-t pt-5"
     />

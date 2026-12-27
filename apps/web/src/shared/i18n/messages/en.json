@@ -761,6 +761,19 @@
     "waiting": "You haven’t been added to a workspace yet."
   },
   "auth": {
+    "applications": {
+      "apply": "Apply for registration",
+      "submit": "Submit application",
+      "create": "Request a workspace",
+      "createHint": "You can request a workspace or ask to join an existing one.",
+      "requestFailed": "Could not confirm submission. Check your requests before trying again.",
+      "retryOptions": "Check available options again",
+      "optionsFailed": "Unable to check registration options.",
+      "creation": "If approved, you will administer this workspace.",
+      "closure": "Registration by password is unavailable.",
+      "visibility": "Platform administrators review this request. Only share information they need.",
+      "check": "Check my requests"
+    },
     "registration": {
       "title": "Registration status",
       "choice": "What would you like to do?",

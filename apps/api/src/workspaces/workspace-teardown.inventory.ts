@@ -220,6 +220,7 @@ export const WORKSPACE_TEARDOWN = {
   SiteVersionPage: 'page',
 
   OnboardingRequestEvent: 'parent',
+  RequestNotification: 'parent',
   AssistantMessage: 'parent',
   AssistantThreadShare: 'parent',
   ProjectCommitParent: 'parent',

@@ -357,3 +357,48 @@ test('a failed session lookup cannot bypass account separation', async ({ page }
   await expect(page.getByRole('radio')).toHaveCount(2)
   expect(calls).toEqual([])
 })
+
+for (const locale of ['en', 'ru']) {
+  test(`initial application and restricted reload retain the decision and justification, ${locale}`, async ({ page, baseURL }) => {
+    const calls = await setup(page)
+    await page.context().addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+    await page.setViewportSize({ width: 320, height: 720 })
+    let submitted = false
+    await page.route('**/v1/me', route => {
+      if (!submitted) return route.fallback()
+      return route.fulfill({ status: 403, json: {
+        path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN', details: { reason: 'registrationRequired' },
+      } })
+    })
+    await page.route('**/v1/auth/sso/providers', route => route.fulfill({ json: { enabled: false, registrationRequestEnabled: true } }))
+    await page.route('**/v1/auth/registration-requests', route => {
+      expect(route.request().postDataJSON()).toEqual({ email: me.email, displayName: me.displayName, password, justification: 'Research' })
+      submitted = true
+      return route.fulfill({ json: session })
+    })
+    const current = { id, justification: 'Research', emailVerified: true, status: 'pending' }
+    await page.route('**/v1/platform-requests/' + id, route => route.fulfill({ json: current }))
+    await page.route('**/v1/platform-requests/registration', route => route.fulfill({ json: {
+      ...current, status: 'rejected', reason: 'Contact the team', closedAt: '2026-12-27',
+    } }))
+    await page.goto('/signup')
+    await hydrated(page)
+    await page.locator('#name').fill(me.displayName)
+    await page.locator('#email').fill(me.email)
+    await page.locator('#password').fill(password)
+    await page.locator('#confirm').fill(password)
+    await page.locator('textarea').fill(' Research ')
+    await page.locator('textarea').press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+    await expect(page.getByRole('status')).toContainText(/pending approval|на рассмотрении/)
+    await expect(page.getByText(/Platform administrators|администраторы платформы/)).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(/Contact the team/)).toBeVisible()
+    await expect(page.getByText(/Research/)).toBeVisible()
+    await expect(page.getByRole('button')).toHaveCount(1)
+    await expect(page.getByRole('link')).toHaveAttribute('href', '/forgot-password')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    expect(calls).toEqual([])
+  })
+}

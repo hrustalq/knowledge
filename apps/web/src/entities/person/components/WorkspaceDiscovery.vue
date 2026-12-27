@@ -8,7 +8,7 @@ import { Textarea } from '@knowledge/ui/textarea'
 import { api, isApiRequestError } from '@/shared/api/queries'
 
 const props = defineProps<{ disabled?: boolean }>()
-const emit = defineEmits<{ sending: [value: boolean] }>()
+const emit = defineEmits<{ sending: [value: boolean]; submitted: [] }>()
 const { t } = useI18n()
 const items = ref<DiscoverableWorkspace[]>([])
 const loading = ref(true)
@@ -75,6 +75,7 @@ async function submit(item: DiscoverableWorkspace) {
       body: { requestedRole, justification: justification.value.trim() || undefined, previousRequestId: item.request?.id },
     })
     selected.value = ''
+    emit('submitted')
     // A replay can return an already decided request. Refresh before offering another grant.
     if (item.request.status === 'approved') item.roles = []
     await nextTick()

@@ -25,13 +25,13 @@ export class MailProducer {
     try {
       await this.queue.add(job.template, job, {
         // One mail per inbox row even if announce() runs twice for it.
-        ...(job.template === 'notification' ? { jobId: `notification-${job.notificationId}` } : {}),
+        ...('notificationId' in job ? { jobId: `${job.template}-${job.notificationId}` } : {}),
         attempts: 5,
         backoff: { type: 'exponential', delay: 5_000 },
         removeOnComplete: true,
-        // Kept a day for inspection, then dropped: some payloads carry a
-        // short-lived token that has no business sitting in Redis for longer.
-        removeOnFail: { age: 86_400 },
+        // A failed request job must free its ID for the next database lease.
+        // Keep other failures for a day for inspection.
+        removeOnFail: job.template === 'request-update' ? true : { age: 86_400 },
       });
     } catch (e) {
       this.logger.warn(`Mail enqueue failed (non-fatal, ${job.template}): ${(e as Error).message}`);

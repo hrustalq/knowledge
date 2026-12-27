@@ -4,6 +4,7 @@ export { default as DisplayPreferences } from './components/DisplayPreferences.v
 export { default as QuestionnaireForm } from './components/QuestionnaireForm.vue'
 export { default as UserAvatar } from './components/UserAvatar.vue'
 export { default as UserChip } from './components/UserChip.vue'
+export { default as PersonalRequests } from './components/PersonalRequests.vue'
 export { default as WorkspaceDiscovery } from './components/WorkspaceDiscovery.vue'
 export { actorLabel, isRealAccount } from './model/actor'
 export { useAgentNames } from './model/use-agent-names'

@@ -1,5 +1,60 @@
 {
   "ui": {
+    "requests": {
+      "title": {
+        "platform": "Registration and workspace creation",
+        "workspace": "Membership and role requests",
+        "personal": "My access requests"
+      },
+      "kind": {
+        "registration": "Registration",
+        "creation": "Workspace creation",
+        "membership": "Join workspace",
+        "elevation": "Higher role"
+      },
+      "status": {
+        "pending": "Pending",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "withdrawn": "Withdrawn",
+        "expired": "Expired"
+      },
+      "roles": {
+        "viewer": "Viewer",
+        "editor": "Editor",
+        "admin": "Admin"
+      },
+      "refresh": "Refresh requests",
+      "loading": "Loading requests…",
+      "updated": "Requests updated.",
+      "dismissed": "Marked as read.",
+      "history": "History ({count})",
+      "back": "Pending ({count})",
+      "unread": "Unread updates — {count}",
+      "new": "New update",
+      "dismiss": "Mark as read",
+      "empty": "No pending requests.",
+      "noHistory": "No closed requests.",
+      "loadFailed": "Could not load requests. Refresh to try again.",
+      "unconfirmed": "The request or your access may have changed. Refresh to check the outcome before trying again.",
+      "platform": "Platform administrators review this request.",
+      "workspace": "Administrators of this workspace review this request.",
+      "hidden": "Workspace {id} is no longer visible.",
+      "role": "Requested role — {role}",
+      "opened": "Submitted {date}",
+      "closed": "Closed {date}",
+      "expires": "Expires {date}",
+      "justification": "Justification — {text}",
+      "reason": "Decision reason — {text}",
+      "reviewer": "Reviewer ID — {id}",
+      "withdraw": "Withdraw request",
+      "confirm": "Withdraw this request? This cannot be undone.",
+      "required": "Reason for the applicant (required)",
+      "optional": "Reason for the applicant (optional)",
+      "approve": "Approve",
+      "reject": "Reject",
+      "blocked": "Approval is unavailable. Check account eligibility, email verification and current policy."
+    },
     "common": {
       "cancel": "Cancel",
       "close": "Close",

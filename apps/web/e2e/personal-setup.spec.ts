@@ -300,3 +300,33 @@ test('a delayed summary refresh blocks reopening while keeping Continue availabl
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
   expect(calls.starts).toBe(1)
 })
+
+for (const move of [false, true]) {
+  test(`a slow successful refresh preserves ${move ? 'the new focus' : 'trigger focus'} after Escape`, async ({ page }) => {
+    const { visit, calls } = fixture()
+    await visit(page)
+    const start = page.getByRole('button', { name: 'Personalize now' })
+    await start.press('Enter')
+    await expect(page.getByRole('button', { name: 'Quick', exact: true })).toBeVisible()
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/v1/me/personalization/attempts', async route => {
+      await held
+      await route.fallback()
+    })
+    try {
+      await page.keyboard.press('Escape')
+      await expect(start).toBeFocused()
+      await expect(start).toBeDisabled()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      if (move) await page.keyboard.press('Shift+Tab')
+    } finally {
+      release()
+    }
+    const resume = page.getByRole('button', { name: 'Resume setup' })
+    await expect(resume).toBeEnabled()
+    await expect(move ? page.getByRole('button', { name: proceed }) : resume).toBeFocused()
+    expect(calls.starts).toBe(1)
+  })
+}

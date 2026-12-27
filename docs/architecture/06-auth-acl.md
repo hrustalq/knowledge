@@ -954,8 +954,10 @@ stays intact. A conflicting role or an inactive SCIM record blocks acceptance.
 A retry after success checks current access and cannot restore a removed grant.
 The destination uses the project's current visibility and the page ACL under
 the proposed role. A moved, deleted, archived or hidden page resolves to the
-workspace home without disclosing its title. After acceptance, the web app
-can offer personal setup. Continuing from that offer calls `/review` again
+workspace home without disclosing its title. The acceptance response includes
+`acceptedUserId` for the signed-in recipient. The web app keeps personal
+setup bound to that account even when admission requires a session reload.
+Continuing from that offer calls `/review` again
 using the tab’s invitation credential. Only the new response determines the
 destination. The initial landing skips the optional workspace purpose interview.
 

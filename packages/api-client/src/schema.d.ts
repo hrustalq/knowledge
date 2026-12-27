@@ -20173,6 +20173,7 @@ export interface components {
             providers: components["schemas"]["SsoLoginProvider"][];
         };
         InvitationReviewResponse: {
+            acceptedUserId?: string;
             reviewId?: string;
             workspace: {
                 id: string;

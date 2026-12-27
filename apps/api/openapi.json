@@ -93691,6 +93691,9 @@
       "InvitationReviewResponse": {
         "type": "object",
         "properties": {
+          "acceptedUserId": {
+            "type": "string"
+          },
           "reviewId": {
             "type": "string"
           },

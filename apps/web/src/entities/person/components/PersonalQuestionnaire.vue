@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
-const props = defineProps<{ disabled?: boolean; entryLabel?: string; expectedUserId?: string }>()
+const props = defineProps<{ disabled?: boolean; refreshing?: boolean; entryLabel?: string; expectedUserId?: string }>()
 const emit = defineEmits<{ closed: [] }>()
 type Form = typeof import('./QuestionnaireForm.vue').default
 const QuestionnaireForm = shallowRef<Form>()
@@ -42,6 +42,8 @@ function reload() {
 }
 
 async function changeOpen(visible: boolean) {
+  // While summaries refresh the trigger still receives focus on close.
+  if (visible && props.refreshing) return
   if (!visible && form.value?.hasUnsavedChanges()) {
     const current = form.value
     const leave = await confirm({
@@ -82,7 +84,7 @@ function finish(saved: boolean) {
        workspace selection, even when the person has no membership yet. -->
   <Dialog v-if="auth.me?.mode === 'session' && !auth.verificationPending" :key="auth.me.userId" :open="open" @update:open="changeOpen">
     <DialogTrigger as-child>
-      <Button :id="entryId" type="button" variant="outline" class="h-auto min-h-10 max-w-full whitespace-normal" :class="{ 'w-full min-h-11': entryLabel }" :disabled="disabled">
+      <Button :id="entryId" type="button" variant="outline" class="h-auto min-h-10 max-w-full whitespace-normal" :class="{ 'w-full min-h-11': entryLabel }" :disabled="disabled" :aria-disabled="refreshing || undefined">
         {{ entryLabel ?? t('questionnaire.entry') }}
       </Button>
     </DialogTrigger>

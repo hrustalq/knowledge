@@ -12,7 +12,7 @@ import { clearInvitation, invitationEntry, invitationPath, takeInvitation } from
 import PersonalSetupOffer from '../components/PersonalSetupOffer.vue'
 import { setupOffer, type SetupOffer } from '../model/personal-setup'
 
-const offer = ref<SetupOffer>()
+const offer = ref<SetupOffer & { owner: string }>()
 const auth = useAuthStore()
 const router = useRouter()
 const { t } = useI18n()
@@ -52,8 +52,16 @@ function continueTo(result: InvitationReviewResponse) {
 
 async function accepted(result: InvitationReviewResponse) {
   // Only an accepted grant can admit a previously restricted applicant.
+  const owner = result.acceptedUserId ?? auth.me?.userId
   if (auth.registration || !auth.me?.emailVerified) await auth.reload()
-  if (auth.me?.emailVerified && !auth.registration) offer.value = await setupOffer()
+  if (owner && auth.me && auth.me.userId !== owner) {
+    error.value = 'wrongAccount'
+    return
+  }
+  if (owner && auth.me?.emailVerified && !auth.registration) {
+    const setup = await setupOffer()
+    if (setup) offer.value = { ...setup, owner }
+  }
   if (!offer.value) continueTo(result)
 }
 
@@ -173,7 +181,7 @@ onMounted(() => check())
 </script>
 
 <template>
-  <PersonalSetupOffer v-if="offer" :offer="offer" :busy="busy" @proceed="check('continue')" />
+  <PersonalSetupOffer v-if="offer" :offer="offer" :owner="offer.owner" :busy="busy" @proceed="check('continue')" />
   <div v-else class="w-full max-w-md">
     <Card class="gap-5 shadow-sm">
       <CardHeader>

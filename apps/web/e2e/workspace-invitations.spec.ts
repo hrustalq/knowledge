@@ -727,3 +727,28 @@ test('retry after a failed invitation destination check keeps setup dismissed', 
   expect(state.accepts).toBe(1)
   expect(offers).toBe(1)
 })
+
+test('a different account after restricted invitation acceptance cannot receive the setup offer', async ({ page }) => {
+  const state = await setup(page)
+  const reviewId = 'a'.repeat(64)
+  let summaries = 0
+  await page.route('**/v1/me', route => state.accepts
+    ? route.fulfill({ json: { ...account, userId: 'replacement' } })
+    : route.fulfill(restricted))
+  await page.route('**/v1/invitations/review', route => route.fulfill({ json: { ...review, reviewId } }))
+  await page.route('**/v1/invitations/accept', route => {
+    expect(route.request().postDataJSON()).toEqual({ token, reviewId })
+    state.accepts++
+    return route.fulfill({ json: { ...review, accepted: true, acceptedUserId: account.userId } })
+  })
+  await page.route('**/v1/me/personalization/attempts*', route => {
+    summaries++
+    return route.fulfill({ json: { attempts: [] } })
+  })
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+  await expect(page.getByRole('alert')).toContainText('another account')
+  await expect(page.getByRole('button', { name: 'Personalize now' })).toHaveCount(0)
+  expect(summaries).toBe(0)
+  expect(state.accepts).toBe(1)
+})

@@ -235,6 +235,7 @@ export class InvitationsService {
       const destination = await this.destination(caller, role, row);
       return {
         workspace, role, destination, destinationUnavailable: !!row.projectId && !destination,
+        acceptedUserId: accept ? caller.userId : undefined,
         accepted: !!row.acceptedAt || accept, reviewId: accept ? undefined : reviewId,
       };
     }));

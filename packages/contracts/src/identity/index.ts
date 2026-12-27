@@ -2515,6 +2515,8 @@ export interface InvitationEntryResponse {
 }
 
 export interface InvitationReviewResponse {
+  /** Only on acceptance, for binding optional setup across a session reload. */
+  acceptedUserId?: string;
   /** Echo on acceptance when supplied. Bound to this session, invitation and closed registration. */
   reviewId?: string;
   workspace: { id: string; name: string; slug: string };

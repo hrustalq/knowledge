@@ -5,13 +5,12 @@ import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
 import { confirm } from '@knowledge/ui/confirm'
 import { PersonalQuestionnaire } from '@/entities/person'
-import { useAuthStore } from '@/stores/auth'
 import { declineSetup, setupOffer, type SetupOffer } from '../model/personal-setup'
 
-const props = defineProps<{ offer: SetupOffer; busy: boolean }>()
+const props = defineProps<{ offer: SetupOffer; owner: string | undefined; busy: boolean }>()
 const emit = defineEmits<{ proceed: [] }>()
 const { t } = useI18n()
-const owner = useAuthStore().me?.userId
+const owner = props.owner
 const lifetime = new AbortController()
 const current = ref<SetupOffer | undefined>(props.offer)
 const refreshing = ref(false)
@@ -72,7 +71,7 @@ onMounted(() => heading.value?.focus())
         <p v-if="failed" ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('personalSetup.failed') }}</p>
         <Button :class="button" :disabled="busy || saving" @click="emit('proceed')">{{ t('personalSetup.continue') }}</Button>
         <PersonalQuestionnaire
-          v-if="current" :disabled="busy || saving || refreshing" :expected-user-id="owner"
+          v-if="current" :disabled="busy || saving" :refreshing="refreshing" :expected-user-id="owner"
           :entry-label="t(current.draft ? 'personalSetup.openDraft' : 'personalSetup.start')"
           @closed="refresh"
         />

@@ -53,7 +53,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <PersonalSetupOffer v-if="offer" :offer="offer" :busy="busy" @proceed="proceed">
+  <PersonalSetupOffer v-if="offer" :offer="offer" :owner="owner" :busy="busy" @proceed="proceed">
     <p v-if="failed" ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('workspaceSetup.checkFailed') }}</p>
   </PersonalSetupOffer>
   <div v-else-if="failed" class="w-full max-w-md space-y-3">

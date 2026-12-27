@@ -104,9 +104,24 @@ export class CapabilitiesService {
     return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.readSnapshot(principal, workspaceId, projectId));
   }
 
-  private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
+  // Administrative previews must never load personal answers or display choices.
+  async workspaceOptions(principal: Principal, workspaceId: string) {
+    const ids = CAPABILITY_IDS.filter(id => CAPABILITY_CATALOGUE[id].scope !== 'person');
+    const { decisions, disabled } = await runInAccessContext({ ...newAccessContext(), fresh: true },
+      () => this.decisionsFor(principal, workspaceId, undefined, 'shared', ids));
+    const capabilities = ids.filter((_, i) => {
+      const status = decisions[i]!.status;
+      return status === 'enabled' || status === 'missing-prerequisite';
+    });
+    return { capabilities, disabled };
+  }
+
+  private async decisionsFor(
+    principal: Principal, workspaceId: string | undefined, projectId: string | undefined,
+    audience: 'personal' | 'shared', ids: readonly CapabilityId[] = CAPABILITY_IDS,
+  ) {
     if (principal.mode === 'api-key') throw new ForbiddenException(t('error.auth.sessionRequired'));
-    const ws = workspaceId ? await this.context(principal, workspaceId, projectId) : null;
+    const ws = workspaceId ? await this.context(principal, workspaceId, projectId, audience) : null;
     const create = !ws && workspaceCreationRefusal(principal, (await this.platform.read()).policy) === null;
     const unavailable = this.features.unavailable();
     const platform = this.platformRestrictions();
@@ -150,7 +165,14 @@ export class CapabilitiesService {
       return decide('enabled', null, 'setup');
     };
 
-    const results = await Promise.all(CAPABILITY_IDS.map(resolve));
+    // The inherited questions and shared tasks must use the same switches,
+    // including when another administrator changes policy during preview.
+    const disabled = new Set([...unavailable, ...(ws?.disabled ?? [])]);
+    return { decisions: await Promise.all(ids.map(resolve)), disabled };
+  }
+
+  private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
+    const { decisions: results } = await this.decisionsFor(principal, workspaceId, projectId, 'personal');
     // Apply only the owner's display choices, after every access decision. Never pass answers
     // to a workspace service, an agent or a provider.
     const { profile } = (await this.personalization.profile(principal)).body;
@@ -184,7 +206,7 @@ export class CapabilitiesService {
     return off;
   }
 
-  private async context(principal: Principal, workspaceId: string, projectId?: string) {
+  private async context(principal: Principal, workspaceId: string, projectId: string | undefined, audience: 'personal' | 'shared') {
     const scope = await this.permissions.scopeFor(principal, workspaceId);
     const [resources, rights, disabled, publishing, capture] = await Promise.all([
       this.resources.inScope(scope, projectId),
@@ -200,8 +222,8 @@ export class CapabilitiesService {
       const agent = await this.agents.resolve(workspaceId, 'tester');
       tester = { enabled: agent.enabled, ready: agent.config.enabled && !agent.missing.length };
     }
-    // Git accepts keys only, even for someone viewing this preview through SSO.
-    const gitKeys = principal.mode === 'dev' || principal.isAdmin
+    // Git accepts keys only. An editor's personal exemption cannot authorize a shared task.
+    const gitKeys = (audience === 'personal' && (principal.mode === 'dev' || principal.isAdmin))
       || allowsApiKeys(await this.authPolicy.effective(workspaceId));
     return { workspaceId, projectId, resources, rights, disabled, publishing, capture, tester, gitKeys };
   }

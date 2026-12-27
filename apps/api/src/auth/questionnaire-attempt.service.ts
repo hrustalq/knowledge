@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { QuestionnaireAttempt } from '@prisma/client';
 import {
-  CAPABILITY_CATALOGUE, evaluateQuestionnaire, isCapabilityId, parseQuestionnaireAnswer,
+  evaluateQuestionnaire, parseQuestionnaireAnswer,
   QUESTIONNAIRE_DEPTHS, QUESTIONNAIRE_STATES, type QuestionnaireAttemptResponse,
   type QuestionnaireAttemptSummary, type QuestionnaireAttemptsResponse, type QuestionnaireState,
 } from '@knowledge/contracts';
@@ -15,7 +15,7 @@ import { FeaturesService } from './features.service.js';
 import { answers } from './personalization.dto.js';
 import type { Principal } from './principal.js';
 import { deleteAttempt, editAttempt, startAttempt } from './questionnaire-attempt.dto.js';
-import { QuestionnairePublications, readPublication } from './questionnaire-publication.js';
+import { QuestionnairePublications, readPublication, unavailableQuestions } from './questionnaire-publication.js';
 
 type Context = { workspaceId: string; projectId?: string };
 type Owner = { userId: string; workspaceId: string | null; projectId: string | null };
@@ -151,20 +151,10 @@ export class QuestionnaireAttemptService {
     const { form, quick } = readPublication(row.publication, scopeOf(row));
     const depth = z.enum(QUESTIONNAIRE_DEPTHS).parse(row.depth);
     const draft = storedDraft.parse(row.draft);
-    const unavailable: string[] = [];
-    if (workspaceId) {
-      const settings = await this.prisma.workspaceSettings.findUnique({
-        where: { workspaceId }, select: { disabledFeatures: true },
-      });
-      const disabled = new Set([...this.features.unavailable(), ...(settings?.disabledFeatures ?? [])]);
-      for (const q of form.questions) {
-        if (q.type !== 'choice') continue;
-        const id = q.key.slice('interests.'.length);
-        if (!isCapabilityId(id)) invalid();
-        const feature = CAPABILITY_CATALOGUE[id].feature;
-        if (feature && disabled.has(feature)) unavailable.push(q.id);
-      }
-    }
+    const unavailable = workspaceId ? await runInAccessContext({ ...newAccessContext(), fresh: true }, async () => {
+      const local = await this.features.disabled(workspaceId);
+      return unavailableQuestions(form, new Set([...this.features.unavailable(), ...local]));
+    }) : [];
     const path = { depth, quick, unavailable };
     const result = evaluateQuestionnaire(form, draft, path);
     if (!result.ok) invalid();

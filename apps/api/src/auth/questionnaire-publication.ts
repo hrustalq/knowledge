@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { parseQuestionnaire, type OnboardingQuestionnaire } from '@knowledge/contracts/onboarding';
 import { BUILTIN_QUESTIONNAIRE_V2 } from '@knowledge/contracts/onboarding/builtin';
+import { CAPABILITY_CATALOGUE, isCapabilityId, type WorkspaceFeature } from '@knowledge/contracts';
 import { z } from 'zod';
+import { t } from '../i18n/t.js';
 
 // The admin working copy is never a publication. The local form can only ask about local interests (#2030).
 const local = parseQuestionnaire({
@@ -36,4 +38,18 @@ export class QuestionnairePublications {
     const quick = form.questions.filter(q => q.key === 'goals' || q.type === 'choice').map(q => q.id);
     return readPublication({ form, quick, rules: [], presets: [] }, scope);
   }
+}
+
+// Both pinned attempts and the current preview apply live feature switches.
+// A person can express interest even if a shared task cannot offer setup.
+export function unavailableQuestions(form: OnboardingQuestionnaire, disabled: ReadonlySet<WorkspaceFeature>) {
+  const unavailable: string[] = [];
+  for (const q of form.questions) {
+    if (q.type !== 'choice') continue;
+    const id = q.key.slice('interests.'.length);
+    if (!isCapabilityId(id)) throw new BadRequestException(t('error.validationFailed'));
+    const feature = CAPABILITY_CATALOGUE[id].feature;
+    if (feature && disabled.has(feature)) unavailable.push(q.id);
+  }
+  return unavailable;
 }

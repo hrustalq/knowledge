@@ -17,6 +17,7 @@ import {
   BookMarked,
   BookOpen,
   Braces,
+  ClipboardList,
   Download,
   FolderKanban,
   FolderTree,
@@ -45,6 +46,7 @@ export interface SettingsLink {
 /** What a section decides itself from: the feature switches and the caller's role. */
 export interface SettingsLinkContext {
   workspaceAdmin: boolean
+  localAdmin: boolean
   features: {
     isOn(feature: WorkspaceFeature): boolean
     unavailable: WorkspaceFeature[]
@@ -61,7 +63,12 @@ type Translate = (key: string) => string
  * publishing surface, then access, then the admin-only rows, and Docs last
  * because it is where you go when one of the others did not explain itself.
  */
-export function settingsLinks(t: Translate, { workspaceAdmin, features }: SettingsLinkContext): SettingsLink[] {
+export function settingsLinks(t: Translate, { workspaceAdmin, localAdmin, features }: SettingsLinkContext): SettingsLink[] {
+  // Onboarding requires a session and an explicit admin membership, even for platform admins.
+  const onboarding: SettingsLink[] = []
+  if (localAdmin) {
+    onboarding.push({ to: '/settings/onboarding', label: t('workspaceOnboarding.title'), icon: ClipboardList, hint: t('workspaceOnboarding.hint') })
+  }
   return [
     { to: '/settings/general', label: t('nav.general'), icon: Settings2, hint: t('settings.generalHint') },
     // Open to every role: the only section that acts on you rather than on the workspace.
@@ -105,6 +112,7 @@ export function settingsLinks(t: Translate, { workspaceAdmin, features }: Settin
     { to: '/settings/features', label: t('nav.features'), icon: ToggleRight, hint: t('settings.featuresHint') },
     // Admin-only, so hidden from everyone else: unlike the rows above, the page
     // has nothing to show a member who cannot manage it.
+    ...onboarding,
     ...(workspaceAdmin
       ? [
           { to: '/settings/chat', label: t('nav.chatBots'), icon: MessagesSquare, hint: t('settings.chatBotsHint') },

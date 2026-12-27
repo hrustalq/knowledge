@@ -64,6 +64,7 @@ const projects = useProjectsStore()
 const templates = useTemplatesStore()
 const searchUi = useSearchUiStore()
 const isWorkspaceAdmin = usePermission('workspace:admin')
+const localAdmin = usePermission('workspace:local-admin')
 /** Authoring commands are gated exactly as the buttons they stand for. */
 const canContribute = usePermission('workspace:contribute')
 
@@ -227,7 +228,7 @@ const destinations = computed<QuickNavDestination[]>(() => {
     label: t(item.labelKey),
     icon: item.icon,
   }))
-  for (const link of settingsLinks(t, { workspaceAdmin: isWorkspaceAdmin.value, features })) {
+  for (const link of settingsLinks(t, { workspaceAdmin: isWorkspaceAdmin.value, localAdmin: localAdmin.value, features })) {
     rows.push({ key: `settings:${link.to}`, to: link.to, label: link.label, icon: link.icon, hint: link.hint })
   }
   for (const project of projects.items) {

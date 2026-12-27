@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { roles, type CurrentMembership } from './roles'
 import RequestDetails from './RequestDetails.vue'
 import { Button } from '../button'
 import { Textarea } from '../textarea'
@@ -16,16 +17,14 @@ const statuses = {
   pending: 'ui.requests.status.pending', approved: 'ui.requests.status.approved', rejected: 'ui.requests.status.rejected',
   withdrawn: 'ui.requests.status.withdrawn', expired: 'ui.requests.status.expired',
 }
-const roles = {
-  viewer: 'ui.requests.roles.viewer', editor: 'ui.requests.roles.editor', admin: 'ui.requests.roles.admin',
-}
 
 interface Item {
   id: string
   kind: keyof typeof kinds
   workspaceId: string | null
   workspaceName: string | null
-  requestedRole: keyof typeof roles | null
+  requestedRole: Exclude<keyof typeof roles, 'guest'> | null
+  currentMemberships?: CurrentMembership[]
   applicant: string | null
   status: keyof typeof statuses
   createdAt: string

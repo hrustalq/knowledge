@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { RequestInboxItem, RequestInboxResponse } from '@knowledge/contracts/identity';
-import { currentRegistrationNotice } from './registration.js';
+import { attachRegistrationMemberships, currentRegistrationNotice } from './registration.js';
 import type { PlatformAccessPolicy } from './platform-access-policy.js';
 
 export type InboxScope =
@@ -53,6 +53,7 @@ export async function requestInbox(db: Prisma.TransactionClient, scope: InboxSco
      WHERE ${predicate(scope, userId)}
      ORDER BY COALESCE(closed.occurred_at, opened.occurred_at) DESC, r.id DESC
   `;
+  if (scope.type !== 'workspace') await attachRegistrationMemberships(db, rows);
   return {
     items: rows.map(row => {
       const { active, verified, createdAt, closedAt, expiresAt, ...item } = row;

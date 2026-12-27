@@ -87,6 +87,7 @@ import type {
   CompleteAttachmentResponse,
   CompleteAvatarUploadResponse,
   ConfigurationProposal,
+  ConfirmedActionsResponse,
   ConnectionBranchesResponse,
   ConnectionLinksResponse,
   ConnectionNamespacesResponse,
@@ -490,6 +491,7 @@ import type {
   WorkspaceFeaturesResponse,
   WorkspaceGraphResponse,
   WorkspaceInvitationsResponse,
+  WorkspaceOnboardingResponse,
   WorkspacePersonalizationResponse,
   WorkspacePurposeResponse,
   WorkspaceRequestResponse,
@@ -585,6 +587,7 @@ export interface ContractResponses {
   CompleteAttachmentResponse: CompleteAttachmentResponse;
   CompleteAvatarUploadResponse: CompleteAvatarUploadResponse;
   ConfigurationProposal: ConfigurationProposal;
+  ConfirmedActionsResponse: ConfirmedActionsResponse;
   ConnectionBranchesResponse: ConnectionBranchesResponse;
   ConnectionLinksResponse: ConnectionLinksResponse;
   ConnectionNamespacesResponse: ConnectionNamespacesResponse;
@@ -988,6 +991,7 @@ export interface ContractResponses {
   WorkspaceFeaturesResponse: WorkspaceFeaturesResponse;
   WorkspaceGraphResponse: WorkspaceGraphResponse;
   WorkspaceInvitationsResponse: WorkspaceInvitationsResponse;
+  WorkspaceOnboardingResponse: WorkspaceOnboardingResponse;
   WorkspacePersonalizationResponse: WorkspacePersonalizationResponse;
   WorkspacePurposeResponse: WorkspacePurposeResponse;
   WorkspaceRequestResponse: WorkspaceRequestResponse;

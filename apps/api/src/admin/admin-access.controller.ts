@@ -6,7 +6,8 @@ import type { Principal } from '../auth/principal.js';
 import { clientIp } from '../common/client-ip.js';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
-import { AdminAccessService, editableCreation, editableRegistration } from './admin-access.service.js';
+import { DEFAULT_MEMBERSHIP_ROLES, REGISTRATION_MODES, WORKSPACE_CREATION_MODES } from '@knowledge/contracts/identity';
+import { AdminAccessService } from './admin-access.service.js';
 
 @ApiTags('admin')
 @PlatformAdmin()
@@ -25,13 +26,21 @@ export class AdminAccessController {
 
   @Patch()
   @Returns('AdminAccessPolicyResponse')
-  @ApiOperation({ summary: 'Confirm all three settings on first run or save one section. Reload on stale revision (409).' })
+  @ApiOperation({ summary: 'Confirm access settings on first run or save one section. Reload on stale revision (409).' })
   @ApiBody({ schema: {
     type: 'object', additionalProperties: false, required: ['revision'],
     properties: {
       revision: { type: 'integer', minimum: 1 },
-      registration: { type: 'string', enum: editableRegistration.options },
-      workspaceCreation: { type: 'string', enum: editableCreation.options },
+      registration: { type: 'string', enum: [...REGISTRATION_MODES] },
+      workspaceCreation: { type: 'string', enum: [...WORKSPACE_CREATION_MODES] },
+      defaultMembership: {
+        type: 'object', nullable: true, additionalProperties: false, required: ['workspaceId', 'role'],
+        description: 'Active workspace for eligible uninvited signups. Send null to disable enrollment.',
+        properties: {
+          workspaceId: { type: 'string', format: 'uuid' },
+          role: { type: 'string', enum: [...DEFAULT_MEMBERSHIP_ROLES] },
+        },
+      },
       requireVerifiedEmail: { type: 'boolean' },
     },
   } })

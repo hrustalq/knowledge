@@ -1,19 +1,56 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import type { PlatformRequestResponse } from '@knowledge/contracts'
+import { isWorkspaceFeature, type PlatformRequestResponse } from '@knowledge/contracts'
 import { RequestDetails } from '@knowledge/ui/request-inbox'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { formatDateTime } from '@/shared/utils/format'
 import { errorMessage } from '@/shared/api/errors'
+import { isWorkspaceAction } from '@/stores/permissions'
 import { useAuthStore } from '@/stores/auth'
+import { registrationReturn } from '../model/personal-return'
 
 const auth = useAuthStore()
+const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const destination = ref('/')
+
+async function approvedDestination() {
+  const path = registrationReturn(router, route.query.redirect)
+  if (!path || auth.verificationPending) return '/'
+  const target = router.resolve(path)
+  if (target.matched.some(record => record.path.endsWith('/notes') || record.path.endsWith('/notes/:id')) && !auth.me?.notesEnabled) return '/'
+  const slug = target.params.workspaceSlug
+  if (!slug) return path
+  if (auth.needsWorkspace) return '/'
+  const { workspaces } = await api.get('/v1/workspaces')
+  const workspace = workspaces.find(w => w.slug === slug)
+  if (!workspace || !auth.me?.memberships.some(m => m.workspaceId === workspace.workspaceId)) return '/'
+  // The router checks again on navigation. Check here too so Continue never
+  // offers an admin-only or disabled section to a newly admitted member.
+  const workspaceId = workspace.workspaceId
+  const needs = target.matched.map(record => record.meta.permission).filter(isWorkspaceAction)
+  const features = target.matched.map(record => record.meta.feature).filter(isWorkspaceFeature)
+  try {
+    if (needs.length) {
+      const grants = await api.get('/v1/me/permissions', { query: { workspaceId } })
+      if (!needs.every(action => grants[action])) return '/'
+    }
+    if (features.length) {
+      const policy = await api.get('/v1/workspaces/{id}/features', { path: { id: workspaceId } })
+      if (features.some(key => policy.disabled.includes(key) || policy.unavailable?.includes(key))) return '/'
+    }
+  } catch (e) {
+    if (isApiRequestError(e) && [403, 404].includes(e.status)) return '/'
+    throw e
+  }
+  return path
+}
+
 const heading = ref<HTMLElement>()
 const alert = ref<HTMLElement>()
 const withdrawalId = useId()
@@ -41,8 +78,15 @@ async function check(withdraw = false) {
     const request = withdraw && id
       ? await api.post('/v1/platform-requests/{id}/withdraw', { path: { id } })
       : await read(id)
+    // A valid session can resume without another login. A failed or mismatched
+    // identity read must never open a destination using an old membership.
+    if (request.status === 'approved') {
+      const me = await api.get('/v1/me')
+      if (me.userId !== request.ownerId) throw new Error('Registration owner changed')
+      auth.adopt(me)
+      destination.value = await approvedDestination()
+    }
     application.value = request
-    // A successful /me after approval has already cleared the restriction.
     if (auth.registration) auth.registration.id = request.id
   } catch (e) {
     if (!auth.registration && isApiRequestError(e) && e.status === 404) {
@@ -127,7 +171,7 @@ onMounted(() => {
           <p v-else-if="busy" role="status">{{ t('auth.registration.checking') }}</p>
           <RequestDetails v-if="application" :request="application" :date="formatDateTime" />
           <Button v-if="status === 'approved'" class="min-h-11 w-full" as-child>
-            <a href="/">{{ t('common.continue') }}</a>
+            <a :href="destination">{{ t('common.continue') }}</a>
           </Button>
           <template v-else-if="status && status !== 'pending'">
             <p>{{ t('auth.registration.closed') }}</p>

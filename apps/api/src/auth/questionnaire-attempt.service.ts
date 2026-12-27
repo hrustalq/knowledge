@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { QuestionnaireAttempt } from '@prisma/client';
 import {
-  CAPABILITY_CATALOGUE, evaluateQuestionnaire, isCapabilityId, parseQuestionnaireAnswer,
+  evaluateQuestionnaire, parseQuestionnaireAnswer,
   QUESTIONNAIRE_DEPTHS, QUESTIONNAIRE_STATES, type QuestionnaireAttemptResponse,
   type QuestionnaireAttemptSummary, type QuestionnaireAttemptsResponse, type QuestionnaireState,
 } from '@knowledge/contracts';
@@ -15,7 +15,7 @@ import { FeaturesService } from './features.service.js';
 import { answers } from './personalization.dto.js';
 import type { Principal } from './principal.js';
 import { deleteAttempt, editAttempt, startAttempt } from './questionnaire-attempt.dto.js';
-import { QuestionnairePublications, readPublication } from './questionnaire-publication.js';
+import { QuestionnairePublications, readPublication, unavailableQuestions } from './questionnaire-publication.js';
 
 type Context = { workspaceId: string; projectId?: string };
 type Owner = { userId: string; workspaceId: string | null; projectId: string | null };
@@ -94,7 +94,7 @@ export class QuestionnaireAttemptService {
     return { attempts: rows.map(summary) };
   }
 
-  async start(principal: Principal, body: unknown, context?: Context) {
+  async start(principal: Principal, body: unknown, context?: Context, resumeResults = false) {
     answers(startAttempt, body);
     const owner = await this.owner(principal, context);
     const row = await this.prisma.$transaction(async tx => {
@@ -108,6 +108,12 @@ export class QuestionnaireAttemptService {
       const table = tx.questionnaireAttempt;
       const open = await table.findFirst({ where });
       if (open) return open;
+      if (resumeResults && !owner.workspaceId) {
+        // If the last response was lost, show the receipt before offering
+        // another setup. A deliberate new start omits resumeResults.
+        const latest = await table.findFirst({ where: owner, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
+        if (latest?.application && latest.state === 'completed') return latest;
+      }
       const release = this.publications.current(scopeOf(owner));
       // ON CONFLICT DO NOTHING on the partial unique index, including NULL
       // contexts. A retry after a lost response returns the winning draft.
@@ -116,7 +122,20 @@ export class QuestionnaireAttemptService {
       });
       return created ?? await table.findFirst({ where }) ?? conflict('stale');
     });
-    return this.view(row);
+    const attempt = await this.view(row);
+    if (owner.workspaceId) return attempt;
+    // Read only successful preferences. A newer application can change one
+    // setting while leaving another untouched. Reset removes the stored keys.
+    const choices = await this.prisma.$queryRaw<{ key: string; value: string }[]>`
+      SELECT DISTINCT ON (setting.key) setting.key, setting.value
+      FROM questionnaire_attempts q
+      CROSS JOIN LATERAL jsonb_each_text(q.application->'display') setting
+      WHERE user_id = ${owner.userId}::uuid AND workspace_id IS NULL
+        AND setting.key IN ('density', 'guidance')
+      ORDER BY setting.key, created_at DESC, id DESC
+    `;
+    if (choices.length) attempt.setupDisplay = Object.fromEntries(choices.map(({ key, value }) => [key, value]));
+    return attempt;
   }
 
   private async read(owner: Owner, id: string) {
@@ -132,26 +151,16 @@ export class QuestionnaireAttemptService {
     const { form, quick } = readPublication(row.publication, scopeOf(row));
     const depth = z.enum(QUESTIONNAIRE_DEPTHS).parse(row.depth);
     const draft = storedDraft.parse(row.draft);
-    const unavailable: string[] = [];
-    if (workspaceId) {
-      const settings = await this.prisma.workspaceSettings.findUnique({
-        where: { workspaceId }, select: { disabledFeatures: true },
-      });
-      const disabled = new Set([...this.features.unavailable(), ...(settings?.disabledFeatures ?? [])]);
-      for (const q of form.questions) {
-        if (q.type !== 'choice') continue;
-        const id = q.key.slice('interests.'.length);
-        if (!isCapabilityId(id)) invalid();
-        const feature = CAPABILITY_CATALOGUE[id].feature;
-        if (feature && disabled.has(feature)) unavailable.push(q.id);
-      }
-    }
+    const unavailable = workspaceId ? await runInAccessContext({ ...newAccessContext(), fresh: true }, async () => {
+      const local = await this.features.disabled(workspaceId);
+      return unavailableQuestions(form, new Set([...this.features.unavailable(), ...local]));
+    }) : [];
     const path = { depth, quick, unavailable };
     const result = evaluateQuestionnaire(form, draft, path);
     if (!result.ok) invalid();
     const { active, missing } = result;
     const cursor = row.cursor && active.includes(row.cursor) ? row.cursor : null;
-    return { ...summary(row), workspaceId, projectId, form, ...path, cursor, draft, active, missing };
+    return { ...summary(row), ...(row.application && { hasActions: true }), workspaceId, projectId, form, ...path, cursor, draft, active, missing };
   }
 
   edit(principal: Principal, id: string, body: unknown, context?: Context) {
@@ -173,6 +182,7 @@ export class QuestionnaireAttemptService {
   ) {
     const owner = await this.owner(principal, context);
     const row = await this.read(owner, id);
+    if (row.application) conflict('state');
     if (row.revision !== input.revision) conflict('stale');
     const current = await this.view(row);
     const state = transitions[current.state][input.action];

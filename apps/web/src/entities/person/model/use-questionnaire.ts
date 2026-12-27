@@ -7,8 +7,8 @@ export type Context = { workspaceId: string; projectId?: string }
 const personal = '/v1/me/personalization/attempts'
 const workspace = '/v1/me/personalization/workspaces/{id}/attempts'
 
-export function openAttempt(context?: Context): Promise<Attempt> {
-  if (!context) return api.post(personal, { body: {} })
+export function openAttempt(context?: Context, resumeResults = false): Promise<Attempt> {
+  if (!context) return api.post(personal, { body: {}, query: { resumeResults: resumeResults || undefined } })
   return api.post(workspace, { path: { id: context.workspaceId }, query: { projectId: context.projectId }, body: {} })
 }
 
@@ -31,7 +31,7 @@ function request(saved: Attempt, local?: Attempt, action: Action = 'save'): Prom
 }
 
 function editable(attempt: Attempt) {
-  return ['not-started', 'in-progress', 'needs-attention', 'ready-for-review'].includes(attempt.state)
+  return !attempt.hasActions && ['not-started', 'in-progress', 'needs-attention', 'ready-for-review'].includes(attempt.state)
 }
 
 export type QuestionnaireSession = ReturnType<typeof useQuestionnaire>
@@ -44,8 +44,9 @@ export function useQuestionnaire(initial: Attempt) {
   const latest = shallowRef<Attempt>()
   const saving = ref(false)
   const failed = ref(false)
+  const confirming = ref(false)
   const closed = ref(!editable(initial))
-  const finished = shallowRef<Attempt>()
+  const finished = shallowRef<Attempt | undefined>(initial.hasActions ? initial : undefined)
   let inFlight: Promise<void> | undefined
   const action = ref<Action>('save')
   const view = computed(() => projection(local.value))
@@ -120,7 +121,7 @@ export function useQuestionnaire(initial: Attempt) {
         }
         // Workspace availability can change independently of the revision.
         const pending = snapshot !== local.value
-        const current = { ...local.value, state: saved.state, unavailable: saved.unavailable }
+        const current = { ...local.value, revision: saved.revision, state: saved.state, unavailable: saved.unavailable }
         if (!projection(current).active.some(q => q.id === current.cursor)) current.cursor = null
         local.value = current
         if (!pending) return
@@ -137,6 +138,31 @@ export function useQuestionnaire(initial: Attempt) {
     local.value = { ...local.value, ...patch }
     action.value = next
     if (!saving.value) inFlight = flush()
+  }
+
+  // A conflict might only concern provider settings. Compare a newer draft
+  // without replacing local edits made while the AI request was in flight.
+  async function compareDraft() {
+    const snapshot = local.value
+    if (saving.value || failed.value || closed.value || latest.value) return
+    const remote = await request(saved)
+    if (snapshot === local.value && !closed.value && remote.revision !== saved.revision) reconcile(remote, 'save')
+  }
+
+  // Confirmation is itself a revision-checked draft save. Serialize it with
+  // autosave and use the returned revision for the next ordinary manual edit.
+  async function confirmSuggestion(request: () => Promise<Attempt>) {
+    if (saving.value || failed.value || closed.value || latest.value) throw new Error('Draft not ready')
+    confirming.value = saving.value = true
+    try {
+      const result = await request()
+      if (result.id !== saved.id || result.workspaceId !== saved.workspaceId || result.projectId !== saved.projectId) {
+        throw new Error('Unexpected draft')
+      }
+      local.value = saved = result
+    } finally {
+      confirming.value = saving.value = false
+    }
   }
 
   function editReview() {
@@ -163,5 +189,5 @@ export function useQuestionnaire(initial: Attempt) {
     save({ cursor: view.value.sections[0]?.[0]?.id ?? null })
   }
 
-  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve, resume, editReview }
+  return { local, latest, view, saving, failed, closed, finished, action, save, retry, resolve, resume, editReview, confirming, confirmSuggestion, compareDraft }
 }

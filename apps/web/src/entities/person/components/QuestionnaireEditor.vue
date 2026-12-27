@@ -6,11 +6,13 @@ import type { Locale, OnboardingQuestion } from '@knowledge/contracts'
 import { ensureLocaleMessages } from '@/shared/i18n'
 import { answerLabel, projection, sectionName, suggestedTools, type Draft } from '../model/questionnaire'
 import type { QuestionnaireSession } from '../model/use-questionnaire'
+import { useSetupDisplay } from '../model/use-setup-display'
 import { reconcileEdits, reviewEdits, type ReviewContext } from '../model/recommendation-review'
 import RecommendationReview from './RecommendationReview.vue'
 import OnboardingAi from './OnboardingAi.vue'
 import QuestionnaireConflict from './QuestionnaireConflict.vue'
 import QuestionnaireField from './QuestionnaireField.vue'
+import SetupGuidance from './SetupGuidance.vue'
 
 const props = defineProps<{ session: QuestionnaireSession; preview?: ReviewContext }>()
 defineEmits<{ done: [] }>()
@@ -35,8 +37,12 @@ async function switchLanguage() {
   }
 }
 const lang = computed(() => locale.value as Locale)
-const { local, view, latest, saving, failed, closed, finished, action, save, retry, resolve } = props.session
-const previewing = computed(() => props.preview && finished.value?.state === 'ready-for-review')
+const { local, view, latest, saving, confirming, failed, closed, finished, action, save, retry, resolve } = props.session
+const { spacing, guidance } = useSetupDisplay(!local.value.workspaceId)
+const previewing = computed(() => props.preview && (finished.value?.hasActions || finished.value?.state === 'ready-for-review'))
+function applying() {
+  if (finished.value) finished.value = { ...finished.value, hasActions: true }
+}
 let lastReview: typeof finished.value
 watch(finished, result => {
   if (!result || result.state !== 'ready-for-review') return
@@ -52,6 +58,7 @@ const fields = ref<HTMLElement>()
 const error = ref<string>()
 const index = computed(() => view.value.sections.findIndex(section => section.some(q => q.id === local.value.cursor)))
 const section = computed(() => view.value.sections[index.value])
+const aiWorkspace = computed(() => local.value.workspaceId ?? props.preview?.workspaceId)
 const tools = computed(() => section.value?.[0]?.type === 'choice')
 const visible = computed(() => {
   const current = section.value ?? []
@@ -71,6 +78,18 @@ const step = computed(() => {
   if (welcome.value) return 'welcome'
   if (!section.value) return 'review'
   return sectionName(section.value[0]!)
+})
+
+// Keep the notices about privacy, saving, and the effects of each path outside
+// optional guidance. A draft answer never changes the interview itself.
+const instructions = computed(() => [
+  t(tools.value && !welcome.value ? 'questionnaire.toolHint' : 'setupDisplay.answer'),
+  t('setupDisplay.review'),
+  t('setupDisplay.confirm'),
+])
+const hint = computed(() => {
+  if (!welcome.value && tools.value) return t('questionnaire.toolHint')
+  if (guidance.value === 'hints' && (welcome.value || index.value === 0)) return t('setupDisplay.answer')
 })
 
 // Don't make a person scroll through the entire unanswered catalogue to finish.
@@ -167,7 +186,7 @@ async function edit(question: OnboardingQuestion) {
 </script>
 
 <template>
-  <div :lang="lang" class="space-y-5">
+  <div :lang="lang" :class="spacing.stack">
     <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
       <span v-if="!welcome && !latest && !closed">
         {{ t('questionnaire.progress', { current: section ? index + 1 : view.sections.length + 1, total: view.sections.length + 1 }) }}
@@ -185,14 +204,22 @@ async function edit(question: OnboardingQuestion) {
     <h2 ref="heading" tabindex="-1" class="rounded-sm text-xl font-semibold focus:outline-2 focus:outline-offset-4 focus:outline-primary">
       {{ t(`questionnaire.step.${step}`) }}
     </h2>
+    <SetupGuidance
+      v-if="previewing && !finished?.hasActions && guidance" :mode="guidance" :steps="instructions"
+      :hint="t('setupDisplay.confirm')" :current="2"
+    />
     <RecommendationReview
       v-if="previewing && finished && preview" :attempt="finished" :context="preview" :edits="edits"
-      @back="session.editReview" @done="$emit('done')"
+      @applying="applying" @back="session.editReview" @done="$emit('done')"
     />
     <QuestionnaireConflict v-else-if="latest" :local="local" :latest="latest" @resolve="resolve" />
-    <fieldset v-else-if="!closed" :disabled="action !== 'save'" class="min-w-0 space-y-5">
+    <fieldset v-else-if="!closed" :disabled="action !== 'save' || confirming" class="min-w-0" :class="spacing.stack">
       <p class="text-sm text-muted-foreground">{{ t('questionnaire.privacy') }}</p>
-      <div v-if="welcome" class="grid gap-3">
+      <SetupGuidance
+        v-if="guidance || hint" :key="step" :mode="guidance" :steps="instructions" :hint="hint"
+        :current="welcome || section ? 0 : 1"
+      />
+      <div v-if="welcome" class="grid" :class="spacing.grid">
         <Button type="button" class="h-auto min-h-11 whitespace-normal" @click="start('guided')">
           {{ t('questionnaire.recommended') }}
         </Button>
@@ -212,8 +239,7 @@ async function edit(question: OnboardingQuestion) {
         <Button type="button" variant="outline" class="h-auto min-h-10 whitespace-normal" @click="welcome = true">
           {{ t(`questionnaire.${local.depth}`) }} · {{ t('questionnaire.switch') }}
         </Button>
-        <div v-if="section" ref="fields" class="space-y-5">
-          <p v-if="tools" class="text-sm text-muted-foreground">{{ t('questionnaire.toolHint') }}</p>
+        <div v-if="section" ref="fields" :class="spacing.stack">
           <p v-if="step === 'display'" class="text-sm text-muted-foreground">{{ t('questionnaire.displayHint') }}</p>
           <Button v-if="tools && (browse || visible.length < section.length)" type="button" variant="outline" :aria-expanded="browse" @click="toggleTools">
             {{ browse ? t('common.showFewer') : t('questionnaire.browse') }}
@@ -225,17 +251,18 @@ async function edit(question: OnboardingQuestion) {
           <p v-if="tools && browse && !visible.length" role="status">{{ t('questionnaire.noTools') }}</p>
           <QuestionnaireField
             v-for="q in visible" :key="q.id" :question="q" :value="local.draft[q.id]" :error="error === q.id"
-            @change="change(q, $event)"
+            :class="spacing.options" @change="change(q, $event)"
           />
           <OnboardingAi
-            v-if="!local.workspaceId && section[0]?.key === 'goals'"
-            :attempt-id="local.id" :question="section[0]" :saving="saving || failed"
+            v-if="section[0]?.key === 'goals' || (tools && aiWorkspace)"
+            :key="JSON.stringify([aiWorkspace, step])" :workspace-id="aiWorkspace" :session="session"
+            :questions="section" :tools="tools" @accepted="error = undefined"
           />
         </div>
         <template v-else>
           <p class="text-sm text-muted-foreground">{{ t('questionnaire.reviewHint') }}</p>
           <dl class="divide-y">
-            <div v-for="q in review" :key="q.id" class="space-y-1 py-3">
+            <div v-for="q in review" :key="q.id" class="space-y-1" :class="spacing.review">
               <dt class="font-medium">{{ q.prompt[lang] }}</dt>
               <dd class="text-sm text-muted-foreground">{{ t(`questionnaire.audience.${q.audience}`) }}</dd>
               <dd class="flex flex-wrap items-center justify-between gap-2">

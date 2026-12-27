@@ -99,6 +99,39 @@ export interface AdminOnboardingDraft extends AdminQuestionnaireDraftResponse {
   rules: DraftRecommendationRules;
 }
 
+// A workspace can append copy, never rules, answer mappings or permission grants.
+export const WORKSPACE_ONBOARDING_LIMITS = {
+  welcome: 1000, label: 200, url: 1024, resources: 10, tasks: 10, questions: 10,
+} as const;
+
+export interface WorkspaceOnboardingContent {
+  welcome: Record<Locale, string>;
+  resources: { label: Record<Locale, string>; url: string }[];
+  tasks: { label: Record<Locale, string>; capabilityId: CapabilityId }[];
+  /** Optional private text prompts. No field or audience is configurable. */
+  questions: { label: Record<Locale, string> }[];
+}
+
+export interface WorkspaceOnboardingResponse {
+  revision: string | null;
+  content: WorkspaceOnboardingContent;
+  capabilities: CapabilityId[];
+  inherited: {
+    version: number;
+    questions: { prompt: Localized; audience: AnswerAudience; options: Localized[] }[];
+  };
+}
+
+export function isOnboardingResource(value: string): boolean {
+  if (!isProfileText(value) || !/^https:\/\/[^/]/i.test(value) || /[\\\s]/.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 export const DRAFT_MAPPINGS: Record<DraftQuestion['type'], readonly string[]> = {
   select: Object.keys(selections),
   multiselect: ['goals', 'ecosystem'],
@@ -385,6 +418,9 @@ export interface QuestionnaireAttemptsResponse {
 export interface QuestionnaireAttemptResponse extends QuestionnaireAttemptSummary, QuestionnairePath {
   workspaceId: string | null;
   projectId: string | null;
+  hasActions?: boolean;
+  /** Previously confirmed setup preferences. Never populated from draft answers. */
+  setupDisplay?: Pick<SetupDisplayPreferences, 'density' | 'guidance'>;
   form: OnboardingQuestionnaire;
   cursor: string | null;
   /** All edits, including inactive ones, for resume and conflict comparison only. */
@@ -445,4 +481,32 @@ export interface OnboardingAiReviewResponse {
 export interface OnboardingAiResultResponse {
   status: 'suggested' | 'unavailable' | 'budget' | 'rate';
   goal?: CapabilityGoal | 'other';
+  /** May only propose marking an unanswered tool as interested. */
+  capabilityId?: CapabilityId;
+}
+
+export const SETUP_CONNECTIONS = ['connected-clients', 'repository-import', 'web-sources'] as const;
+export const SETUP_ACTIONS = ['workspace', 'personal', 'project', ...SETUP_CONNECTIONS] as const;
+export type SetupAction = typeof SETUP_ACTIONS[number];
+
+export interface SetupDisplayPreferences {
+  theme?: 'light' | 'dark' | 'system';
+  density?: 'compact' | 'spacious';
+  guidance?: 'steps' | 'hints' | 'minimal';
+}
+
+export interface ConfirmedActionsResponse {
+  /** Saved choices may be inspected on replay. Device theme changes still require consent. */
+  display?: SetupDisplayPreferences;
+  attemptId: string;
+  revision: string;
+  state: 'applying' | 'needs-attention' | 'completed' | 'skipped';
+  actions: {
+    action: SetupAction;
+    status: 'pending' | 'blocked' | 'changed' | 'failed' | 'succeeded' | 'skipped';
+    /** Only current, readable destinations. Connections lead to separate authorization. */
+    result?: { id: string; workspaceSlug?: string; projectSlug?: string };
+  }[];
+  /** Returned once to the browser that committed this change. Never on replay. */
+  applyTheme?: 'light' | 'dark' | 'system';
 }

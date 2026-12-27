@@ -901,6 +901,17 @@ model AdminQuestionnaireDraft {
   @@map("admin_questionnaire_draft")
 }
 
+// #2054. Local additions only. The inherited release is resolved at preview time.
+model WorkspaceOnboardingDraft {
+  workspaceId String   @id @map("workspace_id") @db.Uuid
+  revision    String   @db.Uuid
+  content     Json
+  updatedBy   String   @map("updated_by") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("workspace_onboarding_drafts")
+}
+
 // #2057. Only the platform operator can configure pre-workspace assistance.
 model OnboardingAi {
   id            Int       @id
@@ -940,6 +951,7 @@ model OnboardingAiReview {
 // (partial unique index in SQL). A project deletion erases its drafts.
 model QuestionnaireAttempt {
   aiReview    OnboardingAiReview?
+  application Json?
   id          String   @id @default(uuid()) @db.Uuid
   userId      String   @map("user_id") @db.Uuid
   workspaceId String?  @map("workspace_id") @db.Uuid

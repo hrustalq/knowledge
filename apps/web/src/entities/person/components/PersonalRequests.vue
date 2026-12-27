@@ -10,7 +10,7 @@ import { formatDateTime } from '@/shared/utils/format'
 import { useAuthStore } from '@/stores/auth'
 
 const props = defineProps<{ disabled?: boolean }>()
-const emit = defineEmits<{ sending: [value: boolean]; changed: [] }>()
+const emit = defineEmits<{ sending: [value: boolean]; changed: []; admitted: [] }>()
 const { t } = useI18n()
 const auth = useAuthStore()
 const inbox = ref<InstanceType<typeof RequestInbox>>()
@@ -18,7 +18,7 @@ const form = ref<HTMLDetailsElement>()
 const name = ref('')
 const justification = ref('')
 const sending = ref(false)
-const failed = ref(false)
+const failed = ref('')
 const alert = ref<HTMLElement>()
 const busy = computed(() => sending.value || props.disabled)
 const load = () => api.get('/v1/me/requests')
@@ -67,7 +67,7 @@ async function submit() {
     clearForm()
     await inbox.value?.refresh()
   } catch {
-    failed.value = true
+    failed.value = t('auth.applications.requestFailed')
     await nextTick()
     alert.value?.focus()
   } finally {
@@ -78,13 +78,19 @@ async function submit() {
 async function check() {
   setBusy(true)
   try {
-    await auth.reload()
+    const waiting = auth.needsWorkspace
+    auth.adopt(await api.get('/v1/me'))
+    if (waiting && (!auth.needsWorkspace || auth.verificationPending)) emit('admitted')
     if (!await inbox.value?.refresh()) return
     const rows = applications.value
     const previous = attempts.get(name.value.trim())
     if (!rows || previous === undefined) return
     if (rows.length > previous) clearForm()
-    failed.value = false
+    failed.value = ''
+  } catch {
+    failed.value = t('workspaceSetup.checkFailed')
+    await nextTick()
+    alert.value?.focus()
   } finally {
     setBusy(false)
   }
@@ -100,14 +106,14 @@ async function check() {
         <p>{{ t('auth.applications.visibility') }}</p>
         <label class="block space-y-1">
           <span>{{ t('workspaceSetup.name') }}</span>
-          <Input v-model="name" maxlength="120" required :disabled="busy || failed" />
+          <Input v-model="name" maxlength="120" required :disabled="busy || !!failed" />
         </label>
         <label class="block space-y-1">
           <span>{{ t('auth.registration.justification') }}</span>
-          <Textarea v-model="justification" maxlength="2000" rows="2" :disabled="busy || failed" />
+          <Textarea v-model="justification" maxlength="2000" rows="2" :disabled="busy || !!failed" />
         </label>
         <template v-if="failed">
-          <p ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('auth.applications.requestFailed') }}</p>
+          <p ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ failed }}</p>
           <Button type="button" :disabled="busy" @click="check">{{ t('auth.applications.check') }}</Button>
         </template>
         <p v-else-if="pending" role="status">{{ t('auth.applications.alreadyPending') }}</p>

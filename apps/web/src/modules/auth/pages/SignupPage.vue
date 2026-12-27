@@ -4,7 +4,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
-import { personalReturn } from '../model/personal-return'
+import { personalReturn, registrationReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
@@ -18,7 +18,8 @@ const router = useRouter()
 
 const route = useRoute()
 const destination = personalReturn(router, route.query.redirect)
-const login = destination ? { path: '/login', query: { redirect: destination } } : '/login'
+const returnTo = registrationReturn(router, route.query.redirect)
+const login = returnTo ? { path: '/login', query: { redirect: returnTo } } : '/login'
 const invited = route.query.invited === '1'
 const error = ref('')
 const email = ref('')
@@ -116,7 +117,7 @@ async function submit() {
     if (applying.value) {
       const body = { email: email.value, displayName: displayName.value, password: password.value, justification: justification.value.trim() || undefined }
       auth.adoptSession(await api.post('/v1/auth/registration-requests', { body }))
-      await router.replace('/auth/registration')
+      await router.replace({ path: '/auth/registration', query: { redirect: returnTo } })
       return
     }
     await auth.signup(email.value, displayName.value, password.value)

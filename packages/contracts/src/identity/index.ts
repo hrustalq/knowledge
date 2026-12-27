@@ -42,11 +42,19 @@ export type OnboardingRequestKind = (typeof ONBOARDING_REQUEST_KINDS)[number];
 export const ONBOARDING_REQUEST_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn', 'expired'] as const;
 export type OnboardingRequestStatus = (typeof ONBOARDING_REQUEST_STATUSES)[number];
 
+/** Current active memberships on the latest approved registration. Never a predicted grant. */
+export interface RegistrationMembership {
+  workspaceId: string;
+  name: string;
+  role: WorkspaceRole;
+}
+
 /** Personal history or one authorized review queue. Free text stays on these authenticated views. */
 export interface RequestInboxResponse {
   items: RequestInboxItem[];
 }
 export interface RequestInboxItem {
+  currentMemberships?: RegistrationMembership[];
   id: string;
   kind: OnboardingRequestKind;
   workspaceId: string | null;
@@ -71,6 +79,7 @@ export interface RequestNotificationResponse {
 
 /** Platform admission only. Workspace-local requests have a different reviewer. */
 export interface PlatformRequestResponse {
+  currentMemberships?: RegistrationMembership[];
   id: string;
   kind: 'registration' | 'workspace-creation';
   ownerId: string;

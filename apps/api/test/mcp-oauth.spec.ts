@@ -53,6 +53,7 @@ const grantRow = (over: Record<string, unknown> = {}) => ({
 /** A real TokenAuthService over one stored grant and one of its tokens. */
 function resolver(grant = grantRow(), token: Record<string, unknown> = {}, over: Record<string, unknown> = {}) {
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     oAuthToken: { findUnique: vi.fn(async () => ({ kind: 'access', expiresAt: new Date(Date.now() + 60_000), ...token, apiKey: { ...grant, user } })) },
     apiKey: { findUnique: vi.fn(async () => ({ ...grant, keyHash: 'h', oauthClientId: null, user })), updateMany: vi.fn(async () => ({ count: 0 })) },
   };
@@ -184,6 +185,7 @@ function store() {
     }),
   });
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     oAuthRequest: table(requests),
     oAuthToken: table(tokens),
     apiKey: { ...table(keys), findUnique: vi.fn(async ({ where }: { where: { id: string } }) => keys.get(where.id) ?? null) },

@@ -34,7 +34,7 @@ async function harness(transport: 'stdio' | 'http', oauth = false) {
   const oAuthToken = { findUnique: async ({ where }) => where.tokenHash === hashToken(secret)
     ? { kind: 'access', expiresAt: new Date(Date.now() + 60_000), apiKey: key } : null };
   const config = { get: (name: string) => name === 'MCP_OAUTH_ENABLED' ? true : 'api-key' } as never;
-  const auth = new TokenAuthService(config, { apiKey, oAuthToken } as never, {} as never, {} as never);
+  const auth = new TokenAuthService(config, { onboardingRequest: { findFirst: async () => null }, apiKey, oAuthToken } as never, {} as never, {} as never);
   const authenticate = (token: string) => auth.resolve(token, { mcp: true });
   f.tokens.mcpConnection.mockImplementation(auth.mcpConnection.bind(auth));
   const loads = new Set<string>();

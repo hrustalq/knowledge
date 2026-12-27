@@ -30,6 +30,13 @@ export class InvitationTokenDto {
   token!: string;
 }
 
+export class AcceptInvitationDto extends InvitationTokenDto {
+  @ApiPropertyOptional({ description: 'Confirmation returned by review for a closed registration' })
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  reviewId?: string;
+}
+
 export class InvitationSignupDto extends SignupDto {
   @ApiProperty()
   @Matches(/^ki_[a-f0-9]{64}$/)

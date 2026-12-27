@@ -91,10 +91,7 @@ describe('profiles (#1091): readable only across a shared workspace', () => {
 function workspaces(selfService = true) {
   const prisma = {
     workspaceMember: { findMany: vi.fn(async () => []), create: vi.fn() },
-    user: {
-      findMany: vi.fn(async () => [subjectRow]),
-      findUnique: vi.fn(async ({ where }: { where: { email?: string } }) => (where.email === 'subject@other.test' ? subjectRow : null)),
-    },
+    $queryRaw: vi.fn(async () => [subjectRow]),
     workspace: { create: vi.fn(async () => ({ id: WS, name: 'w' })) },
     withTransaction: vi.fn(async (fn: () => unknown) => fn()),
   };
@@ -108,7 +105,7 @@ describe('add-member picker (#1091): an exact address, never a fragment', () => 
     const { svc, prisma } = workspaces();
     const res = await svc.listCandidates(principal(), WS, 'subj', 20);
     expect(res.candidates).toEqual([]);
-    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('finds the one account a full address names', async () => {
@@ -121,7 +118,7 @@ describe('add-member picker (#1091): an exact address, never a fragment', () => 
     const { svc, prisma } = workspaces();
     const res = await svc.listCandidates(principal({ isAdmin: true }), WS, 'subj', 20);
     expect(res.candidates.map((c) => c.userId)).toEqual([SUBJECT]);
-    expect(prisma.user.findMany).toHaveBeenCalled();
+    expect(prisma.$queryRaw).toHaveBeenCalled();
   });
 });
 

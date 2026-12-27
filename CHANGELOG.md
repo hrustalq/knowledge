@@ -17,6 +17,14 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The API accepts registration and workspace creation applications under
+  approval-required policy. Applicants can check status and withdraw.
+  Platform admins must give a reason for each decision. Registration
+  approval unlocks the existing session. After withdrawal, rejection or
+  expiry, the mailbox owner can reapply with a fresh reset link or accept
+  a verified invitation without another approval. Earlier decisions stay
+  in the history. Workspace approval creates one workspace and makes the
+  applicant its founding admin. (#2021)
 - Platform administrators can review Registration & Access on first setup,
   then save registration, email verification and workspace creation separately.
   The console previews inherited membership grants and flags workspace Admin
@@ -77,6 +85,13 @@ in the pull request that introduces them — see
   When verification is required, eligible direct signups receive the selected
   default membership only after proving their email. (#2017)
 
+### Fixed
+
+- OIDC back-channel logout now ends the session kept after invitation
+  acceptance even when the provider sends only a subject. It also cancels
+  matching sign-ins waiting for userinfo or code exchange. A provider
+  rename or JIT change during verification no longer loses the logout. (#2021)
+
 ### Operations
 
 - Apply `20271226110000_admin_setup_links` before deploying the API and
@@ -110,10 +125,18 @@ in the pull request that introduces them — see
   place on rollback. Older APIs cannot complete deferred grants. Review
   affected accounts before assigning access manually. (#2017)
 - Migration `20271226140000_onboarding_requests` adds two empty tables for
-  applications and their decision history. Approval modes remain disabled.
+  applications and their decision history. Approval controls remain staged.
   Leave both tables in place on rollback. If they contain requests,
   [pause workspace deletion on older APIs](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
   (#2020)
+- Before accepting registration applications, drain older versions on every
+  authentication path. [Keep them out of service while unapproved accounts exist](docs/architecture/06-auth-acl.md#onboarding-request-migration-and-rollback).
+  Older versions would admit these accounts, including those with rejected,
+  expired or withdrawn applications. (#2021)
+- Apply `20271226150000_oidc_logout_subject` before the API upgrade. Leave
+  its nullable columns and indexes in place on rollback. [Drain older OIDC
+  handlers and account for unlinked sessions](docs/architecture/06-auth-acl.md#oidc-logout-migration-and-rollback).
+  (#2021)
 - Apply `20271226150000_workspace_discovery` before upgrading the API.
   Existing and new workspaces default to private. Leave the column in place
   on rollback. Older APIs ignore it. (#2022)

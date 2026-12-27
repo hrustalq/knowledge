@@ -129,7 +129,10 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
     if (auth.authenticated && ((to.path === '/login' && !reauthKindOf(to.query.reauth)) || to.path === '/signup')) {
       return { path: '/' }
     }
+    // Applicant login carries no workspace access. Public invitation and
+    // SSO returns still need to reach the server for an eligibility check.
     if (to.meta.public) return true
+    if (auth.registration) return { path: '/auth/registration' }
     if (!auth.authenticated) {
       return { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
     }

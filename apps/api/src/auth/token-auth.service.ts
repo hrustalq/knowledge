@@ -10,6 +10,8 @@ import { SessionsService } from './sessions.service.js';
 import { UrlTicketsService } from './url-tickets.service.js';
 import { asLocale } from '../i18n/locale.js';
 import { t } from '../i18n/t.js';
+import { expireRequestIfDue } from './onboarding-requests.service.js';
+import { closedRegistration, latestRegistration, unapprovedRegistration } from './registration.js';
 import { hashToken } from './auth-tokens.js';
 import { oauthEnabled, oauthUrls } from './oauth-urls.js';
 import type { ApiKey, User } from '@prisma/client';
@@ -47,10 +49,10 @@ export class TokenAuthService {
    * capture-kit installers (#1371): a setup key is refused everywhere else, MCP
    * calls included, by the same rule.
    */
-  async resolve(token: string | undefined, opts: { mcp?: boolean; install?: boolean } = {}): Promise<Principal> {
+  async resolve(token: string | undefined, opts: { mcp?: boolean; install?: boolean; applicant?: boolean | 'closed' } = {}): Promise<Principal> {
     if (this.config.get('AUTH_MODE') !== 'api-key') return DEV_PRINCIPAL;
     if (!token) throw new UnauthorizedException(t('error.auth.missingBearer'));
-    if (token.startsWith('ks_')) return this.resolveSession(token);
+    if (token.startsWith('ks_')) return this.resolveSession(token, opts.applicant);
     const principal = token.startsWith(OAUTH_ACCESS_PREFIX) ? await this.resolveOAuth(token) : await this.resolveApiKey(token);
     // An OAuth token is MCP-only the same way (#1352): its audience is `/v1/mcp`.
     if ((principal.apiKey?.toolsets || principal.apiKey?.oauth) && !opts.mcp) {
@@ -94,10 +96,10 @@ export class TokenAuthService {
    * got no header. The API only ever sets a `ks_` session there; anything else
    * is refused rather than resolved as an API key.
    */
-  async resolveSessionCookie(token: string): Promise<Principal> {
+  async resolveSessionCookie(token: string, applicant: boolean | 'closed' = false): Promise<Principal> {
     if (this.config.get('AUTH_MODE') !== 'api-key') return DEV_PRINCIPAL;
     if (!token.startsWith('ks_')) throw new UnauthorizedException(t('error.auth.invalidSession'));
-    return this.resolveSession(token);
+    return this.resolveSession(token, applicant);
   }
 
   /**
@@ -112,7 +114,32 @@ export class TokenAuthService {
     if (token && !UrlTicketsService.isTicket(token)) throw new UnauthorizedException(t('error.auth.credentialInUrl'));
     const principal = token ? await this.tickets.redeem(token) : null;
     if (!principal) throw new UnauthorizedException(t('error.auth.invalidUrlTicket'));
+    await this.requireRegistered(principal.userId, { sessionId: principal.sessionId, keyId: principal.apiKey?.id });
     return principal;
+  }
+
+  private async requireRegistered(userId: string, credential: { sessionId?: string; keyId?: string; allowClosed?: boolean }) {
+    const { sessionId, keyId, allowClosed } = credential;
+    let registration = await latestRegistration(this.prisma, userId);
+    if (allowClosed && registration?.status === 'pending' && registration.expiresAt <= new Date()) {
+      // An existing session may open an invitation without logging in again.
+      // Resolve the deadline and any intervening reapplication before access.
+      await expireRequestIfDue(this.prisma, registration);
+      registration = await latestRegistration(this.prisma, userId);
+    }
+    if (!registration) return;
+    if (allowClosed && closedRegistration(registration)) return;
+    if (registration.status !== 'approved') {
+      throw new ForbiddenException({ statusCode: 403, message: t('error.auth.registrationRequired'), reason: 'registrationRequired' });
+    }
+    // The credential lookup can predate the commit that admitted the owner
+    // and revoked an earlier claimant. Recheck after observing admission.
+    if (sessionId && !await this.prisma.session.findFirst({ where: { id: sessionId, userId, revokedAt: null }, select: { id: true } })) {
+      throw new UnauthorizedException(t('error.auth.invalidSession'));
+    }
+    if (keyId && !await this.prisma.apiKey.findFirst({ where: { id: keyId, userId, revokedAt: null }, select: { id: true } })) {
+      throw new UnauthorizedException(t('error.auth.unknownApiKey'));
+    }
   }
 
   /**
@@ -123,6 +150,7 @@ export class TokenAuthService {
    */
   async isCurrent(principal: Principal): Promise<boolean> {
     if (principal.mode === 'dev') return true;
+    if (await unapprovedRegistration(this.prisma, principal.userId)) return false;
     const now = new Date();
     const select = { revokedAt: true, expiresAt: true } as const;
     const live = (row: { revokedAt: Date | null; expiresAt: Date | null } | null) =>
@@ -139,10 +167,11 @@ export class TokenAuthService {
     return !(await this.blocksUnverified({ ...principal, emailVerified: !!user.emailVerifiedAt }));
   }
 
-  private async resolveSession(token: string): Promise<Principal> {
+  private async resolveSession(token: string, applicant: boolean | 'closed' = false): Promise<Principal> {
     const session = await this.sessions.resolve(token);
     if (!session) throw new UnauthorizedException(t('error.auth.invalidSession'));
     if (session.user.disabledAt) throw new UnauthorizedException(t('error.auth.accountDisabled'));
+    if (applicant !== true) await this.requireRegistered(session.user.id, { sessionId: session.id, allowClosed: applicant === 'closed' });
     this.sessions.touch(session.id);
     return {
       userId: session.user.id,
@@ -172,7 +201,7 @@ export class TokenAuthService {
     if (!row || row.oauthClientId || row.purpose === 'install' || row.toolsets) {
       throw new UnauthorizedException(t('error.auth.unknownApiKey'));
     }
-    return { ...this.keyPrincipal(row, new Date()), locale: owner.locale };
+    return { ...await this.keyPrincipal(row, new Date()), locale: owner.locale };
   }
 
   /** A long-lived transport must not keep the grant it saw at initialization. */
@@ -223,9 +252,10 @@ export class TokenAuthService {
     return this.keyPrincipal(row, now);
   }
 
-  private keyPrincipal(row: ApiKey & { user: User }, now?: Date): Principal {
+  private async keyPrincipal(row: ApiKey & { user: User }, now?: Date): Promise<Principal> {
     const { user } = row;
     if (user.disabledAt) throw new UnauthorizedException(t('error.auth.accountDisabled'));
+    await this.requireRegistered(user.id, { keyId: row.id });
     if (now) this.touch(row.id, now);
     return {
       userId: user.id,

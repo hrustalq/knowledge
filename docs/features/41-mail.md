@@ -15,6 +15,7 @@ looking at the app.
 | ------------------------- | -------------------------------------------------------------- | ---------------------------------------- |
 | Confirm your email        | signup; `POST /v1/auth/resend-verification`                    | `/verify-email?token=kv_…`               |
 | Reset your password       | `POST /v1/auth/forgot-password`                                | `/reset-password?token=kr_…`             |
+| Reset after a closed registration | Same endpoint after rejection, expiry or withdrawal | `/reset-password?registration=1#kr_…` |
 | You have been invited     | an admin creates a user with no password                       | `/reset-password?token=kr_…&invite=1`    |
 | Workspace invitation      | a workspace admin chooses an address and fixed role             | `/auth/invitation#ki_…`                  |
 | Your password was changed | reset, change-password, an admin's password override           | `/forgot-password` ("if this wasn't you") |
@@ -97,17 +98,61 @@ Locally, `make infra-up-mailpit` starts Mailpit on loopback: point
 
 When the [stored access policy](../architecture/06-auth-acl.md#independent-platform-access-policy-2014) requires verification, `AuthGuard` refuses an unverified
 **session** with `403` and `details.reason: 'emailUnverified'`, except on
-`@UnverifiedOk` routes: `GET/PATCH /v1/me`, `POST /v1/auth/logout` and
-`POST /v1/auth/resend-verification` (`verify-email` is `@Public`). The live
+`@UnverifiedOk` routes. These include profile access, sign-out, resending
+verification, and checking or withdrawing the caller's platform application.
+The verification link itself is public. The live
 WebSocket applies the same `TokenAuthService.blocksUnverified` predicate and
 closes with 4403. API keys keep their own restrictions. Only an eligible
 direct signup can receive a deferred default membership when the address
 is first proven. An invitation keeps its own grant.
 
+[Registration applicants](../architecture/06-auth-acl.md#registration-and-workspace-creation-requests-2021)
+have a narrower session even with strict mode off. While pending they can
+verify, check status, withdraw and sign out. After withdrawal, rejection or
+expiry, the mailbox owner can use a fresh reset link to
+[reapply or recover access for an invitation](../architecture/06-auth-acl.md#recovering-a-closed-registration).
+Email verification and password reset alone grant no access.
+
 The web holds a gated account on `/verify-email` (router guard on
 `auth.verificationPending`) and opens no SSE or socket. Without strict mode, an
-unverified account works normally and sees a dismissable banner with a Resend
+unverified registered account works normally and sees a dismissable banner with a Resend
 button.
+
+## Recovering a closed registration
+
+Choose **Forgot password?** on the login screen and enter the address used
+for registration. The public response is the same for every address. Pending
+applicants receive no reset link. For a closed application the worker checks
+the live reset row and the address bound to its purpose before mailing the
+link. Only the `registration=1` display hint goes in the query. The address,
+request ID and stored purpose stay out of the link. The proof travels in
+the fragment, keeping it out of page requests, referrers and navigation
+tracking. The web removes it before routing and keeps a copy in the tab’s
+session storage for reloads.
+A new visit without the fragment cannot reuse it. Redemption or leaving the
+form clears the copy, including when the browser caches the page for Back
+navigation. If storage is blocked, reopen the email link after a reload.
+If a session is active, sign out before using the link. You can retry a failed
+sign-out without spending the link or changing the password.
+
+The link works once. Before submitting a new password, choose one of two paths.
+
+- **Apply again** takes the matching email, display name, new password and
+  optional justification. The form sends the link token as `resetToken` to
+  `POST /v1/auth/registration-requests`. This opens a new pending request.
+  The status screen lets the applicant check the result, withdraw or sign out.
+  If the response was lost, try signing in with the new password to check
+  status. Request a fresh link if the old one expired.
+- **Only reset my password** uses the ordinary password reset endpoint.
+  Open the workspace invitation and sign in to review the grant. Accepting
+  it requires explicit confirmation. A pending application blocks this
+  path until it closes.
+
+The API checks the proof and current policy for each submission. Editing the
+link hint confers no rights. The web keeps the request ID in memory from the
+session response. After a reload a restricted `/v1/me` response carries no ID,
+so sign in again to check status. The invitation can still be reviewed by an
+eligible recipient with that session.
 
 ## Password setup invitations
 

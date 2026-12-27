@@ -8,6 +8,13 @@ const account = {
   userId: 'ada', email: 'ada@example.test', displayName: 'Ada', mode: 'session', isAdmin: false,
   emailVerified: true, emailVerificationRequired: true, memberships: [],
 }
+const registrationRequestId = 'f549dc7c-900f-4c66-826d-5b9cc8160576'
+const restricted = {
+  status: 403, json: {
+    path: '/v1/me', requestId: 'test', timestamp: '', statusCode: 403, message: 'refused', code: 'FORBIDDEN',
+    details: { reason: 'registrationRequired' },
+  },
+}
 const review = {
   workspace: { id: workspaceId, slug: 'acme', name: 'Acme' }, role: 'admin', accepted: false,
   destination: { title: 'Handbook', projectSlug: 'manuals', documentSlug: 'handbook' }, destinationUnavailable: false,
@@ -412,6 +419,38 @@ test('a workspace admin sends a fixed grant and revokes its pending link', async
   await expect(page.getByText('Invitation revoked.')).toBeVisible()
 })
 
+// Preparation only suppresses the direct-signup default. Prove possession
+// separately, the way a recipient opening their mail in another tab would.
+async function redeemVerification(page: Page, confirm: () => void, applicant = false) {
+  const mail = await page.context().newPage()
+  const verificationToken = 'kv_' + 'b'.repeat(64)
+  await setup(mail)
+  let redeemed = false
+  await mail.route('**/v1/me', route => {
+    if (applicant) return route.fulfill(restricted)
+    return route.fulfill({ json: { ...account, emailVerified: redeemed } })
+  })
+  await mail.route('**/v1/auth/verify-email', route => {
+    expect(route.request().postDataJSON()).toEqual({ token: verificationToken })
+    redeemed = true
+    confirm()
+    return route.fulfill({ json: { ok: true } })
+  })
+  await mail.goto('/verify-email?token=' + verificationToken)
+  await expect(mail.getByText('Your email is confirmed.')).toBeVisible()
+  await mail.close()
+}
+
+async function retryWithoutProof(page: Page) {
+  const rejected = page.waitForResponse(res => res.url().endsWith('/v1/invitations/review') && res.status() === 403)
+  await page.getByRole('button', { name: 'Retry' }).press('Enter')
+  await rejected
+  await expect(page.getByRole('alert')).toContainText('Verify your email')
+  await expect(page.getByText('Acme')).toHaveCount(0)
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Accept and continue' })).toHaveCount(0)
+}
+
 test('an unverified account can resend and recheck before review', async ({ page }) => {
   const state = await setup(page)
   let verified = false
@@ -422,6 +461,10 @@ test('an unverified account can resend and recheck before review', async ({ page
     return route.fulfill({ status: 204 })
   })
   await page.route('**/v1/me', route => route.fulfill({ json: { ...account, emailVerified: verified } }))
+  await page.route('**/v1/invitations/review', route => {
+    if (verified) return route.fallback()
+    return route.fulfill({ status: 403, json: { ...restricted.json, details: { reason: 'emailUnverified' } } })
+  })
   await page.route('**/v1/auth/resend-verification', route => route.fulfill({ json: { alreadyVerified: false } }))
   await page.goto(url)
   await expect(page.getByRole('alert')).toContainText('Verify your email')
@@ -429,10 +472,49 @@ test('an unverified account can resend and recheck before review', async ({ page
   await expect(page.getByText('Handbook')).toHaveCount(0)
   await page.getByRole('button', { name: 'Send a new link' }).click()
   await expect(page.getByRole('status')).toContainText('confirmation link')
-  verified = true
+  await retryWithoutProof(page)
+  await redeemVerification(page, () => { verified = true })
   await page.getByRole('button', { name: 'Retry' }).click()
   await expect(page.getByText('Handbook')).toBeVisible()
   expect(state.accepts).toBe(0)
+})
+
+test('a closed applicant can verify and explicitly confirm the reviewed invitation while /me stays restricted', async ({ page }) => {
+  const state = await setup(page)
+  const reviewId = 'a'.repeat(64)
+  let accepted = false
+  let prepared = false
+  let verified = false
+  await page.route('**/v1/me', route => route.fulfill(restricted))
+  await page.route('**/v1/invitations/prepare-verification', route => {
+    expect(route.request().postDataJSON()).toEqual({ token })
+    prepared = true
+    return route.fulfill({ status: 204 })
+  })
+  await page.route('**/v1/invitations/review', route => {
+    if (!verified) return route.fulfill({
+      status: 403, json: { ...restricted.json, details: { reason: 'emailUnverified' } },
+    })
+    return route.fulfill({ json: { ...review, reviewId } })
+  })
+  await page.route('**/v1/invitations/accept', route => {
+    expect(route.request().postDataJSON()).toEqual({ token, reviewId })
+    accepted = true
+    return route.fulfill({ json: { ...review, accepted: true } })
+  })
+  await page.goto(url)
+  await expect(page.getByRole('alert')).toContainText('Verify your email')
+  expect(prepared).toBe(true)
+  await retryWithoutProof(page)
+  expect(accepted).toBe(false)
+  await redeemVerification(page, () => { verified = true }, true)
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(page.getByText(/clears the previous password/)).toBeVisible()
+  expect(accepted).toBe(false)
+  await page.getByRole('button', { name: 'Accept and continue' }).click()
+  await expect(page).toHaveURL(/\/acme\/manuals\/documents\/handbook\?invited=1$/)
+  expect(accepted).toBe(true)
+  expect(state.scopedReads).toBe(0)
 })
 
 test('an altered invitation URL cannot reuse even a valid fragment', async ({ page }) => {
@@ -442,3 +524,102 @@ test('an altered invitation URL cannot reuse even a valid fragment', async ({ pa
   await expect(page.getByText('Handbook')).toHaveCount(0)
   expect(state.accepts).toBe(0)
 })
+
+test('a failed account switch keeps the session and retries sign-out before public entry', async ({ page, baseURL }) => {
+  await page.context().addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+  await page.setViewportSize({ width: 360, height: 720 })
+  const state = await setup(page)
+  let entries = 0
+  await page.route('**/v1/invitations/entry', route => {
+    entries++
+    return route.fallback()
+  })
+  await page.route('**/v1/auth/logout', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  await page.goto(url)
+  await expect(page.getByText('Handbook')).toBeVisible()
+  const change = page.getByRole('button', { name: 'Сменить аккаунт' })
+  await change.press('Enter')
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Попробуйте выйти ещё раз')
+  await expect(alert).toBeFocused()
+  await expect(page.getByText(account.email)).toBeVisible()
+  await expect(page.getByText('Handbook')).toHaveCount(0)
+  await expect(page.getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('link')).toHaveCount(0)
+  expect(state.loggedIn).toBe(true)
+  expect(entries).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.keyboard.press('Tab')
+  await expect(change).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeVisible()
+  expect(state.loggedIn).toBe(false)
+  expect(entries).toBe(1)
+  expect(state.accepts).toBe(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('kn:invitation'))).toBe(token)
+})
+
+for (const login of [true, false]) {
+  test(`pending registration offers status and account switch without a retry or grant, login: ${login}`, async ({ page }) => {
+    const state = await setup(page, 'registrationRequired')
+    state.loggedIn = !login
+    await page.route('**/v1/me', route => state.loggedIn ? route.fulfill(restricted) : route.fallback())
+    await page.route('**/v1/auth/login', route => {
+      state.loggedIn = true
+      return route.fulfill({ json: { me: account, registrationRequestId } })
+    })
+    await page.goto(url)
+    if (login) {
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await page.locator('#email').fill(account.email)
+      await page.locator('#password').fill('test-password')
+      await page.locator('#password').press('Enter')
+    }
+    await expect(page.getByRole('alert')).toContainText('pending registration')
+    await expect(page.getByRole('link', { name: 'Registration status' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Accept and continue' })).toHaveCount(0)
+    await expect(page.getByText('Handbook')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Switch account' }).press('Enter')
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
+    expect(state.loggedIn).toBe(false)
+    expect(await page.evaluate(() => sessionStorage.getItem('kn:invitation'))).toBe(token)
+    expect(state.accepts).toBe(0)
+    expect(state.scopedReads).toBe(0)
+  })
+}
+
+for (const method of ['password', 'SSO']) {
+  test(`verified recipient reviews a closed registration before confirming after ${method} login`, async ({ page }) => {
+    const state = await setup(page, method === 'SSO' ? 'ssoRequired' : '')
+    state.loggedIn = false
+    await page.route('**/v1/auth/login', route => route.fulfill({ json: { me: account, registrationRequestId } }))
+    const reviewId = 'c'.repeat(64)
+    await page.route('**/v1/invitations/review', route => route.fulfill({ json: { ...review, reviewId } }))
+    await page.route('**/v1/invitations/accept', route => {
+      expect(route.request().postDataJSON()).toEqual({ token, reviewId })
+      state.accepts++
+      return route.fulfill({ json: { ...review, accepted: true } })
+    })
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Log in' }).press('Enter')
+    if (method === 'SSO') {
+      await expect(page.getByRole('link', { name: /Company/ })).toBeVisible()
+      await page.route('**/v1/auth/sso/exchange', route => {
+        expect(route.request().postDataJSON()).toEqual({ code: 'valid' })
+        return route.fulfill({ json: { me: account, registrationRequestId, returnTo: '/auth/invitation' } })
+      })
+      await page.goto('/auth/sso/complete#code=valid&invitation=1')
+    } else {
+      await page.locator('#email').fill(account.email)
+      await page.locator('#password').fill('test-password')
+      await page.locator('#password').press('Enter')
+    }
+    await expect(page.getByText(/clears the previous password/)).toBeVisible()
+    expect(state.accepts).toBe(0)
+    await page.getByRole('button', { name: 'Accept and continue' }).press('Enter')
+    await expect(page).toHaveURL(/\/acme\/manuals\/documents\/handbook\?invited=1$/)
+    expect(state.accepts).toBe(1)
+    expect(state.scopedReads).toBe(0)
+  })
+}

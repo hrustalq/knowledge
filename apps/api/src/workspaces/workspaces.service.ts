@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+import { unapprovedRegistration } from '../auth/registration.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PlatformAccessPolicyService } from '../auth/platform-access-policy.service.js';
 import {
@@ -16,7 +18,7 @@ import {
 import { AuditService } from '../auth/audit.service.js';
 import { AclEventsService } from '../permissions/acl-events.service.js';
 import type { Principal } from '../auth/principal.js';
-import { workspaceCreationRefusal } from '../auth/workspace-creation.js';
+import { createWorkspace, workspaceCreationRefusal } from '../auth/workspace-creation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { userAvatarUrl } from '../common/avatar-url.js';
 import type { AddMemberDto, UpdateMemberDto } from './workspaces.dto.js';
@@ -78,14 +80,7 @@ export class WorkspacesService {
     const workspace = await this.prisma.withTransaction(async () => {
       const refusal = workspaceCreationRefusal(principal, await this.platform.readForWrite());
       if (refusal) throw new ForbiddenException(t('error.workspace.creationClosed'));
-      const created = await this.prisma.workspace.create({ data: { name: name.trim() } });
-      // The dev principal has no users row — membership would violate the FK.
-      if (principal.mode !== 'dev') {
-        await this.prisma.workspaceMember.create({
-          data: { workspaceId: created.id, userId: principal.userId, role: 'admin', trustedOperator: true },
-        });
-      }
-      return created;
+      return createWorkspace(this.prisma, name, principal.mode === 'dev' ? null : principal.userId);
     });
     void this.audit.record({
       workspaceId: workspace.id,
@@ -210,32 +205,28 @@ export class WorkspacesService {
     query: string | undefined,
     limit: number,
   ): Promise<ListWorkspaceCandidatesResponse> {
-    const needle = query?.trim();
-    const memberIds = async () =>
-      (await this.prisma.workspaceMember.findMany({ where: { workspaceId }, select: { userId: true } })).map((m) => m.userId);
-
-    let users: Array<{ id: string; email: string; displayName: string; disabledAt: Date | null }>;
-    if (principal.isAdmin || principal.mode === 'dev') {
-      users = await this.prisma.user.findMany({
-        where: {
-          id: { notIn: await memberIds() },
-          ...(needle
-            ? {
-                OR: [
-                  { email: { contains: needle, mode: 'insensitive' as const } },
-                  { displayName: { contains: needle, mode: 'insensitive' as const } },
-                ],
-              }
-            : {}),
-        },
-        orderBy: { displayName: 'asc' },
-        take: limit,
-      });
-    } else {
-      const email = needle?.toLowerCase();
-      const user = email && EXACT_EMAIL.test(email) ? await this.prisma.user.findUnique({ where: { email } }) : null;
-      users = user && !(await memberIds()).includes(user.id) ? [user] : [];
-    }
+    const needle = query?.trim().toLowerCase() ?? '';
+    const broad = principal.isAdmin || principal.mode === 'dev';
+    if (!broad && !EXACT_EMAIL.test(needle)) return { workspaceId, candidates: [] };
+    const match = broad
+      ? Prisma.sql`strpos(lower(u.email), ${needle}) > 0 OR strpos(lower(u.display_name), ${needle}) > 0`
+      : Prisma.sql`u.email = ${needle}`;
+    // Match latestRegistration before LIMIT. Older refusals must not hide
+    // an admitted person, and pending accounts must not crowd out results.
+    const users = await this.prisma.$queryRaw<{ id: string; email: string; displayName: string; disabledAt: Date | null }[]>`
+      SELECT u.id, u.email, u.display_name AS "displayName", u.disabled_at AS "disabledAt"
+      FROM users u
+      WHERE (${match})
+        AND NOT EXISTS (
+          SELECT 1 FROM workspace_members m WHERE m.workspace_id = ${workspaceId}::uuid AND m.user_id = u.id
+        )
+        AND COALESCE((
+          SELECT r.status FROM onboarding_requests r
+          WHERE r.owner_id = u.id AND r.kind = 'registration'
+          ORDER BY r.created_at DESC, r.id DESC LIMIT 1
+        ), 'approved') = 'approved'
+      ORDER BY u.display_name, u.id LIMIT ${limit}
+    `;
     return {
       workspaceId,
       candidates: users.map((u) => ({
@@ -249,7 +240,7 @@ export class WorkspacesService {
 
   async addMember(workspaceId: string, dto: AddMemberDto, actorId: string): Promise<ListWorkspaceMembersResponse> {
     const user = await this.prisma.user.findUnique({ where: { email: dto.email.trim().toLowerCase() } });
-    if (!user) throw new NotFoundException(t('error.workspace.noUserWithEmail'));
+    if (!user || await unapprovedRegistration(this.prisma, user.id)) throw new NotFoundException(t('error.workspace.noUserWithEmail'));
     const existing = await this.prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId: user.id } },
     });

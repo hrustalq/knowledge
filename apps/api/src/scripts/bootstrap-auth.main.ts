@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { lockAdminLogins, preserveAdminLogin } from '../auth/admin-login.js';
+import { unapprovedRegistration } from '../auth/registration.js';
 import { validateEnv } from '../config/env.js';
 import { mintToken } from '../auth/auth-tokens.js';
 
@@ -24,7 +25,7 @@ const { values: args } = parseArgs({
 });
 const arg = (name: keyof typeof args): string | undefined => args[name];
 
-const email = arg('email');
+const email = arg('email')?.trim();
 if (!email) {
   console.error(
     'Usage: bootstrap-auth --email <email> [--name <display name>] [--workspace-id <uuid>] ' +
@@ -49,11 +50,22 @@ try {
   const { token: key, tokenHash: apiKeyHash } = mintToken('kn_', 24);
 
   const user = await prisma.$transaction(async tx => {
-    const upsert = () => tx.user.upsert({
-      where: { email },
-      update: { displayName, isAdmin },
-      create: { email, displayName, isAdmin },
-    });
+    const upsert = async () => {
+      // Match legacy mixed-case accounts without creating a second identity.
+      const [existing, other] = await tx.$queryRaw<{ email: string }[]>`
+        SELECT email FROM users WHERE lower(email) = ${email.toLowerCase()} ORDER BY id LIMIT 2 FOR UPDATE`;
+      if (other) throw new Error('Resolve ambiguous account addresses before bootstrap.');
+      const address = existing?.email ?? email.toLowerCase();
+      const account = await tx.user.upsert({
+        where: { email: address },
+        update: { displayName, isAdmin },
+        create: { email: address, displayName, isAdmin },
+      });
+      // The upsert holds the account row even if a concurrent signup won
+      // creation. Roll back before provisioning any key or membership.
+      if (await unapprovedRegistration(tx, account.id)) throw new Error('Registration approval required before bootstrap.');
+      return account;
+    };
     // --platform-admin false can demote an existing account.
     if (isAdmin) await lockAdminLogins(tx);
     const account = isAdmin ? await upsert() : await preserveAdminLogin(tx, new ConfigService(validateEnv(process.env)), upsert);
@@ -76,7 +88,7 @@ try {
   });
 
   console.log(
-    JSON.stringify({ userId: user.id, email, workspaceId, workspaceName, role, trustedOperator }, null, 2),
+    JSON.stringify({ userId: user.id, email: user.email, workspaceId, workspaceName, role, trustedOperator }, null, 2),
   );
   console.log('\nAPI key (shown once; only its SHA-256 is stored — earlier keys stay valid, revoke them under Settings → Connect AI):');
   console.log(`  ${key}`);

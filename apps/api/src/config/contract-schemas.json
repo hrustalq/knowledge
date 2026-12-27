@@ -780,6 +780,86 @@
       "projectId"
     ]
   },
+  "AdminAccessPolicyResponse": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "number"
+      },
+      "firstRun": {
+        "type": "boolean"
+      },
+      "passwordLogin": {
+        "type": "boolean"
+      },
+      "workspaceName": {
+        "type": "string",
+        "nullable": true
+      },
+      "policy": {
+        "type": "object",
+        "properties": {
+          "registration": {
+            "type": "string",
+            "enum": [
+              "open",
+              "approval-required",
+              "invitation-only"
+            ]
+          },
+          "workspaceCreation": {
+            "type": "string",
+            "enum": [
+              "self-service",
+              "approval-required",
+              "admin-only"
+            ]
+          },
+          "requireVerifiedEmail": {
+            "type": "boolean"
+          },
+          "defaultMembership": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "workspaceId": {
+                    "type": "string"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "viewer",
+                      "editor",
+                      "admin"
+                    ]
+                  }
+                },
+                "required": [
+                  "workspaceId",
+                  "role"
+                ]
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "registration",
+          "workspaceCreation",
+          "requireVerifiedEmail",
+          "defaultMembership"
+        ]
+      }
+    },
+    "required": [
+      "revision",
+      "firstRun",
+      "passwordLogin",
+      "workspaceName",
+      "policy"
+    ]
+  },
   "AdminConfigEntry": {
     "type": "object",
     "properties": {

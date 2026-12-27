@@ -21,7 +21,7 @@ export function createRouter(): Router {
   return createVueRouter({
     history: createWebHistory('/admin/'),
     routes: [
-      { path: '/', redirect: '/config' },
+      { path: '/', redirect: '/access' },
       ...auth.routes,
       ...config.routes,
       ...monitoring.routes,

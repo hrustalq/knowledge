@@ -132,7 +132,10 @@ export class QuestionnaireAttemptService {
     const { form, quick } = readPublication(row.publication, scopeOf(row));
     const depth = z.enum(QUESTIONNAIRE_DEPTHS).parse(row.depth);
     const draft = storedDraft.parse(row.draft);
-    const unavailable = workspaceId ? await unavailableQuestions(form, workspaceId, this.features) : [];
+    const unavailable = workspaceId ? await runInAccessContext({ ...newAccessContext(), fresh: true }, async () => {
+      const local = await this.features.disabled(workspaceId);
+      return unavailableQuestions(form, new Set([...this.features.unavailable(), ...local]));
+    }) : [];
     const path = { depth, quick, unavailable };
     const result = evaluateQuestionnaire(form, draft, path);
     if (!result.ok) invalid();

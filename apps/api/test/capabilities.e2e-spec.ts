@@ -63,7 +63,8 @@ describe('capability availability (#2028)', () => {
   const ssoSpace = randomUUID();
   const draftSpaces = [randomUUID(), randomUUID()];
   const lockSpace = randomUUID();
-  const spaces = [lockSpace, ...draftSpaces, one, two, workflowSpace, ssoSpace];
+  const policySpace = randomUUID();
+  const spaces = [policySpace, lockSpace, ...draftSpaces, one, two, workflowSpace, ssoSpace];
   const sessions = new Map<string, string>();
   const { token, tokenHash } = mintToken('kn_');
   const base = '/v1/me/personalization';
@@ -231,6 +232,38 @@ describe('capability availability (#2028)', () => {
     } finally {
       profiles.mockRestore();
       overrides.mockRestore();
+    }
+  });
+
+  it('uses one feature snapshot when Git is disabled during a draft save (#2054)', async () => {
+    const workspaceId = policySpace;
+    await db.workspaceMember.update({
+      where: { workspaceId_userId: { workspaceId, userId: alice } }, data: { role: 'admin' },
+    });
+    const url = '/v1/workspaces/' + workspaceId + '/onboarding';
+    const read = async () => (await http().get(url).set(as(alice)).expect(200)).body;
+    const before = await read();
+    expect(before.capabilities).toContain('git-remote');
+    const tasks = [{ capabilityId: 'git-remote', label: { en: 'Git', ru: 'Git' } }];
+    const content = { ...before.content, tasks };
+    const service = app.get(CapabilitiesService);
+    const options = service.workspaceOptions.bind(service);
+    const flip = vi.spyOn(service, 'workspaceOptions').mockImplementationOnce(async (actor, id) => {
+      const snapshot = await options(actor, id);
+      // Commit the policy change independently before inherited questions render.
+      await db.$transaction(tx => tx.workspaceSettings.create({ data: { workspaceId, disabledFeatures: ['git'] } }));
+      return snapshot;
+    });
+    try {
+      const { body: saved } = await http().put(url).set(as(alice)).send({ revision: null, content }).expect(200);
+      expect(saved.capabilities).toEqual(before.capabilities);
+      expect(saved.inherited).toEqual(before.inherited);
+      const after = await read();
+      expect(after.capabilities).not.toContain('git-remote');
+      expect(after.inherited.questions.length).toBeLessThan(saved.inherited.questions.length);
+      await http().put(url).set(as(alice)).send({ revision: saved.revision, content }).expect(400);
+    } finally {
+      flip.mockRestore();
     }
   });
 

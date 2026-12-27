@@ -8,7 +8,6 @@ import {
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CapabilitiesService } from './capabilities.service.js';
-import { FeaturesService } from './features.service.js';
 import { OnboardingRequestsService } from './onboarding-requests.service.js';
 import { answers } from './personalization.dto.js';
 import type { Principal } from './principal.js';
@@ -39,13 +38,12 @@ export class WorkspaceOnboardingService {
     private readonly authority: OnboardingRequestsService,
     private readonly publications: QuestionnairePublications,
     private readonly availability: CapabilitiesService,
-    private readonly features: FeaturesService,
   ) {}
 
   private async preview(actor: Principal, workspaceId: string) {
-    const capabilities = await this.availability.workspaceOptions(actor, workspaceId);
+    const { capabilities, disabled } = await this.availability.workspaceOptions(actor, workspaceId);
     const { form } = this.publications.current('person-in-workspace');
-    const unavailable = await unavailableQuestions(form, workspaceId, this.features);
+    const unavailable = unavailableQuestions(form, disabled);
     // Only published workspace interests. Never read the platform working copy or an attempt.
     const questions = form.questions.flatMap(q => {
       if (q.type !== 'choice' || unavailable.includes(q.id)) return [];

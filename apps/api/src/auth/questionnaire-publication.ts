@@ -1,11 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { parseQuestionnaire, type OnboardingQuestionnaire } from '@knowledge/contracts/onboarding';
 import { BUILTIN_QUESTIONNAIRE_V2 } from '@knowledge/contracts/onboarding/builtin';
-import { CAPABILITY_CATALOGUE, isCapabilityId } from '@knowledge/contracts';
+import { CAPABILITY_CATALOGUE, isCapabilityId, type WorkspaceFeature } from '@knowledge/contracts';
 import { z } from 'zod';
 import { t } from '../i18n/t.js';
-import { newAccessContext, runInAccessContext } from './access-context.js';
-import type { FeaturesService } from './features.service.js';
 
 // The admin working copy is never a publication. The local form can only ask about local interests (#2030).
 const local = parseQuestionnaire({
@@ -44,9 +42,7 @@ export class QuestionnairePublications {
 
 // Both pinned attempts and the current preview apply live feature switches.
 // A person can express interest even if a shared task cannot offer setup.
-export async function unavailableQuestions(form: OnboardingQuestionnaire, workspaceId: string, features: FeaturesService) {
-  const local = await runInAccessContext({ ...newAccessContext(), fresh: true }, () => features.disabled(workspaceId));
-  const disabled = new Set([...features.unavailable(), ...local]);
+export function unavailableQuestions(form: OnboardingQuestionnaire, disabled: ReadonlySet<WorkspaceFeature>) {
   const unavailable: string[] = [];
   for (const q of form.questions) {
     if (q.type !== 'choice') continue;

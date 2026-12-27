@@ -105,14 +105,15 @@ export class CapabilitiesService {
   }
 
   // Administrative previews must never load personal answers or display choices.
-  async workspaceOptions(principal: Principal, workspaceId: string): Promise<CapabilityId[]> {
+  async workspaceOptions(principal: Principal, workspaceId: string) {
     const ids = CAPABILITY_IDS.filter(id => CAPABILITY_CATALOGUE[id].scope !== 'person');
-    const decisions = await runInAccessContext({ ...newAccessContext(), fresh: true },
+    const { decisions, disabled } = await runInAccessContext({ ...newAccessContext(), fresh: true },
       () => this.decisionsFor(principal, workspaceId, undefined, 'shared', ids));
-    return ids.filter((_, i) => {
+    const capabilities = ids.filter((_, i) => {
       const status = decisions[i]!.status;
       return status === 'enabled' || status === 'missing-prerequisite';
     });
+    return { capabilities, disabled };
   }
 
   private async decisionsFor(
@@ -164,11 +165,14 @@ export class CapabilitiesService {
       return decide('enabled', null, 'setup');
     };
 
-    return Promise.all(ids.map(resolve));
+    // The inherited questions and shared tasks must use the same switches,
+    // including when another administrator changes policy during preview.
+    const disabled = new Set([...unavailable, ...(ws?.disabled ?? [])]);
+    return { decisions: await Promise.all(ids.map(resolve)), disabled };
   }
 
   private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
-    const results = await this.decisionsFor(principal, workspaceId, projectId, 'personal');
+    const { decisions: results } = await this.decisionsFor(principal, workspaceId, projectId, 'personal');
     // Apply only the owner's display choices, after every access decision. Never pass answers
     // to a workspace service, an agent or a provider.
     const { profile } = (await this.personalization.profile(principal)).body;

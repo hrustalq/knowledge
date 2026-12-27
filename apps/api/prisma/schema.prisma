@@ -890,6 +890,17 @@ model AnswerConsent {
   @@map("answer_consents")
 }
 
+// #2052. Shared platform working copy, created on first save only.
+model AdminQuestionnaireDraft {
+  id        Int      @id
+  revision  String   @db.Uuid
+  questions Json
+  updatedBy String   @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("admin_questionnaire_draft")
+}
+
 // #2057. Only the platform operator can configure pre-workspace assistance.
 model OnboardingAi {
   id            Int       @id

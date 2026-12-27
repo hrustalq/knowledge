@@ -13,7 +13,7 @@ export interface NavItem {
 
 export const SECTION_NAV: NavItem[] = [
   { to: '/access', labelKey: 'admin.nav.access', icon: ShieldCheck },
-  { to: '/onboarding/ai', labelKey: 'admin.nav.onboarding', icon: Compass },
+  { to: '/onboarding', labelKey: 'admin.nav.onboarding', icon: Compass },
   { to: '/requests', labelKey: 'admin.nav.requests', icon: Inbox },
   { to: '/config', labelKey: 'admin.nav.config', icon: SlidersHorizontal },
   { to: '/monitoring', labelKey: 'admin.nav.monitoring', icon: Activity },

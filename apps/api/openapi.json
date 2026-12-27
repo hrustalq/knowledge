@@ -8391,6 +8391,274 @@
         ]
       }
     },
+    "/v1/admin/onboarding/questionnaire": {
+      "get": {
+        "operationId": "AdminQuestionnaireController_read",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminQuestionnaireDraftResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the platform questionnaire draft or the initial built-in copy",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminQuestionnaireController_save",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "questions": {
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z][a-z0-9-]*$"
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "select",
+                            "multiselect",
+                            "choice",
+                            "scale",
+                            "text"
+                          ]
+                        },
+                        "key": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "prompt": {
+                          "type": "object",
+                          "properties": {
+                            "en": {
+                              "type": "string",
+                              "maxLength": 1000
+                            },
+                            "ru": {
+                              "type": "string",
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "en",
+                            "ru"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "required": {
+                          "type": "boolean"
+                        },
+                        "audience": {
+                          "type": "string",
+                          "enum": [
+                            "personal",
+                            "workspace",
+                            "platform"
+                          ]
+                        },
+                        "options": {
+                          "maxItems": 32,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "maxLength": 100
+                              },
+                              "label": {
+                                "type": "object",
+                                "properties": {
+                                  "en": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  "ru": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  }
+                                },
+                                "required": [
+                                  "en",
+                                  "ru"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "whenAny": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "questionId": {
+                                "type": "string",
+                                "maxLength": 100,
+                                "pattern": "^[a-z][a-z0-9-]*$"
+                              },
+                              "op": {
+                                "type": "string",
+                                "enum": [
+                                  "equals",
+                                  "includes"
+                                ]
+                              },
+                              "value": {
+                                "type": "string",
+                                "maxLength": 100
+                              }
+                            },
+                            "required": [
+                              "questionId",
+                              "op",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "type",
+                        "key",
+                        "prompt",
+                        "required",
+                        "audience",
+                        "options",
+                        "whenAny"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "revision",
+                  "questions"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminQuestionnaireDraftResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save the working copy without publishing. Use null for the first revision. Stale edits return 409.",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/me/personalization/attempts/{attemptId}/actions": {
       "get": {
         "operationId": "ConfirmedActionsController_read",
@@ -75251,6 +75519,25 @@
           "live"
         ]
       },
+      "AdminQuestionnaireDraftResponse": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftQuestion"
+            }
+          }
+        },
+        "required": [
+          "revision",
+          "questions"
+        ]
+      },
       "AdminQueue": {
         "type": "object",
         "properties": {
@@ -89200,6 +89487,94 @@
           "connectorId",
           "title",
           "paths"
+        ]
+      },
+      "DraftQuestion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "select",
+              "multiselect",
+              "choice",
+              "scale",
+              "text"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string"
+              },
+              "ru": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "en",
+              "ru"
+            ]
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AnswerAudience"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          },
+          "whenAny": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingCondition"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "key",
+          "prompt",
+          "audience",
+          "required",
+          "options",
+          "whenAny"
         ]
       },
       "DraftWorkflowResponse": {

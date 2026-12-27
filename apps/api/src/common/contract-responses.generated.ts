@@ -11,6 +11,7 @@ import type {
   AdminHealthResponse,
   AdminNotesResponse,
   AdminOnboardingAiResponse,
+  AdminQuestionnaireDraftResponse,
   AdminSetupPreview,
   AgentLearningSummary,
   AgentOutcomesResponse,
@@ -509,6 +510,7 @@ export interface ContractResponses {
   AdminHealthResponse: AdminHealthResponse;
   AdminNotesResponse: AdminNotesResponse;
   AdminOnboardingAiResponse: AdminOnboardingAiResponse;
+  AdminQuestionnaireDraftResponse: AdminQuestionnaireDraftResponse;
   AdminSetupPreview: AdminSetupPreview;
   AgentLearningSummary: AgentLearningSummary;
   AgentOutcomesResponse: AgentOutcomesResponse;

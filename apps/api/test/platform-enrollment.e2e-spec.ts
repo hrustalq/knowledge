@@ -54,12 +54,44 @@ async function fixture() {
   );
   const signup = async () => {
     const email = `${randomUUID()}@example.test`;
-    const { me } = await flow.signup(email, 'Person', 'correct horse');
-    return { me, email, userId: me.userId, link: links.get(me.userId)! };
+    const password = 'correct horse';
+    const { me } = await flow.signup(email, 'Person', password);
+    const login = async () => (await flow.login(email, password)).me;
+    return { me, email, userId: me.userId, link: links.get(me.userId)!, login };
   };
   const grants = (userId: string) => db.workspaceMember.findMany({ where: { userId } });
   return { flow, save, signup, grants, workspaceId, permissionsChanged };
 }
+
+describe('default membership across sign-ins (#2024)', () => {
+  it.each([null, 'viewer', 'editor', 'admin'] as const)('keeps the %s signup default across optional verification and repeated logins', role =>
+    probe(async ({ signup, flow, save, grants, workspaceId, permissionsChanged }) => {
+      await save({ requireVerifiedEmail: false, defaultMembership: role && { workspaceId, role } });
+      const { me, userId, link, login } = await signup();
+      const memberships = role ? [{ workspaceId, role, trustedOperator: false, source: 'manual' }] : [];
+      const account = { userId, isAdmin: false, canCreateWorkspace: false, memberships };
+      expect(me).toMatchObject({ ...account, emailVerified: false });
+      expect(await login()).toMatchObject({ ...account, emailVerified: false });
+      await flow.verifyEmail(link);
+      expect(await login()).toMatchObject({ ...account, emailVerified: true });
+      expect(await grants(userId)).toMatchObject(memberships);
+      expect(permissionsChanged).toHaveBeenCalledTimes(role ? 1 : 0);
+    }));
+
+  it('keeps an explicit role through verification and does not replace it after removal', () =>
+    probe(async ({ signup, flow, save, grants, workspaceId, permissionsChanged }) => {
+      await save({ defaultMembership: { workspaceId, role: 'admin' } });
+      const { userId, link, login } = await signup();
+      expect((await login()).memberships).toEqual([]);
+      await db.workspaceMember.create({ data: { workspaceId, userId, role: 'viewer' } });
+      await flow.verifyEmail(link);
+      expect(await login()).toMatchObject({ isAdmin: false, memberships: [{ workspaceId, role: 'viewer' }] });
+      await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId, userId } } });
+      expect((await login()).memberships).toEqual([]);
+      expect(await grants(userId)).toEqual([]);
+      expect(permissionsChanged).not.toHaveBeenCalled();
+    }));
+});
 
 describe('direct signup enrollment (#2017)', () => {
   it('waits for proof, preserves an edited grant on replay and grants no trusted operator or platform authority', () =>
@@ -167,6 +199,7 @@ describe('direct signup enrollment (#2017)', () => {
       expect(await grants(none.userId)).toEqual([]);
       await save({ defaultMembership: { workspaceId, role: 'viewer' } });
       await flow.verifyEmail(none.link);
+      expect((await none.login()).memberships).toEqual([]);
       expect(await grants(none.userId)).toEqual([]);
       expect((await signup()).me.memberships).toMatchObject([{ workspaceId, role: 'viewer' }]);
       await db.workspace.update({ where: { id: workspaceId }, data: { deletedAt: new Date() } });

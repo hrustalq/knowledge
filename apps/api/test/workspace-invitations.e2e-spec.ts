@@ -8,9 +8,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { AuditService } from '../src/auth/audit.service.js';
+import { AuthFlowController } from '../src/auth/auth-flow.controller.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
+import { AuthController } from '../src/auth/auth.controller.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
 import { EditingPolicyService } from '../src/auth/editing-policy.service.js';
 import { FeaturesService } from '../src/auth/features.service.js';
@@ -27,6 +29,7 @@ import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { UrlTicketsService } from '../src/auth/url-tickets.service.js';
 import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
 import { MailProducer } from '../src/mail/mail.producer.js';
+import { NoteSettingsService } from '../src/notes/note-settings.service.js';
 import { AccessCacheService } from '../src/permissions/access-cache.service.js';
 import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
 import { AclEventsService } from '../src/permissions/acl-events.service.js';
@@ -49,13 +52,13 @@ const links = new Map<string, string>();
 const changed = vi.fn();
 const record = vi.fn();
 const config = new ConfigService({
-  AUTH_MODE: 'api-key', AUTH_INVITE_TTL_HOURS: 1, AUTH_SESSION_TTL_HOURS: 12,
+  AUTH_MODE: 'api-key', AUTH_INVITE_TTL_HOURS: 1, AUTH_VERIFY_TTL_HOURS: 1, AUTH_SESSION_TTL_HOURS: 12,
   AUTH_SSO_ENABLED: true, AUTH_PASSWORD_LOGIN_ENABLED: true, WEB_BASE_URL: 'http://localhost',
 });
 
 async function start() {
   const mod = await Test.createTestingModule({
-    controllers: [InvitationsController, SsoProvidersController, SsoController],
+    controllers: [InvitationsController, AuthFlowController, AuthController, SsoProvidersController, SsoController],
     providers: [
       InvitationsService, AuthFlowService, TokenAuthService, SessionsService, AuthPolicyService,
       AccessService, PermissionService, AccessCacheService, RoleSyncService, SsoLoginService, SsoFlowService,
@@ -63,6 +66,7 @@ async function start() {
       { provide: PrismaService, useValue: db },
       { provide: MailProducer, useValue: { enqueue: async ({ token }: { token: string }) => links.set(hashToken(token), token) } },
       { provide: AuditService, useValue: { record } },
+      { provide: NoteSettingsService, useValue: { availableFor: async () => false } },
       { provide: AclEventsService, useValue: { permissionsChanged: changed } },
       { provide: PlatformAccessPolicyService, useValue: platformPolicy({
         registration: 'invitation-only', requireVerifiedEmail: true, defaultMembership: { workspaceId: other, role: 'admin' },
@@ -100,6 +104,20 @@ const post = (auth: string, token: string, action = 'accept') =>
   server.http.post('/v1/invitations/' + action).set('Authorization', auth).send({ token });
 const entryFor = (token: string) => server.http.post('/v1/invitations/entry').send({ token });
 const grants = (userId: string) => db.workspaceMember.findMany({ where: { userId } });
+
+async function withOpenRegistration(test: () => Promise<void>) {
+  const platform = server.app.get(PlatformAccessPolicyService);
+  const snapshot = await platform.read();
+  const policy = { ...snapshot.policy, registration: 'open' as const };
+  const read = vi.spyOn(platform, 'read').mockResolvedValue({ ...snapshot, policy });
+  const write = vi.spyOn(platform, 'readForWrite').mockResolvedValue(policy);
+  try {
+    await test();
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+}
 
 beforeAll(async () => {
   server = await start();
@@ -170,6 +188,37 @@ describe('workspace invitations (#2023)', () => {
     await server.http.post('/v1/invitations/accept').set(headers).send({ token }).expect(200);
     expect(await grants(res.body.me.userId)).toMatchObject([{ workspaceId, role: 'admin', trustedOperator: false }]);
   });
+
+  it('grants only the invited Viewer role while a separate direct signup receives workspace Admin (#2024)', () =>
+    withOpenRegistration(async () => {
+      const password = 'test password';
+      const login = (email: string) => server.http.post('/v1/auth/login').send({ email, password }).expect(200);
+      const email = randomUUID() + suffix;
+      const { token } = await invite(email, 'viewer');
+      const invited = await server.http.post('/v1/invitations/signup').send({ email, password, displayName: 'Invited', token }).expect(201);
+      expect(invited.body.me).toMatchObject({ emailVerified: true, isAdmin: false, memberships: [] });
+      expect((await login(email)).body.me.memberships).toEqual([]);
+      const headers = { Cookie: invited.headers['set-cookie'][0].split(';')[0], 'X-Requested-With': 'test' };
+      await server.http.post('/v1/invitations/accept').set(headers).send({ token }).expect(200);
+      const viewer = [{ workspaceId, role: 'viewer', trustedOperator: false }];
+      expect((await login(email)).body.me).toMatchObject({ isAdmin: false, memberships: viewer });
+      expect(await grants(invited.body.me.userId)).toMatchObject(viewer);
+
+      const direct = randomUUID() + suffix;
+      const signup = await server.http.post('/v1/auth/signup').send({ email: direct, password, displayName: 'Direct' }).expect(201);
+      expect(signup.body.me).toMatchObject({ emailVerified: false, memberships: [] });
+      const userId = signup.body.me.userId;
+      expect(await grants(userId)).toEqual([]);
+      const proof = await db.emailVerificationToken.findFirstOrThrow({ where: { userId } });
+      await server.http.post('/v1/auth/verify-email').send({ token: links.get(proof.tokenHash) }).expect(200);
+      const signedIn = await login(direct);
+      const localAdmin = [{ workspaceId: other, role: 'admin', trustedOperator: false }];
+      expect(signedIn.body.me).toMatchObject({ emailVerified: true, isAdmin: false, memberships: localAdmin });
+      expect(await grants(userId)).toMatchObject(localAdmin);
+      const cookie = signedIn.headers['set-cookie'][0].split(';')[0];
+      await server.http.get('/v1/workspaces/' + other + '/invitations').set('Cookie', cookie).expect(200);
+      await server.http.get('/v1/admin/audit-logs').set('Cookie', cookie).expect(403);
+    }));
 
   it('isolates tenants, revokes replaced links and rechecks expired links, lost authority and managed grants', async () => {
     const user = await person();
@@ -243,11 +292,8 @@ describe('workspace invitations (#2023)', () => {
     expect(await grants(user.id)).toHaveLength(accept.status === 200 ? 1 : 0);
   });
 
-  it('changes pending default enrollment only for a signed-in invitee presenting the link', async () => {
-    const platform = server.app.get(PlatformAccessPolicyService);
-    const policy = await platform.readForWrite();
-    const open = vi.spyOn(platform, 'readForWrite').mockResolvedValue({ ...policy, registration: 'open' });
-    try {
+  it('changes pending default enrollment only for a signed-in invitee presenting the link', () =>
+    withOpenRegistration(async () => {
       for (const present of [false, true]) {
         const user = await person();
         await db.user.update({ where: { id: user.id }, data: { emailVerifiedAt: null } });
@@ -274,10 +320,7 @@ describe('workspace invitations (#2023)', () => {
         await post(user.auth, token).expect(200);
         expect(await grants(user.id)).toMatchObject([{ workspaceId, role: 'viewer' }]);
       }
-    } finally {
-      open.mockRestore();
-    }
-  });
+    }));
 
   it('replaces pending invitations under one lock regardless of workspace UUID case', async () => {
     const email = randomUUID() + suffix;

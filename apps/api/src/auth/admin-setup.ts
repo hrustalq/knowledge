@@ -25,7 +25,10 @@ async function target(tx: Db, config: ConfigService, email: string) {
     if (!user.isAdmin || user.disabledAt || await unapprovedRegistration(tx, user.id)) return null;
     return { mode: 'recovery', userId: user.id } as const;
   }
-  if (await tx.user.findFirst({ where: { isAdmin: true, disabledAt: null }, select: { id: true } })) return null;
+  // A legacy admin flag on an applicant cannot be used for recovery.
+  // An admitted admin still blocks setup even if their login needs repair.
+  const admins = await tx.user.findMany({ where: { isAdmin: true, disabledAt: null }, select: { id: true } });
+  for (const admin of admins) if (!(await unapprovedRegistration(tx, admin.id))) return null;
   return { mode: 'setup', userId: null } as const;
 }
 

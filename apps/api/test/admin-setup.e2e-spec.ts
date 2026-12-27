@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, expect, it, vi } from 'vitest';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
@@ -45,7 +46,17 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
     return new URLSearchParams(url.hash.slice(1)).get('token')!;
   };
 
+  const legacy = await db.user.create({ data: {
+    email: 'pending@example.org', displayName: 'Pending', isAdmin: true,
+  } });
+  const pending = await db.onboardingRequest.create({ data: {
+    ownerId: legacy.id, kind: 'registration', expiresAt: new Date(Date.now() + 60_000),
+  } });
+  await expect(issue(legacy.email)).rejects.toThrow('Use an enabled administrator address');
   const replaced = await issue();
+  expect(await setup.inspect(replaced)).toMatchObject({ state: 'ready', mode: 'setup' });
+  await db.onboardingRequest.delete({ where: { id: pending.id } });
+  await db.user.delete({ where: { id: legacy.id } });
   const first = await issue(email.toUpperCase());
   expect(await setup.inspect(replaced)).toEqual({ state: 'invalid' });
   const preview = await setup.inspect(first);
@@ -199,6 +210,17 @@ it.skipIf(process.env.ADMIN_SETUP_EMPTY_DB !== 'yes')('boots a private installat
   await db.onboardingRequest.create({ data: {
     ownerId: applicant.id, kind: 'registration', expiresAt: new Date(Date.now() + 60_000),
   } });
+  for (const address of [applicant.email, applicant.email.toUpperCase()]) {
+    const result = spawnSync('bun', ['run', 'src/scripts/bootstrap-auth.main.ts', '--email', address], {
+      encoding: 'utf8', env: process.env, timeout: 10_000,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Registration approval required before bootstrap.');
+    expect(result.stdout).toBe('');
+  }
+  expect(await db.user.findUniqueOrThrow({ where: { id: applicant.id } })).toMatchObject({ isAdmin: false, displayName: 'Applicant' });
+  expect(await db.apiKey.count({ where: { userId: applicant.id } })).toBe(0);
+  expect(await db.workspaceMember.count({ where: { userId: applicant.id } })).toBe(0);
   await expect(users.update(DEV_PRINCIPAL, applicant.id, { isAdmin: true })).rejects.toMatchObject({ status: 409 });
   await db.user.update({ where: { id: applicant.id }, data: { isAdmin: true } });
   await expect(issue(applicant.email)).rejects.toThrow('Use an enabled administrator address');

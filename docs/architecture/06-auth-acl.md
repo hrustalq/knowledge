@@ -691,7 +691,10 @@ and Redis connections.
    `auth.admin_link_redeemed` by `server-operator`. Compare the address,
    operation and target user ID. Check a fresh password sign-in.
 
-With no enabled platform administrator, setup requires an unused address.
+With no enabled, admitted platform administrator, setup requires an unused
+address. A pending or closed registration cannot be recovered or granted
+credentials through either server command. An administrator flag on such
+an account does not prevent first setup for a different address.
 Recovery requires the address of an enabled platform administrator. For
 legacy bootstrap addresses it normalizes casing at redemption. If multiple
 accounts match, resolve the ambiguity before issuing a link. Recovery

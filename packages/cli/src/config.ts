@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { SkillLearningMode } from '@knowledge/contracts';
 import type { HarnessScope, Os } from '@knowledge/setup/harness';
+import { normalizeUrl } from './api.js';
 import { CliError } from './errors.js';
 import { canonicalDirectory, configPath } from './paths.js';
 
@@ -45,7 +46,7 @@ export interface InstallDefaults {
 }
 
 export interface Profile {
-  /** Deployment root, e.g. `https://knowledge.hrustalq.dev` (no trailing slash). */
+  /** REST API base, including any deployment prefix (no trailing slash). */
   url?: string;
   /** The workspace the key is pinned to, or null for every workspace the person reaches. */
   workspaceId?: string;
@@ -309,7 +310,11 @@ export function setProfileValue(profile: Profile, key: string, value: string): v
   const parts = key.split('.');
   if (key === 'url' || key === 'workspaceId' || key === 'bankId') delete profile.hookBankId;
   if (key === 'url') {
-    profile.url = value.replace(/\/+$/, '');
+    const url = normalizeUrl(value);
+    if (profile.apiKey && (!profile.url || normalizeUrl(profile.url) !== url)) {
+      throw new CliError('Use a separate profile or clear the stored API key before changing servers.');
+    }
+    profile.url = url;
     return;
   }
   if (!['workspaceId', 'projectId', 'agentKey', 'bankId', 'apiKey', 'defaults'].includes(parts[0]!)) {

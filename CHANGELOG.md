@@ -13,6 +13,14 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- The CLI can reopen profiles saved with an API prefix such as `/api`.
+  Member links resolve against the web origin, and Codex installs keep the
+  prefix in the MCP endpoint. Existing profiles need no new sign-in. (#2225)
+
 ## [0.85.0] — 2026-12-26
 
 ### Added

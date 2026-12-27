@@ -37,6 +37,17 @@ function idSource(flag: string | undefined, bound: boolean, stored?: string) {
 
 type TargetFlags = Pick<Flags, 'profile' | 'workspace' | 'project' | 'url' | 'apiKey'>;
 
+// An explicit base can establish a new connection during setup. A pasted member link never can.
+export function checkEnvironmentKey(
+  cfg: ConfigFile, name: string, env: NodeJS.ProcessEnv, url?: string, key?: string | null, explicitBase = false,
+) {
+  if (!key || key !== env.KNOWLEDGE_API_KEY) return;
+  const server = env.KNOWLEDGE_URL || cfg.profiles[env.KNOWLEDGE_PROFILE || name]?.url;
+  if (server ? normalizeUrl(server) !== url : url && !explicitBase) {
+    throw new CliError('Server changed. Confirm KNOWLEDGE_URL or supply a separate --api-key for this server.');
+  }
+}
+
 /** Unmatched setup can create a profile. A matched directory must use an existing, verifiable connection. */
 export function resolveSetupTarget(cfg: ConfigFile, directory: string, flags: Flags, env: NodeJS.ProcessEnv) {
   const match = matchDirectoryBinding(cfg.bindings, directory);
@@ -81,22 +92,14 @@ function selectTarget(cfg: ConfigFile, directory: string, flags: TargetFlags, en
   const storedUrl = stored.url && normalizeUrl(stored.url);
   const envUrl = env.KNOWLEDGE_URL && normalizeUrl(env.KNOWLEDGE_URL);
   const url = flags.url ? normalizeUrl(flags.url) : envUrl || storedUrl;
-  if (url !== undefined && (!URL.canParse(url) || new URL(url).origin !== url)) {
-    throw new CliError('Use a deployment origin without credentials, path, query or fragment.');
-  }
   const apiKey = flags.apiKey || env.KNOWLEDGE_API_KEY || stored.apiKey;
   if (binding && (!storedUrl || url !== storedUrl)) {
     throw new CliError('Use the bound server or select its replacement with --profile.');
   }
-  const movedStoredKey = apiKey === stored.apiKey && url !== storedUrl;
-  // A flag can replace the environment's profile or URL without replacing its key.
-  const envProfile = env.KNOWLEDGE_PROFILE || name;
-  const envServer = cfg.profiles[envProfile]?.url;
-  const keyServer = envUrl || (envServer && normalizeUrl(envServer));
-  const movedEnvKey = apiKey === env.KNOWLEDGE_API_KEY && url !== keyServer;
-  if (apiKey && (movedStoredKey || movedEnvKey)) {
+  if (apiKey && apiKey === stored.apiKey && url !== storedUrl) {
     throw new CliError('Server changed. Supply a separate --api-key for this server or select another --profile.');
   }
+  checkEnvironmentKey(cfg, name, env, url, apiKey);
 
   const localSource = binding ? 'binding' : 'active';
   return {
@@ -134,9 +137,9 @@ export async function validateTarget(
   }
 
   // Do not relay API errors. Even a failed request can echo a credential in its response.
-  const api = new ApiClient({ url, apiKey, fetch, timeoutMs, redirect: 'error' });
+  const api = new ApiClient({ url, apiKey, fetch, timeoutMs });
   const connection = await api.connection().catch(() => null);
-  if (!connection || connection.url !== api.base + '/v1/mcp' || connection.authMode !== 'api-key') {
+  if (!connection || connection.authMode !== 'api-key') {
     return refusal('Cannot verify the selected server. Check the profile URL and API key with knowledge doctor.');
   }
   const key = connection.memory;

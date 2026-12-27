@@ -67,7 +67,7 @@ edits exist. Newer schemas are refused. Unrelated MCPs stay outside the ledger.
 
 ### Flags
 
-`--url`, `--profile`, `--harness` (multi: repeatable, comma-separated),
+`--url`, `--api-base`, `--profile`, `--harness` (multi: repeatable, comma-separated),
 `--os macos|linux|windows` (auto-detected from `process.platform`), `--knowledge
 all|workspace|project`, `--workspace <id>`, `--project <id>`, `--mcp global|project`,
 `--hooks global|project`, `--skills global|project`, `--skill stack|single`,
@@ -85,7 +85,7 @@ all carry a stable shape.
 ### Reproduce a reviewed stack (#1865)
 
 Follow the [CLI lock workflow](../../packages/cli/README.md#pin-generated-skills).
-The selected profile supplies the deployment origin and credentials. The CLI
+The selected profile supplies the REST base and credentials. The CLI
 checks the lock source before any request and refuses redirects. The stamp
 from `/v1/mcp/connection` and each marked `SKILL.md` from `/v1/mcp/skills` must
 match. There is no offline replay. Learned procedures stay on the live MCP
@@ -108,7 +108,7 @@ alone. The lock applies to one invocation and leaves profile defaults intact.
   "bindings": [],
   "profiles": {
     "default": {
-      "url": "https://knowledge.hrustalq.dev",
+      "url": "https://knowledge.hrustalq.dev/api",
       "workspaceId": "…",          // the key is pinned to it, or absent for all workspaces
       "projectId": "…",            // default project for capture and recall
       "agentKey": "external",      // personal memory for this agent and owner
@@ -190,7 +190,10 @@ Explicit `--workspace` and `--project` options override the selected IDs.
 Changing workspace with a project pin requires an explicit project too.
 The CLI checks `--url` and `--api-key` first, then `KNOWLEDGE_URL` and
 `KNOWLEDGE_API_KEY`, then the stored connection. A binding requires its profile's server. The CLI
-refuses to forward a stored key to a different server.
+refuses to forward a stored key to another REST base, including a different
+prefix on the same host. `--api-base` selects an explicit mount. `--url` can
+also carry a member link or the reserved `/api` base. A member link must
+match the web origin and leaves the configured REST base intact.
 
 If a target stops working, check `knowledge bind list` for stale roots and
 missing profiles. A missing, inaccessible or redirected root blocks lookup
@@ -274,7 +277,7 @@ offers it and the user selects OAuth. Other tools keep their key configuration.
 The profile remembers this choice for `install`.
 
 **`browser`** binds a loopback listener on `127.0.0.1:<port>`, opens
-`<url>/setup/connect?cli_callback=http://127.0.0.1:<port>/callback`, and waits:
+`<web-origin>/setup/connect?cli_callback=http://127.0.0.1:<port>/callback`, and waits:
 the Connect wizard opens the key form with the requested workspace and
 suggests the access needed by the selected hooks. After confirmation it POSTs `{ apiKey }` back to that loopback
 URL (`apps/web/src/entities/access/model/cli-handshake.ts`; only a loopback

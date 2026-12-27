@@ -8,6 +8,7 @@ import type {
   MeResponse,
   SkillStackResponse,
 } from '@knowledge/contracts';
+import { CliError } from './errors.js';
 
 /** A request the server refused, or that never reached it. */
 export class ApiError extends Error {
@@ -20,12 +21,28 @@ export class ApiError extends Error {
   }
 }
 
-/** `knowledge.hrustalq.dev` → `https://…`; loopback keeps http; trailing slash dropped. */
+/** Keep the raw member path for the router. URL would silently collapse dot segments. */
+export function deployment(input: string) {
+  const value = input.trim();
+  const loopback = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i.test(value);
+  const raw = /^[a-z][\w+.-]*:\/\//i.test(value) ? value : (loopback ? 'http://' : 'https://') + value;
+  if (!/^https?:\/\/[^/@?#]+(?:[/?#]|$)/i.test(raw) || !URL.canParse(raw) || raw.includes('\\')) {
+    throw new CliError('Use an HTTP(S) deployment origin or REST API base without credentials.');
+  }
+  const url = new URL(raw);
+  if (url.pathname.replace(/\/+$/, '').endsWith('/v1/mcp')) {
+    throw new CliError('Use the REST API base before /v1/mcp.');
+  }
+  return { raw, url };
+}
+
+/** Only member links may carry a query or fragment. A profile trusts one exact REST mount. */
 export function normalizeUrl(input: string): string {
-  const trimmed = input.trim().replace(/\/+$/, '');
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])(:\d+)?$/i.test(trimmed)) return `http://${trimmed}`;
-  return `https://${trimmed}`;
+  const { raw, url } = deployment(input);
+  if (/[?#\s]|%2f|%5c|\/(?:\.|%2e){1,2}(?:\/|$)/i.test(raw)) {
+    throw new CliError('Use a REST API base without a query, fragment or ambiguous path segments.');
+  }
+  return url.href.replace(/\/+$/, '');
 }
 
 export interface ApiOptions {
@@ -33,7 +50,6 @@ export interface ApiOptions {
   apiKey?: string | null;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
-  redirect?: RequestRedirect;
 }
 
 /**
@@ -61,7 +77,7 @@ export class ApiClient {
     try {
       res = await this.fetchImpl(`${this.base}${path}`, {
         method,
-        ...(this.opts.redirect && { redirect: this.opts.redirect }),
+        redirect: 'error',
         headers: {
           accept: 'application/json',
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -92,7 +108,7 @@ export class ApiClient {
   private async requestText(path: string): Promise<string> {
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.base}${path}`, { headers: this.authHeaders(), redirect: this.opts.redirect });
+      res = await this.fetchImpl(`${this.base}${path}`, { headers: this.authHeaders(), redirect: 'error' });
     } catch (err) {
       throw new ApiError(`cannot reach ${this.base}: ${(err as Error).message}`, 0);
     }
@@ -118,8 +134,10 @@ export class ApiClient {
     return this.request('GET', '/v1/me');
   }
 
-  connection(): Promise<McpConnectionInfo> {
-    return this.request('GET', '/v1/mcp/connection');
+  async connection(): Promise<McpConnectionInfo> {
+    const info = await this.request<McpConnectionInfo>('GET', '/v1/mcp/connection');
+    if (info?.url !== this.base + '/v1/mcp') throw new ApiError('Unexpected MCP endpoint', 200);
+    return info;
   }
 
   workspaces(): Promise<ListWorkspacesResponse> {

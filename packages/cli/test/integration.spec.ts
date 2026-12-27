@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { onTestFinished, afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HARNESS_IDS } from '@knowledge/setup/harness';
+import * as auth from '../src/auth.js';
 import * as prompts from '../src/prompts.js';
 import { main } from '../src/commands.js';
 import { emptyConfig, readConfig, writeConfig } from '../src/config.js';
@@ -81,6 +83,78 @@ afterEach(() => {
 });
 
 const ALL_HARNESSES = HARNESS_IDS.join(',');
+
+describe('REST deployment bases', () => {
+  it.each(['', '/api', '/team/rest'])('reopens a browser profile at "%s" without narrowing it', async prefix => {
+    const { home, repo, env } = throwaway();
+    const { url, state, close } = await startFixture({ prefix, multi: true });
+    onTestFinished(close);
+    const origin = new URL(url).origin;
+    const ctx = { env, cwd: repo };
+    const stdin = Object.assign(new PassThrough(), { isTTY: true });
+    const input = vi.spyOn(process, 'stdin', 'get').mockReturnValue(stdin as unknown as typeof process.stdin);
+    const confirm = vi.spyOn(prompts, 'askConfirm').mockResolvedValue(true);
+    const open = vi.spyOn(auth, 'openBrowser').mockImplementation(link => {
+      const page = new URL(link);
+      expect(page.origin + page.pathname).toBe(origin + '/setup/connect');
+      expect(page.searchParams.has('workspace')).toBe(false);
+      void fetch(page.searchParams.get('cli_callback')!, { method: 'POST', body: JSON.stringify({ apiKey: KEY }) });
+    });
+    onTestFinished(() => { open.mockRestore(); confirm.mockRestore(); input.mockRestore(); });
+    const base = prefix === '/api' ? [] : [prefix ? '--api-base' : '--url', url + '/'];
+    const init = await run(['init', ...base, '--profile', 'vpn', '--profile-only', '--knowledge', 'all',
+      '--auth', 'browser', '--sign-in', 'oauth', '--memory', 'off', '--kit', 'no'],
+      { ...ctx, interactive: true, env: prefix === '/api' ? { ...env, KNOWLEDGE_URL: url } : env });
+    expect(init.code, init.err).toBe(0);
+    const file = configPath(env);
+    const before = readJson(file);
+    expect(before).toMatchObject({ version: 1, profiles: { vpn: { url, apiKey: KEY,
+      defaults: { knowledge: 'all', signIn: 'oauth', memory: 'off', kit: false } } } });
+    const json = async (...args: string[]) => {
+      const result = await run([...args, '--json'], ctx);
+      expect(result.code, result.err + result.out).toBe(0);
+      expect(result.out).not.toContain(KEY);
+      return result.json!;
+    };
+    expect(await json('version')).toMatchObject({ server: { url } });
+    expect(await json('doctor')).toMatchObject({ ok: true, url });
+    expect(await json('bind', 'show')).toMatchObject({ url, workspaceId: null, projectId: null });
+    const all = await json('projects');
+    expect(all.projects).toMatchObject([{ memberPath: '/oms/orders' }, { memberPath: '/vpn/research' }]);
+    const vpn = origin + '/vpn/';
+    expect(await json('resolve', vpn)).toMatchObject({ workspaceSlug: 'vpn', projectId: null });
+    expect(await json('resolve', '--url', vpn + 'research')).toMatchObject({ projectId: 'research' });
+    expect(await json('search', 'dns', '--path', vpn + 'research/documents/a')).toMatchObject({
+      target: { projectId: 'research', path: '/documents/a' },
+    });
+    expect(await json('projects')).toEqual(all);
+    expect(await json('skills', 'lock', '--harness', 'codex')).toMatchObject({ source: url });
+    const install = ['install', '--harness', 'codex'];
+    expect(await json(...install, '--dry-run')).toMatchObject({ server: { url: url + '/v1/mcp' } });
+    expect(readJson(file)).toEqual(before);
+    await json(...install);
+    const codex = fs.readFileSync(path.join(home, '.codex/config.toml'), 'utf8');
+    expect(codex).toContain(url + '/v1/mcp');
+    expect(codex).not.toMatch(/bearer|kn_test/i);
+    expect(state.createdKeys).toEqual([]);
+    expect(state.requests.every(r => r.split(' ')[1]!.startsWith(prefix + '/'))).toBe(true);
+    expect(state.requests.some(r => r.includes('/memory/'))).toBe(false);
+  });
+
+  it('rejects a 200 HTML frontend and redirects without probing another path', async () => {
+    const { repo, env } = throwaway();
+    const { url, state, close } = await startFixture({ prefix: '/api' });
+    onTestFinished(close);
+    const origin = new URL(url).origin;
+    const init = (...args: string[]) => run(['init', '--profile-only', ...args], { env, cwd: repo });
+    expect((await init('--url', origin)).err).toContain('--api-base');
+    expect((await init('--api-base', origin + '/redirect', '--api-key', KEY)).code).toBe(1);
+    expect(state.requests).toEqual(['GET /v1/mcp/connection', 'GET /redirect/v1/mcp/connection']);
+    expect(fs.existsSync(configPath(env))).toBe(false);
+    expect((await init('--url', url + '/', '--api-key', KEY)).code).toBe(0);
+    expect(readConfig(configPath(env)).profiles.default?.url).toBe(url);
+  });
+});
 
 describe('cli install, doctor, uninstall', () => {
   it('installs every harness at global scope, is idempotent, and reports skips with reasons', async () => {

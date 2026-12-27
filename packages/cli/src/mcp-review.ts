@@ -90,7 +90,7 @@ export function reviewer(cfg: ConfigFile, os: Os, env: NodeJS.ProcessEnv, fetche
       if (!pending) {
         pending = profile.workspaceId
           ? validateTarget(target, 'read', { fetch: fetcher }).then(r => r.ok ? r.connection : null)
-          : new ApiClient({ url: profile.url, apiKey: profile.apiKey, fetch: fetcher, redirect: 'error' }).connection();
+          : new ApiClient({ url: profile.url, apiKey: profile.apiKey, fetch: fetcher }).connection();
         verified.set(cacheKey, pending);
       }
       const connection = await pending;

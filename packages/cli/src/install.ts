@@ -182,6 +182,9 @@ export async function connectionOf(api: ApiClient): Promise<McpConnectionInfo> {
         'the server refused the API key (401). Set KNOWLEDGE_API_KEY, pass --api-key, or run `knowledge init --auth browser`.',
       );
     }
+    if (err instanceof ApiError && err.status === 200) {
+      throw new CliError('Unexpected discovery response. Check --api-base including any REST prefix such as /api.');
+    }
     throw new CliError('Could not verify the MCP connection. Check the server URL and key with knowledge doctor.');
   }
 }

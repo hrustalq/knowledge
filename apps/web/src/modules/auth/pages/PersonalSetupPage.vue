@@ -2,6 +2,7 @@
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { Button } from '@knowledge/ui/button'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { useAuthStore } from '@/stores/auth'
 import PersonalSetupOffer from '../components/PersonalSetupOffer.vue'
@@ -32,7 +33,8 @@ async function proceed() {
     if (me.userId !== owner) return window.location.replace('/')
     auth.adopt(me)
     const target = personalReturn(router, route.query.redirect, !!me.notesEnabled)
-    await router.replace(target ?? '/')
+    const failure = await router.replace(target ?? '/')
+    if (failure) throw failure
   } catch (error) {
     if (!active) return
     if (isApiRequestError(error) && [401, 403].includes(error.status)) return window.location.replace('/')
@@ -46,10 +48,7 @@ async function proceed() {
 
 onMounted(async () => {
   offer.value = await setupOffer()
-  if (active && !offer.value) {
-    const target = personalReturn(router, route.query.redirect, !!auth.me?.notesEnabled)
-    await router.replace(target ?? '/')
-  }
+  if (active && !offer.value) await proceed()
 })
 </script>
 
@@ -57,5 +56,9 @@ onMounted(async () => {
   <PersonalSetupOffer v-if="offer" :offer="offer" :busy="busy" @proceed="proceed">
     <p v-if="failed" ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('workspaceSetup.checkFailed') }}</p>
   </PersonalSetupOffer>
+  <div v-else-if="failed" class="w-full max-w-md space-y-3">
+    <p ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('workspaceSetup.checkFailed') }}</p>
+    <Button class="min-h-11 w-full" @click="proceed">{{ t('common.retry') }}</Button>
+  </div>
   <p v-else role="status">{{ t('common.loading') }}</p>
 </template>

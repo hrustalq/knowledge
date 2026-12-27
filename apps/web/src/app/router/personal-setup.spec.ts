@@ -46,6 +46,27 @@ describe('personal entry', () => {
     for (const read of reads) expect(read).not.toHaveBeenCalled()
   })
 
+  it.each([
+    '/documents/962e7f2c-0dfc-49cc-998e-e4d7ed696132/edit?branch=mine#intro',
+    '/projects/962e7f2c-0dfc-49cc-998e-e4d7ed696132',
+    '/settings/projects/962e7f2c-0dfc-49cc-998e-e4d7ed696132/policies',
+  ])('preserves the ID bookmark %s through verification without a personal offer', async target => {
+    const { router, auth, reads } = session()
+    auth.$patch({ me: { emailVerificationRequired: true, emailVerified: false } })
+    await router.push(target)
+    expect(router.currentRoute.value.path).toBe('/verify-email')
+    expect(router.currentRoute.value.query.redirect).toBe(target)
+    expect(personalReturn(router, target, true)).toBeUndefined()
+    for (const read of reads) expect(read).not.toHaveBeenCalled()
+  })
+
+  it('rejects unscoped names and creation pages as ID bookmarks', () => {
+    const { router } = session()
+    for (const path of ['/documents/anything', '/projects/new', '/settings/projects/foo/policies']) {
+      expect(registrationReturn(router, path)).toBeUndefined()
+    }
+  })
+
   it('keeps an authenticated return and avoids demo reads for a platform admin without workspaces', async () => {
     const { router, reads, auth } = session()
     auth.$patch({ me: { isAdmin: true } })

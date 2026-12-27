@@ -1,4 +1,5 @@
 import type { Router } from 'vue-router'
+import { UUID_RE } from '@knowledge/contracts/ids'
 import { isOtherApp, ownPath } from '@/shared/utils/own-path'
 
 /** Preserve a bookmark across signup or verification. Admission, workspace
@@ -9,6 +10,9 @@ export function registrationReturn(router: Router, raw: unknown) {
   const target = router.resolve(path)
   if (target.meta.public || target.matched.some(record => record.redirect)) return
   if (new URL(path, 'https://local.invalid').pathname !== target.path) return
+  // ID-only bookmarks resolve their workspace after identity checks.
+  const id = /^\/(?:documents|(?:settings\/)?projects)\/([^/]+)/.exec(target.path)?.[1]
+  if (id && id === target.params.id && UUID_RE.test(id)) return target.fullPath
   if (target.meta.personal || target.params.workspaceSlug || target.meta.independent) return target.fullPath
 }
 

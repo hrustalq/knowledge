@@ -9,7 +9,7 @@ const workspaceId = '962e7f2c-0dfc-49cc-998e-e4d7ed696132'
 
 function fixture() {
   const me = {
-    userId: 'writer', email: 'writer@example.test', displayName: 'Writer', mode: 'session', isAdmin: false,
+    userId: 'eb419d3f-5303-4523-90fa-0766da950759', email: 'writer@example.test', displayName: 'Writer', mode: 'session', isAdmin: false,
     emailVerified: true, emailVerificationRequired: true, notesEnabled: true, memberships: [] as object[],
   }
   const attempt: QuestionnaireAttemptResponse = {
@@ -17,6 +17,7 @@ function fixture() {
     workspaceId: null, projectId: null, form, updatedAt: '', active: [], missing: [], unavailable: [],
     quick: form.questions.filter(q => q.key === 'goals' || q.type === 'choice').map(q => q.id),
   }
+  const state = { setupOfferDeclined: false, rosterUnavailable: false }
   const calls = { reads: 0, starts: 0, writes: 0, scoped: [] as string[] }
   async function visit(page: Page, language = 'en', url = destination) {
     await page.addInitScript(lang => {
@@ -33,8 +34,9 @@ function fixture() {
       if (path === 'me') return route.fulfill({ json: me })
       if (path === 'me/personalization/attempts' && req.method() === 'GET') {
         calls.reads++
-        const { id, revision, state } = attempt
-        return route.fulfill({ json: { attempts: calls.starts ? [{ id, revision, state }] : [] } })
+        const { id, revision } = attempt
+        const attempts = calls.starts ? [{ id, revision, state: attempt.state }] : []
+        return route.fulfill({ json: { setupOfferDeclined: state.setupOfferDeclined, attempts } })
       }
       if (path === 'me/personalization/attempts' && req.method() === 'POST') {
         calls.starts++
@@ -50,6 +52,12 @@ function fixture() {
         attempt.state = patch.action === 'skip' ? 'skipped' : 'in-progress'
         return route.fulfill({ json: attempt })
       }
+      if (path === 'me/personalization/setup-offer' && req.method() === 'PUT') {
+        expect(req.postDataJSON()).toEqual({ expectedUserId: me.userId })
+        state.setupOfferDeclined = true
+        return route.fulfill({ json: { setupOfferDeclined: true } })
+      }
+      if (path === 'workspaces' && state.rosterUnavailable) return route.fulfill({ status: 503, json: {} })
       if (path === 'auth/sso/exchange') return route.fulfill({ json: { me, returnTo: destination } })
       if (path === 'me/onboarding-ai/preview') return route.fulfill({ json: { provider: null } })
       if (req.method() !== 'GET' || /^(workspaces|projects|documents|me\/permissions|me\/voice-profile)/.test(path)) calls.scoped.push(path)
@@ -64,7 +72,7 @@ function fixture() {
     })
     await page.goto(url)
   }
-  return { me, attempt, calls, visit }
+  return { me, attempt, calls, visit, state }
 }
 
 for (const lang of ['en', 'ru']) {
@@ -126,22 +134,96 @@ test('a saved draft resumes on another device without applying answers', async (
   }
 })
 
+test('a failed decline keeps the offer usable without changing the questionnaire', async ({ page }) => {
+  const { visit, state, calls } = fixture()
+  await visit(page)
+  await page.route('**/v1/me/personalization/setup-offer', route => route.fulfill({ status: 503, json: {} }))
+  await page.getByRole('button', { name: decline }).press('Enter')
+  await page.getByRole('alertdialog').getByRole('button', { name: decline }).press('Enter')
+  await expect(page.getByRole('alert')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: proceed })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(destination)
+  expect(state.setupOfferDeclined).toBe(false)
+  expect(calls).toEqual({ reads: 1, starts: 0, writes: 0, scoped: [] })
+})
+
 test('a confirmed decline survives a new browser and leaves manual setup available', async ({ page, browser, baseURL }) => {
-  const { visit, calls, attempt } = fixture()
+  const { visit, calls, attempt, state } = fixture()
   await visit(page)
   await page.getByRole('button', { name: decline }).press('Enter')
   await page.getByRole('alertdialog').getByRole('button', { name: decline }).press('Enter')
   await expect(page).toHaveURL(destination)
-  expect(attempt.state).toBe('skipped')
+  expect(state.setupOfferDeclined).toBe(true)
+  expect(attempt.state).toBe('not-started')
   const second = await browser.newPage({ baseURL })
   try {
     await visit(second)
     await expect(second.getByRole('button', { name: 'Personal setup questionnaire' })).toBeVisible()
     await expect(second).toHaveURL(destination)
-    expect(calls).toEqual({ reads: 2, starts: 1, writes: 1, scoped: [] })
+    expect(calls).toEqual({ reads: 2, starts: 0, writes: 0, scoped: [] })
   } finally {
     await second.close()
   }
+})
+
+test('declining offers preserves a saved draft for manual resume on another device', async ({ page, browser, baseURL }) => {
+  const { visit, calls, attempt, state } = fixture()
+  await visit(page)
+  await page.getByRole('button', { name: 'Personalize now' }).press('Enter')
+  await page.getByRole('button', { name: 'Quick', exact: true }).press('Enter')
+  await page.getByRole('checkbox').first().press('Space')
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Saved')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Resume setup' })).toBeVisible()
+  const saved = structuredClone(attempt)
+  await page.getByRole('button', { name: decline }).press('Enter')
+  await page.getByRole('alertdialog').getByRole('button', { name: decline }).press('Enter')
+  await expect(page).toHaveURL(destination)
+  expect(state.setupOfferDeclined).toBe(true)
+  expect(attempt).toEqual(saved)
+  expect(calls.starts).toBe(1)
+  const second = await browser.newPage({ baseURL })
+  try {
+    await visit(second)
+    await second.getByRole('button', { name: 'Personal setup questionnaire' }).press('Enter')
+    await expect(second.getByRole('dialog').getByRole('checkbox').first()).toBeChecked()
+    expect(attempt).toEqual(saved)
+    expect(calls.writes).toBe(2)
+  } finally {
+    await second.close()
+  }
+})
+
+test('Explore ends one attempt and leaves later offers available', async ({ page }) => {
+  const { visit, attempt, state } = fixture()
+  await visit(page)
+  const start = page.getByRole('button', { name: 'Personalize now' })
+  await start.press('Enter')
+  await page.getByRole('button', { name: 'Explore on my own' }).press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: proceed }).press('Enter')
+  await expect(page).toHaveURL(destination)
+  expect(attempt.state).toBe('skipped')
+  expect(state.setupOfferDeclined).toBe(false)
+  await page.reload()
+  await expect(start).toBeVisible()
+})
+
+test('automatic continuation after declining offers can retry a failed workspace lookup', async ({ page }) => {
+  const { visit, state, me } = fixture()
+  state.setupOfferDeclined = true
+  state.rosterUnavailable = true
+  me.memberships = [{ workspaceId, role: 'admin' }]
+  await visit(page)
+  await expect(page.getByRole('alert')).toBeFocused()
+  state.rosterUnavailable = false
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/team' + destination)
+  await expect(page.locator('#kn-display-name')).toHaveValue('Writer')
 })
 
 test('required verification first, then a revoked Notes switch returns safely to access setup', async ({ page }) => {

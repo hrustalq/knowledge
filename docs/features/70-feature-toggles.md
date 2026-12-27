@@ -128,6 +128,52 @@ calls no model and shares no answers. Neither `hidden` nor a setup decision
 participates in REST, MCP or route guards. Execution still checks the
 specific target, current access, budgets and any operation-specific limits.
 
+## Workspace onboarding drafts (#2054)
+
+Sign in with an explicit administrator membership and open **Workspace
+settings → Onboarding**. The draft belongs to this workspace. The combined
+preview shows your unsaved additions alongside the inherited tool questions
+from the current published workspace questionnaire. Switch the preview
+language to check English and Russian. Edits to the
+[platform draft](83-admin-console.md#onboarding-questionnaire-drafts-2052)
+stay in the console. Neither editor changes new or resumed attempts.
+
+- Write a welcome of up to 1,000 characters per language. Clear both
+  translations to remove it.
+- Add up to ten resources, ten tasks and ten optional text questions.
+  Each label or prompt needs at least one translation, up to 200 characters
+  per language. The editor flags missing translations for later work.
+- Use an absolute HTTPS resource address of up to 1,024 characters without
+  a username or password. The preview displays the address as plain text.
+- Choose a workspace or project tool for each task. The server checks
+  availability on every read and save. A tool may still require a project
+  or another prerequisite. If a tool becomes unavailable, choose another
+  or remove the task. Saving never grants access or runs a task.
+- Local prompts describe private, optional answers. The editor has no
+  answer inputs, sharing controls, profile mappings or scripts. Administrators
+  cannot read members’ answers here.
+
+**Save draft** writes only local additions. If another administrator saved
+first, compare both copies in either language. **Use saved draft** drops your
+unsaved edits. **Keep my edits** keeps your copy for editing. The next
+explicit save replaces the complete stored draft if the revision still matches.
+
+### API and rollback
+
+Session-only `GET /v1/workspaces/:id/onboarding` returns the current revision,
+local content, eligible tool IDs and inherited copy. A workspace with no row
+starts empty with a null revision. Send only `revision` and `content` to
+`PUT` at the same path. Both routes require local admin membership, even
+for platform administrators. The write holds that membership and session
+through commit. A concurrent first save or stale replacement returns 409.
+The server rejects extra fields, including policy, audience and workspace
+overrides. Preview and save never read personal profiles or attempts.
+
+Run `make db-migrate-deploy` for `20271227160000_workspace_onboarding`
+before upgrading the API. Workspace teardown removes its row from
+`workspace_onboarding_drafts`. Keep the table on rollback. Older releases
+ignore it.
+
 ## Storage
 
 `workspace_settings.disabled_features text[] NOT NULL DEFAULT '{}'`

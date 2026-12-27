@@ -104,7 +104,20 @@ export class CapabilitiesService {
     return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.readSnapshot(principal, workspaceId, projectId));
   }
 
-  private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
+  // Administrative previews must never load personal answers or display choices.
+  async workspaceOptions(principal: Principal, workspaceId: string): Promise<CapabilityId[]> {
+    const ids = CAPABILITY_IDS.filter(id => CAPABILITY_CATALOGUE[id].scope !== 'person');
+    const decisions = await runInAccessContext({ ...newAccessContext(), fresh: true },
+      () => this.decisionsFor(principal, workspaceId, undefined, ids));
+    return ids.filter((_, i) => {
+      const status = decisions[i]!.status;
+      return status === 'enabled' || status === 'missing-prerequisite';
+    });
+  }
+
+  private async decisionsFor(
+    principal: Principal, workspaceId?: string, projectId?: string, ids: readonly CapabilityId[] = CAPABILITY_IDS,
+  ) {
     if (principal.mode === 'api-key') throw new ForbiddenException(t('error.auth.sessionRequired'));
     const ws = workspaceId ? await this.context(principal, workspaceId, projectId) : null;
     const create = !ws && workspaceCreationRefusal(principal, (await this.platform.read()).policy) === null;
@@ -150,7 +163,11 @@ export class CapabilitiesService {
       return decide('enabled', null, 'setup');
     };
 
-    const results = await Promise.all(CAPABILITY_IDS.map(resolve));
+    return Promise.all(ids.map(resolve));
+  }
+
+  private async readSnapshot(principal: Principal, workspaceId?: string, projectId?: string) {
+    const results = await this.decisionsFor(principal, workspaceId, projectId);
     // Apply only the owner's display choices, after every access decision. Never pass answers
     // to a workspace service, an agent or a provider.
     const { profile } = (await this.personalization.profile(principal)).body;

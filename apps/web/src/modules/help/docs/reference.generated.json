@@ -8432,6 +8432,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/{id}/onboarding",
+      "tag": "workspaces",
+      "summary": "Preview the published questionnaire and this workspace’s draft additions",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/{id}/onboarding",
+      "tag": "workspaces",
+      "summary": "Replace local additions without publishing. Use null on first save. Stale revisions return 409.",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/{id}/purpose",
       "tag": "workspaces",
       "summary": "What this workspace is used for, and the sections that suggests off (workspace admin)",

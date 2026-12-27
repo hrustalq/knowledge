@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Workspace admins can draft a bilingual welcome, resources, tasks and
+  optional private questions under **Workspace settings → Onboarding**.
+  Compare local additions with the published questionnaire and review
+  competing edits before saving. Live journeys stay unchanged. (#2054)
 - Platform admins can edit and preview bilingual questionnaires under
   **Onboarding**. Save incomplete translations, conditions, mappings and
   answer audiences, then resume in either language. Drafts leave new and
@@ -122,6 +126,9 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply `20271227160000_workspace_onboarding` before upgrading the API.
+  Leave the draft table in place on rollback. Earlier releases ignore it.
+  (#2054)
 - Apply `20271227120000_admin_questionnaire_draft` before upgrading the API.
   Keep the [draft table](docs/features/83-admin-console.md#onboarding-questionnaire-drafts-2052)
   on rollback. Older versions ignore it. (#2052)

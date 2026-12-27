@@ -851,6 +851,24 @@ export interface paths {
         patch: operations["QuestionnaireAttemptController_workspaceEdit"];
         trace?: never;
     };
+    "/v1/workspaces/{id}/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview the published questionnaire and this workspace’s draft additions */
+        get: operations["WorkspaceOnboardingController_read"];
+        /** Replace local additions without publishing. Use null on first save. Stale revisions return 409. */
+        put: operations["WorkspaceOnboardingController_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/onboarding-ai/{attemptId}": {
         parameters: {
             query?: never;
@@ -24506,6 +24524,51 @@ export interface components {
             capabilities: components["schemas"]["MemberCapability"][];
             source: components["schemas"]["MembershipSource"];
         };
+        WorkspaceOnboardingContent: {
+            welcome: {
+                en: string;
+                ru: string;
+            };
+            resources: {
+                label: {
+                    en: string;
+                    ru: string;
+                };
+                url: string;
+            }[];
+            tasks: {
+                label: {
+                    en: string;
+                    ru: string;
+                };
+                capabilityId: components["schemas"]["CapabilityId"];
+            }[];
+            questions: {
+                label: {
+                    en: string;
+                    ru: string;
+                };
+            }[];
+        };
+        WorkspaceOnboardingResponse: {
+            revision: string | null;
+            content: components["schemas"]["WorkspaceOnboardingContent"];
+            capabilities: components["schemas"]["CapabilityId"][];
+            inherited: {
+                version: number;
+                questions: {
+                    prompt: {
+                        en: string;
+                        ru: string;
+                    };
+                    audience: components["schemas"]["AnswerAudience"];
+                    options: {
+                        en: string;
+                        ru: string;
+                    }[];
+                }[];
+            };
+        };
         WorkspacePersonalizationResponse: {
             /** @enum {string} */
             scope: "person-in-workspace";
@@ -27304,6 +27367,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    WorkspaceOnboardingController_read: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOnboardingResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    WorkspaceOnboardingController_save: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    revision: string | null;
+                    content: {
+                        welcome: {
+                            en: string;
+                            ru: string;
+                        };
+                        resources: {
+                            label: {
+                                en: string;
+                                ru: string;
+                            };
+                            url: string;
+                        }[];
+                        tasks: {
+                            label: {
+                                en: string;
+                                ru: string;
+                            };
+                            /** @enum {string} */
+                            capabilityId: "page-writing" | "page-templates" | "project-blueprints" | "file-import" | "web-sources" | "search" | "knowledge-graph" | "assisted-research" | "decision-capture" | "git-remote" | "repository-import" | "architecture-diagrams" | "api-reference" | "api-testing" | "test-fixtures" | "page-comments" | "merge-review" | "knowledge-health" | "conflict-resolution" | "ai-chat" | "connected-clients" | "agent-runs" | "agent-memory" | "workflows" | "personal-notes" | "workspace-recordings" | "share-links" | "published-sites" | "export" | "usage-analytics" | "search-gaps";
+                        }[];
+                        questions: {
+                            label: {
+                                en: string;
+                                ru: string;
+                            };
+                        }[];
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOnboardingResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

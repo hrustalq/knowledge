@@ -45,6 +45,7 @@ export const settingsRoutes: RouteRecordRaw[] = [
   // notes switch inside it is the person's and must not be taken away by the
   // route that used to be admin-only.
   { path: 'features', component: () => import('./pages/FeaturesSettingsPage.vue') },
+  { path: 'onboarding', component: () => import('./pages/WorkspaceOnboardingPage.vue'), meta: { permission: 'workspace:admin' } },
   // How an edit reaches a page (#958): admin-only the same way.
   { path: 'editing', component: () => import('./pages/EditingSettingsPage.vue'), meta: { permission: 'workspace:admin' } },
   // Accounts were a nav row here, then a tab of /settings/access, and are

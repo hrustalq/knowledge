@@ -53,6 +53,7 @@ export const WORKSPACE_TEARDOWN = {
   PersonalProfile: 'platform',
   QuestionnaireAttempt: 'workspace',
   AnswerConsent: 'workspace',
+  WorkspaceOnboardingDraft: 'workspace',
   WorkspacePersonalization: 'workspace',
   // Messages first (explicitly, by thread), then the threads.
   AssistantRecallPreference: 'workspace',

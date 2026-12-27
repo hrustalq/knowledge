@@ -490,6 +490,7 @@ import type {
   WorkspaceFeaturesResponse,
   WorkspaceGraphResponse,
   WorkspaceInvitationsResponse,
+  WorkspaceOnboardingResponse,
   WorkspacePersonalizationResponse,
   WorkspacePurposeResponse,
   WorkspaceRequestResponse,
@@ -988,6 +989,7 @@ export interface ContractResponses {
   WorkspaceFeaturesResponse: WorkspaceFeaturesResponse;
   WorkspaceGraphResponse: WorkspaceGraphResponse;
   WorkspaceInvitationsResponse: WorkspaceInvitationsResponse;
+  WorkspaceOnboardingResponse: WorkspaceOnboardingResponse;
   WorkspacePersonalizationResponse: WorkspacePersonalizationResponse;
   WorkspacePurposeResponse: WorkspacePurposeResponse;
   WorkspaceRequestResponse: WorkspaceRequestResponse;

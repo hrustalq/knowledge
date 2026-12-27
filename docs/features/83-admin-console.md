@@ -117,6 +117,10 @@ mappings and empty option lists can be saved for later work. Only
 [published definitions](../architecture/06-auth-acl.md#onboarding-questionnaires-2031)
 belong in the attempt service. This editor provides no publication action.
 
+Workspace administrators can [draft local additions](70-feature-toggles.md#workspace-onboarding-drafts-2054)
+in the member app. The workspace preview uses the published questionnaire
+and keeps the platform working copy private.
+
 ## Onboarding → AI (#2057)
 
 Choose **Onboarding** → **AI settings** at `/admin/onboarding/ai` with a platform administrator session. Fresh

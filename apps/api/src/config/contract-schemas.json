@@ -38220,6 +38220,203 @@
       "source"
     ]
   },
+  "WorkspaceOnboardingContent": {
+    "type": "object",
+    "properties": {
+      "welcome": {
+        "type": "object",
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "ru": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "ru"
+        ]
+      },
+      "resources": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "ru": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "en",
+                "ru"
+              ]
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "url"
+          ]
+        }
+      },
+      "tasks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "ru": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "en",
+                "ru"
+              ]
+            },
+            "capabilityId": {
+              "$ref": "#/components/schemas/CapabilityId"
+            }
+          },
+          "required": [
+            "label",
+            "capabilityId"
+          ]
+        }
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "ru": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "en",
+                "ru"
+              ]
+            }
+          },
+          "required": [
+            "label"
+          ]
+        }
+      }
+    },
+    "required": [
+      "welcome",
+      "resources",
+      "tasks",
+      "questions"
+    ]
+  },
+  "WorkspaceOnboardingResponse": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "content": {
+        "$ref": "#/components/schemas/WorkspaceOnboardingContent"
+      },
+      "capabilities": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CapabilityId"
+        }
+      },
+      "inherited": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "prompt": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string"
+                    },
+                    "ru": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "ru"
+                  ]
+                },
+                "audience": {
+                  "$ref": "#/components/schemas/AnswerAudience"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "en": {
+                        "type": "string"
+                      },
+                      "ru": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "en",
+                      "ru"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "prompt",
+                "audience",
+                "options"
+              ]
+            }
+          }
+        },
+        "required": [
+          "version",
+          "questions"
+        ]
+      }
+    },
+    "required": [
+      "revision",
+      "content",
+      "capabilities",
+      "inherited"
+    ]
+  },
   "WorkspacePersonalizationResponse": {
     "type": "object",
     "properties": {

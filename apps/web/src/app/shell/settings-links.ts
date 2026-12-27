@@ -17,6 +17,7 @@ import {
   BookMarked,
   BookOpen,
   Braces,
+  ClipboardList,
   Download,
   FolderKanban,
   FolderTree,
@@ -107,6 +108,7 @@ export function settingsLinks(t: Translate, { workspaceAdmin, features }: Settin
     // has nothing to show a member who cannot manage it.
     ...(workspaceAdmin
       ? [
+          { to: '/settings/onboarding', label: t('workspaceOnboarding.title'), icon: ClipboardList, hint: t('workspaceOnboarding.hint') },
           { to: '/settings/chat', label: t('nav.chatBots'), icon: MessagesSquare, hint: t('settings.chatBotsHint') },
           { to: '/settings/security', label: t('nav.security'), icon: LockKeyhole, hint: t('settings.securityHint') },
           { to: '/settings/editing', label: t('nav.editing'), icon: GitPullRequestArrow, hint: t('settings.editingHint') },

@@ -1,6 +1,7 @@
 import type { StateTree } from 'pinia'
 import { hydrate, type DehydratedState } from '@tanstack/vue-query'
 import { createApp } from './main'
+import { captureRegistrationRecovery } from './modules/auth'
 import { installNavigation } from './app/router/navigation'
 import { ensureLocaleMessages } from './shared/i18n'
 import { hydration } from './shared/utils/hydration'
@@ -16,6 +17,7 @@ declare global {
   }
 }
 
+captureRegistrationRecovery()
 const { app, router, pinia, i18n, queryClient } = createApp()
 // Only the language the server rendered with (`<html lang>`, via getLocale) is
 // fetched, alongside the route's own chunks rather than after them.

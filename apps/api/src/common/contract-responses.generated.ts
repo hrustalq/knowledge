@@ -348,6 +348,7 @@ import type {
   PageInsightsResponse,
   PersonalProfileResponse,
   PersonalizationAnswersResponse,
+  PlatformRequestResponse,
   PlaudAuthorizeResponse,
   PlaudImportsResponse,
   PlaudLinkResponse,
@@ -838,6 +839,7 @@ export interface ContractResponses {
   PageInsightsResponse: PageInsightsResponse;
   PersonalProfileResponse: PersonalProfileResponse;
   PersonalizationAnswersResponse: PersonalizationAnswersResponse;
+  PlatformRequestResponse: PlatformRequestResponse;
   PlaudAuthorizeResponse: PlaudAuthorizeResponse;
   PlaudImportsResponse: PlaudImportsResponse;
   PlaudLinkResponse: PlaudLinkResponse;

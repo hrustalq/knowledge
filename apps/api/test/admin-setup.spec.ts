@@ -31,6 +31,7 @@ function fixture() {
   const db = {
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(async () => [user]),
+    onboardingRequest: { findFirst: vi.fn(async () => null) },
     platformAccessPolicy: { findUniqueOrThrow: async () => ({ revision: 1, policy }) },
     user: { findUnique: vi.fn(async () => user), findMany: vi.fn(async () => [user]) },
     ssoDomain: { findUnique: async () => domain, findMany: vi.fn() },

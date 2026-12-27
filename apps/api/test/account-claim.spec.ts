@@ -54,10 +54,20 @@ function harness() {
     extra.chats.push({ id: 'c-1', userId: 'u-1' });
     return user;
   };
-  return { service, db, extra, provider, person, seed, audit };
+  return { service, db, extra, provider, person, seed, audit, prisma };
 }
 
 describe('first SSO link to an unverified account (#1094)', () => {
+  it('does not link or grant membership to an unapproved applicant even with domain proof', async () => {
+    const h = harness();
+    const user = h.seed(null);
+    vi.spyOn(h.prisma.onboardingRequest, 'findFirst').mockResolvedValue({ id: 'request' });
+    expect(await h.service.resolve(h.provider, h.person)).toMatchObject({ ok: false });
+    expect(h.db.identities).toHaveLength(0);
+    expect(h.db.members).toHaveLength(0);
+    expect(user.emailVerifiedAt).toBeNull();
+  });
+
   it("ends the squatter's password, sessions, keys, links and chat accounts, and verifies the address", async () => {
     const h = harness();
     const user = h.seed(null);

@@ -35,6 +35,7 @@ function fakeDb(members: Row[], mappings: Row[] = []) {
   const matches = (w: unknown, v: string) => w === undefined || (typeof w === 'string' ? w === v : (w as { in: string[] }).in.includes(v));
   const otherAdmin = (ws: string, user: string) => db.members.some((m) => m.workspaceId === ws && m.role === 'admin' && m.userId !== user);
   const prisma = {
+    onboardingRequest: { findFirst: async () => null },
     idpGroupMapping: { findMany: vi.fn(async ({ where }: Row) => db.mappings.filter((m) => m.providerId === where.providerId)) },
     // SCIM (#1297): nobody is provisioned, so applyScim takes everything a SCIM-owned row holds away.
     scimUser: { findMany: vi.fn(async () => []) },

@@ -1,3 +1,4 @@
+import { unapprovedRegistration } from './registration.js';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { hasCapability, type AccessResourceType, type Locale, type MemberCapability, type WorkspaceRole } from '@knowledge/contracts';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -126,7 +127,7 @@ export class AccessService {
   async principalFor(userId: string, locale: Locale): Promise<Principal> {
     if (userId === DEV_PRINCIPAL.userId) return DEV_PRINCIPAL;
     const owner = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!owner || owner.disabledAt) {
+    if (!owner || owner.disabledAt || await unapprovedRegistration(this.prisma, userId)) {
       throw new ForbiddenException(t('error.auth.runOwnerUnavailable'));
     }
     return {

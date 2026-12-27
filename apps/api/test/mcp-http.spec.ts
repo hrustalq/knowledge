@@ -1744,6 +1744,7 @@ describe('private session grants', () => {
     const key = { ...grant.apiKey, keyHash: 'hash', user: { ...grant, id: grant.userId }, revokedAt: null as Date | null };
     const config = { get: (name: string) => name === 'MCP_STDIO_API_KEY' ? 'kn_test' : 'api-key' };
     const tokens = new TokenAuthService(config as never, {
+      onboardingRequest: { findFirst: async () => null },
       apiKey: { findUnique: async () => key, updateMany: vi.fn(async () => ({ count: 1 })) }, user: { findUnique: async () => key.user },
     } as never, {} as never, {} as never);
     const hit = { threadId: FLOW_PAGE, messageId: FLOW_CHILD_A, date: '2026-10-01', excerpt: 'private transcript' };
@@ -2663,7 +2664,7 @@ describe('a key limited to toolsets (#945)', () => {
   function resolver(toolsets: unknown) {
     const row = { id: 'k', scope: 'write', workspaceId: null, projectIds: null, toolsets, revokedAt: null, expiresAt: null };
     const user = { id: 'u', email: 'a@example.com', displayName: 'Ada', isAdmin: false, locale: 'en', disabledAt: null, emailVerifiedAt: new Date() };
-    const prisma = { apiKey: { findUnique: vi.fn(async () => ({ ...row, user })), updateMany: vi.fn(async () => ({ count: 0 })) } };
+    const prisma = { onboardingRequest: { findFirst: async () => null }, apiKey: { findUnique: vi.fn(async () => ({ ...row, user })), updateMany: vi.fn(async () => ({ count: 0 })) } };
     return new TokenAuthService({ get: () => 'api-key' } as never, prisma as never, {} as never, {} as never);
   }
 

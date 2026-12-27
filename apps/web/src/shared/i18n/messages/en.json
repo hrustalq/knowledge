@@ -696,6 +696,8 @@
     "saveFailed": "Couldn’t save discovery settings. Try again."
   },
   "invitation": {
+    "registrationRequired": "This account has a pending registration. Check its status or switch accounts to use the invitation.",
+    "recovery": "Accepting signs out other sessions and clears the previous password. To sign in again, use your organization’s sign-in or reset your password.",
     "title": "Workspace invitation",
     "accepted": "Invitation accepted",
     "checking": "Checking access…",
@@ -763,6 +765,36 @@
     "waiting": "You haven’t been added to a workspace yet."
   },
   "auth": {
+    "registration": {
+      "title": "Registration status",
+      "choice": "What would you like to do?",
+      "signOutFirst": "Sign out of the current account to use this link. Your link will still work after you sign out.",
+      "choiceHint": "This link works once. Either choice sets a new password and signs out your other sessions.",
+      "apply": "Apply again",
+      "applyHint": "Send a new registration request for approval. You can’t accept an invitation while it’s pending.",
+      "reset": "Only reset my password",
+      "resetHint": "Choose this if you have an invitation. Open it after signing in to review and accept it.",
+      "email": "Email that received the link",
+      "justification": "Why do you need access? (optional)",
+      "invalid": "Check the email address if you entered one. If this link expired or was already used, request a new link or sign in with your new password.",
+      "uncertain": "We couldn’t confirm the change. Try signing in with your new password before submitting again.",
+      "newLink": "Request a new reset link",
+      "login": "Sign in again to check your registration status.",
+      "checking": "Checking your registration…",
+      "check": "Check status",
+      "unconfirmed": "We couldn’t confirm your registration status. Check again before taking another action.",
+      "withdraw": "Withdraw application",
+      "confirm": "Withdraw this application? You’ll need a new email link to apply again.",
+      "verify": "Open the confirmation link in your email to verify your address.",
+      "status": {
+        "pending": "Your application is pending approval.",
+        "approved": "Your application was approved.",
+        "withdrawn": "You withdrew this application.",
+        "expired": "This application expired.",
+        "rejected": "This application was rejected."
+      },
+      "closed": "To apply again, request a new password reset link. If you have a workspace invitation, open it to review the offer."
+    },
     "logIn": "Log in",
     "logInSubtitle": "Sign in to the knowledge platform",
     "signingIn": "Signing in…",
@@ -792,7 +824,7 @@
     "confirmPassword": "Confirm password",
     "creating": "Creating…",
     "sending": "Sending…",
-    "forgotIssueHint": "We'll issue a reset link for your account",
+    "forgotIssueHint": "Enter your email to reset your password. If a previous registration was closed, the link also lets you apply again.",
     "chooseNewPassword": "Choose a new password",
     "resetSignsOutEverywhere": "Sessions on all devices will be signed out",
     "passwordUpdated": "Password updated — log in with your new password",

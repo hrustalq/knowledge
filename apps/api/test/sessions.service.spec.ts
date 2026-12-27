@@ -123,7 +123,7 @@ describe('TokenAuthService session resolution', () => {
       resolve: vi.fn(async () => ({ id: 's1', authMethod: 'oidc', providerId: 'p1', createdAt: new Date('2026-10-18T09:00:00Z'), user })),
       touch: vi.fn(),
     };
-    const auth = new TokenAuthService(config as never, {} as never, sessions as never, {} as never);
+    const auth = new TokenAuthService(config as never, { onboardingRequest: { findFirst: async () => null } } as never, sessions as never, {} as never);
     const principal = await auth.resolve('ks_x');
     // sessionCreatedAt is what a workspace's session age cap reads (#75 phase 4).
     expect(principal).toMatchObject({ mode: 'session', sessionId: 's1', authMethod: 'oidc', providerId: 'p1', sessionCreatedAt: '2026-10-18T09:00:00.000Z' });
@@ -140,7 +140,7 @@ describe('TokenAuthService session resolution', () => {
       emailVerifiedAt: null, disabledAt: null, avatarKey: null, avatarUpdatedAt: null,
     };
     const sessions = { resolve: vi.fn(async () => ({ id: 's1', authMethod: 'password', providerId: null, createdAt: new Date(), user })), touch: vi.fn() };
-    const auth = new TokenAuthService(config as never, {} as never, sessions as never, {} as never);
+    const auth = new TokenAuthService(config as never, { onboardingRequest: { findFirst: async () => null } } as never, sessions as never, {} as never);
     const principal = await auth.resolve('ks_x');
     expect(principal.authMethod).toBe('password');
     expect('providerId' in principal).toBe(false);

@@ -797,6 +797,7 @@ export type I18nTranslations = {
             "currentPasswordIncorrect": string;
             "signupDisabled": string;
             "emailTaken": string;
+            "registrationRequired": string;
             "emailUnverified": string;
             "invalidVerifyToken": string;
             "verifyTooSoon": string;

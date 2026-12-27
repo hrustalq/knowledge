@@ -1,3 +1,6 @@
+import { OnboardingRequestsService } from '../onboarding-requests.service.js';
+import { hasPendingInvitation } from '../pending-invitation.js';
+import { closedRegistration, unapprovedRegistration } from '../registration.js';
 import { claimUnverifiedAccount } from '../account-claim.js';
 import { Injectable } from '@nestjs/common';
 import type { IdentityProvider, User } from '@prisma/client';
@@ -13,7 +16,7 @@ import { presetOf } from './oidc-presets.js';
 import { RoleSyncService } from './role-sync.service.js';
 
 export type SsoLoginOutcome =
-  | { ok: true; user: User; created: boolean }
+  | { ok: true; user: User; created: boolean; restricted?: boolean }
   | { ok: false; error: SsoLoginError; reason: string; userId?: string };
 
 const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1);
@@ -22,7 +25,7 @@ const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') +
  * The single convergence point of every SSO kind (#75): given who a provider
  * says signed in, decide which account that is — or that it is none.
  *
- * 1. A known (provider, subject) is that account, whatever the address now says.
+ * 1. A known (provider, subject) identifies an admitted account even after an address change.
  * 2. Otherwise an existing account is linked by address only when the IdP
  *    vouches for the address **and** its domain is one this provider may
  *    assert. Either alone is an account takeover: an unverified `email` claim
@@ -44,15 +47,19 @@ export class SsoLoginService {
     private readonly audit: AuditService,
     private readonly roleSync: RoleSyncService,
     private readonly platform: PlatformAccessPolicyService,
+    private readonly requests: OnboardingRequestsService,
   ) {}
 
   /** Called under SsoFlowService's provider lock, through the final role and login writes. */
   async resolve(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
     const found = await this.findOrCreate(provider, identity);
     if (!found.ok) return found;
-    const { user, created } = found;
+    const { user } = found;
     if (user.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: user.id };
 
+    // An invited applicant signs in only to review the offer. Even a
+    // platform-wide provider must not run JIT or group sync before consent.
+    if (found.restricted) return found;
     await this.roleSync.apply({
       provider,
       userId: user.id,
@@ -64,63 +71,92 @@ export class SsoLoginService {
       where: { providerId: provider.id, subject: identity.subject },
       data: { lastLoginAt: new Date() },
     });
-    return { ok: true, user, created };
+    return found;
+  }
+
+  /** Recovery and invitation acceptance take this same lock before revoking credentials. */
+  async lockAccount(userId: string) {
+    await this.prisma.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+    return this.prisma.user.findUnique({ where: { id: userId } });
+  }
+
+  /** The offer or the provider's domain authority can lapse before exchange. */
+  async canExchange(user: User, provider: IdentityProvider) {
+    const request = await unapprovedRegistration(this.prisma, user.id);
+    if (!request) return true;
+    if (!closedRegistration(request) || user.isAdmin || !user.emailVerifiedAt) return false;
+    return await speaksFor(this.prisma, provider, domainOf(user.email)) &&
+      await hasPendingInvitation(this.prisma, user.id, user.email);
   }
 
   private async findOrCreate(provider: IdentityProvider, identity: ExternalIdentity): Promise<SsoLoginOutcome> {
-    const linked = await this.prisma.userIdentity.findUnique({
-      where: { providerId_subject: { providerId: provider.id, subject: identity.subject } },
-      include: { user: true },
-    });
-    if (linked) return { ok: true, user: linked.user, created: false };
-
-    if (!identity.email) return { ok: false, error: 'email-missing', reason: 'no email claim' };
+    const where = { providerId_subject: { providerId: provider.id, subject: identity.subject } };
+    const linked = await this.prisma.userIdentity.findUnique({ where });
     const email = identity.email;
-    const refusal = await this.refuseAddress(provider, identity, email);
-    const existing = await this.prisma.user.findUnique({ where: { email } });
-
-    if (existing) {
-      if (refusal) return { ...refusal, userId: existing.id };
-      if (existing.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId: existing.id };
+    const existing = !linked && email ? await this.prisma.user.findUnique({ where: { email }, select: { id: true } }) : null;
+    const userId = linked?.userId ?? existing?.id;
+    if (userId) {
+      // Expiry takes the request lock first, as does withdrawal. Once we
+      // lock the account, read both admission and the credential afresh.
+      const previous = await unapprovedRegistration(this.prisma, userId);
+      if (previous?.status === 'pending') await this.requests.expireIfDue(previous);
+      const user = await this.lockAccount(userId);
+      if (!user || user.disabledAt) return { ok: false, error: 'account-disabled', reason: 'disabled', userId };
+      if (linked && (await this.prisma.userIdentity.findUnique({ where }))?.id !== linked.id) {
+        return { ok: false, error: 'account-disabled', reason: 'identity revoked', userId };
+      }
+      const request = await unapprovedRegistration(this.prisma, userId);
+      if (previous?.id !== request?.id) {
+        return { ok: false, error: 'account-disabled', reason: 'registration required', userId };
+      }
+      if (linked && !request) return { ok: true, user, created: false };
+      // A previous subject link never substitutes for proof of the current
+      // address on a restricted sign-in. Only an admitted owner may link.
+      if (!email || email !== user.email) return { ok: false, error: 'email-missing', reason: 'address changed', userId };
+      const refusal = await this.refuseAddress(provider, identity, email);
+      if (refusal) return { ...refusal, userId };
       // A platform admin passes enforced SSO as break-glass, so a provider
       // that could claim their address would hold every workspace. Never
-      // linked by address; they sign in with their password
-      // (GHSA-xj6f-x636-xrx8).
-      if (existing.isAdmin) {
-        return { ok: false, error: 'admin-link-refused', reason: 'platform admin accounts are not linked by address', userId: existing.id };
+      // linked by address (GHSA-xj6f-x636-xrx8).
+      if (user.isAdmin) {
+        return { ok: false, error: 'admin-link-refused', reason: 'platform admin accounts are not linked by address', userId };
       }
-      // The link and the claim commit together: a provider that speaks for
-      // the domain now owns an address signup never proved (#1094).
-      const claimed = await this.prisma.withTransaction(async () => {
+      if (request && (!closedRegistration(request) || !await hasPendingInvitation(this.prisma, userId, email))) {
+        return { ok: false, error: 'account-disabled', reason: 'registration required', userId };
+      }
+      if (!request) {
         await this.prisma.userIdentity.create({
-          data: { userId: existing.id, providerId: provider.id, subject: identity.subject, emailAtLink: email },
+          data: { userId, providerId: provider.id, subject: identity.subject, emailAtLink: email },
         });
-        return existing.emailVerifiedAt ? false : claimUnverifiedAccount(this.prisma, existing.id);
-      });
+        void this.audit.record({
+          workspaceId: provider.workspaceId,
+          actor: userId,
+          action: 'sso.identity_linked',
+          params: { providerId: provider.id, email },
+          ok: true,
+          target: userId,
+        });
+      }
+      // A provider that speaks for the domain owns an address signup never
+      // proved (#1094), even if this session can only review the invitation.
+      const claimed = !user.emailVerifiedAt && await claimUnverifiedAccount(this.prisma, userId);
       if (claimed) {
         void this.audit.record({
           workspaceId: provider.workspaceId,
-          actor: existing.id,
+          actor: userId,
           action: 'auth.account_claimed',
           params: { via: 'sso', providerId: provider.id },
           ok: true,
-          target: existing.id,
+          target: userId,
         });
       }
-      void this.audit.record({
-        workspaceId: provider.workspaceId,
-        actor: existing.id,
-        action: 'sso.identity_linked',
-        params: { providerId: provider.id, email },
-        ok: true,
-        target: existing.id,
-      });
-      // Return the verified address and cleared password after a successful claim.
-      const user = claimed ? await this.prisma.user.findUniqueOrThrow({ where: { id: existing.id } }) : existing;
-      return { ok: true, user, created: false };
+      const owner = claimed ? await this.prisma.user.findUniqueOrThrow({ where: { id: userId } }) : user;
+      return { ok: true, user: owner, created: false, restricted: !!request };
     }
 
+    if (!email) return { ok: false, error: 'email-missing', reason: 'no email claim' };
     if (!provider.jitEnabled) return { ok: false, error: 'jit-disabled', reason: 'jit off' };
+    const refusal = await this.refuseAddress(provider, identity, email);
     if (refusal) return refusal;
     // JIT and domain proof establish eligibility. Managed grants stay
     // with role sync even when public signup has a default workspace.

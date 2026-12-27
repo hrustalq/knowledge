@@ -176,6 +176,18 @@ describe('MCP connection verification', () => {
   const key = {
     user: { id: actor.userId }, id, keyHash: 'stored', toolsets: null, scope: 'write', workspaceId, createdAt: new Date(),
   };
+  it('rebuilds queued key restrictions after checking registration', async () => {
+    const projectId = randomUUID();
+    const findFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id, status: 'pending' });
+    const apiKey = { findUnique: async () => ({ ...key, projectIds: [projectId] }), updateMany: vi.fn(async () => ({})) };
+    const tokens = new TokenAuthService({} as never, { onboardingRequest: { findFirst }, apiKey } as never, null as never, null as never);
+    await expect(tokens.runPrincipal(actor, id)).resolves.toMatchObject({
+      userId: actor.userId, mode: 'api-key', locale: actor.locale, apiKey: { id, scope: 'write', workspaceId, projectIds: [projectId] },
+    });
+    await expect(tokens.runPrincipal(actor, id)).rejects.toMatchObject({ status: 403 });
+    expect(apiKey.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it('lists only owner-bound agent connections within the workspace and project, without credentials', async () => {
     const projectId = randomUUID();
     const good = { ...key, name: 'Editor', projectIds: [projectId], toolsets: ['agents'] };
@@ -193,7 +205,7 @@ describe('MCP connection verification', () => {
   function connection(patch: object | null) {
     const findUnique = vi.fn(async () => patch ? { ...key, ...patch } : null);
     const config = { get: (name: string) => name === 'AUTH_MODE' ? 'api-key' : true };
-    const tokens = new TokenAuthService(config as never, { apiKey: { findUnique } } as never, null as never, null as never);
+    const tokens = new TokenAuthService(config as never, { onboardingRequest: { findFirst: async () => null }, apiKey: { findUnique } } as never, null as never, null as never);
     const result = tokens.mcpConnection(actor, id);
     expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id, userId: actor.userId } }));
     return result;

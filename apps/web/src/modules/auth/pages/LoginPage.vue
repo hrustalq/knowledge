@@ -92,7 +92,7 @@ async function loadOptions() {
       // Recheck the credential on every visit, including callback retries.
       const token = invitationToken()
       if (!token) return
-      const entry = await invitationEntry(token, auth.authenticated)
+      const entry = await invitationEntry(token, auth.authenticated || !!auth.registration)
       buttons.value = entry.ssoEnabled ? entry.providers : null
       ssoRequired.value = entry.ssoRequired
     } else {

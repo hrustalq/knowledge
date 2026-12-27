@@ -7,6 +7,7 @@ import { AuditService } from '../auth/audit.service.js';
 import { AuthFlowService } from '../auth/auth-flow.service.js';
 import { AuthPolicyService, policyFailure } from '../auth/auth-policy.service.js';
 import { hashToken, mintToken } from '../auth/auth-tokens.js';
+import { closedRegistration, unapprovedRegistration } from '../auth/registration.js';
 import { loginButtons } from '../auth/sso/login-buttons.js';
 import { passwordAllowedFor } from '../auth/password-policy.js';
 import { hashPassword } from '../auth/password.js';
@@ -68,11 +69,15 @@ export class InvitationsService {
   }
 
   private async authority(workspaceId: string, inviterId: string) {
-    const inviter = await this.prisma.user.findFirst({
-      where: { id: inviterId, disabledAt: null, OR: [{ isAdmin: true }, { memberships: { some: { workspaceId, role: 'admin' } } }] },
-      select: { id: true },
-    });
+    // Keep both sources of authority stable while spending an invitation.
+    const [inviter] = await this.prisma.$queryRaw<{ isAdmin: boolean }[]>`
+      SELECT is_admin AS "isAdmin" FROM users WHERE id = ${inviterId}::uuid AND disabled_at IS NULL FOR SHARE`;
     if (!inviter) unavailable();
+    if (inviter.isAdmin) return;
+    const [membership] = await this.prisma.$queryRaw<{ role: string }[]>`
+      SELECT role FROM workspace_members WHERE workspace_id = ${workspaceId}::uuid
+        AND user_id = ${inviterId}::uuid AND role = 'admin' FOR SHARE`;
+    if (!membership) unavailable();
   }
 
   async create(principal: Principal, workspaceId: string, dto: CreateInvitationDto) {
@@ -203,7 +208,7 @@ export class InvitationsService {
     const { workspaceId, inviterId } = row;
     const role = grant(row.role);
     const workspace = await this.workspace(workspaceId);
-    const caller = await this.checkIdentity(principal, row);
+    const { caller, application, sessionId } = await this.checkIdentity(principal, row);
     const decision = registrationDecision(policy, { via: 'invitation', eligible: true, emailVerified: caller.emailVerified === true });
     if (decision.outcome !== 'allow') unavailable();
     const member = await this.member(workspaceId, caller.userId);
@@ -212,16 +217,26 @@ export class InvitationsService {
     if (member && member.role !== role) unavailable('membershipChanged');
     if (row.acceptedAt && (!member || member.createdAt > row.acceptedAt)) unavailable('membershipChanged');
     if (!row.acceptedAt) await this.authority(workspaceId, inviterId);
-    return { row, workspace, role, caller, member };
+    return { row, workspace, role, caller, member, application, sessionId };
   }
 
-  resolve(principal: Principal, token: string, accept: boolean): Promise<InvitationReviewResponse> {
+  resolve(principal: Principal, token: string, accept: boolean, confirmation?: string): Promise<InvitationReviewResponse> {
     return runInAccessContext({ ...newAccessContext(), fresh: true }, () => this.prisma.withTransaction(async () => {
-      const { row, workspace, role, caller, member } = await this.recipientGrant(principal, token, accept);
+      const { row, workspace, role, caller, member, application, sessionId } = await this.recipientGrant(principal, token, accept);
       await this.checkSignIn(caller, row);
-      if (!row.acceptedAt && accept) await this.apply(row, caller.userId, !!member);
+      // Bind the preview to this offer, owner session and attempt. A
+      // replacement or a new application requires a fresh review.
+      const reviewId = application ? hashToken([row.id, row.tokenHash, sessionId, application.id].join(':')) : undefined;
+      if (!row.acceptedAt && accept) {
+        if (application && confirmation !== reviewId) throw new ConflictException(t('error.auth.invitationUnavailable'));
+        await this.apply(row, caller.userId, !!member);
+        if (application) await this.admitRecipient(row, caller.userId, sessionId);
+      }
       const destination = await this.destination(caller, role, row);
-      return { workspace, role, destination, destinationUnavailable: !!row.projectId && !destination, accepted: !!row.acceptedAt || accept };
+      return {
+        workspace, role, destination, destinationUnavailable: !!row.projectId && !destination,
+        accepted: !!row.acceptedAt || accept, reviewId: accept ? undefined : reviewId,
+      };
     }));
   }
 
@@ -250,14 +265,19 @@ export class InvitationsService {
     if (principal.email !== row.email || (row.recipientId && row.recipientId !== userId)) wrongAccount();
     if (row.acceptedAt && !row.recipientId) unavailable();
     await this.prisma.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+    await this.prisma.$queryRaw`SELECT id FROM sessions WHERE id = ${principal.sessionId}::uuid FOR SHARE`;
     const session = await this.prisma.session.findFirst({
       where: { id: principal.sessionId, userId, revokedAt: null, expiresAt: { gt: new Date() } }, include: { user: true },
     });
     if (!session || session.user.disabledAt || session.user.email !== row.email) wrongAccount();
-    return session;
+    // The guard may have run before a concurrent reapplication took the
+    // account lock. No invitation action is available to a pending owner.
+    const application = await unapprovedRegistration(this.prisma, userId);
+    if (application && !closedRegistration(application)) throw new ForbiddenException(t('error.auth.registrationRequired'));
+    return { ...session, application };
   }
 
-  private async checkIdentity(principal: Principal, row: WorkspaceInvitation): Promise<Principal> {
+  private async checkIdentity(principal: Principal, row: WorkspaceInvitation) {
     const userId = principal.userId;
     const session = await this.recipientSession(principal, row);
     if (!session.user.emailVerifiedAt) throw new ForbiddenException({ statusCode: 403, message: t('error.auth.emailUnverified'), reason: 'emailUnverified' });
@@ -267,7 +287,7 @@ export class InvitationsService {
       where: { workspaceId_userId: { workspaceId: row.workspaceId, userId } }, select: { active: true },
     });
     if (provisioned && !provisioned.active) unavailable();
-    return caller;
+    return { caller, application: session.application, sessionId: session.id };
   }
 
   private async checkSignIn(caller: Principal, row: WorkspaceInvitation) {
@@ -278,6 +298,22 @@ export class InvitationsService {
     if (caller.authMethod === 'password' && (!passwordAllowedFor(row.email, this.config) || (domain && !this.auth.isBreakGlass(row.email)))) {
       throw this.auth.refusal(row.workspaceId, 'password-session', policy);
     }
+  }
+
+  private async admitRecipient(row: WorkspaceInvitation, userId: string, sessionId: string) {
+    // A verified address doesn't prove who chose the original password.
+    // Keep only the live session that presented and confirmed the mailed offer.
+    await this.prisma.user.update({ where: { id: userId }, data: { passwordHash: null } });
+    await this.flow.revokeApplicantCredentials(userId, sessionId);
+    // Workspace teardown removes the link. Record the invitation's existing
+    // authorization once as a completed platform registration, with no new
+    // pending request or admin decision. Leave the previous history intact.
+    await this.prisma.onboardingRequest.create({
+      data: {
+        id: row.id, ownerId: userId, kind: 'registration', status: 'approved', expiresAt: row.expiresAt,
+        events: { create: { status: 'approved', actorId: row.inviterId, reason: 'Workspace invitation accepted' } },
+      },
+    });
   }
 
   private async apply(row: WorkspaceInvitation, userId: string, existing: boolean) {

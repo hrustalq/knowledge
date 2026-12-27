@@ -2,6 +2,7 @@ import { GoneException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { AdminSetupPreview } from '@knowledge/contracts';
 import type { Prisma } from '@prisma/client';
+import { unapprovedRegistration } from './registration.js';
 import { t } from '../i18n/t.js';
 import { adminPasswordAllowed, browserLoginEmail, lockAdminLogins } from './admin-login.js';
 import { writeRequiredAudit } from './audit.service.js';
@@ -21,10 +22,13 @@ async function target(tx: Db, config: ConfigService, email: string) {
     WHERE lower(email) = ${email} ORDER BY id LIMIT 2 FOR UPDATE`;
   if (other) return null;
   if (user) {
-    if (!user.isAdmin || user.disabledAt) return null;
+    if (!user.isAdmin || user.disabledAt || await unapprovedRegistration(tx, user.id)) return null;
     return { mode: 'recovery', userId: user.id } as const;
   }
-  if (await tx.user.findFirst({ where: { isAdmin: true, disabledAt: null }, select: { id: true } })) return null;
+  // A legacy admin flag on an applicant cannot be used for recovery.
+  // An admitted admin still blocks setup even if their login needs repair.
+  const admins = await tx.user.findMany({ where: { isAdmin: true, disabledAt: null }, select: { id: true } });
+  for (const admin of admins) if (!(await unapprovedRegistration(tx, admin.id))) return null;
   return { mode: 'setup', userId: null } as const;
 }
 

@@ -40,7 +40,8 @@ export async function eraseDraftAnswers(
           SELECT q->>'id' FROM jsonb_array_elements(publication->'form'->'questions') q
           WHERE ${keys === null} OR q->>'key' = ANY(${keys ?? []}::text[])
         ),
-        application = application - 'personal',
+        application = CASE WHEN ${keys === null && !workspaceId} THEN application - 'personal' - 'display'
+                           ELSE application - 'personal' END,
         state = CASE state WHEN 'ready-for-review' THEN 'in-progress'
                            WHEN 'applying' THEN 'needs-attention' ELSE state END,
         updated_at = now()

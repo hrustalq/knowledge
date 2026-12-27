@@ -128,9 +128,12 @@ export class SetupEffects {
     return saved.revision;
   }
 
-  async result(principal: Principal, plan: Application, { action, resultId }: Outcome) {
+  async result(principal: Principal, plan: Application, { action, resultId }: Outcome, attemptId: string) {
     if (!resultId) return;
     const id = resultId;
+    // A new workspace does not own a personal profile revision. Display-only
+    // choices reference the private attempt even when reviewed in a workspace.
+    if (action === 'personal' && (!plan.workspaceId || id === attemptId)) return { id };
     return fresh(async () => {
       try {
         const workspaceId = destination(plan);

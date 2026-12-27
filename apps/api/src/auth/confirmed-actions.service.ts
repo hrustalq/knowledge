@@ -110,15 +110,10 @@ export class ConfirmedActionsService {
     const plan = this.plan(row, workspaceId);
     const actions = await Promise.all(plan.actions.map(async outcome => {
       const { action, status } = outcome;
-      const result = await this.effects.result(principal, plan, outcome);
+      const result = await this.effects.result(principal, plan, outcome, row.id);
       return { action, status, ...(result && { result }) };
     }));
-    const response: ConfirmedActionsResponse = { attemptId: row.id, revision: row.revision, state: stateOf(plan), actions };
-    if (plan.personal && actions.some(item => item.action === 'personal' && item.result)) {
-      const { theme, density, guidance } = plan.personal;
-      if (theme || density || guidance) response.display = { theme, density, guidance };
-    }
-    return response;
+    return { attemptId: row.id, revision: row.revision, state: stateOf(plan), actions, display: plan.display };
   }
 
   async step(principal: Principal, id: string, body: unknown) {
@@ -133,7 +128,7 @@ export class ConfirmedActionsService {
       await this.change(principal, id, input, error);
     }
     const response = await this.read(principal, id, input.workspaceId);
-    if (theme && response.actions.some(item => item.action === 'personal' && item.result)) response.applyTheme = theme;
+    if (theme && response.display?.theme === theme) response.applyTheme = theme;
     return response;
   }
 
@@ -179,7 +174,6 @@ export class ConfirmedActionsService {
         try {
           outcome.resultId = await this.effects.execute(principal, plan, outcome.action, row.id);
           outcome.status = 'succeeded';
-          if (outcome.action === 'personal') theme = plan.personal?.theme;
         } catch (error) {
           throw new EffectFailure(error);
         }
@@ -189,8 +183,12 @@ export class ConfirmedActionsService {
         if (outcome.action === 'workspace') plan.workspace = undefined;
         if (outcome.action === 'project') plan.project = undefined;
         if (outcome.action === 'personal') {
-          if (outcome.status === 'skipped') plan.personal = undefined;
-          else if (plan.personal) delete plan.personal.interests;
+          if (outcome.status === 'succeeded' && plan.personal) {
+            const { density, guidance } = plan.personal;
+            theme = plan.personal.theme;
+            if (theme || density || guidance) plan.display = { theme, density, guidance };
+          }
+          plan.personal = undefined;
         }
       }
       await this.save(row, plan);

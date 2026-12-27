@@ -32,4 +32,7 @@ export function application(input: Confirmation) {
     },
   };
 }
-export type Application = ReturnType<typeof application>;
+export type Application = ReturnType<typeof application> & {
+  /** Account settings outlive the pending selection and workspace membership. */
+  display?: ConfirmedActionsResponse['display'];
+};

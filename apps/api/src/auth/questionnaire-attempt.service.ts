@@ -129,9 +129,8 @@ export class QuestionnaireAttemptService {
     const choices = await this.prisma.$queryRaw<{ key: string; value: string }[]>`
       SELECT DISTINCT ON (setting.key) setting.key, setting.value
       FROM questionnaire_attempts q
-      CROSS JOIN LATERAL jsonb_each_text(q.application->'personal') setting
+      CROSS JOIN LATERAL jsonb_each_text(q.application->'display') setting
       WHERE user_id = ${owner.userId}::uuid AND workspace_id IS NULL
-        AND application->'actions' @> '[{"action":"personal","status":"succeeded"}]'::jsonb
         AND setting.key IN ('density', 'guidance')
       ORDER BY setting.key, created_at DESC, id DESC
     `;

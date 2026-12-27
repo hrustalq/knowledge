@@ -1400,8 +1400,11 @@ POST `/v1/me/personalization/attempts?resumeResults=true` opens the current
 draft first. If the latest attempt completed with a receipt, it returns that
 attempt before creating a new one. Omit the flag to start again. Personal
 setup uses the latest successful spacing and guidance choices per setting.
-A profile reset removes those choices. Personal interest writes acquire the
-destination profile lock before locking the attempt, in the same order as
+The completed display choices stay separate from pending interests. They
+survive deletion of one answer and loss of workspace membership. A full
+personal profile reset clears them. Workspace override results still require
+current membership. Personal interest writes acquire the destination
+profile lock before locking the attempt, in the same order as
 erasure. A scoped advisory lock serializes first writes.
 
 The attempt row lock serializes changes. The existing ambient transaction

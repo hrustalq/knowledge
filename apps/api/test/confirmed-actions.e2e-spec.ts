@@ -156,6 +156,12 @@ describe('confirmed questionnaire actions over HTTP (#2038)', () => {
     const { body: replay } = await step(url, blocked, 'personal', null);
     expect(replay.actions).toEqual(done.actions);
     expect(replay.applyTheme).toBeUndefined();
+    await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId: id, userId } } });
+    const { body: privateReceipt } = await get(url, second).expect(200);
+    expect(privateReceipt.actions[0]).not.toHaveProperty('result');
+    expect(privateReceipt.actions[1].result).toEqual({ id: done.actions[1].result.id });
+    expect(privateReceipt.display).toEqual({ theme: 'dark' });
+    expect(privateReceipt.applyTheme).toBeUndefined();
     expect((await get(profile)).body.profile).toEqual({ goals: ['research'] });
     await post(url + '/step', { revision: randomUUID(), action: 'personal', operation: 'run', workspaceId: null }).expect(409);
     expect(await db.workspace.count({ where: { name } })).toBe(1);
@@ -263,6 +269,35 @@ describe('confirmed questionnaire actions over HTTP (#2038)', () => {
     expect(await db.questionnaireAttempt.count({ where: { userId } })).toBe(count);
   });
 
+  it.each(['profile', 'workspace'])('keeps account display choices when deleting one %s interest', async scope => {
+    const { id, token, url, revision } = await isolatedReview();
+    const target = scope === 'workspace' ? workspaceId : null;
+    const route = target ? profile + '/workspaces/' + target : profile;
+    const display = { theme: 'dark', density: 'compact', guidance: 'steps' };
+    const { body: plan } = await post(url, {
+      revision, workspaceId: target, personal: { ...personal, ...display },
+    }, token).expect(200);
+    const { body: done } = await post(url + '/step', {
+      revision: plan.revision, action: 'personal', operation: 'run',
+    }, token).expect(200);
+    expect(done.display).toEqual(display);
+    const { body: current } = await get(route + '/answers', token).expect(200);
+    await http().delete(route + '/answers').auth(token, { type: 'bearer' }).send({
+      revision: current.revision, key: 'interests.connected-clients',
+    }).expect(200);
+    expect((await get(route + '/answers', token)).body.answers).toEqual([]);
+    if (target) await db.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId, userId: id } } });
+    const { body: receipt } = await get(url, token).expect(200);
+    expect(receipt.display).toEqual(display);
+    if (target) expect(receipt.actions[0]).not.toHaveProperty('result');
+    const { body: resumed } = await post(attempts + '?resumeResults=true', {}, token).expect(200);
+    expect(resumed.setupDisplay).toEqual({ density: 'compact', guidance: 'steps' });
+    const { headers } = await get(profile, token);
+    await http().put(profile).auth(token, { type: 'bearer' }).set('If-Match', headers.etag).send({}).expect(200);
+    expect((await get(url, token)).body).not.toHaveProperty('display');
+    expect((await post(attempts, {}, token)).body).not.toHaveProperty('setupDisplay');
+  });
+
   it('allows owner recovery and skip after membership loss without retargeting a project', async () => {
     const { url, revision } = await review();
     const otherDevice = (await app.get(SessionsService).create(userId)).token;
@@ -326,7 +361,7 @@ describe('confirmed questionnaire actions over HTTP (#2038)', () => {
     const { body } = await post(attempts, {}, token).expect(200);
     const path = attempts + '/' + body.id;
     const { body: saved } = await http().patch(path).auth(token, { type: 'bearer' }).send({
-      revision: body.revision, action: 'review', changes: { intentions: ['ai-agents'] },
+      revision: body.revision, action: 'review', changes: { intentions: ['ai-agents'], theme: 'dark', density: 'compact', guidance: 'steps' },
     }).expect(200);
     return { id, token, url: path + '/actions', revision: saved.revision };
   }

@@ -25,6 +25,7 @@ watch(() => progress.value?.display, next => {
 const problems = computed(() => progress.value?.actions.filter(row => ['failed', 'blocked', 'changed'].includes(row.status)))
 const busy = ref(false)
 const failed = ref(false)
+const results = ref<HTMLElement>()
 const message = ref<HTMLElement>()
 const warning = computed(() => failed.value || progress.value?.state === 'needs-attention')
 const summary = computed(() => {
@@ -85,6 +86,8 @@ async function begin() {
 
 async function run(task: () => Promise<void>, focus = true) {
   if (busy.value) return
+  const previous = document.activeElement
+  const restore = !focus && previous && results.value?.contains(previous)
   busy.value = true
   failed.value = false
   try {
@@ -100,7 +103,9 @@ async function run(task: () => Promise<void>, focus = true) {
   } finally {
     busy.value = false
     await nextTick()
-    if (!left && (focus || failed.value)) message.value?.focus()
+    // During a focus refresh keep controls mounted. If access or completion
+    // removed the active control, announce the updated status in its place.
+    if (!left && (focus || (restore && !previous.isConnected))) message.value?.focus()
   }
 }
 onMounted(() => run(begin))
@@ -108,7 +113,7 @@ useEventListener('focus', () => run(read, false))
 </script>
 
 <template>
-  <div class="min-w-0 text-sm" :class="spacing.stack">
+  <div ref="results" class="min-w-0 text-sm" :class="spacing.stack">
     <p ref="message" tabindex="-1" :role="warning ? 'alert' : 'status'" class="rounded-sm font-medium focus:outline-2 focus:outline-offset-2 focus:outline-ring">
       {{ t(`reviewPlan.results.${summary}`) }}
       <template v-if="!failed && !busy">
@@ -121,13 +126,16 @@ useEventListener('focus', () => run(read, false))
     <section v-for="row in progress?.actions" :key="row.action" :aria-label="label(row.action)" class="border-t" :class="spacing.row">
       <h3 class="font-semibold">{{ label(row.action) }}</h3>
       <p>{{ t(`reviewPlan.results.${status(row)}`) }}</p>
-      <SetupDisplay v-if="row.action === 'personal' && row.result && progress?.display" :display="progress.display" />
-      <a v-if="!busy && !failed && linkFor(row)" :href="linkFor(row)" class="inline-flex min-h-11 items-center rounded-sm text-primary underline focus-visible:outline-2 focus-visible:outline-ring">
+      <SetupDisplay v-if="!failed && row.action === 'personal' && progress?.display" :display="progress.display" />
+      <a
+        v-if="!failed && linkFor(row)" :href="busy ? undefined : linkFor(row)" tabindex="0" :aria-disabled="busy"
+        class="inline-flex min-h-11 items-center rounded-sm text-primary underline focus-visible:outline-2 focus-visible:outline-ring"
+      >
         {{ t('reviewPlan.results.open', { name: label(row.action) }) }}
       </a>
       <div v-if="!failed && !['succeeded', 'skipped'].includes(row.status)" class="flex flex-col gap-2 sm:flex-row">
-        <Button type="button" :class="button" :disabled="busy" @click="run(() => step(row.action, 'run'))">{{ t('common.retry') }}</Button>
-        <Button type="button" variant="outline" :class="button" :disabled="busy" @click="run(() => step(row.action, 'skip'))">{{ t('questionnaire.skip') }}</Button>
+        <Button type="button" :class="button" :aria-disabled="busy" @click="run(() => step(row.action, 'run'))">{{ t('common.retry') }}</Button>
+        <Button type="button" variant="outline" :class="button" :aria-disabled="busy" @click="run(() => step(row.action, 'skip'))">{{ t('questionnaire.skip') }}</Button>
       </div>
     </section>
     <Button type="button" variant="outline" :class="button" @click="$emit('done')">{{ t('common.close') }}</Button>

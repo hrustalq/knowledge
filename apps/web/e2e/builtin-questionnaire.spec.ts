@@ -984,3 +984,45 @@ test('a lost confirmation and failed read require a separate retry for the pendi
   expect(requests).toEqual(['POST', 'GET', 'GET', 'step'])
   expect(writes).toEqual([])
 })
+
+test('returning to setup retains keyboard focus or announces a removed result', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  Object.assign(attempt, { hasActions: true, state: 'needs-attention' })
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  let reads = 0
+  await page.route(path, route => {
+    expect(route.request().method()).toBe('GET')
+    const visible = ++reads < 4
+    return route.fulfill({ json: {
+      attemptId: attempt.id, state: 'needs-attention', revision: 'saved', display: { theme: 'dark' },
+      actions: [
+        { action: 'workspace', status: 'succeeded', result: visible ? { id: workspaceId, workspaceSlug: 'team' } : undefined },
+        { action: 'personal', status: 'succeeded' },
+        { action: 'connected-clients', status: 'blocked' },
+      ],
+    } })
+  })
+  await entry.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const link = dialog.getByRole('link', { name: /New workspace/ })
+  const retry = button(page, 'Retry')
+  const alert = dialog.getByRole('alert')
+  await expect(alert).toBeFocused()
+  async function refocus() {
+    const response = page.waitForResponse(path)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await response
+    await expect(retry).toHaveAttribute('aria-disabled', 'false')
+  }
+  await retry.focus()
+  await refocus()
+  await expect(retry).toBeFocused()
+  await link.focus()
+  await refocus()
+  await expect(link).toBeFocused()
+  await refocus()
+  await expect(link).toHaveCount(0)
+  await expect(alert).toBeFocused()
+  await expect(dialog.getByRole('button', { name: /on this device/ })).toBeVisible()
+  expect(writes).toEqual([])
+})

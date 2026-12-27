@@ -1,8 +1,10 @@
 import { expect } from '@playwright/test'
+import { initialRecommendationRules } from '@knowledge/contracts/onboarding/recommendations'
 import { test } from './fixtures/admin-console'
 
 const path = '/admin/onboarding'
 const initial = {
+  rules: initialRecommendationRules(),
   revision: null,
   questions: [{
     id: 'goals', type: 'multiselect', key: 'goals', prompt: { en: 'Goals?', ru: 'Цели?' },
@@ -159,12 +161,16 @@ for (const locale of ['en', 'ru']) {
   for (const width of [320, 1280]) {
     test.describe(`Recommendation rules · ${locale} · ${width}px`, () => {
       test.use({ locale, viewport: { width, height: 800 } })
-      test('previews priorities, group membership and explicit limits without saving simulation data', async ({ page }) => {
-        const writes: unknown[] = []
+      test('saves presets and priorities while keeping simulated choices and limits local', async ({ page }) => {
+        let draft = structuredClone(initial)
+        let writes = 0
         await page.route('**/v1/me', route => route.fulfill({ json: { locale, mode: 'session', isAdmin: true } }))
         await page.route('**/v1/admin/onboarding/questionnaire', route => {
-          if (route.request().method() === 'PUT') writes.push(route.request().postDataJSON())
-          return route.fulfill({ json: initial })
+          if (route.request().method() === 'PUT') {
+            if (++writes > 1) return route.fulfill({ status: 409, json: {} })
+            draft = { ...route.request().postDataJSON(), revision: 'saved' }
+          }
+          return route.fulfill({ json: draft })
         })
         const button = (name: RegExp) => page.getByRole('button', { name })
         const select = (name: RegExp) => page.getByRole('combobox', { name })
@@ -180,16 +186,19 @@ for (const locale of ['en', 'ru']) {
         await preset.selectOption({ label: locale === 'en' ? 'Software development' : 'Разработка ПО' })
         await select(/Suggested methodology|Рекомендуемая методология/).selectOption('construction')
         await check(/Writing and organization|Создание и организация/).press('Space')
-        await expect(page.getByRole('alert')).toContainText(/only save questions|только вопросы/)
         const save = button(/Save draft|Сохранить черновик/)
-        await expect(save).toBeDisabled()
+        await expect(save).toBeEnabled()
         await fits()
 
         await button(/^6 ·/).press('Enter')
+        await page.keyboard.press('Tab')
+        const tool = select(/^Capability$|^Возможность$/)
+        await expect(tool).toBeFocused()
+        expect(await tool.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid')
         const search = /Search pages|Поиск по страницам/
         await check(search).press('Space')
         await expect(check(search)).toBeChecked()
-        await select(/^Capability$|^Возможность$/).selectOption({ label: locale === 'en' ? 'Search pages' : 'Поиск по страницам' })
+        await tool.selectOption({ label: locale === 'en' ? 'Search pages' : 'Поиск по страницам' })
         await select(/^Priority$|^Приоритет$/).press('ArrowUp')
         await expect(select(/^Priority$|^Приоритет$/)).toHaveValue('high')
         await fits()
@@ -202,10 +211,18 @@ for (const locale of ['en', 'ru']) {
         const first = preview.locator('ol > li').first()
         await expect(first).toContainText(search)
         await expect(preview.getByText(/Construction —/)).toBeVisible()
-        const tool = select(/^Capability$|^Возможность$/)
         const access = select(/Availability|Доступность/)
+        const choice = select(/Simulated preference|Личный выбор для проверки/)
+        await tool.selectOption('search')
+        await choice.selectOption('not-relevant')
+        await expect(preview.locator('ol')).not.toContainText(search)
+        await expect(preview.locator('ul')).toContainText(/Rejected by the person|Отклонено пользователем/)
+        await choice.selectOption('essential')
+        await access.selectOption('workspace-policy')
+        await expect(preview.locator('ol')).not.toContainText(search)
+        await expect(preview.locator('ul')).toContainText(/Disabled by workspace|Отключено в рабочем пространстве/)
         await tool.selectOption('git-remote')
-        await select(/Simulated preference|Личный выбор для проверки/).selectOption('not-relevant')
+        await choice.selectOption('not-relevant')
         await tool.selectOption('merge-review')
         await access.selectOption('merge-request')
         await tool.selectOption('page-writing')
@@ -221,13 +238,37 @@ for (const locale of ['en', 'ru']) {
         await expect(preview.getByText(/Construction — (Unavailable|Недоступно)/)).toBeVisible()
         await expect(excluded).toContainText(/Disabled by platform|Отключено на платформе/)
         await fits()
+        expect(writes).toBe(0)
+        await save.press('Enter')
+        await expect(page.getByRole('status')).toContainText(/Draft saved|Черновик сохранён/)
+        const rules = initialRecommendationRules()
+        const development = rules.presets.find(p => p.key === 'software-development')!
+        development.methodology = 'construction'
+        development.groups.push('writing-and-organization')
+        rules.groups[0]!.capabilities.push('search')
+        rules.priorities.find(p => p.capabilityId === 'search')!.priority = 'high'
+        expect(draft).toEqual({ ...initial, revision: 'saved', rules })
         await button(/Clear preview|Очистить пробные ответы/).press('Enter')
         await expect(preview.locator('ul')).toHaveCount(0)
+
+        await page.reload()
+        await button(/^5 ·/).press('Enter')
+        await preset.selectOption({ label: locale === 'en' ? 'Software development' : 'Разработка ПО' })
+        await expect(select(/Suggested methodology|Рекомендуемая методология/)).toHaveValue('construction')
+        await expect(check(/Writing and organization|Создание и организация/)).toBeChecked()
+        await button(/^6 ·/).press('Enter')
+        await expect(check(search)).toBeChecked()
+        await tool.selectOption({ label: locale === 'en' ? 'Search pages' : 'Поиск по страницам' })
+        const priority = select(/^Priority$|^Приоритет$/)
+        await expect(priority).toHaveValue('high')
+        await priority.press('ArrowDown')
+        await save.press('Enter')
+        const alert = page.getByRole('alert')
+        await expect(alert).toContainText(/Another administrator|Другой администратор/)
+        await expect(alert.locator('..')).toBeFocused()
+        await expect(priority).toHaveValue('normal')
         await expect(save).toBeDisabled()
-        expect(writes).toEqual([])
-        await button(/Discard rule|Сбросить изменения правил/).press('Enter')
-        await expect(save).toBeEnabled()
-        await expect(page.getByRole('heading', { level: 3 }).first()).toBeFocused()
+        await fits()
       })
     })
   }

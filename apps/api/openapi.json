@@ -760,6 +760,7 @@
                 "graph.query",
                 "acl.platform_policy_updated",
                 "acl.onboarding_ai_updated",
+                "acl.onboarding_draft_saved",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -1068,6 +1069,7 @@
                 "graph.query",
                 "acl.platform_policy_updated",
                 "acl.onboarding_ai_updated",
+                "acl.onboarding_draft_saved",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -1360,6 +1362,7 @@
                 "graph.query",
                 "acl.platform_policy_updated",
                 "acl.onboarding_ai_updated",
+                "acl.onboarding_draft_saved",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -1659,6 +1662,7 @@
                 "graph.query",
                 "acl.platform_policy_updated",
                 "acl.onboarding_ai_updated",
+                "acl.onboarding_draft_saved",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -9440,7 +9444,7 @@
             }
           }
         },
-        "summary": "Read the platform questionnaire draft or the initial built-in copy",
+        "summary": "Read draft questions and recommendation rules with built-in defaults",
         "tags": [
           "admin"
         ]
@@ -9474,6 +9478,251 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "rules": {
+                    "type": "object",
+                    "properties": {
+                      "groups": {
+                        "minItems": 12,
+                        "maxItems": 12,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "family": {
+                              "type": "string",
+                              "enum": [
+                                "writing-and-organization",
+                                "knowledge-discovery",
+                                "research-and-decisions",
+                                "software-engineering",
+                                "api-development",
+                                "collaboration",
+                                "quality-and-governance",
+                                "ai-and-automation",
+                                "personal-productivity",
+                                "integrations",
+                                "publishing-and-distribution",
+                                "analytics"
+                              ]
+                            },
+                            "capabilities": {
+                              "maxItems": 31,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "page-writing",
+                                  "page-templates",
+                                  "project-blueprints",
+                                  "file-import",
+                                  "web-sources",
+                                  "search",
+                                  "knowledge-graph",
+                                  "assisted-research",
+                                  "decision-capture",
+                                  "git-remote",
+                                  "repository-import",
+                                  "architecture-diagrams",
+                                  "api-reference",
+                                  "api-testing",
+                                  "test-fixtures",
+                                  "page-comments",
+                                  "merge-review",
+                                  "knowledge-health",
+                                  "conflict-resolution",
+                                  "ai-chat",
+                                  "connected-clients",
+                                  "agent-runs",
+                                  "agent-memory",
+                                  "workflows",
+                                  "personal-notes",
+                                  "workspace-recordings",
+                                  "share-links",
+                                  "published-sites",
+                                  "export",
+                                  "usage-analytics",
+                                  "search-gaps"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "family",
+                            "capabilities"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "presets": {
+                        "minItems": 12,
+                        "maxItems": 12,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "enum": [
+                                "default",
+                                "personal-knowledge",
+                                "team-knowledge",
+                                "research",
+                                "software-development",
+                                "system-documentation",
+                                "api-contracts",
+                                "meetings",
+                                "publication",
+                                "ai-agents",
+                                "exploration",
+                                "other"
+                              ]
+                            },
+                            "groups": {
+                              "maxItems": 12,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "writing-and-organization",
+                                  "knowledge-discovery",
+                                  "research-and-decisions",
+                                  "software-engineering",
+                                  "api-development",
+                                  "collaboration",
+                                  "quality-and-governance",
+                                  "ai-and-automation",
+                                  "personal-productivity",
+                                  "integrations",
+                                  "publishing-and-distribution",
+                                  "analytics"
+                                ]
+                              }
+                            },
+                            "capabilities": {
+                              "maxItems": 31,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "page-writing",
+                                  "page-templates",
+                                  "project-blueprints",
+                                  "file-import",
+                                  "web-sources",
+                                  "search",
+                                  "knowledge-graph",
+                                  "assisted-research",
+                                  "decision-capture",
+                                  "git-remote",
+                                  "repository-import",
+                                  "architecture-diagrams",
+                                  "api-reference",
+                                  "api-testing",
+                                  "test-fixtures",
+                                  "page-comments",
+                                  "merge-review",
+                                  "knowledge-health",
+                                  "conflict-resolution",
+                                  "ai-chat",
+                                  "connected-clients",
+                                  "agent-runs",
+                                  "agent-memory",
+                                  "workflows",
+                                  "personal-notes",
+                                  "workspace-recordings",
+                                  "share-links",
+                                  "published-sites",
+                                  "export",
+                                  "usage-analytics",
+                                  "search-gaps"
+                                ]
+                              }
+                            },
+                            "methodology": {
+                              "nullable": true,
+                              "type": "string",
+                              "enum": [
+                                "discovery",
+                                "construction"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "groups",
+                            "capabilities",
+                            "methodology"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "priorities": {
+                        "minItems": 31,
+                        "maxItems": 31,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "capabilityId": {
+                              "type": "string",
+                              "enum": [
+                                "page-writing",
+                                "page-templates",
+                                "project-blueprints",
+                                "file-import",
+                                "web-sources",
+                                "search",
+                                "knowledge-graph",
+                                "assisted-research",
+                                "decision-capture",
+                                "git-remote",
+                                "repository-import",
+                                "architecture-diagrams",
+                                "api-reference",
+                                "api-testing",
+                                "test-fixtures",
+                                "page-comments",
+                                "merge-review",
+                                "knowledge-health",
+                                "conflict-resolution",
+                                "ai-chat",
+                                "connected-clients",
+                                "agent-runs",
+                                "agent-memory",
+                                "workflows",
+                                "personal-notes",
+                                "workspace-recordings",
+                                "share-links",
+                                "published-sites",
+                                "export",
+                                "usage-analytics",
+                                "search-gaps"
+                              ]
+                            },
+                            "priority": {
+                              "type": "string",
+                              "enum": [
+                                "high",
+                                "normal",
+                                "low"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "capabilityId",
+                            "priority"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "groups",
+                      "presets",
+                      "priorities"
+                    ],
+                    "additionalProperties": false
                   },
                   "questions": {
                     "maxItems": 100,
@@ -9652,7 +9901,7 @@
             }
           }
         },
-        "summary": "Save the working copy without publishing. Use null for the first revision. Stale edits return 409.",
+        "summary": "Save without publishing. Omit rules to preserve them. Use null for the first revision. Stale edits return 409.",
         "tags": [
           "admin"
         ]
@@ -76529,11 +76778,15 @@
             "items": {
               "$ref": "#/components/schemas/DraftQuestion"
             }
+          },
+          "rules": {
+            "$ref": "#/components/schemas/DraftRecommendationRules"
           }
         },
         "required": [
           "revision",
-          "questions"
+          "questions",
+          "rules"
         ]
       },
       "AdminQueue": {
@@ -83701,6 +83954,23 @@
           "capabilities"
         ]
       },
+      "CapabilityFamily": {
+        "type": "string",
+        "enum": [
+          "writing-and-organization",
+          "knowledge-discovery",
+          "research-and-decisions",
+          "software-engineering",
+          "api-development",
+          "collaboration",
+          "quality-and-governance",
+          "ai-and-automation",
+          "personal-productivity",
+          "integrations",
+          "publishing-and-distribution",
+          "analytics"
+        ]
+      },
       "CapabilityGoal": {
         "type": "string",
         "enum": [
@@ -90576,6 +90846,114 @@
           "required",
           "options",
           "whenAny"
+        ]
+      },
+      "DraftRecommendationRules": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "family": {
+                  "$ref": "#/components/schemas/CapabilityFamily"
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityId"
+                  }
+                }
+              },
+              "required": [
+                "family",
+                "capabilities"
+              ]
+            }
+          },
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "default"
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/CapabilityGoal"
+                    },
+                    {
+                      "type": "string",
+                      "enum": [
+                        "other"
+                      ]
+                    }
+                  ]
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityFamily"
+                  }
+                },
+                "capabilities": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CapabilityId"
+                  }
+                },
+                "methodology": {
+                  "type": "string",
+                  "enum": [
+                    "discovery",
+                    "construction",
+                    null
+                  ],
+                  "nullable": true
+                }
+              },
+              "required": [
+                "key",
+                "groups",
+                "capabilities",
+                "methodology"
+              ]
+            }
+          },
+          "priorities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "capabilityId": {
+                  "$ref": "#/components/schemas/CapabilityId"
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "normal",
+                    "low"
+                  ]
+                }
+              },
+              "required": [
+                "capabilityId",
+                "priority"
+              ]
+            }
+          }
+        },
+        "required": [
+          "groups",
+          "presets",
+          "priorities"
         ]
       },
       "DraftWorkflowResponse": {

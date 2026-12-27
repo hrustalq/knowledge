@@ -895,6 +895,7 @@ model AdminQuestionnaireDraft {
   id        Int      @id
   revision  String   @db.Uuid
   questions Json
+  rules     Json?
   updatedBy String   @map("updated_by") @db.Uuid
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 

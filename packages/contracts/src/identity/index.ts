@@ -276,6 +276,7 @@ export const AUDIT_ACTIONS = [
   'graph.query',
   'acl.platform_policy_updated',
   'acl.onboarding_ai_updated',
+  'acl.onboarding_draft_saved',
   'acl.bypass',
   'acl.update',
   'acl.request',

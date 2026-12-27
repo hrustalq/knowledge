@@ -6,11 +6,13 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_QUESTIONNAIRE_V1, evaluateQuestionnaire, QUESTIONNAIRE_STATES } from '@knowledge/contracts';
+import { initialRecommendationRules } from '@knowledge/contracts/onboarding/recommendations';
 import { AdminQuestionnaireController } from '../src/admin/admin-questionnaire.controller.js';
 import { AdminQuestionnaireService } from '../src/admin/admin-questionnaire.service.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
+import { AuditService } from '../src/auth/audit.service.js';
 import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import { mintToken } from '../src/auth/auth-tokens.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
@@ -27,7 +29,7 @@ import { ApiExceptionFilter } from '../src/common/api-exception.filter.js';
 import { HttpCacheInterceptor } from '../src/common/http-cache.js';
 import { AccessCacheService } from '../src/permissions/access-cache.service.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
-import { PrismaService } from '../src/prisma/prisma.service.js';
+import { createPrismaService, PrismaService } from '../src/prisma/prisma.service.js';
 import { platformPolicy } from './auth-policy-fakes.js';
 
 describe('private questionnaire attempts over HTTP (#2032)', () => {
@@ -35,7 +37,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   const [one, two, project] = [randomUUID(), randomUUID(), randomUUID()];
   const people = [alice, bob, admin, waiting];
   const where = { userId: { in: people } };
-  const db = new PrismaService();
+  const db = createPrismaService();
   const tokens = new Map<string, string>();
   let app: INestApplication;
   const http = () => request(app.getHttpServer());
@@ -60,7 +62,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
           AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
         }) },
         { provide: PlatformAccessPolicyService, useValue: platformPolicy({ requireVerifiedEmail: true }) },
-        AdminQuestionnaireService, QuestionnaireAttemptService, QuestionnairePublications, AnswerConsentService, PersonalizationService,
+        AuditService, AdminQuestionnaireService, QuestionnaireAttemptService, QuestionnairePublications, AnswerConsentService, PersonalizationService,
         TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService, FeaturesService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: AclGuard },
@@ -91,6 +93,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   });
 
   afterAll(async () => {
+    await db.auditLog.deleteMany({ where: { actor: admin, action: 'acl.onboarding_draft_saved' } });
     await db.adminQuestionnaireDraft.deleteMany({ where: { updatedBy: admin } });
     await db.questionnaireAttempt.deleteMany({ where });
     await db.workspacePersonalization.deleteMany({ where });
@@ -113,6 +116,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     const localBefore = (await start(local(one))).body;
     const initial = (await read()).body;
     expect(initial.revision).toBeNull();
+    expect(initial.rules).toEqual(initialRecommendationRules());
     expect(initial.questions).toHaveLength(before.form.questions.length);
     expect(await db.adminQuestionnaireDraft.count()).toBe(0);
     for (const user of [alice, bob, waiting]) {
@@ -132,22 +136,54 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     await put({ ...edit, questions: [{ ...question, audience: 'public' }] }).expect(400);
     await put({ ...edit, questions: [{ ...question, whenAny: [{ questionId: first.id, op: 'includes', value: 'research' }] }] }).expect(400);
 
-    const create = await Promise.all([put(edit), put(edit)]);
+    await put({ ...edit, rules: null }).expect(400);
+    await put({ ...edit, rules: { ...edit.rules, permissions: ['admin'] } }).expect(400);
+    await put({ ...edit, rules: { ...edit.rules, priorities: [] } }).expect(400);
+
+    // A questions-only client creates a legacy row. Both GET and PUT
+    // resolve the built-ins without materializing them on disk.
+    const legacyEdit = { revision: null, questions: edit.questions };
+    const create = await Promise.all([put(legacyEdit), put(legacyEdit)]);
     expect(create.map(r => r.status).sort()).toEqual([200, 409]);
     const saved = create.find(r => r.status === 200)!.body;
-    expect(saved.questions).toEqual(edit.questions);
+    expect(saved).toMatchObject({ questions: edit.questions, rules: initial.rules });
+    expect((await db.adminQuestionnaireDraft.findUniqueOrThrow({ where: { id: 1 } })).rules).toBeNull();
     expect((await read()).body).toEqual(saved);
+    const rules = initialRecommendationRules();
+    rules.groups[0]!.capabilities = ['search'];
+    rules.presets[0]!.groups = [rules.groups[0]!.family];
+    rules.presets[0]!.methodology = 'construction';
+    rules.priorities.find(p => p.capabilityId === 'search')!.priority = 'high';
+    const configured = (await put({ ...saved, rules }).expect(200)).body;
+    expect(configured.rules).toEqual(rules);
+    expect((await read()).body).toEqual(configured);
+    await put({ revision: saved.revision, questions: [] }).expect(409);
     const race = await Promise.all(['personal', 'platform'].map(audience =>
-      put({ revision: saved.revision, questions: [{ ...question, audience }] })));
+      put({ revision: configured.revision, questions: [{ ...question, audience }] })));
     expect(race.map(r => r.status).sort()).toEqual([200, 409]);
     const winner = race.find(r => r.status === 200)!.body;
-    expect(winner.revision).not.toBe(saved.revision);
-    await put(saved).expect(409);
+    expect(winner.revision).not.toBe(configured.revision);
+    expect(winner.rules).toEqual(rules);
+    await put({ ...configured, rules: initial.rules }).expect(409);
+    vi.spyOn(app.get(TokenAuthService), 'isCurrent').mockResolvedValueOnce(false);
+    await put({ ...winner, questions: [] }).expect(403);
+    vi.spyOn(app.get(AuditService), 'recordRequired').mockRejectedValueOnce(new Error('audit unavailable'));
+    await put({ ...winner, questions: [], rules: initial.rules }).expect(500);
+    const logs = await db.auditLog.findMany({
+      where: { actor: admin, action: 'acl.onboarding_draft_saved' }, orderBy: { createdAt: 'asc' },
+    });
+    expect(logs.map(log => log.params)).toEqual([
+      { from: null, to: saved.revision, questionCount: saved.questions.length, rulesIncluded: false },
+      { from: saved.revision, to: configured.revision, questionCount: saved.questions.length, rulesIncluded: true },
+      { from: configured.revision, to: winner.revision, questionCount: 1, rulesIncluded: false },
+    ]);
     expect((await read()).body).toEqual(winner);
     expect((await start()).body).toEqual(before);
     expect((await start(local(one))).body).toEqual(localBefore);
     expect((await start(personal, waiting)).body.form).toEqual(before.form);
     expect((await start(local(two))).body.form).toEqual(localBefore.form);
+    const attempts = await db.questionnaireAttempt.findMany({ where });
+    for (const row of attempts) expect(row.publication).toMatchObject({ rules: [], presets: [] });
   });
 
   it('converges concurrent starts, rejects a stale autosave and allows comparison before a deliberate retry', async () => {

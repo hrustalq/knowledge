@@ -474,9 +474,6 @@
     },
     "rules": {
       "duplicate": "Two visible questions use the same answer field. Choose unique mappings to preview recommendations.",
-      "unsaved": "This server can only save questions. Discard rule and preset edits to save the questionnaire.",
-      "discard": "Discard rule and preset edits",
-      "previewOnly": "You can try these changes in Preview. This server cannot save them yet.",
       "preset": "Preset by goal",
       "presetHint": "The first goal sets the methodology suggestion. Other goals add tools. Defaults come last and never override a personal choice.",
       "method": "Suggested methodology",

@@ -19,7 +19,6 @@ const priority = computed(() => rules.value.priorities[selectedTool.value]!)
 </script>
 
 <template>
-  <p class="text-muted-foreground">{{ t('admin.rules.previewOnly') }}</p>
   <template v-if="step === 'presets'">
     <label class="block">
       {{ t('admin.rules.preset') }}

@@ -121,11 +121,11 @@ If a colleague saves first, copy any local edits you need before choosing
 **Discard my edits and reload**. Reapply them to the latest copy. Drafts
 never change the form for a new or resumed journey.
 
-### Preview recommendation rules (#2053)
+### Edit and preview recommendation rules (#2053)
 
-Until the server supports saving rules, **Save draft** is disabled while
-preset or rule edits are pending. **Discard rule and preset edits** keeps
-question changes. Leaving the editor discards unsaved changes.
+**Save draft** saves questions, presets, group membership and priorities
+together. You can leave groups empty and return to them later. Saving
+never changes the catalogue, access permissions or published recommendations.
 
 In **Preview**, expand **Simulate choices and access**. Select a primary
 goal, optionally add a capability group, then vary each tool’s availability
@@ -148,12 +148,23 @@ creates resources.
 
 ### Storage and rollback
 
-Apply `20271227120000_admin_questionnaire_draft` with `make db-migrate-deploy`
-before upgrading the API. On rollback keep the additive table. Older API
-versions ignore it. The session-only `GET /v1/admin/onboarding/questionnaire`
-returns a null revision until first save. Send the complete copy and its
-revision to `PUT` on the same URL. A successful save returns a fresh revision.
+Apply `20271227120000_admin_questionnaire_draft` and
+`20271227170000_admin_questionnaire_rules` with `make db-migrate-deploy`
+before upgrading the API. Keep the table and nullable JSONB column on
+rollback. Older APIs update questions without overwriting stored rules.
+
+The session-only `GET /v1/admin/onboarding/questionnaire` returns a null
+revision until first save. New drafts and rows with a null `rules` column
+use the built-in recommendation rules. Send questions, rules and the shared
+revision to `PUT` on the same URL. Older editors can omit `rules` to preserve
+them. Explicit null, unknown identifiers and duplicate definitions are
+invalid. Each save returns the complete draft with a fresh revision.
 Concurrent creates and stale updates return HTTP 409.
+
+The API rechecks the administrator session before writing. The draft and
+the required `acl.onboarding_draft_saved` audit entry commit together.
+The entry records the previous and new revisions, the question count and
+whether the request included rules. It omits question text and trial answers.
 
 The API only accepts declarative choices and backward references. The
 working copy uses an empty list for unconditional questions and stores

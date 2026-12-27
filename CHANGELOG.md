@@ -17,9 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
-- Platform admins can preview goal presets, capability groups, priorities
-  and methodology suggestions in Onboarding. Simulate rejected tools,
-  permissions and prerequisites without touching member journeys. (#2053)
+- Platform admins can edit and save presets, capability groups, priorities
+  and methodology suggestions with the onboarding questionnaire. Preview
+  how personal choices, permissions and prerequisites affect recommendations
+  without changing member journeys. (#2053)
 
 - Optional AI can suggest a goal or a workspace tool in the setup
   questionnaire. Review the provider, model and data before sending.
@@ -143,6 +144,10 @@ in the pull request that introduces them — see
   rename or JIT change during verification no longer loses the logout. (#2021)
 
 ### Operations
+
+- Apply `20271227170000_admin_questionnaire_rules` before upgrading the API.
+  Existing drafts inherit the built-in rules. Keep the nullable column
+  on rollback so older editors preserve saved rules. (#2053)
 
 - Apply `20271227140000_confirmed_actions` before upgrading. Keep the
   nullable column on rollback and follow the [recovery steps](docs/architecture/06-auth-acl.md#confirmed-actions-2038)

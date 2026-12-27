@@ -76,6 +76,7 @@ export interface DraftQuestion {
 export interface AdminQuestionnaireDraftResponse {
   revision: string | null;
   questions: DraftQuestion[];
+  rules: DraftRecommendationRules;
 }
 
 // One working copy, never a member publication or a permission decision.
@@ -86,17 +87,13 @@ export const DRAFT_PRIORITIES = ['high', 'normal', 'low'] as const;
 export interface DraftRecommendationRules {
   groups: { family: CapabilityFamily; capabilities: CapabilityId[] }[];
   presets: {
-    key: typeof DRAFT_PRESET_KEYS[number];
+    key: 'default' | CapabilityGoal | 'other';
     groups: CapabilityFamily[];
     capabilities: CapabilityId[];
     /** An unanswered goal preset inherits the default suggestion. */
     methodology: typeof DRAFT_METHODOLOGIES[number] | null;
   }[];
   priorities: { capabilityId: CapabilityId; priority: typeof DRAFT_PRIORITIES[number] }[];
-}
-
-export interface AdminOnboardingDraft extends AdminQuestionnaireDraftResponse {
-  rules: DraftRecommendationRules;
 }
 
 // A workspace can append copy, never rules, answer mappings or permission grants.

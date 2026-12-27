@@ -9219,6 +9219,7 @@
       "emptyFiltered": "Nothing matches these filters.",
       "actions": {
         "graph_query": "Graph query",
+        "acl_onboarding_draft_saved": "Onboarding draft saved",
         "acl_onboarding_ai_updated": "Onboarding AI settings changed",
         "acl_platform_policy_updated": "Registration and access settings saved",
         "acl_bypass": "Admin read past a restriction",

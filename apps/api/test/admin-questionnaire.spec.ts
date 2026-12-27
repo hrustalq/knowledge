@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { parseQuestionnaire, type DraftQuestion } from '@knowledge/contracts';
 import { BUILTIN_QUESTIONNAIRE_V2 } from '@knowledge/contracts/onboarding/builtin';
 import { AdminQuestionnaireService, editQuestionnaire } from '../src/admin/admin-questionnaire.service.js';
+import { AuditService } from '../src/auth/audit.service.js';
+import type { TokenAuthService } from '../src/auth/token-auth.service.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 
 async function initial() {
-  const db = { adminQuestionnaireDraft: { findUnique: async () => null } };
-  return new AdminQuestionnaireService(db as unknown as PrismaService).read();
+  const db = { adminQuestionnaireDraft: { findUnique: async () => null } } as unknown as PrismaService;
+  return new AdminQuestionnaireService(db, new AuditService(db), {} as TokenAuthService).read();
 }
 
 describe('admin questionnaire definitions (#2052)', () => {

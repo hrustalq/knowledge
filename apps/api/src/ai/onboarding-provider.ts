@@ -8,13 +8,12 @@ import { providerFetch } from './provider-endpoint.js';
 // Both windows use the database clock AFTER acquiring the singleton lock.
 // A config edit (even switching providers) never starts a new budget.
 export async function onboardingSpend(db: Prisma.TransactionClient) {
-  const [usage] = await db.$queryRaw<{ at: Date; cents: number; calls: number }[]>`
+  const [usage] = await db.$queryRaw<{ at: Date; month: Date; cents: number; calls: number }[]>`
     WITH stamp AS (SELECT date_trunc('milliseconds', clock_timestamp()) AS at)
-    SELECT at, COALESCE(SUM(cents) FILTER (WHERE reserved_at >= date_trunc('month', at, 'UTC')), 0)::float8 AS cents,
-      COUNT(cents) FILTER (WHERE reserved_at > at - interval '1 minute')::int AS calls
-    FROM stamp LEFT JOIN onboarding_ai_reservations
-      ON reserved_at >= LEAST(date_trunc('month', at, 'UTC'), at - interval '1 minute')
-    GROUP BY at`;
+    SELECT at, date_trunc('month', at, 'UTC') AS month,
+      CASE WHEN budget_month = date_trunc('month', at, 'UTC') THEN reserved_cents ELSE 0 END AS cents,
+      (SELECT COUNT(*)::int FROM onboarding_ai_reservations WHERE reserved_at > at - interval '1 minute') AS calls
+    FROM stamp CROSS JOIN onboarding_ai WHERE id = 1`;
   return usage!;
 }
 

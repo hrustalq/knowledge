@@ -113,6 +113,11 @@ export class OnboardingAiService {
       const usage = await onboardingSpend(this.db);
       if (usage.cents + settings.requestCents > settings.monthlyCents) return { status: 'budget' } as const;
       if (usage.calls >= settings.perMinute) return { status: 'rate' } as const;
+      // Keep the UTC total under the same lock as admission. Accounting
+      // leaves the settings revision and other people's reviews intact.
+      await this.db.onboardingAi.update({
+        where: { id: 1 }, data: { budgetMonth: usage.month, reservedCents: usage.cents + settings.requestCents },
+      });
       await this.db.onboardingAiReservation.create({ data: { reservedAt: usage.at, cents: settings.requestCents } });
       return { provider, apiKey, data };
     });

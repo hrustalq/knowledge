@@ -1172,7 +1172,10 @@ applies to data already sent.
 
 Admission serializes on the platform row across API processes. It consumes
 the review, checks both limits and commits a reservation before making one
-bounded HTTP request. The ledger retains only a random ID, timestamp and
+bounded HTTP request. It updates the current UTC month's reserved total
+in the same transaction without changing the settings revision. The
+rolling minute counts recent ledger entries across month boundaries.
+The ledger retains only a random ID, timestamp and
 reserved cents. There are no retries or refunds on ambiguous failures.
 No workspace usage rows are written. Refusal, invalid output, timeout or
 exhaustion leaves the deterministic form usable. Workspace AI policy and

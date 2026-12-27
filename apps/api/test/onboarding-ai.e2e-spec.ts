@@ -56,7 +56,7 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('pre-workspace AI 
   }
   const reset = async () => {
     await db.onboardingAi.update({ where: { id: 1 }, data: {
-      revision: 1, enabled: false, apiKeyCipher: null, baseUrl: '', model: '', monthlyCents: 0, requestCents: 0, perMinute: 0,
+      revision: 1, budgetMonth: null, reservedCents: 0, enabled: false, apiKeyCipher: null, baseUrl: '', model: '', monthlyCents: 0, requestCents: 0, perMinute: 0,
     } });
     await db.onboardingAiReservation.deleteMany();
     await db.onboardingAiReview.deleteMany({ where: { attemptId: { in: attempts } } });
@@ -230,8 +230,23 @@ describe.skipIf(process.env.ONBOARDING_AI_EMPTY_DB !== 'yes')('pre-workspace AI 
     const proposed = { ...input, revision: 5 };
     await post('send', await reviewed(0, proposed)).expect(200, { status: 'budget' });
     expect(fetch).toHaveBeenCalledOnce();
-    await db.$executeRaw`UPDATE onboarding_ai_reservations SET reserved_at = now() - interval '40 days'`;
+    // A UTC month change resets the cap without cancelling a rolling rate window.
+    await db.$executeRaw`UPDATE onboarding_ai SET budget_month = budget_month - interval '1 month'`;
+    expect((await http().get(settings).set(as(admin))).body.reservedCents).toBe(0);
     await post('send', await reviewed(0, proposed)).expect(200, { status: 'suggested', goal: 'personal-knowledge' });
+    expect((await http().get(settings).set(as(admin))).body.reservedCents).toBe(5);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves the rolling minute across a budget reset and counts a failed call once', async () => {
+    await enable({ perMinute: 1 });
+    fetch.mockRejectedValueOnce(new Error('timeout'));
+    await post('send', await reviewed()).expect(200, { status: 'unavailable' });
+    await db.$executeRaw`UPDATE onboarding_ai SET budget_month = budget_month - interval '1 month'`;
+    await post('send', await reviewed()).expect(200, { status: 'rate' });
+    await db.$executeRaw`UPDATE onboarding_ai_reservations SET reserved_at = now() - interval '61 seconds'`;
+    await post('send', await reviewed()).expect(200, { status: 'suggested', goal: 'personal-knowledge' });
+    expect(await db.onboardingAi.findFirstOrThrow()).toMatchObject({ reservedCents: 5, revision: 3 });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 

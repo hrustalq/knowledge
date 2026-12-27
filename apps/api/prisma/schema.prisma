@@ -892,15 +892,17 @@ model AnswerConsent {
 
 // #2057. Only the platform operator can configure pre-workspace assistance.
 model OnboardingAi {
-  id           Int     @id
-  revision     Int     @default(1)
-  enabled      Boolean @default(false)
-  baseUrl      String  @default("") @map("base_url")
-  model        String  @default("")
-  apiKeyCipher String? @map("api_key_cipher")
-  monthlyCents Int     @default(0) @map("monthly_cents")
-  requestCents Int     @default(0) @map("request_cents")
-  perMinute    Int     @default(0) @map("per_minute")
+  id            Int       @id
+  revision      Int       @default(1)
+  enabled       Boolean   @default(false)
+  baseUrl       String    @default("") @map("base_url")
+  model         String    @default("")
+  apiKeyCipher  String?   @map("api_key_cipher")
+  monthlyCents  Int       @default(0) @map("monthly_cents")
+  requestCents  Int       @default(0) @map("request_cents")
+  perMinute     Int       @default(0) @map("per_minute")
+  budgetMonth   DateTime? @map("budget_month") @db.Timestamptz
+  reservedCents Int       @default(0) @map("reserved_cents")
 
   @@map("onboarding_ai")
 }

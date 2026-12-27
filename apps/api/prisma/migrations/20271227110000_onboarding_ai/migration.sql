@@ -11,6 +11,8 @@ CREATE TABLE "onboarding_ai" (
     "monthly_cents" INTEGER NOT NULL DEFAULT 0,
     "request_cents" INTEGER NOT NULL DEFAULT 0,
     "per_minute" INTEGER NOT NULL DEFAULT 0,
+    "budget_month" TIMESTAMPTZ,
+    "reserved_cents" INTEGER NOT NULL DEFAULT 0 CHECK (reserved_cents >= 0),
     CHECK (NOT enabled OR (base_url <> '' AND model <> '' AND api_key_cipher IS NOT NULL
         AND monthly_cents >= request_cents AND request_cents > 0 AND per_minute > 0))
 );

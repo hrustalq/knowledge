@@ -174,6 +174,16 @@ async function save(section?: Section) {
   saved.value = ''
   try {
     current.value = await api.patch(path, { body: { revision: current.value.revision, ...patch } })
+    // A save in another section can be the first notice of a deletion or rename.
+    const { policy, workspaceName } = current.value
+    const id = policy.defaultMembership?.workspaceId
+    if (id) {
+      if (workspaceName === null) targets.value = targets.value.filter(w => w.workspaceId !== id)
+      else {
+        const savedTarget = targets.value.find(w => w.workspaceId === id)
+        if (savedTarget) savedTarget.name = workspaceName
+      }
+    }
     if (current.value.policy.requireVerifiedEmail && unverified.value && !(await confirmedInAnotherTab())) {
       return requireVerification(true)
     }

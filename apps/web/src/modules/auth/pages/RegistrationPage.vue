@@ -2,13 +2,14 @@
 import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import type { PlatformRequestResponse } from '@knowledge/contracts'
+import { isWorkspaceFeature, type PlatformRequestResponse } from '@knowledge/contracts'
 import { RequestDetails } from '@knowledge/ui/request-inbox'
 import { Button } from '@knowledge/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@knowledge/ui/card'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { formatDateTime } from '@/shared/utils/format'
 import { errorMessage } from '@/shared/api/errors'
+import { isWorkspaceAction } from '@/stores/permissions'
 import { useAuthStore } from '@/stores/auth'
 import { registrationReturn } from '../model/personal-return'
 
@@ -28,7 +29,26 @@ async function approvedDestination() {
   if (auth.needsWorkspace) return '/'
   const { workspaces } = await api.get('/v1/workspaces')
   const workspace = workspaces.find(w => w.slug === slug)
-  return workspace && auth.me?.memberships.some(m => m.workspaceId === workspace.workspaceId) ? path : '/'
+  if (!workspace || !auth.me?.memberships.some(m => m.workspaceId === workspace.workspaceId)) return '/'
+  // The router checks again on navigation. Check here too so Continue never
+  // offers an admin-only or disabled section to a newly admitted member.
+  const workspaceId = workspace.workspaceId
+  const needs = target.matched.map(record => record.meta.permission).filter(isWorkspaceAction)
+  const features = target.matched.map(record => record.meta.feature).filter(isWorkspaceFeature)
+  try {
+    if (needs.length) {
+      const grants = await api.get('/v1/me/permissions', { query: { workspaceId } })
+      if (!needs.every(action => grants[action])) return '/'
+    }
+    if (features.length) {
+      const policy = await api.get('/v1/workspaces/{id}/features', { path: { id: workspaceId } })
+      if (features.some(key => policy.disabled.includes(key) || policy.unavailable?.includes(key))) return '/'
+    }
+  } catch (e) {
+    if (isApiRequestError(e) && [403, 404].includes(e.status)) return '/'
+    throw e
+  }
+  return path
 }
 
 const heading = ref<HTMLElement>()

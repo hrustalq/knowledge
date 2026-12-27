@@ -1198,7 +1198,7 @@ for (const open of [true, false]) {
   })
 }
 
-for (const path of ['/acme/documents?from=approval#recent', '/other/documents', '/NOTES']) {
+for (const path of ['/acme/documents?from=approval#recent', '/other/documents', '/NOTES', '/acme/settings/security', '/acme/workflows']) {
   test('pending registration only resumes an available bookmark: ' + path, async ({ page }) => {
     const state = await setup(page, null)
     await page.route('**/v1/me', route => route.fulfill({ status: 403, json: {
@@ -1208,14 +1208,19 @@ for (const path of ['/acme/documents?from=approval#recent', '/other/documents', 
     await page.route('**/v1/platform-requests/*', route => route.fulfill({ json: {
       id: 'request', ownerId: account.userId, status: state.me ? 'approved' : 'pending', emailVerified: true,
     } }))
+    if (path === '/acme/workflows') {
+      await page.route('**/v1/workspaces/*/features', route => route.fulfill({ json: {
+        workspaceId, disabled: ['workflows'], unavailable: [], purposeAsked: true,
+      } }))
+    }
     await page.goto(path)
     const check = page.getByRole('button', { name: 'Check status' })
     await expect(check).toBeEnabled()
     expect(state.scopedReads).toBe(0)
-    state.me = { ...account, memberships: [{ workspaceId, role: 'editor' }] }
+    state.me = { ...account, memberships: [{ workspaceId, role: 'viewer' }] }
     await check.press('Enter')
     const link = page.getByRole('link')
-    const allowed = path.startsWith('/acme/')
+    const allowed = path.startsWith('/acme/documents')
     await expect(link).toHaveAttribute('href', allowed ? path : '/')
     await link.press('Enter')
     await expect(page).toHaveURL(allowed ? path : '/acme')

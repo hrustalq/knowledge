@@ -716,7 +716,8 @@ Pending applicants see no workspace details. After approval the browser
 checks `/v1/me` again before offering Continue. A validated profile or
 enabled notes destination can resume. For a workspace bookmark, the browser
 checks the slug against the active workspace list and the current session's
-memberships before restoring the path. Normal route and permission checks
+memberships, then verifies the permissions and features required by the route.
+Normal route and permission checks
 still apply. If the target is unavailable, Home checks verification and
 selects a workspace or opens setup. Rechecking a lost workspace request
 reply also leaves setup when the account has gained a membership.

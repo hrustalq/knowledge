@@ -261,6 +261,8 @@ test('creation errors keep the draft, and a policy change switches to the admin 
   await expect(page.getByRole('heading', { name: 'Welcome, Alex' })).toBeFocused()
   await expect(page.getByRole('region', { name: 'Your account' })).not.toHaveAttribute('inert', '')
   await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Personal setup questionnaire' })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Profile' })).toBeFocused()
   await page.keyboard.press('Enter')
   await page.getByRole('link', { name: 'Workspace access' }).press('Enter')

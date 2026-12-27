@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, Param, ParseBoolPipe, Patch, Post, Query } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Param, ParseBoolPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
@@ -6,7 +6,7 @@ import { OptionalUuidPipe, ParseUuidPipe } from '../common/validation.js';
 import { Access, CurrentPrincipal, SessionOnly } from './access.decorator.js';
 import { AnswersBody, AnswersInput } from './personalization.dto.js';
 import type { Principal } from './principal.js';
-import { deleteAttempt, editAttempt, startAttempt } from './questionnaire-attempt.dto.js';
+import { declineSetupOffer, deleteAttempt, editAttempt, startAttempt } from './questionnaire-attempt.dto.js';
 import { QuestionnaireAttemptService } from './questionnaire-attempt.service.js';
 
 const Project = ApiQuery({ name: 'projectId', required: false, type: String, format: 'uuid' });
@@ -19,12 +19,23 @@ export class QuestionnaireAttemptController {
   constructor(private readonly attempts: QuestionnaireAttemptService) {}
 
   @Get('attempts')
-  @Returns('QuestionnaireAttemptsResponse')
-  @ApiOperation({ summary: 'List my attempts, newest first' })
+  @Returns('PersonalQuestionnaireAttemptsResponse')
+  @ApiOperation({ summary: 'List my attempts, newest first, and my personal setup offer preference' })
   list(
     @CurrentPrincipal() principal: Principal,
   ) {
-    return this.attempts.list(principal);
+    return this.attempts.listPersonal(principal);
+  }
+
+  @Put('setup-offer')
+  @Returns('PersonalSetupOfferResponse')
+  @AnswersBody(declineSetupOffer)
+  @ApiOperation({ summary: 'Stop offering personal setup without changing my questionnaire' })
+  declineSetup(
+    @CurrentPrincipal() principal: Principal,
+    @AnswersInput() body: unknown,
+  ) {
+    return this.attempts.declineSetup(principal, body);
   }
 
   @Post('attempts')

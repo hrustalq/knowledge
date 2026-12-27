@@ -389,12 +389,15 @@ An invitation uses the same offer after acceptance, with a fresh
 site sign-in and ordinary navigation inside the app bypass the offer.
 
 Reading private attempt summaries creates nothing. Continue dismisses
-the offer for this visit. **Don’t ask again** asks for confirmation, then
-closes the personal attempt as skipped at its current revision. With no
-draft, confirmation starts an empty attempt for that decision. Cancelling
-the prompt writes nothing. A completed or skipped personal attempt
-suppresses automatic offers across devices while its history is retained.
-The questionnaire stays available from Profile and workspace setup.
+the offer for this visit. Confirming **Don’t ask again** saves a
+[private account preference](06-auth-acl.md#personal-setup-offer-2039)
+across devices. It leaves the questionnaire untouched. Cancelling writes
+nothing. **Explore on my own** closes just that attempt. A later visit can
+offer a fresh start or resume a newer draft.
+
+Completed attempts and plans awaiting approval, applying changes or
+needing attention suppress automatic offers. The questionnaire stays
+available from Profile and workspace setup, including after a decline.
 If summaries are unavailable, navigation continues without the offer.
 
 ### Built-in setup (#2034)

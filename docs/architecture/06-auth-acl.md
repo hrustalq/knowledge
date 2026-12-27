@@ -1413,6 +1413,26 @@ Workspace erasure includes its project drafts. These changes invalidate
 outstanding draft revisions in the same transaction. Project deletion
 cascades to its attempts. Workspace teardown sweeps its own attempts only.
 
+### Personal setup offer (#2039)
+
+Only the session owner's personal `GET /v1/me/personalization/attempts`
+includes `setupOfferDeclined` alongside the summaries. Workspace and
+project lists omit it. Both the personal list and the following write
+require a session and return `Cache-Control: no-store`.
+
+After confirmation, send `PUT /v1/me/personalization/setup-offer` with
+`{"expectedUserId":"<uuid>"}` from the account shown when the offer opened.
+The server compares it to the authenticated owner and returns 412 on a
+mismatch. Repeating the request returns `{"setupOfferDeclined":true}`
+without creating or editing a questionnaire or changing profile consent.
+The private marker survives attempt erasure, profile reset and workspace
+deletion. It is listed for deletion with the account.
+
+Apply `20271227170000_personal_setup_offer` before upgrading the API, then
+deploy the web app. The new table starts empty. Existing skips remain
+ordinary questionnaire history. On rollback leave the table in place.
+Earlier APIs ignore it and cannot save or enforce the preference.
+
 ### Confirmed actions (#2038)
 
 A verified session subject to current registration policy owns

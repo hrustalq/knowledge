@@ -27068,6 +27068,35 @@
       "profile"
     ]
   },
+  "PersonalQuestionnaireAttemptsResponse": {
+    "type": "object",
+    "properties": {
+      "setupOfferDeclined": {
+        "type": "boolean"
+      },
+      "attempts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/QuestionnaireAttemptSummary"
+        }
+      }
+    },
+    "required": [
+      "attempts",
+      "setupOfferDeclined"
+    ]
+  },
+  "PersonalSetupOfferResponse": {
+    "type": "object",
+    "properties": {
+      "setupOfferDeclined": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "setupOfferDeclined"
+    ]
+  },
   "PersonalizationAnswer": {
     "type": "object",
     "properties": {

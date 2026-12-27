@@ -43,7 +43,7 @@ async function decline() {
   saving.value = true
   failed.value = false
   try {
-    await declineSetup(current.value, owner)
+    await declineSetup(owner)
     current.value = undefined
     emit('proceed')
   } catch {

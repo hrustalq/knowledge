@@ -784,11 +784,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List my attempts, newest first */
+        /** List my attempts, newest first, and my personal setup offer preference */
         get: operations["QuestionnaireAttemptController_list"];
         put?: never;
         /** Resume my open attempt or optionally recover its latest completed results before starting again */
         post: operations["QuestionnaireAttemptController_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/personalization/setup-offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Stop offering personal setup without changing my questionnaire */
+        put: operations["QuestionnaireAttemptController_declineSetup"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22070,6 +22087,13 @@ export interface components {
             scope: "person";
             profile: components["schemas"]["PersonalProfile"];
         };
+        PersonalQuestionnaireAttemptsResponse: {
+            setupOfferDeclined: boolean;
+            attempts: components["schemas"]["QuestionnaireAttemptSummary"][];
+        };
+        PersonalSetupOfferResponse: {
+            setupOfferDeclined: boolean;
+        };
         PersonalizationAnswer: {
             key: string;
             value: string | string[];
@@ -27094,7 +27118,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QuestionnaireAttemptsResponse"];
+                    "application/json": components["schemas"]["PersonalQuestionnaireAttemptsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
@@ -27141,6 +27165,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionnaireAttemptResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    QuestionnaireAttemptController_declineSetup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    expectedUserId: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalSetupOfferResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

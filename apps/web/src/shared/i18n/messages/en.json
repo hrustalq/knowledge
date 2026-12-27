@@ -55,8 +55,8 @@
     "start": "Personalize now",
     "openDraft": "Resume setup",
     "decline": "Don’t ask again",
-    "confirm": "This closes your current questionnaire without applying its answers. You can start a new one from Profile.",
-    "failed": "Couldn’t confirm your choice. Reload to check your latest draft, or continue without changing it."
+    "confirm": "We’ll stop offering setup on all your devices. You can still start or resume the questionnaire from Profile. Your saved answers will stay as they are.",
+    "failed": "Couldn’t confirm your choice. Try again or continue to your destination."
   },
   "questionnaire": {
     "ai": {

@@ -4547,7 +4547,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuestionnaireAttemptsResponse"
+                  "$ref": "#/components/schemas/PersonalQuestionnaireAttemptsResponse"
                 }
               }
             }
@@ -4573,7 +4573,7 @@
             }
           }
         },
-        "summary": "List my attempts, newest first",
+        "summary": "List my attempts, newest first, and my personal setup offer preference",
         "tags": [
           "auth"
         ]
@@ -4648,6 +4648,83 @@
           }
         },
         "summary": "Resume my open attempt or optionally recover its latest completed results before starting again",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me/personalization/setup-offer": {
+      "put": {
+        "operationId": "QuestionnaireAttemptController_declineSetup",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedUserId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "expectedUserId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalSetupOfferResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stop offering personal setup without changing my questionnaire",
         "tags": [
           "auth"
         ]
@@ -102035,6 +102112,35 @@
         "required": [
           "scope",
           "profile"
+        ]
+      },
+      "PersonalQuestionnaireAttemptsResponse": {
+        "type": "object",
+        "properties": {
+          "setupOfferDeclined": {
+            "type": "boolean"
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionnaireAttemptSummary"
+            }
+          }
+        },
+        "required": [
+          "attempts",
+          "setupOfferDeclined"
+        ]
+      },
+      "PersonalSetupOfferResponse": {
+        "type": "object",
+        "properties": {
+          "setupOfferDeclined": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "setupOfferDeclined"
         ]
       },
       "PersonalizationAnswer": {

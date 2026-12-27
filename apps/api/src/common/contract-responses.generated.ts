@@ -353,6 +353,8 @@ import type {
   OnboardingRecommendationsResponse,
   PageInsightsResponse,
   PersonalProfileResponse,
+  PersonalQuestionnaireAttemptsResponse,
+  PersonalSetupOfferResponse,
   PersonalizationAnswersResponse,
   PlatformRequestResponse,
   PlaudAuthorizeResponse,
@@ -853,6 +855,8 @@ export interface ContractResponses {
   OnboardingRecommendationsResponse: OnboardingRecommendationsResponse;
   PageInsightsResponse: PageInsightsResponse;
   PersonalProfileResponse: PersonalProfileResponse;
+  PersonalQuestionnaireAttemptsResponse: PersonalQuestionnaireAttemptsResponse;
+  PersonalSetupOfferResponse: PersonalSetupOfferResponse;
   PersonalizationAnswersResponse: PersonalizationAnswersResponse;
   PlatformRequestResponse: PlatformRequestResponse;
   PlaudAuthorizeResponse: PlaudAuthorizeResponse;

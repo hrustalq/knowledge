@@ -1,47 +1,66 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { declineSetup, setupOffer } from './personal-setup'
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }))
 vi.mock('@/shared/api/queries', () => ({ api }))
 const draft = { id: 'a', state: 'in-progress', revision: 'r1', updatedAt: '' } as const
+const skipped = { state: 'skipped' }
 
-beforeEach(() => {
-  vi.resetAllMocks()
-  api.get.mockResolvedValue({ userId: 'owner' })
+beforeEach(() => { vi.resetAllMocks() })
+
+it('offers setup after Explore and resumes a newer draft without writing', async () => {
+  for (const attempts of [[], [skipped]]) {
+    api.get.mockResolvedValueOnce({ attempts, setupOfferDeclined: false })
+    expect(await setupOffer()).toEqual({})
+  }
+  for (const state of ['not-started', 'in-progress', 'ready-for-review']) {
+    const current = { ...draft, state }
+    api.get.mockResolvedValueOnce({ attempts: [current, skipped], setupOfferDeclined: false })
+    expect(await setupOffer()).toEqual({ draft: current })
+  }
+  expect(api.put).not.toHaveBeenCalled()
 })
 
-it('reads personal summaries without starting a draft or disturbing a confirmed plan', async () => {
-  for (const state of ['skipped', 'completed', 'applying', 'needs-attention', 'awaiting-approval']) {
-    api.get.mockResolvedValueOnce({ attempts: [{ state }] })
+it('leaves completed and active plans alone and honors a decline from another device', async () => {
+  for (const state of ['applying', 'needs-attention', 'awaiting-approval']) {
+    api.get.mockResolvedValueOnce({ attempts: [{ state }, skipped], setupOfferDeclined: false })
     expect(await setupOffer()).toBeUndefined()
   }
-  api.get.mockResolvedValueOnce({ attempts: [draft, { state: 'skipped' }] })
+  api.get.mockResolvedValueOnce({ attempts: [draft, { state: 'completed' }], setupOfferDeclined: false })
   expect(await setupOffer()).toBeUndefined()
+  for (const attempts of [[], [draft]]) {
+    api.get.mockResolvedValueOnce({ attempts, setupOfferDeclined: true })
+    expect(await setupOffer()).toBeUndefined()
+  }
+  expect(api.put).not.toHaveBeenCalled()
+})
+
+it('can resume from older summaries without inferring a decline from history', async () => {
+  api.get.mockResolvedValueOnce({ attempts: [draft, skipped] })
+  expect(await setupOffer()).toEqual({ draft })
+})
+
+it('continues to the destination when summaries are unavailable', async () => {
   api.get.mockRejectedValueOnce(new Error('offline'))
   expect(await setupOffer()).toBeUndefined()
-  api.get.mockResolvedValueOnce({ attempts: [draft] })
-  expect(await setupOffer()).toEqual({ draft })
-  expect(api.post).not.toHaveBeenCalled()
-  expect(api.patch).not.toHaveBeenCalled()
+  api.get.mockResolvedValueOnce({})
+  expect(await setupOffer()).toBeUndefined()
 })
 
-it('does not skip a newer draft found when another device wins creation', async () => {
-  api.post.mockResolvedValueOnce(draft)
-  await expect(declineSetup({}, 'owner')).rejects.toThrow()
-  expect(api.patch).not.toHaveBeenCalled()
-})
-
-it('declines only the reviewed revision, even when it is stale', async () => {
-  api.patch.mockRejectedValueOnce(new Error('stale'))
-  await expect(declineSetup({ draft }, 'owner')).rejects.toThrow('stale')
-  expect(api.patch).toHaveBeenCalledExactlyOnceWith('/v1/me/personalization/attempts/{attemptId}', {
-    path: { attemptId: 'a' }, body: { revision: 'r1', action: 'skip', depth: 'explore' },
+it('declines with one owner-checked write independent of any attempt', async () => {
+  api.put.mockResolvedValueOnce({ setupOfferDeclined: true })
+  await declineSetup('owner')
+  expect(api.put).toHaveBeenCalledExactlyOnceWith('/v1/me/personalization/setup-offer', {
+    body: { expectedUserId: 'owner' },
   })
-  expect(api.post).not.toHaveBeenCalled()
+  expect(api.get).not.toHaveBeenCalled()
 })
 
-it('cannot create a declined attempt for a replacement account', async () => {
-  await expect(declineSetup({}, 'previous')).rejects.toThrow('Account changed')
-  expect(api.post).not.toHaveBeenCalled()
-  expect(api.patch).not.toHaveBeenCalled()
+it('never assumes a decline succeeded after a missing or changed account or an unconfirmed reply', async () => {
+  await expect(declineSetup(undefined)).rejects.toThrow('Missing account')
+  expect(api.put).not.toHaveBeenCalled()
+  api.put.mockRejectedValueOnce(new Error('Account changed'))
+  await expect(declineSetup('previous')).rejects.toThrow('Account changed')
+  api.put.mockResolvedValueOnce({ setupOfferDeclined: false })
+  await expect(declineSetup('owner')).rejects.toThrow('Decline not confirmed')
 })

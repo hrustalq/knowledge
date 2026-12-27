@@ -19,7 +19,8 @@ in the pull request that introduces them — see
 
 - After you accept an invitation or follow a link to Profile or personal
   Notes, you can continue straight to your destination, resume private
-  setup on another device or choose **Don’t ask again**. (#2039)
+  setup on another device or choose **Don’t ask again** without losing
+  your draft. **Explore on my own** skips only the current attempt. (#2039)
 - Optional AI can suggest a goal or a workspace tool in the setup
   questionnaire. Review the provider, model and data before sending.
   **Add to my draft** rechecks access and saves just that answer.
@@ -143,6 +144,9 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply `20271227170000_personal_setup_offer` before the API upgrade.
+  Keep the [private preference table](docs/architecture/06-auth-acl.md#personal-setup-offer-2039)
+  on rollback. Earlier versions ignore it. (#2039)
 - Apply `20271227140000_confirmed_actions` before upgrading. Keep the
   nullable column on rollback and follow the [recovery steps](docs/architecture/06-auth-acl.md#confirmed-actions-2038)
   for pending attempts. (#2038)

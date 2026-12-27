@@ -445,7 +445,7 @@ for (const late of [false, true]) {
     else await expect(role).toBeEnabled()
     await radio(page, /^Open$/).check()
     await button(page, saveRegistration).press('Enter')
-    await expect(page.getByRole('status')).toContainText('saved')
+    await expect(page.getByRole('status').filter({ hasText: 'saved' })).toBeVisible()
     release()
     await expect(button(page, /Refresh workspaces/)).toBeEnabled()
     await expect(role).toBeDisabled()

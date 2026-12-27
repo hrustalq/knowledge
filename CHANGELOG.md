@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform admins can edit and preview bilingual questionnaires under
+  **Onboarding**. Save incomplete translations, conditions, mappings and
+  answer audiences, then resume in either language. Drafts leave new and
+  ongoing journeys unchanged. (#2052)
+
 - The API accepts registration and workspace creation applications under
   approval-required policy. Applicants can check status and withdraw.
   Platform admins must give a reason for each decision. Registration
@@ -98,6 +103,10 @@ in the pull request that introduces them — see
   rename or JIT change during verification no longer loses the logout. (#2021)
 
 ### Operations
+
+- Apply `20271227120000_admin_questionnaire_draft` before upgrading the API.
+  Keep the [draft table](docs/features/83-admin-console.md#onboarding-questionnaire-drafts-2052)
+  on rollback. Older versions ignore it. (#2052)
 
 - Apply `20271226110000_admin_setup_links` before deploying the API and
   console. A trusted operator can [set up or recover the first administrator](docs/architecture/06-auth-acl.md#first-administrator-and-recovery-2016)

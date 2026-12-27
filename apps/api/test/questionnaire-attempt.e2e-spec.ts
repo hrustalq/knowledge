@@ -6,6 +6,8 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILTIN_QUESTIONNAIRE_V1, evaluateQuestionnaire, QUESTIONNAIRE_STATES } from '@knowledge/contracts';
+import { AdminQuestionnaireController } from '../src/admin/admin-questionnaire.controller.js';
+import { AdminQuestionnaireService } from '../src/admin/admin-questionnaire.service.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { AnswerConsentService } from '../src/auth/answer-consent.service.js';
@@ -51,14 +53,14 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
 
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
-      controllers: [QuestionnaireAttemptController, PersonalizationController],
+      controllers: [AdminQuestionnaireController, QuestionnaireAttemptController, PersonalizationController],
       providers: [
         { provide: PrismaService, useValue: db },
         { provide: ConfigService, useValue: new ConfigService({
           AUTH_MODE: 'api-key', AUTH_SESSION_TTL_HOURS: 24, ACCESS_CACHE_TTL_MS: 60_000,
         }) },
         { provide: PlatformAccessPolicyService, useValue: platformPolicy({ requireVerifiedEmail: true }) },
-        QuestionnaireAttemptService, QuestionnairePublications, AnswerConsentService, PersonalizationService,
+        AdminQuestionnaireService, QuestionnaireAttemptService, QuestionnairePublications, AnswerConsentService, PersonalizationService,
         TokenAuthService, SessionsService, AuthPolicyService, AccessService, PermissionService, AccessCacheService, FeaturesService,
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: AclGuard },
@@ -89,6 +91,7 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
   });
 
   afterAll(async () => {
+    await db.adminQuestionnaireDraft.deleteMany({ where: { updatedBy: admin } });
     await db.questionnaireAttempt.deleteMany({ where });
     await db.workspacePersonalization.deleteMany({ where });
     await db.personalProfile.deleteMany({ where });
@@ -100,6 +103,51 @@ describe('private questionnaire attempts over HTTP (#2032)', () => {
     await db.workspace.deleteMany({ where: { id: { in: [one, two] } } });
     await db.user.deleteMany({ where: { id: { in: people } } });
     await app?.close();
+  });
+
+  it('keeps the platform working copy private and isolated from new and resumed attempts (#2052)', async () => {
+    const editor = '/v1/admin/onboarding/questionnaire';
+    const read = () => http().get(editor).set(as(admin)).expect('Cache-Control', 'no-store').expect(200);
+    const put = (body: object) => http().put(editor).set(as(admin)).send(body);
+    const before = (await start()).body;
+    const localBefore = (await start(local(one))).body;
+    const initial = (await read()).body;
+    expect(initial.revision).toBeNull();
+    expect(initial.questions).toHaveLength(before.form.questions.length);
+    expect(await db.adminQuestionnaireDraft.count()).toBe(0);
+    for (const user of [alice, bob, waiting]) {
+      await http().get(editor).set(as(user)).expect(403);
+      await http().put(editor).set(as(user)).send(initial).expect(403);
+    }
+    const { token, tokenHash } = mintToken('kn_');
+    await db.apiKey.create({ data: { userId: admin, name: 'admin', scope: 'write', keyHash: tokenHash, prefix: token.slice(0, 11) } });
+    await http().put(editor).set('Authorization', 'Bearer ' + token).send(initial).expect(403);
+
+    const [first] = initial.questions;
+    const question = { ...first, prompt: { en: 'Edited', ru: '' }, audience: 'workspace' };
+    const edit = { ...initial, questions: [question, ...initial.questions.slice(1)] };
+    await put({ ...edit, workspaceId: one }).expect(400);
+    await put({ ...edit, questions: [{ ...question, script: 'run()' }] }).expect(400);
+    await put({ ...edit, questions: [{ ...question, key: 'role' }] }).expect(400);
+    await put({ ...edit, questions: [{ ...question, audience: 'public' }] }).expect(400);
+    await put({ ...edit, questions: [{ ...question, whenAny: [{ questionId: first.id, op: 'includes', value: 'research' }] }] }).expect(400);
+
+    const create = await Promise.all([put(edit), put(edit)]);
+    expect(create.map(r => r.status).sort()).toEqual([200, 409]);
+    const saved = create.find(r => r.status === 200)!.body;
+    expect(saved.questions).toEqual(edit.questions);
+    expect((await read()).body).toEqual(saved);
+    const race = await Promise.all(['personal', 'platform'].map(audience =>
+      put({ revision: saved.revision, questions: [{ ...question, audience }] })));
+    expect(race.map(r => r.status).sort()).toEqual([200, 409]);
+    const winner = race.find(r => r.status === 200)!.body;
+    expect(winner.revision).not.toBe(saved.revision);
+    await put(saved).expect(409);
+    expect((await read()).body).toEqual(winner);
+    expect((await start()).body).toEqual(before);
+    expect((await start(local(one))).body).toEqual(localBefore);
+    expect((await start(personal, waiting)).body.form).toEqual(before.form);
+    expect((await start(local(two))).body.form).toEqual(localBefore.form);
   });
 
   it('converges concurrent starts, rejects a stale autosave and allows comparison before a deliberate retry', async () => {

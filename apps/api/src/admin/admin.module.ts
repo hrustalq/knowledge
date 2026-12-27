@@ -11,13 +11,15 @@ import { AdminHealthController } from './admin-health.controller.js';
 import { AdminHealthService } from './admin-health.service.js';
 import { AdminNotesController } from './admin-notes.controller.js';
 import { AdminNotesService } from './admin-notes.service.js';
+import { AdminQuestionnaireController } from './admin-questionnaire.controller.js';
+import { AdminQuestionnaireService } from './admin-questionnaire.service.js';
 import { AuditRetentionSweeper } from './audit-retention.sweeper.js';
 
 /** The platform admin console's routes (#1235): API-only, every one @PlatformAdmin(). */
 @Module({
   imports: [RedisModule, StorageModule, GraphModule],
-  controllers: [AdminAccessController, AdminConfigController, AdminHealthController, AdminErrorsController, AdminNotesController],
+  controllers: [AdminAccessController, AdminConfigController, AdminHealthController, AdminErrorsController, AdminNotesController, AdminQuestionnaireController],
   // AuditRetentionSweeper (#1251): here because this module is API-only and loaded once, never by MCP.
-  providers: [AdminAccessService, AdminHealthService, AdminErrorsService, AdminNotesService, AuditRetentionSweeper],
+  providers: [AdminAccessService, AdminHealthService, AdminErrorsService, AdminNotesService, AdminQuestionnaireService, AuditRetentionSweeper],
 })
 export class AdminModule {}

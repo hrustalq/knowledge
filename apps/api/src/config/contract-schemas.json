@@ -1500,6 +1500,25 @@
       "live"
     ]
   },
+  "AdminQuestionnaireDraftResponse": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DraftQuestion"
+        }
+      }
+    },
+    "required": [
+      "revision",
+      "questions"
+    ]
+  },
   "AdminQueue": {
     "type": "object",
     "properties": {
@@ -15372,6 +15391,94 @@
       "connectorId",
       "title",
       "paths"
+    ]
+  },
+  "DraftQuestion": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "select",
+          "multiselect",
+          "choice",
+          "scale",
+          "text"
+        ]
+      },
+      "key": {
+        "type": "string"
+      },
+      "prompt": {
+        "type": "object",
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "ru": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "ru"
+        ]
+      },
+      "audience": {
+        "$ref": "#/components/schemas/AnswerAudience"
+      },
+      "required": {
+        "type": "boolean"
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "label": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string"
+                },
+                "ru": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "en",
+                "ru"
+              ]
+            }
+          },
+          "required": [
+            "value",
+            "label"
+          ]
+        }
+      },
+      "whenAny": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OnboardingCondition"
+        }
+      }
+    },
+    "required": [
+      "id",
+      "type",
+      "key",
+      "prompt",
+      "audience",
+      "required",
+      "options",
+      "whenAny"
     ]
   },
   "DraftWorkflowResponse": {

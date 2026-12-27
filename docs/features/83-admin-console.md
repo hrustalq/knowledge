@@ -1,7 +1,7 @@
 # 83 — Platform admin console
 
 Milestone [#1235](https://github.com/hrustalq/knowledge/issues/1235). A separate web app for running the
-platform, including registration, configuration, monitoring, users and errors. Workspace settings keep workspace things.
+platform, including registration, onboarding, configuration, monitoring, users and errors. Workspace settings keep workspace things.
 
 | Phase | Issue | PR | What landed |
 | --- | --- | --- | --- |
@@ -70,6 +70,50 @@ requiring email verification. If another administrator has a working login,
 you can require verification before confirming your own address. The console
 warns you before saving and directs you to verify your email afterward. See [the access policy](../architecture/06-auth-acl.md#console-policy-edits-2018)
 for the API and audit record.
+
+## Onboarding questionnaire drafts (#2052)
+
+Open **Onboarding** at `/admin/onboarding` with a platform administrator
+session. The first visit shows the built-in personal questionnaire. All
+platform administrators share one working copy. **Save draft** works from
+any step, including when a field or translation is blank. Reopen the page
+in either console language to continue. The question picker flags missing
+languages, and **Show first** goes to the first incomplete translation.
+
+1. In **Questions**, select or add a question and enter both prompts. Choose
+   single or multiple choice, capability interest, experience scale or optional
+   free text. Edit choice labels in both languages. Scale values stay in order.
+2. In **Conditions**, choose answers to earlier questions. Any match shows
+   the question. No conditions means it always appears. Remove references
+   before changing a source question's type or removing a referenced choice.
+3. In **Mappings**, select an answer field. Stable field and choice codes are
+   shared across languages. Changing the type or field replaces incompatible
+   choices. Each field needs a unique question for publication.
+4. In **Audiences**, set the intended audience. New questions default to
+   personal. An audience label cannot grant consent to share an answer.
+5. In **Preview**, switch language and try branches. The console keeps these
+   trial answers in memory until you leave the step. No member answers are
+   loaded and saving the draft excludes the trial answers.
+
+If a colleague saves first, copy any local edits you need before choosing
+**Discard my edits and reload**. Reapply them to the latest copy. Drafts
+never change the form for a new or resumed journey.
+
+### Storage and rollback
+
+Apply `20271227120000_admin_questionnaire_draft` with `make db-migrate-deploy`
+before upgrading the API. On rollback keep the additive table. Older API
+versions ignore it. The session-only `GET /v1/admin/onboarding/questionnaire`
+returns a null revision until first save. Send the complete copy and its
+revision to `PUT` on the same URL. A successful save returns a fresh revision.
+Concurrent creates and stale updates return HTTP 409.
+
+The API only accepts declarative choices and backward references. The
+working copy uses an empty list for unconditional questions and stores
+all conditions in `whenAny`. Empty translations, unassigned or duplicate
+mappings and empty option lists can be saved for later work. Only
+[published definitions](../architecture/06-auth-acl.md#onboarding-questionnaires-2031)
+belong in the attempt service. This editor provides no publication action.
 
 ## Configuration
 

@@ -784,6 +784,7 @@
       "submit": "Submit application",
       "create": "Request a workspace",
       "createHint": "You can request a workspace or ask to join an existing one.",
+      "alreadyPending": "A request for this workspace name is already pending.",
       "requestFailed": "Could not confirm submission. Check your requests before trying again.",
       "retryOptions": "Check available options again",
       "optionsFailed": "Unable to check registration options.",

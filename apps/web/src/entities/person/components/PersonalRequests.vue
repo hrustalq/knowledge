@@ -45,6 +45,8 @@ const attempts = new Map<string, number>()
 const applications = computed(() => inbox.value?.snapshot()?.filter(item =>
   item.kind === 'workspace-creation' && item.workspaceName === name.value.trim()))
 
+const pending = computed(() => applications.value?.some(item => item.status === 'pending'))
+
 function clearForm() {
   attempts.clear()
   name.value = ''
@@ -54,7 +56,7 @@ function clearForm() {
 
 async function submit() {
   const target = name.value.trim()
-  if (busy.value || !target || failed.value || !applications.value) return
+  if (busy.value || !target || failed.value || pending.value || !applications.value) return
   const expectedCount = attempts.get(target) ?? applications.value.length
   attempts.set(target, expectedCount)
   setBusy(true)
@@ -81,7 +83,7 @@ async function check() {
     const rows = applications.value
     const previous = attempts.get(name.value.trim())
     if (!rows || previous === undefined) return
-    if (rows.length > previous || rows.some(item => item.status === 'pending')) clearForm()
+    if (rows.length > previous) clearForm()
     failed.value = false
   } finally {
     setBusy(false)
@@ -108,7 +110,8 @@ async function check() {
           <p ref="alert" role="alert" tabindex="-1" class="text-destructive focus-visible:outline-2">{{ t('auth.applications.requestFailed') }}</p>
           <Button type="button" :disabled="busy" @click="check">{{ t('auth.applications.check') }}</Button>
         </template>
-        <Button v-else type="submit" :disabled="!name.trim() || !applications || busy">{{ t('auth.applications.submit') }}</Button>
+        <p v-else-if="pending" role="status">{{ t('auth.applications.alreadyPending') }}</p>
+        <Button v-if="!failed" type="submit" :disabled="!name.trim() || !applications || pending || busy">{{ t('auth.applications.submit') }}</Button>
       </form>
     </details>
     <RequestInbox

@@ -42,7 +42,7 @@ import { apiUrl } from '@/shared/api/api'
 import { formatDateTime } from '@/shared/utils/format'
 import { PageLayout, PageState, PageTabs, panelId, tabId, type PageTab } from '@knowledge/ui/layout'
 import { Badge } from '@knowledge/ui/badge'
-import { useAuthStore } from '@/stores/auth'
+import { useAuthStore, usePersonalOnly } from '@/stores/auth'
 import { UserAvatar, useMembers } from '@/entities/person'
 import { useTranscriptPlayback } from '@/shared/composables/use-transcript-playback'
 import { speakerChip } from '@/shared/utils/speaker-chip'
@@ -66,6 +66,7 @@ const id = computed(() => String(route.params.id))
 
 /** The switch, read as the API reports it: an absent value is off, never “unknown”. */
 const auth = useAuthStore()
+const personalOnly = usePersonalOnly()
 const notesOn = computed(() => auth.me?.notesEnabled === true)
 
 /**
@@ -187,7 +188,7 @@ const participantNames = computed(() => (note.value?.participants ?? []).map((pe
  * workspace, because a note is owner-scoped and may be filed elsewhere than the
  * shell's selection.
  */
-const { memberOf, nameOf } = useMembers(() => note.value?.workspaceId)
+const { memberOf, nameOf } = useMembers(() => personalOnly.value ? null : note.value?.workspaceId)
 const speakers = computed(() => note.value?.speakers ?? [])
 const matchOf = computed(() => new Map((note.value?.matches ?? []).map((m) => [m.label, m])))
 const speakerRows = computed(() => speakers.value.map((speaker) => ({
@@ -207,7 +208,7 @@ function onDeleted() {
   <PageLayout v-if="!notesOn" variant="detail" :title="t('notes.title')">
     <PageState state="empty" :icon="NotebookPen" :title="t('notes.offTitle')" :description="t('notes.off')">
       <template #actions>
-        <RouterLink to="/settings/features" class="text-primary text-sm font-medium underline-offset-4 hover:underline">
+        <RouterLink v-if="!personalOnly" to="/settings/features" class="text-primary text-sm font-medium underline-offset-4 hover:underline">
           {{ t('notes.offAction') }}
         </RouterLink>
       </template>

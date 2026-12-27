@@ -21,6 +21,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { KeyRound } from 'lucide-vue-next'
 import type { SsoLoginProvider } from '@knowledge/contracts'
+import { personalReturn } from '../model/personal-return'
 import { useAuthStore } from '@/stores/auth'
 import { invitationEntry, invitationPath, invitationToken } from '../model/invitation'
 import { isApiRequestError } from '@/shared/api/queries'
@@ -43,6 +44,10 @@ const busy = ref(false)
 const redirect = computed(() => ownPath(route.query.redirect))
 /** Back where the sign-in started; the admin console is another app, so a full load. */
 const follow = (path: string) => (isOtherApp(path) ? window.location.assign(path) : router.push(path))
+const signup = computed(() => {
+  const target = personalReturn(router, route.query.redirect)
+  return target ? { path: '/signup', query: { redirect: target } } : '/signup'
+})
 const invitation = computed(() => redirect.value === invitationPath)
 // Only a successful entry check can permit password sign-in on this path.
 const ssoRequired = ref<boolean>()
@@ -62,6 +67,10 @@ const providersFor = computed(() =>
 /** null until probed, and stays null when SSO is off. */
 const buttons = ref<SsoLoginProvider[] | null>(null)
 const probing = ref(true)
+const probeFailed = ref(false)
+const signupOpen = ref(false)
+const applying = ref(false)
+const domainSignup = ref(false)
 /**
  * `email`: asking for the address; `password`: the address may use one; `sso`:
  * its domain belongs to a provider; `ldap`: directory credentials for `ldapProvider`.
@@ -76,7 +85,9 @@ function focusField(id: string) {
   void nextTick(() => document.getElementById(id)?.focus())
 }
 
-onMounted(async () => {
+async function loadOptions() {
+  probing.value = true
+  probeFailed.value = false
   try {
     if (invitation.value) {
       // Recheck the credential on every visit, including callback retries.
@@ -86,17 +97,27 @@ onMounted(async () => {
       buttons.value = entry.ssoEnabled ? entry.providers : null
       ssoRequired.value = entry.ssoRequired
     } else {
-      buttons.value = (await auth.ssoProviders(providersFor.value))?.providers ?? null
+      const options = await auth.loginOptions(providersFor.value)
+      buttons.value = options.enabled ? options.providers : null
+      applying.value = options.registrationRequestEnabled === true
+      signupOpen.value = applying.value || options.signupEnabled === true
     }
   } catch {
+    probeFailed.value = true
     buttons.value = null // A password may still be allowed outside enforced SSO.
   } finally {
     probing.value = false
-    if (invitation.value && ssoRequired.value !== undefined) focusField('email')
+    if (!invitation.value || ssoRequired.value !== undefined) focusField('email')
   }
-})
+}
+onMounted(loadOptions)
 
 const emailFirst = computed(() => buttons.value !== null)
+const canSignUp = computed(() => {
+  if (!emailFirst.value) return signupOpen.value
+  if (step.value === 'email') return signupOpen.value && !email.value
+  return signupOpen.value && domainSignup.value
+})
 const showPassword = computed(() => !invitationSso.value && (!emailFirst.value || step.value === 'password'))
 
 /**
@@ -122,6 +143,7 @@ async function submit() {
         focusField('email')
         return
       }
+      domainSignup.value = (applying.value ? found.registrationRequestEnabled === true : found.signupEnabled === true) && found.passwordAllowed
       matched.value = found.providers
       passwordAllowed.value = found.passwordAllowed
       domainEnforced.value = found.enforced
@@ -195,7 +217,7 @@ async function submitLdap() {
 </script>
 
 <template>
-  <div class="w-full max-w-[25rem]">
+  <div class="w-full max-w-[25rem] [overflow-wrap:anywhere]">
     <!-- Below `sm` the card stops being a card: no border, no shadow, no
          surface of its own, so the form runs the full width of the phone
          instead of sitting inside a 384px box with a frame drawn around it.
@@ -261,7 +283,7 @@ async function submitLdap() {
           </div>
         </form>
 
-        <p v-else-if="invitationSso && probing" role="status">{{ t('auth.sso.checking') }}</p>
+        <p v-else-if="probing" role="status">{{ t('auth.sso.checking') }}</p>
         <p v-else-if="invitationSso && !emailFirst" role="alert">{{ t('invitation.noProvider') }}</p>
         <form v-else class="space-y-3" @submit.prevent="submit">
           <div class="space-y-1">
@@ -273,7 +295,7 @@ async function submitLdap() {
               required
               autocomplete="email"
               placeholder="you@example.com"
-              :readonly="emailFirst && step === 'password'"
+              :readonly="emailFirst && (busy || step === 'password')"
               :aria-describedby="invitationSso && formError ? 'login-error' : undefined"
             />
           </div>
@@ -303,7 +325,7 @@ async function submitLdap() {
 
         <!-- `min-h-11` is the touch target, and the negative inline margin
              keeps it from pushing the two links away from the form's edges. -->
-        <div v-if="!invitationSso && (step === 'email' || step === 'password')" class="mt-1 flex items-center justify-between text-sm text-muted-foreground">
+        <div v-if="!probing && !invitationSso && (step === 'email' || step === 'password')" class="mt-1 flex flex-col items-center justify-between text-sm text-muted-foreground sm:flex-row">
           <button
             v-if="emailFirst && step === 'password'"
             type="button"
@@ -313,9 +335,20 @@ async function submitLdap() {
             {{ t('auth.sso.changeEmail') }}
           </button>
           <RouterLink v-else class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" to="/forgot-password">{{ t('auth.forgotPassword') }}</RouterLink>
-          <RouterLink class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline" :to="invitation ? '/auth/invitation' : '/signup'">{{ t(invitation ? 'invitation.title' : 'auth.createAccount') }}</RouterLink>
+          <RouterLink
+            v-if="invitation || canSignUp"
+            class="-mx-2 inline-flex min-h-11 items-center px-2 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            :to="invitation ? invitationPath : signup"
+          >{{ t(invitation ? 'invitation.title' : applying ? 'auth.applications.apply' : 'auth.createAccount') }}</RouterLink>
+        </div>
+        <div v-if="!invitation && probeFailed" class="mt-3 space-y-2 text-sm">
+          <p role="alert" class="text-destructive">{{ t('auth.optionsFailed') }}</p>
+          <Button variant="outline" class="w-full" :disabled="busy" @click="loadOptions">{{ t('common.retry') }}</Button>
         </div>
 
+        <p v-else-if="!invitation && !probing && !signupOpen && step === 'email'" class="mt-2 text-sm text-muted-foreground">
+          {{ t('auth.signupClosed') }}
+        </p>
         <RouterLink v-if="invitationSso" to="/auth/invitation" class="inline-flex min-h-11 items-center text-sm underline">{{ t('invitation.title') }}</RouterLink>
         <div v-if="step === 'email' && buttons?.length" class="mt-4 space-y-2">
           <div class="flex items-center gap-3 text-xs text-muted-foreground">

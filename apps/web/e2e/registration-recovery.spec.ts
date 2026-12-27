@@ -371,7 +371,7 @@ for (const locale of ['en', 'ru']) {
       if (!submitted) return route.fallback()
       return route.fulfill(restrictedMe)
     })
-    await page.route('**/v1/auth/sso/providers', route => route.fulfill({ json: { enabled: false, registrationRequestEnabled: true } }))
+    await page.route('**/v1/auth/sso/providers*', route => route.fulfill({ json: { enabled: false, registrationRequestEnabled: true } }))
     await page.route('**/v1/auth/registration-requests', route => {
       expect(route.request().postDataJSON()).toEqual({ email: me.email, displayName: me.displayName, password, justification: 'Research' })
       submitted = true
@@ -382,8 +382,10 @@ for (const locale of ['en', 'ru']) {
     await page.route('**/v1/platform-requests/registration', route => route.fulfill({ json: {
       ...current, status: 'rejected', reason: 'Contact the team', closedAt: '2026-12-27', notificationId: 'rejection',
     } }))
-    await page.goto('/signup')
+    await page.goto('/login')
     await hydrated(page)
+    await page.getByRole('link', { name: /Apply for registration|Заявка на регистрацию/ }).press('Enter')
+    await expect(page).toHaveURL(/\/signup$/)
     await page.locator('#name').fill(me.displayName)
     await page.locator('#email').fill(me.email)
     await page.locator('#password').fill(password)

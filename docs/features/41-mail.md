@@ -147,9 +147,12 @@ expiry, the mailbox owner can use a fresh reset link to
 Email verification and password reset alone grant no access.
 
 The web holds a gated account on `/verify-email` (router guard on
-`auth.verificationPending`) and opens no SSE or socket. Without strict mode, an
-unverified registered account works normally and sees a dismissable banner with a Resend
-button.
+`auth.verificationPending`) and opens no SSE or socket. From there, the
+person can request another link or sign out. When confirmation is optional,
+members see a dismissible banner with a Resend button. People without a
+workspace can choose **Confirm your email** on the welcome screen. They
+can also use Profile and any enabled personal Notes while waiting. Finding
+workspaces requires a confirmed address in either mode.
 
 ## Recovering a closed registration
 

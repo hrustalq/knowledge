@@ -90,6 +90,9 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- Login and signup now check whether registration is open for your address.
+  Without a workspace, you can open your profile and enabled personal notes,
+  find out how to join, check access again or sign out. (#2019)
 - Workspace sign-in buttons require a valid invitation or an active member
   session. Platform-wide buttons and sign-in by email domain remain available
   to everyone. (#2022)

@@ -422,23 +422,34 @@ test('a deleted automatic target can be cleared without resubmitting it or chang
   ])
 })
 
-test('saving registration removes a deleted default from the workspace choices', async ({ page }) => {
-  const policy = { ...initial.policy, defaultMembership: { workspaceId: workspace.workspaceId, role: 'viewer' } }
-  await page.route('**/v1/me', route => route.fulfill({ json: { locale: 'en', mode: 'session', isAdmin: true } }))
-  await page.route('**/v1/admin/access-policy', route => {
-    const saved = route.request().method() === 'PATCH'
-    return route.fulfill({ json: {
-      ...initial, firstRun: false, revision: saved ? 2 : 1, workspaceName: saved ? null : workspace.name,
-      policy: saved ? { ...policy, registration: 'open' } : policy,
-    } })
+for (const late of [false, true]) {
+  test(`saving registration removes a deleted default when workspace choices arrive ${late ? 'after' : 'before'} saving`, async ({ page }) => {
+    const policy = { ...initial.policy, defaultMembership: { workspaceId: workspace.workspaceId, role: 'viewer' } }
+    await page.route('**/v1/me', route => route.fulfill({ json: { locale: 'en', mode: 'session', isAdmin: true } }))
+    await page.route('**/v1/admin/access-policy', route => {
+      const saved = route.request().method() === 'PATCH'
+      return route.fulfill({ json: {
+        ...initial, firstRun: false, revision: saved ? 2 : 1, workspaceName: saved ? null : workspace.name,
+        policy: saved ? { ...policy, registration: 'open' } : policy,
+      } })
+    })
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    if (late) await page.route('**/v1/workspaces', async route => {
+      await pending
+      await route.fulfill({ json: { workspaces: [workspace] } })
+    })
+    await page.goto('/admin/access')
+    const role = page.getByRole('combobox').last()
+    if (late) await expect(role).toBeDisabled()
+    else await expect(role).toBeEnabled()
+    await radio(page, /^Open$/).check()
+    await button(page, saveRegistration).press('Enter')
+    await expect(page.getByRole('status')).toContainText('saved')
+    release()
+    await expect(button(page, /Refresh workspaces/)).toBeEnabled()
+    await expect(role).toBeDisabled()
+    await expect(page.getByText('This workspace is unavailable.', { exact: false })).toBeVisible()
+    await expect(page.getByRole('option', { name: /Design/ })).toHaveCount(0)
   })
-  await page.goto('/admin/access')
-  const role = page.getByRole('combobox').last()
-  await expect(role).toBeEnabled()
-  await radio(page, /^Open$/).check()
-  await button(page, saveRegistration).press('Enter')
-  await expect(page.getByRole('status')).toContainText('saved')
-  await expect(role).toBeDisabled()
-  await expect(page.getByText('This workspace is unavailable.', { exact: false })).toBeVisible()
-  await expect(page.getByRole('option', { name: /Design/ })).toHaveCount(0)
-})
+}

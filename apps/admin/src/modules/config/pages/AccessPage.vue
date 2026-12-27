@@ -56,22 +56,40 @@ const enrollmentChanged = computed(() => {
   return saved?.workspaceId !== chosen?.workspaceId || saved?.role !== chosen?.role
 })
 
+// A newer policy response wins over a workspace list fetched before the save.
+function reconcileSavedTarget({ policy, workspaceName }: AdminAccessPolicyResponse) {
+  const id = policy.defaultMembership?.workspaceId
+  if (!id) return
+  if (workspaceName === null) targets.value = targets.value.filter(w => w.workspaceId !== id)
+  else {
+    const savedTarget = targets.value.find(w => w.workspaceId === id)
+    if (savedTarget) savedTarget.name = workspaceName
+  }
+}
+
+let targetRead = 0
 async function loadTargets(focus = false) {
+  const read = ++targetRead
+  const snapshot = current.value
   loadingTargets.value = true
   targetsFailed.value = false
   try {
-    targets.value = (await api.get('/v1/workspaces')).workspaces
+    const { workspaces } = await api.get('/v1/workspaces')
+    if (read !== targetRead) return
+    targets.value = workspaces
     // Other sections preview the saved policy even during an unsaved role edit.
     const saved = current.value?.policy.defaultMembership
-    if (current.value && saved) {
+    if (current.value && current.value !== snapshot) reconcileSavedTarget(current.value)
+    else if (current.value && saved) {
       current.value.workspaceName = targets.value.find(w => w.workspaceId === saved.workspaceId)?.name ?? null
     }
   } catch {
+    if (read !== targetRead) return
     targets.value = []
     targetsFailed.value = true
   } finally {
-    loadingTargets.value = false
-    if (focus) {
+    if (read === targetRead) loadingTargets.value = false
+    if (focus && read === targetRead) {
       await nextTick()
       if (targetNotice.value) targetNotice.value.focus()
       else targetInput.value?.focus()
@@ -174,16 +192,7 @@ async function save(section?: Section) {
   saved.value = ''
   try {
     current.value = await api.patch(path, { body: { revision: current.value.revision, ...patch } })
-    // A save in another section can be the first notice of a deletion or rename.
-    const { policy, workspaceName } = current.value
-    const id = policy.defaultMembership?.workspaceId
-    if (id) {
-      if (workspaceName === null) targets.value = targets.value.filter(w => w.workspaceId !== id)
-      else {
-        const savedTarget = targets.value.find(w => w.workspaceId === id)
-        if (savedTarget) savedTarget.name = workspaceName
-      }
-    }
+    reconcileSavedTarget(current.value)
     if (current.value.policy.requireVerifiedEmail && unverified.value && !(await confirmedInAnotherTab())) {
       return requireVerification(true)
     }

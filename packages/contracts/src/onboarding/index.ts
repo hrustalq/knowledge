@@ -460,6 +460,8 @@ export interface OnboardingAiReviewResponse {
 export interface OnboardingAiResultResponse {
   status: 'suggested' | 'unavailable' | 'budget' | 'rate';
   goal?: CapabilityGoal | 'other';
+  /** May only propose marking an unanswered tool as interested. */
+  capabilityId?: CapabilityId;
 }
 
 export const SETUP_CONNECTIONS = ['connected-clients', 'repository-import', 'web-sources'] as const;

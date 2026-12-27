@@ -2132,6 +2132,16 @@
     },
     {
       "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/confirm",
+      "tag": "auth",
+      "summary": "Accept one current suggestion into my private draft",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/me/onboarding-ai/{attemptId}/review",
       "tag": "auth",
       "summary": "Review exact data for five minutes without contacting a provider. Supersedes my previous review.",
@@ -2147,6 +2157,46 @@
       "summary": "Send one unchanged review and suggest a goal without applying any edits",
       "role": null,
       "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}",
+      "tag": "auth",
+      "summary": "Show this workspace’s provider and my eligible answers",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/confirm",
+      "tag": "auth",
+      "summary": "Recheck this workspace’s policy and accept one proposal into my draft",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/review",
+      "tag": "auth",
+      "summary": "Review the exact data for this workspace’s provider",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/onboarding-ai/{attemptId}/workspaces/{id}/send",
+      "tag": "auth",
+      "summary": "Send once to this workspace’s provider for a goal or tool proposal",
+      "role": "viewer",
+      "source": "workspace",
       "public": false,
       "platformAdmin": false
     },

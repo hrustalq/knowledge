@@ -367,10 +367,15 @@ Run `bun run --filter @knowledge/web test:e2e questionnaire.spec.ts`.
 The Playwright worker serves a production build on an isolated loopback
 port, mounts the public entity export and intercepts the attempt and
 [optional AI review](06-auth-acl.md#one-time-onboarding-ai-review-2057) APIs.
-The goals section shows help only when a personal attempt has a provider.
-Text entered for AI stays out of autosave and suggestions never edit the
-form. The dialogue uses the questionnaire's language even if it differs
-from the account preference.
+The goals step offers optional help when a provider is available.
+Inside a selected workspace the tools step can also suggest an interest.
+`OnboardingAi` uses the route's workspace or the local attempt's workspace.
+The panel shows the provider, model and exact selection before each send.
+Editing requires a new preview. Declining discards the text and selection.
+The text stays out of autosave. **Add to my draft** saves only the
+[confirmed proposal](06-auth-acl.md#accepting-a-proposal-2058) and resumes
+autosave with the returned revision. The dialog uses the questionnaire's
+language even if it differs from the account preference.
 
 ### Built-in setup (#2034)
 

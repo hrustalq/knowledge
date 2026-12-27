@@ -26098,6 +26098,9 @@
             ]
           }
         ]
+      },
+      "capabilityId": {
+        "$ref": "#/components/schemas/CapabilityId"
       }
     },
     "required": [

@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Optional AI can suggest a goal or a workspace tool in the setup
+  questionnaire. Review the provider, model and data before sending.
+  **Add to my draft** rechecks access and saves just that answer.
+  Workspace requests use the workspace’s own AI policy and budget.
+  You can finish manually if help is unavailable. (#2058)
+
 - Platform admins can require approval independently for registration and
   workspace creation. Registration & Access previews automatic enrollment
   as Viewer, Editor or workspace Admin and lets admins turn it off.

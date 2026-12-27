@@ -37,7 +37,7 @@ async function switchLanguage() {
   }
 }
 const lang = computed(() => locale.value as Locale)
-const { local, view, latest, saving, failed, closed, finished, action, save, retry, resolve } = props.session
+const { local, view, latest, saving, confirming, failed, closed, finished, action, save, retry, resolve } = props.session
 const { spacing, guidance } = useSetupDisplay(!local.value.workspaceId)
 const previewing = computed(() => props.preview && (finished.value?.hasActions || finished.value?.state === 'ready-for-review'))
 function applying() {
@@ -58,6 +58,7 @@ const fields = ref<HTMLElement>()
 const error = ref<string>()
 const index = computed(() => view.value.sections.findIndex(section => section.some(q => q.id === local.value.cursor)))
 const section = computed(() => view.value.sections[index.value])
+const aiWorkspace = computed(() => local.value.workspaceId ?? props.preview?.workspaceId)
 const tools = computed(() => section.value?.[0]?.type === 'choice')
 const visible = computed(() => {
   const current = section.value ?? []
@@ -212,7 +213,7 @@ async function edit(question: OnboardingQuestion) {
       @applying="applying" @back="session.editReview" @done="$emit('done')"
     />
     <QuestionnaireConflict v-else-if="latest" :local="local" :latest="latest" @resolve="resolve" />
-    <fieldset v-else-if="!closed" :disabled="action !== 'save'" class="min-w-0" :class="spacing.stack">
+    <fieldset v-else-if="!closed" :disabled="action !== 'save' || confirming" class="min-w-0" :class="spacing.stack">
       <p class="text-sm text-muted-foreground">{{ t('questionnaire.privacy') }}</p>
       <SetupGuidance
         v-if="guidance || hint" :key="step" :mode="guidance" :steps="instructions" :hint="hint"
@@ -253,8 +254,9 @@ async function edit(question: OnboardingQuestion) {
             :class="spacing.options" @change="change(q, $event)"
           />
           <OnboardingAi
-            v-if="!local.workspaceId && section[0]?.key === 'goals'"
-            :attempt-id="local.id" :question="section[0]" :saving="saving || failed"
+            v-if="section[0]?.key === 'goals' || (tools && aiWorkspace)"
+            :key="JSON.stringify([aiWorkspace, step])" :workspace-id="aiWorkspace" :session="session"
+            :questions="section" :tools="tools" @accepted="error = undefined"
           />
         </div>
         <template v-else>

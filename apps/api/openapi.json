@@ -314,6 +314,7 @@
               "type": "string",
               "enum": [
                 "graph.query",
+                "acl.platform_policy_updated",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -619,6 +620,7 @@
               "type": "string",
               "enum": [
                 "graph.query",
+                "acl.platform_policy_updated",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -908,6 +910,7 @@
               "type": "string",
               "enum": [
                 "graph.query",
+                "acl.platform_policy_updated",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -1204,6 +1207,7 @@
               "type": "string",
               "enum": [
                 "graph.query",
+                "acl.platform_policy_updated",
                 "acl.bypass",
                 "acl.update",
                 "acl.request",
@@ -6835,6 +6839,153 @@
         "summary": "Revoke every live session of a user (platform admin); API keys are untouched",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/v1/admin/access-policy": {
+      "get": {
+        "operationId": "AdminAccessController_read",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccessPolicyResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read effective registration and workspace access settings (platform admin session)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "AdminAccessController_save",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "revision"
+                ],
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "registration": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "invitation-only"
+                    ]
+                  },
+                  "workspaceCreation": {
+                    "type": "string",
+                    "enum": [
+                      "self-service",
+                      "admin-only"
+                    ]
+                  },
+                  "requireVerifiedEmail": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAccessPolicyResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm all three settings on first run or save one section. Reload on stale revision (409).",
+        "tags": [
+          "admin"
         ]
       }
     },
@@ -72008,6 +72159,86 @@
           "termId",
           "term",
           "projectId"
+        ]
+      },
+      "AdminAccessPolicyResponse": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "number"
+          },
+          "firstRun": {
+            "type": "boolean"
+          },
+          "passwordLogin": {
+            "type": "boolean"
+          },
+          "workspaceName": {
+            "type": "string",
+            "nullable": true
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "registration": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "approval-required",
+                  "invitation-only"
+                ]
+              },
+              "workspaceCreation": {
+                "type": "string",
+                "enum": [
+                  "self-service",
+                  "approval-required",
+                  "admin-only"
+                ]
+              },
+              "requireVerifiedEmail": {
+                "type": "boolean"
+              },
+              "defaultMembership": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "workspaceId": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "viewer",
+                          "editor",
+                          "admin"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "workspaceId",
+                      "role"
+                    ]
+                  }
+                ],
+                "nullable": true
+              }
+            },
+            "required": [
+              "registration",
+              "workspaceCreation",
+              "requireVerifiedEmail",
+              "defaultMembership"
+            ]
+          }
+        },
+        "required": [
+          "revision",
+          "firstRun",
+          "passwordLogin",
+          "workspaceName",
+          "policy"
         ]
       },
       "AdminConfigEntry": {

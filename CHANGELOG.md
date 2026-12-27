@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Platform administrators can review Registration & Access on first setup,
+  then save registration, email verification and workspace creation separately.
+  The console previews inherited membership grants and flags workspace Admin
+  access. Conflicting saves require a reload. (#2018)
 - Workspace admins can invite someone by email as Viewer, Editor or Admin
   and choose a project or page to open after acceptance. The recipient can
   switch accounts, complete SSO and review the fixed grant before joining.

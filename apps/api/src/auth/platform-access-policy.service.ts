@@ -77,7 +77,7 @@ export class PlatformAccessPolicyService {
     return this.prisma.withTransaction(() => preserveAdminLogin(this.prisma, this.config, () => change(this.prisma)));
   }
 
-  /** Internal persistence boundary. The console will authorize and audit in its transaction. */
+  /** Internal persistence boundary. The console authorizes and audits in its transaction. */
   async replace(revision: number, next: PlatformAccessPolicy) {
     const policy = platformAccessPolicySchema.parse(next);
     if (!Number.isSafeInteger(revision) || revision < 1) throw new ConflictException();

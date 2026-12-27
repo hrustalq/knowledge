@@ -477,6 +477,30 @@ have been written, pause workspace deletion on older instances until the
 new teardown code is active again. It deletes workspace-scoped applications
 and their events together. Platform applications stay with the applicant.
 
+### Console policy edits (#2018)
+
+`GET /v1/admin/access-policy` returns the saved snapshot, revision, password
+login ceiling and active enrollment target name. Only a platform administrator
+session or the development principal can read or change it. A fresh installation
+at revision 1 shows the first-run checklist. Its first `PATCH` confirms all
+three editable fields and advances the revision even if the defaults stand.
+Upgrades and later edits send exactly one of `registration`, `requireVerifiedEmail`
+and `workspaceCreation` with the displayed `revision`. The server rejects
+approval modes and enrollment fields, retaining any imported grant.
+
+`AdminAccessService` locks the policy, rechecks the principal and session,
+then uses `PlatformAccessPolicyService.replace` for the fleet, revision and
+[administrator login checks](#first-administrator-and-recovery-2016).
+A stale revision returns 409 and requires an explicit reload. A 409 with
+`details.reason = lastAdminLogin` leaves the draft editable. An unavailable
+fleet check returns 503. The required platform audit event
+`acl.platform_policy_updated` records the actor, IP, first-run flag, new
+revision and both policies in the same transaction. A failed audit rolls
+back the policy change. To test competing saves, run
+`test/admin-access.e2e-spec.ts` with `ADMIN_ACCESS_EMPTY_DB=yes` only on a
+freshly migrated disposable database. It commits an administrator, sessions,
+the winning policy and its audit record.
+
 ### Access policy migration and rollback (#2015)
 
 Run `prisma migrate deploy` as the migration owner on a **direct PostgreSQL

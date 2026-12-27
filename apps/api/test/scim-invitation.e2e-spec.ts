@@ -123,3 +123,46 @@ it('serializes removal of a SCIM group and its mapping before touching either ro
     await db.workspace.deleteMany({ where: { id: workspaceId } });
   }
 }, 12_000);
+
+it.each(['user', 'group'])('reads the current SCIM %s after acquiring the workspace lock', async kind => {
+  const workspaceId = randomUUID();
+  const userId = randomUUID();
+  const email = userId + '@example.test';
+  const groupId = randomUUID();
+  const caller = { workspaceId, tokenId: randomUUID() };
+  const patch = (path: string, value: unknown) => ({ Operations: [{ op: 'replace', path, value }] });
+  try {
+    await db.workspace.create({ data: { id: workspaceId, name: workspaceId } });
+    await db.user.create({ data: { id: userId, email, displayName: userId } });
+    await db.scimUser.create({ data: { workspaceId, userId, userName: email, raw: { userName: email, active: true } } });
+    if (kind === 'group') {
+      await db.workspaceSettings.create({ data: { workspaceId, scimDefaultRole: 'none' } });
+      await db.scimGroup.create({ data: { workspaceId, id: groupId, displayName: groupId } });
+      await db.idpGroupMapping.create({ data: { workspaceId, externalGroup: groupId, role: 'editor' } });
+    }
+    const ready = Promise.withResolvers<void>();
+    const second = ready.promise.then(async () => {
+      if (kind === 'user') await scim.patchUser(caller, userId, patch('displayName', 'Renamed'));
+      else await scim.deleteGroup(caller, groupId);
+    });
+    const first = db.withTransaction(async () => {
+      if (kind === 'user') await scim.patchUser(caller, userId, patch('active', false));
+      else {
+        await scim.patchGroup(caller, groupId, patch('members', [{ value: userId }]));
+        expect(await db.workspaceMember.count({ where: { workspaceId, userId, role: 'editor' } })).toBe(1);
+      }
+      // Hold the first commit until the second writer is queued behind it.
+      ready.resolve();
+      await waitForContendingWriter();
+    }, { timeout: 8000 });
+    await Promise.all([first, second]);
+    if (kind === 'user') expect((await db.scimUser.findFirstOrThrow({ where: { workspaceId, userId } })).active).toBe(false);
+    else expect(await db.workspaceMember.count({ where: { workspaceId, userId } })).toBe(0);
+  } finally {
+    await db.workspaceMember.deleteMany({ where: { workspaceId } });
+    await db.idpGroupMapping.deleteMany({ where: { workspaceId } });
+    await db.scimGroup.deleteMany({ where: { workspaceId } });
+    await db.user.deleteMany({ where: { id: userId } });
+    await db.workspace.deleteMany({ where: { id: workspaceId } });
+  }
+}, 12_000);

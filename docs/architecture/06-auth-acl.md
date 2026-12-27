@@ -667,7 +667,7 @@ The API serializes changes that could remove a console login on the
 means the change would leave no usable administrator. Set up and test a
 second sign-in first. The check counts enabled accounts that meet verification
 policy and have a permitted password or a linked, enabled provider supported
-by the deployment. A linked LDAP directory must have a login button or be
+by the deployment. A linked LDAP directory must have a platform-wide login button or be
 discoverable by the administrator's email. Removing the only domain proof
 that offers a hidden directory can therefore be blocked. The guard cannot
 test availability of an external identity

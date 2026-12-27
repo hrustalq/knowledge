@@ -574,8 +574,6 @@ describe('#656 revoke and offboard commit with the change', () => {
   describe('SCIM', () => {
     const scim = (prisma: never, opts: { roleSync?: unknown; sessions?: unknown; a?: ReturnType<typeof audit> } = {}) =>
       new ScimService(prisma, (opts.roleSync ?? { applyScim: vi.fn(async () => []) }) as never, (opts.sessions ?? failingSessions()) as never, (opts.a ?? audit(prisma)) as never, scimConfig);
-    const call = <T>(svc: ScimService, method: string, ...args: unknown[]) =>
-      (svc as unknown as Record<string, (...a: unknown[]) => Promise<T>>)[method](...args);
     const rec = { userId: U, userName: 'a@x.test', externalId: null, active: true, user: { email: 'a@x.test', displayName: 'A' } };
 
     it('createUser active=false: no scim_users row without the offboard', async () => {
@@ -616,10 +614,10 @@ describe('#656 revoke and offboard commit with the change', () => {
     });
 
     it('deactivate: active stays true, so a retry still offboards', async () => {
-      const { prisma, committed } = fakePrisma({ 'ssoDomain.findFirst': null, 'scimUser.update': {} });
+      const { prisma, committed } = fakePrisma({ 'scimUser.findUnique': rec, 'ssoDomain.findFirst': null, 'scimUser.update': {} });
       const a = audit(prisma);
-      const fields = { userName: rec.userName, externalId: null, active: false, email: rec.user.email, displayName: 'A', raw: {} };
-      await expect(call(scim(prisma, { a }), 'update', caller, rec, fields)).rejects.toThrow('boom');
+      const fields = { userName: rec.userName, active: false, displayName: 'A' };
+      await expect(scim(prisma, { a }).replaceUser(caller, U, fields)).rejects.toThrow('boom');
       expect(committed).toEqual([]);
       expect(a.fired).toEqual([]);
     });
@@ -628,9 +626,9 @@ describe('#656 revoke and offboard commit with the change', () => {
     const group = { id: G, workspaceId: WS, displayName: 'G', externalId: null, members: [{ userId: U, user: { displayName: 'A' } }] };
 
     it('group update: removed members stay while their re-sync fails', async () => {
-      const { prisma, committed } = fakePrisma({ 'scimGroupMember.deleteMany': {} });
-      const next = { displayName: 'G', externalId: null, members: new Set<string>() };
-      await expect(call(scim(prisma, { roleSync: failingSync() }), 'writeGroup', caller, group, next)).rejects.toThrow('boom');
+      const { prisma, committed } = fakePrisma({ 'scimGroup.findFirst': group, 'scimGroupMember.deleteMany': {} });
+      const next = { displayName: 'G', members: [] };
+      await expect(scim(prisma, { roleSync: failingSync() }).replaceGroup(caller, G, next)).rejects.toThrow('boom');
       expect(committed).toEqual([]);
     });
 

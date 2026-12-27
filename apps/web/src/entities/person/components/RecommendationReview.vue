@@ -164,7 +164,7 @@ useEventListener('focus', () => check())
 </script>
 
 <template>
-  <ActionResults v-if="applying" :attempt-id="attempt.id" :context="context" :submission="submitted" @done="emit('done')" />
+  <ActionResults v-if="applying" :attempt-id="attempt.id" :submission="submitted" @done="emit('done')" />
   <div v-else class="min-w-0 space-y-5 text-sm">
     <p>{{ t('reviewPlan.intro') }}</p>
     <p v-if="workspace" class="font-medium">{{ t('reviewPlan.target', { workspace }) }}</p>

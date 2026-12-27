@@ -1382,18 +1382,27 @@ uncached.
    the plan, moves the attempt to `applying` and returns its new revision.
    An identical original request returns current results. Different inputs
    conflict, including a different target or original revision.
-2. POST `/actions/step` with the returned revision, workspace ID, action and
+2. POST `/actions/step` with the returned revision, optional workspace ID, action and
    operation (`run` or `skip`). Each request checks the session again. Each
    run resolves fresh access and calls the existing workspace, project or
    scaffold writer or conditionally merges the private interests. The
    scaffold checks the fingerprint and then compares the server blueprint
    again under lock. No step accepts connection credentials or grants.
-3. GET `/actions` with the same workspace ID as a query parameter (omit for
-   null) to recover the latest revision, statuses and permitted IDs and slugs.
-   The newly created workspace ID is also accepted for recovery. The result
-   projection rechecks access, including project visibility. A theme change
-   is returned only on the original successful step. Browser replay leaves
-   the current device preference intact.
+3. GET `/actions` to recover current results. Both reads and steps can omit
+   the workspace ID. The owner can still check progress or skip a pending
+   change after losing membership. Execution always uses the saved target.
+   An explicit ID must match the original or newly created workspace.
+   Each result rechecks current access and project visibility before
+   returning IDs and slugs. A successful display-only change references
+   its attempt. Only the original successful step can return `applyTheme`.
+
+POST `/v1/me/personalization/attempts?resumeResults=true` opens the current
+draft first. If the latest attempt completed with a receipt, it returns that
+attempt before creating a new one. Omit the flag to start again. Personal
+setup uses the latest successful spacing and guidance choices per setting.
+A profile reset removes those choices. Personal interest writes acquire the
+destination profile lock before locking the attempt, in the same order as
+erasure. A scoped advisory lock serializes first writes.
 
 The attempt row lock serializes changes. The existing ambient transaction
 commits each effect and its receipt together. After a rollback a second

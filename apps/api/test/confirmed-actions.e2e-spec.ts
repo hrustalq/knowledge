@@ -59,7 +59,7 @@ describe('confirmed questionnaire actions over HTTP (#2038)', () => {
     const { body } = await post(attempts, {}).expect(200);
     const path = attempts + '/' + body.id;
     const { body: saved } = await http().patch(path).auth(owner, { type: 'bearer' }).send({
-      revision: body.revision, action: 'review', changes: { intentions: ['ai-agents'], theme: 'dark' },
+      revision: body.revision, action: 'review', changes: { intentions: ['ai-agents'], theme: 'dark', density: 'compact', guidance: 'steps' },
     }).expect(200);
     return { url: path + '/actions', revision: saved.revision };
   }
@@ -242,6 +242,52 @@ describe('confirmed questionnaire actions over HTTP (#2038)', () => {
     spy.mockRestore();
   });
 
+  it('reopens a completed display-only result without repeating a device change or creating a draft', async () => {
+    const { url, revision } = await review();
+    const profileRevision = (await get(profile + '/answers')).body.revision;
+    const display = { theme: 'dark', density: 'compact', guidance: 'steps' };
+    const { body: plan } = await post(url, {
+      revision, workspaceId: null, personal: { profileRevision, overrideRevision: null, ...display },
+    }).expect(200);
+    await step(url, plan, 'personal', null);
+    const count = await db.questionnaireAttempt.count({ where: { userId } });
+    for (const token of [(await app.get(SessionsService).create(userId)).token, owner]) {
+      const { body } = await post(attempts + '?resumeResults=true', {}, token).expect(200);
+      expect(body).toMatchObject({
+        id: plan.attemptId, hasActions: true, state: 'completed', setupDisplay: { density: 'compact', guidance: 'steps' },
+      });
+      const { body: receipt } = await get(url, token).expect(200);
+      expect(receipt).toMatchObject({ display, actions: [{ action: 'personal', result: { id: plan.attemptId } }] });
+      expect(receipt.applyTheme).toBeUndefined();
+    }
+    expect(await db.questionnaireAttempt.count({ where: { userId } })).toBe(count);
+  });
+
+  it('allows owner recovery and skip after membership loss without retargeting a project', async () => {
+    const { url, revision } = await review();
+    const otherDevice = (await app.get(SessionsService).create(userId)).token;
+    const project = { name, start: 'blank' };
+    const { body: plan } = await post(url, { revision, workspaceId, project }).expect(200);
+    const count = await db.project.count({ where: { workspaceId } });
+    await db.workspaceMember.delete({ where: member });
+    try {
+      await get(url, stranger).expect(404);
+      await get(url + '?workspaceId=' + randomUUID()).expect(404);
+      expect((await get(url, otherDevice).expect(200)).body).toEqual(plan);
+      const { body: blocked } = await post(url + '/step', {
+        revision: plan.revision, action: 'project', operation: 'run',
+      }, otherDevice).expect(200);
+      expect(blocked.actions).toEqual([{ action: 'project', status: 'blocked' }]);
+      const { body } = await post(url + '/step', {
+        revision: blocked.revision, action: 'project', operation: 'skip',
+      }, otherDevice).expect(200);
+      expect(body.state).toBe('skipped');
+      expect(await db.project.count({ where: { workspaceId } })).toBe(count);
+    } finally {
+      await db.workspaceMember.create({ data: { workspaceId, userId, role: 'editor' } });
+    }
+  });
+
   it('keeps unrelated consent and discards pending private changes on reset', async () => {
     const profileData = { goals: ['research'] };
     const row = await db.personalProfile.upsert({
@@ -269,5 +315,94 @@ describe('confirmed questionnaire actions over HTTP (#2038)', () => {
     const { body: changed } = await step(next.url, reset, 'personal', null);
     expect(changed.actions[0].status).toBe('changed');
     expect((await get(profile)).body.profile).toEqual({});
+  });
+
+  async function isolatedReview() {
+    const id = randomUUID();
+    users.userId.in.push(id);
+    await db.user.create({ data: { id, email: id + '@example.test', displayName: id, emailVerifiedAt: new Date() } });
+    await db.workspaceMember.create({ data: { workspaceId, userId: id, role: 'editor' } });
+    const { token } = await app.get(SessionsService).create(id);
+    const { body } = await post(attempts, {}, token).expect(200);
+    const path = attempts + '/' + body.id;
+    const { body: saved } = await http().patch(path).auth(token, { type: 'bearer' }).send({
+      revision: body.revision, action: 'review', changes: { intentions: ['ai-agents'] },
+    }).expect(200);
+    return { id, token, url: path + '/actions', revision: saved.revision };
+  }
+
+  it.each([
+    { scope: 'profile', first: false }, { scope: 'workspace', first: false },
+    { scope: 'profile', first: true }, { scope: 'workspace', first: true },
+  ])('queues personal apply behind a concurrent $scope reset (first write: $first)', async ({ scope, first }) => {
+    const { id, token, url, revision } = await isolatedReview();
+    const target = scope === 'workspace' ? workspaceId : null;
+    // The route and saved plan may spell the same UUID differently.
+    const route = target ? profile + '/workspaces/' + target.toUpperCase() : profile;
+    if (!first) {
+      await http().put(route).auth(token, { type: 'bearer' }).send({
+        interests: [{ capabilityId: 'connected-clients', interest: 'later' }],
+      }).expect(200);
+    }
+    const { headers } = await get(route, token).expect(200);
+    const { body: current } = await get(route + '/answers', token).expect(200);
+    const selection = { ...personal, [target ? 'overrideRevision' : 'profileRevision']: current.revision };
+    const { body: plan } = await post(url, { revision, workspaceId: target, personal: selection }, token).expect(200);
+
+    // Queue reset first, then apply. Neither may hold the attempt while
+    // waiting for the destination. Observe real waiters instead of sleeping.
+    let reset: Promise<request.Response>, apply: Promise<request.Response>;
+    await db.$transaction(async tx => {
+      if (first) {
+        const { lockFirstAnswerWrite } = await import('../src/auth/questionnaire-erasure.js');
+        await lockFirstAnswerWrite(tx, id, target);
+      } else if (target) {
+        await tx.$executeRaw`SELECT user_id FROM workspace_personalizations
+          WHERE user_id = ${id}::uuid AND workspace_id = ${target}::uuid FOR UPDATE`;
+      } else {
+        await tx.$executeRaw`SELECT user_id FROM personal_profiles WHERE user_id = ${id}::uuid FOR UPDATE`;
+      }
+      const queued = (count: number, ahead = 0) => vi.waitFor(async () => {
+        const waiters = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT DISTINCT pid FROM pg_locks WHERE NOT granted
+            AND pg_blocking_pids(pid) && ARRAY[pg_backend_pid(), ${ahead}::int]
+        `;
+        expect(waiters).toHaveLength(count);
+        return waiters[0]!.pid;
+      }, { timeout: 2000 });
+      reset = http().put(route).auth(token, { type: 'bearer' }).set('If-Match', headers.etag).send({}).then(r => r);
+      const ahead = await queued(1);
+      apply = post(url + '/step', { revision: plan.revision, action: 'personal', operation: 'run' }, token).then(r => r);
+      await queued(2, ahead);
+      await tx.$executeRaw`SELECT id FROM questionnaire_attempts WHERE id = ${plan.attemptId}::uuid FOR UPDATE NOWAIT`;
+    });
+    expect((await reset!).status).toBe(200);
+    expect(await apply!).toMatchObject({ status: 409, body: { details: { reason: 'stale' } } });
+    expect((await get(route + '/answers', token)).body.answers).toEqual([]);
+    const row = await db.questionnaireAttempt.findUniqueOrThrow({ where: { id: plan.attemptId } });
+    expect(row.application).not.toHaveProperty('personal');
+  });
+
+  it('retries a busy blueprint after the competing transaction releases its lock', async () => {
+    const { id, token, url, revision } = await isolatedReview();
+    const reviewedBlueprint = { name: { en: 'Busy' }, tree: [] };
+    const { key } = await app.get(BlueprintsService).create(workspaceId, { blueprint: reviewedBlueprint }, id);
+    const project = { name: 'Busy ' + id, start: 'blueprint', contents: { key, locale: 'en', reviewedBlueprint } };
+    const { body: plan } = await post(url, { revision, workspaceId, project }, token).expect(200);
+    const run = (revision: string) => post(url + '/step', { revision, workspaceId, action: 'project', operation: 'run' }, token).expect(200);
+    const where = { workspaceId, name: project.name };
+    const failed = await db.$transaction(async tx => {
+      await tx.$executeRaw`SELECT id FROM project_blueprints WHERE id = ${key}::uuid FOR UPDATE`;
+      const { body } = await run(plan.revision);
+      expect(body.state).toBe('needs-attention');
+      expect(body.actions).toEqual([{ action: 'project', status: 'failed' }]);
+      expect(await tx.project.count({ where })).toBe(0);
+      return body;
+    });
+    const { body: done } = await run(failed.revision);
+    expect(done.state).toBe('completed');
+    expect(done.actions[0]).toMatchObject({ action: 'project', status: 'succeeded' });
+    expect((await run(failed.revision)).body).toEqual(done);
+    expect(await db.project.count({ where })).toBe(1);
   });
 });

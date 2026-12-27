@@ -365,6 +365,8 @@ export interface QuestionnaireAttemptResponse extends QuestionnaireAttemptSummar
   workspaceId: string | null;
   projectId: string | null;
   hasActions?: boolean;
+  /** Previously confirmed setup preferences. Never populated from draft answers. */
+  setupDisplay?: Pick<SetupDisplayPreferences, 'density' | 'guidance'>;
   form: OnboardingQuestionnaire;
   cursor: string | null;
   /** All edits, including inactive ones, for resume and conflict comparison only. */
@@ -431,7 +433,15 @@ export const SETUP_CONNECTIONS = ['connected-clients', 'repository-import', 'web
 export const SETUP_ACTIONS = ['workspace', 'personal', 'project', ...SETUP_CONNECTIONS] as const;
 export type SetupAction = typeof SETUP_ACTIONS[number];
 
+export interface SetupDisplayPreferences {
+  theme?: 'light' | 'dark' | 'system';
+  density?: 'compact' | 'spacious';
+  guidance?: 'steps' | 'hints' | 'minimal';
+}
+
 export interface ConfirmedActionsResponse {
+  /** Saved choices may be inspected on replay. Device theme changes still require consent. */
+  display?: SetupDisplayPreferences;
   attemptId: string;
   revision: string;
   state: 'applying' | 'needs-attention' | 'completed' | 'skipped';

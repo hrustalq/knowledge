@@ -2234,7 +2234,7 @@
       "method": "POST",
       "path": "/v1/me/personalization/attempts",
       "tag": "auth",
-      "summary": "Start or resume my open attempt",
+      "summary": "Resume my open attempt or optionally recover its latest completed results before starting again",
       "role": null,
       "source": null,
       "public": false,

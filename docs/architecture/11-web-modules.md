@@ -483,16 +483,20 @@ workspace. A project and its starter pages commit together. Blank,
 Freeform and Import create empty projects. Importing files is a later step.
 
 Tool preferences apply to this workspace when one is selected, otherwise
-to your personal defaults. Spacing and guidance are recorded privately
-with the attempt. A theme applies in the confirming browser if its manual
-choice is still unchanged. Connection results lead to separate setup and
+to your personal defaults. Spacing and guidance apply to your personal
+questionnaire and its results. A theme applies in the confirming browser
+if the device preference is unchanged. When you reopen a saved result,
+you can explicitly apply the saved theme on this device. Connection results lead to separate setup and
 authorization. They never send your answers or issue credentials.
 
 The review stays open with a status for each change. Follow a result link
 to open it, or **Retry** or **Skip** an unfinished action. Reopen the
-questionnaire in the original context or the workspace you just created
-to resume an interrupted application. Opening or refocusing it checks the
-current results without repeating work. If a choice changed in the meantime,
+personal questionnaire to check progress, even after losing workspace
+access. Opening or refocusing it checks current results without repeating
+work. The latest completed setup opens its results first. Choose **Start a
+new questionnaire** to begin again. If confirmation and the first status
+check both time out, retry the status check, then retry each pending action
+individually. If a choice changed in the meantime,
 skip that action and review the new choice in a fresh questionnaire. A
 completed action stays complete even if its destination becomes inaccessible.
 

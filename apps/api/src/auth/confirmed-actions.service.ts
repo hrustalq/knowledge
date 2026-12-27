@@ -9,6 +9,7 @@ import { SetupEffects } from './setup-effects.service.js';
 import { answers } from './personalization.dto.js';
 import type { Principal } from './principal.js';
 import { TokenAuthService } from './token-auth.service.js';
+import { lockFirstAnswerWrite } from './questionnaire-erasure.js';
 import { QuestionnaireAttemptService } from './questionnaire-attempt.service.js';
 
 function stale(): never {
@@ -24,6 +25,18 @@ function stateOf({ actions }: Application): ConfirmedActionsResponse['state'] {
   if (actions.every(finished)) return 'completed';
   if (actions.some(row => !finished(row) && row.status !== 'pending')) return 'needs-attention';
   return 'applying';
+}
+
+function failureStatus(cause: unknown): Outcome['status'] {
+  if (cause instanceof ForbiddenException || cause instanceof NotFoundException) return 'blocked';
+  if (cause instanceof ConflictException) {
+    const response = cause.getResponse();
+    if (typeof response === 'object' && 'reason' in response && response.reason === 'blueprint-busy'
+      && 'retryable' in response && response.retryable === true) return 'failed';
+    return 'changed';
+  }
+  if (cause instanceof BadRequestException) return 'changed';
+  return 'failed';
 }
 
 // Only the effect can fail recoverably. An owner/revision mismatch must
@@ -81,18 +94,18 @@ export class ConfirmedActionsService {
     return this.read(principal, id, plan.workspaceId);
   }
 
-  private plan(row: QuestionnaireAttempt, workspaceId: string | null) {
+  private plan(row: QuestionnaireAttempt, workspaceId: string | null | undefined) {
     const plan = row.application as unknown as Application | null;
-    // After workspace creation the router can only offer the new member
-    // route. The committed ID is the sole alternate recovery context.
+    // Omitting the route context recovers the owner's receipt even after
+    // revocation. Never retarget a step: execution uses the locked plan.
     const created = plan?.actions.find(item => item.action === 'workspace')?.resultId;
-    if (!plan || (plan.workspaceId !== workspaceId && created !== workspaceId)) {
+    if (!plan || (workspaceId !== undefined && plan.workspaceId !== workspaceId && created !== workspaceId)) {
       throw new NotFoundException(t('error.attemptNotFound'));
     }
     return plan;
   }
 
-  async read(principal: Principal, id: string, workspaceId: string | null): Promise<ConfirmedActionsResponse> {
+  async read(principal: Principal, id: string, workspaceId: string | null | undefined): Promise<ConfirmedActionsResponse> {
     const row = await this.attempt(principal, id);
     const plan = this.plan(row, workspaceId);
     const actions = await Promise.all(plan.actions.map(async outcome => {
@@ -100,7 +113,12 @@ export class ConfirmedActionsService {
       const result = await this.effects.result(principal, plan, outcome);
       return { action, status, ...(result && { result }) };
     }));
-    return { attemptId: row.id, revision: row.revision, state: stateOf(plan), actions };
+    const response: ConfirmedActionsResponse = { attemptId: row.id, revision: row.revision, state: stateOf(plan), actions };
+    if (plan.personal && actions.some(item => item.action === 'personal' && item.result)) {
+      const { theme, density, guidance } = plan.personal;
+      if (theme || density || guidance) response.display = { theme, density, guidance };
+    }
+    return response;
   }
 
   async step(principal: Principal, id: string, body: unknown) {
@@ -119,8 +137,30 @@ export class ConfirmedActionsService {
     return response;
   }
 
+  // Erasure and AI admission lock the profile before the attempt. Read
+  // the confirmed destination without a lock (recovery can use a different
+  // workspace), then recheck the session, plan and revision under the lock.
+  private async lockPersonalWrite(principal: Principal, id: string, input: Step) {
+    const row = await this.attempt(principal, id);
+    if (row.revision !== input.revision) return;
+    const { personal, workspaceId } = this.plan(row, input.workspaceId);
+    if (!personal?.interests?.length) return;
+    const { userId } = principal;
+    const revision = workspaceId ? personal.overrideRevision : personal.profileRevision;
+    if (!revision) return lockFirstAnswerWrite(this.prisma, userId, workspaceId);
+    if (workspaceId) {
+      await this.prisma.$executeRaw`SELECT user_id FROM workspace_personalizations
+        WHERE user_id = ${userId}::uuid AND workspace_id = ${workspaceId}::uuid FOR UPDATE`;
+    } else {
+      await this.prisma.$executeRaw`SELECT user_id FROM personal_profiles WHERE user_id = ${userId}::uuid FOR UPDATE`;
+    }
+  }
+
   private change(principal: Principal, id: string, input: Step, failure?: EffectFailure) {
     return this.prisma.withTransaction(async () => {
+      if (!failure && input.action === 'personal' && input.operation === 'run') {
+        await this.lockPersonalWrite(principal, id, input);
+      }
       const row = await this.attempt(principal, id, true);
       const plan = this.plan(row, input.workspaceId);
       const outcome = plan.actions.find(item => item.action === input.action);
@@ -132,15 +172,12 @@ export class ConfirmedActionsService {
       if (row.revision !== input.revision || !['applying', 'needs-attention'].includes(row.state)) stale();
       let theme: ConfirmedActionsResponse['applyTheme'];
       if (failure) {
-        const { cause } = failure;
-        if (cause instanceof ForbiddenException || cause instanceof NotFoundException) outcome.status = 'blocked';
-        else if (cause instanceof ConflictException || cause instanceof BadRequestException) outcome.status = 'changed';
-        else outcome.status = 'failed';
+        outcome.status = failureStatus(failure.cause);
       } else if (input.operation === 'skip') {
         outcome.status = 'skipped';
       } else {
         try {
-          outcome.resultId = await this.effects.execute(principal, plan, outcome.action);
+          outcome.resultId = await this.effects.execute(principal, plan, outcome.action, row.id);
           outcome.status = 'succeeded';
           if (outcome.action === 'personal') theme = plan.personal?.theme;
         } catch (error) {

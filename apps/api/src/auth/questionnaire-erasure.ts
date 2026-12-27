@@ -1,5 +1,6 @@
 import type { PersonalProfile } from '@knowledge/contracts';
 import type { Prisma } from '@prisma/client';
+import { lockSubject } from '../common/subject-lock.js';
 import { listedAnswers } from './personalization-answers.js';
 
 // A full reset also clears edits that were never committed to a profile.
@@ -8,6 +9,13 @@ export function erasedKeys(before: PersonalProfile, after: PersonalProfile): str
   const retained = new Set(listedAnswers(after).map(answer => answer.key));
   if (!retained.size) return null;
   return listedAnswers(before).map(answer => answer.key).filter(key => !retained.has(key));
+}
+
+// A first reset can insert an empty profile and then clear the attempt.
+// There is no profile row to lock yet, so order it against a first apply
+// on just this user's destination. Ordinary inserts never touch attempts.
+export function lockFirstAnswerWrite(tx: Prisma.TransactionClient, userId: string, workspaceId: string | null) {
+  return lockSubject(tx, `first-answer:${userId.toLowerCase()}:${workspaceId?.toLowerCase() ?? 'personal'}`);
 }
 
 /** Run inside the same transaction as the checked profile edit. Resolve IDs
@@ -23,7 +31,7 @@ export async function eraseDraftAnswers(
     await tx.$executeRaw`
       UPDATE questionnaire_attempts SET application = application - 'personal', updated_at = now()
       WHERE user_id = ${userId}::uuid AND workspace_id IS NULL
-        AND application->>'workspaceId' = ${workspaceId} AND application ? 'personal'
+        AND lower(application->>'workspaceId') = ${workspaceId.toLowerCase()} AND application ? 'personal'
     `;
   }
   await tx.$executeRaw`

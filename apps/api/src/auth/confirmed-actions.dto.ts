@@ -33,7 +33,7 @@ export const confirmActions = z.strictObject({
   .refine(input => input.workspaceId ? !input.workspace : !input.project && !input.personal?.overrideRevision);
 
 export const actionStep = z.strictObject({
-  revision: z.uuid(), workspaceId: target, action: z.enum(SETUP_ACTIONS), operation: z.enum(['run', 'skip']),
+  revision: z.uuid(), workspaceId: target.optional(), action: z.enum(SETUP_ACTIONS), operation: z.enum(['run', 'skip']),
 });
 export type Step = z.infer<typeof actionStep>;
 export type Confirmation = z.infer<typeof confirmActions>;

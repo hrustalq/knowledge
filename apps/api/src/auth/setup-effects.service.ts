@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CapabilityAvailabilityResponse, SetupAction } from '@knowledge/contracts';
 import { recommendationsV1 } from '@knowledge/contracts/onboarding/recommendations';
@@ -46,7 +45,7 @@ export class SetupEffects {
 
   // One authenticated HTTP request per effect. Never reuse a preview's
   // cached permissions, or substitute another membership on recovery.
-  execute(principal: Principal, plan: Application, action: SetupAction) {
+  execute(principal: Principal, plan: Application, action: SetupAction, attemptId: string) {
     return fresh(async () => {
       if (action === 'workspace') {
         if (!plan.workspace || plan.workspaceId) throw new ConflictException();
@@ -55,7 +54,7 @@ export class SetupEffects {
       const workspaceId = destination(plan);
       if (workspaceId) await this.access.requireRole(principal, workspaceId, action === 'project' ? 'editor' : 'viewer');
       const access = await this.capabilities.resolve(principal, workspaceId);
-      if (action === 'personal') return this.personal(principal.userId, plan, access);
+      if (action === 'personal') return this.personal(principal.userId, plan, access, attemptId);
       if (action === 'project') return this.project(principal, plan, access);
       // A connection result is a link to a dedicated setup flow only.
       requireSetup(access, action);
@@ -85,7 +84,7 @@ export class SetupEffects {
     return result.project.projectId;
   }
 
-  private async personal(userId: string, plan: Application, access: CapabilityAvailabilityResponse) {
+  private async personal(userId: string, plan: Application, access: CapabilityAvailabilityResponse, attemptId: string) {
     const { workspaceId, personal } = plan;
     if (!personal) throw new ConflictException();
     const profile = await this.prisma.personalProfile.findUnique({ where: { userId } });
@@ -96,7 +95,8 @@ export class SetupEffects {
       throw new ConflictException();
     }
     const changes = personal.interests ?? [];
-    if (!changes.length) return randomUUID();
+    // Display-only choices live in this receipt, not a fabricated profile revision.
+    if (!changes.length) return attemptId;
     const advice = recommendationsV1(access, changes.map(item => ({ key: 'interests.' + item.capabilityId, value: item.interest })));
     for (const { capabilityId, interest } of changes) {
       const row = access.capabilities.find(item => item.capabilityId === capabilityId);

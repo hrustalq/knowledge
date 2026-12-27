@@ -10609,6 +10609,9 @@
   "ConfirmedActionsResponse": {
     "type": "object",
     "properties": {
+      "display": {
+        "$ref": "#/components/schemas/SetupDisplayPreferences"
+      },
       "attemptId": {
         "type": "string"
       },
@@ -30105,6 +30108,26 @@
       "hasActions": {
         "type": "boolean"
       },
+      "setupDisplay": {
+        "type": "object",
+        "properties": {
+          "density": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "spacious"
+            ]
+          },
+          "guidance": {
+            "type": "string",
+            "enum": [
+              "steps",
+              "hints",
+              "minimal"
+            ]
+          }
+        }
+      },
       "form": {
         "$ref": "#/components/schemas/OnboardingQuestionnaire"
       },
@@ -32405,6 +32428,34 @@
       "repository-import",
       "web-sources"
     ]
+  },
+  "SetupDisplayPreferences": {
+    "type": "object",
+    "properties": {
+      "theme": {
+        "type": "string",
+        "enum": [
+          "light",
+          "dark",
+          "system"
+        ]
+      },
+      "density": {
+        "type": "string",
+        "enum": [
+          "compact",
+          "spacious"
+        ]
+      },
+      "guidance": {
+        "type": "string",
+        "enum": [
+          "steps",
+          "hints",
+          "minimal"
+        ]
+      }
+    }
   },
   "ShareLinkListResponse": {
     "type": "object",

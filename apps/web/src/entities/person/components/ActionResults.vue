@@ -1,22 +1,28 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@knowledge/ui/button'
 import { SETUP_CONNECTIONS, type ConfirmedActionsResponse, type Locale, type SetupAction } from '@knowledge/contracts'
 import { TOOL_LABELS } from '@knowledge/contracts/onboarding/tools'
-import { api } from '@/shared/api/queries'
+import { api, isApiRequestError } from '@/shared/api/queries'
 import { getThemePreference, setThemePreference } from '@/shared/utils/theme'
 import { actionsPath, linkFor, type Result, type Submission } from '../model/confirmed-actions'
-import type { ReviewContext } from '../model/recommendation-review'
+import { useSetupDisplay, type SetupDisplay as Preferences } from '../model/use-setup-display'
+import SetupDisplay from './SetupDisplay.vue'
 
-const props = defineProps<{ attemptId: string; context: ReviewContext; submission?: Submission }>()
+const props = defineProps<{ attemptId: string; submission?: Submission }>()
 defineEmits<{ done: [] }>()
 const { t, locale } = useI18n({ useScope: 'parent' })
 const path = { attemptId: props.attemptId }
-const workspaceId = props.context.workspaceId
+const { spacing } = useSetupDisplay()
+const display = inject<Ref<Preferences | undefined>>('setupDisplay')
 const initialTheme = getThemePreference()
 const progress = shallowRef<ConfirmedActionsResponse>()
+watch(() => progress.value?.display, next => {
+  if (next && display) display.value = { ...display.value, ...next }
+})
+const problems = computed(() => progress.value?.actions.filter(row => ['failed', 'blocked', 'changed'].includes(row.status)))
 const busy = ref(false)
 const failed = ref(false)
 const message = ref<HTMLElement>()
@@ -44,11 +50,22 @@ function status(row: Result) {
 }
 
 async function read() {
-  progress.value = await api.get(actionsPath, { path, query: { workspaceId } })
+  progress.value = await api.get(actionsPath, { path })
+}
+
+async function recover() {
+  try {
+    await read()
+  } catch (error) {
+    // Retry only the same confirmation if it never reached the server.
+    // A separate click on each pending row authorizes its execution.
+    if (progress.value || !props.submission || !isApiRequestError(error) || error.status !== 404) throw error
+    progress.value = await api.post(actionsPath, { path, body: props.submission })
+  }
 }
 
 async function step(action: SetupAction, operation: 'run' | 'skip') {
-  const body = { workspaceId: workspaceId ?? null, revision: progress.value!.revision, action, operation }
+  const body = { workspaceId: props.submission?.workspaceId, revision: progress.value!.revision, action, operation }
   const response = await api.post(`${actionsPath}/step`, { path, body })
   progress.value = response
   if (!left && props.submission && response.applyTheme && initialTheme === getThemePreference()) setThemePreference(response.applyTheme)
@@ -91,14 +108,20 @@ useEventListener('focus', () => run(read, false))
 </script>
 
 <template>
-  <div class="min-w-0 space-y-4 text-sm">
+  <div class="min-w-0 text-sm" :class="spacing.stack">
     <p ref="message" tabindex="-1" :role="warning ? 'alert' : 'status'" class="rounded-sm font-medium focus:outline-2 focus:outline-offset-2 focus:outline-ring">
       {{ t(`reviewPlan.results.${summary}`) }}
+      <template v-if="!failed && !busy">
+        <span v-for="row in problems" :key="row.action" class="sr-only">
+          {{ label(row.action) }} — {{ t(`reviewPlan.results.${row.status}`) }}
+        </span>
+      </template>
     </p>
-    <Button v-if="failed" type="button" :class="button" @click="run(progress ? read : begin)">{{ t('common.retry') }}</Button>
-    <section v-for="row in progress?.actions" :key="row.action" :aria-label="label(row.action)" class="space-y-2 border-t pt-3">
+    <Button v-if="failed" type="button" :class="button" @click="run(recover)">{{ t('common.retry') }}</Button>
+    <section v-for="row in progress?.actions" :key="row.action" :aria-label="label(row.action)" class="border-t" :class="spacing.row">
       <h3 class="font-semibold">{{ label(row.action) }}</h3>
       <p>{{ t(`reviewPlan.results.${status(row)}`) }}</p>
+      <SetupDisplay v-if="row.action === 'personal' && row.result && progress?.display" :display="progress.display" />
       <a v-if="!busy && !failed && linkFor(row)" :href="linkFor(row)" class="inline-flex min-h-11 items-center rounded-sm text-primary underline focus-visible:outline-2 focus-visible:outline-ring">
         {{ t('reviewPlan.results.open', { name: label(row.action) }) }}
       </a>

@@ -386,7 +386,7 @@ test('focus stays in the dialog while the attempt loads, even with a workspace n
   const { entry, writes } = await visit(page, 'en')
   await page.getByLabel('Workspace name', { exact: true }).fill('Unsubmitted')
   const waiting = holdResponse()
-  await page.route('**/v1/me/personalization/attempts', async route => {
+  await page.route('**/v1/me/personalization/attempts?resumeResults=true', async route => {
     await waiting.promise
     await route.fallback()
   })
@@ -835,6 +835,7 @@ for (const language of ['en', 'ru'] as const) {
       const retry = button(page, ru ? 'Повторить' : 'Retry')
       await retry.press('Enter')
       await expect(dialog.getByRole('alert')).toBeFocused()
+      await expect(dialog.getByRole('alert')).toContainText(ru ? 'Личные настройки' : 'Personal preferences')
       await expect(dialog).toContainText(ru ? 'Проверьте разрешения' : 'Check permissions')
       await expect(link).toBeVisible()
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
@@ -894,7 +895,7 @@ test('project contents need separate confirmation and resume reads the permitted
   await expect(page.getByRole('dialog').getByRole('alert')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(entry).toBeFocused()
-  await page.route(path + '?workspaceId=' + workspaceId, route => {
+  await page.route(path, route => {
     expect(route.request().method()).toBe('GET')
     return route.fulfill({ json: {
       ...progress, state: 'completed', revision: 'done',
@@ -905,5 +906,81 @@ test('project contents need separate confirmation and resume reads the permitted
   await expect(page.getByRole('dialog').getByRole('link', { name: /Project and contents/ })).toHaveAttribute('href', '/acme/team')
   expect(confirmed).toBe(1)
   expect(runs).toBe(1)
+  expect(writes).toEqual([])
+})
+
+for (const language of ['en', 'ru'] as const) {
+  test(`completed results · ${language} · recover display choices and start again explicitly`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    const { entry, attempt, writes } = await visit(page, language)
+    const ru = language === 'ru'
+    await page.evaluate(() => localStorage.setItem('kn_theme', 'light'))
+    const setupDisplay = { density: 'compact', guidance: ru ? 'minimal' : 'steps' }
+    Object.assign(attempt, { hasActions: true, state: 'completed', setupDisplay })
+    const starts: string[] = []
+    await page.route('**/v1/me/personalization/attempts*', route => {
+      const query = new URL(route.request().url()).search
+      starts.push(query)
+      if (!query) Object.assign(attempt, { id: 'fresh', hasActions: false, state: 'not-started' })
+      return route.fallback()
+    })
+    await page.route('**/v1/me/personalization/attempts/personal/actions', route => {
+      expect(route.request().method()).toBe('GET')
+      return route.fulfill({ json: {
+        attemptId: attempt.id, revision: 'done', state: 'completed', display: { ...setupDisplay, theme: 'dark' },
+        actions: [{ action: 'personal', status: 'succeeded', result: { id: attempt.id } }],
+      } })
+    })
+    await entry.press('Enter')
+    const dialog = page.getByRole('dialog')
+    const personal = dialog.getByRole('region', { name: ru ? 'Личные настройки' : 'Personal preferences' })
+    await expect(personal.getByRole('heading', { level: 4 })).toBeVisible()
+    await expect(personal).toHaveClass(/space-y-1/)
+    await expect(personal.locator('dd')).toHaveCount(3)
+    if (ru) await personal.locator('summary').press('Enter')
+    else await expect(personal.getByRole('listitem')).toHaveCount(3)
+    await expect(personal).toContainText(ru ? 'Проверьте результаты' : 'Check each result')
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBe('light')
+    await personal.getByRole('button', { name: ru ? /Использовать тему/ : /on this device/ }).press('Enter')
+    await expect(personal.getByRole('status')).toBeFocused()
+    expect(await page.evaluate(() => localStorage.getItem('kn_theme'))).toBe('dark')
+    await button(page, ru ? 'Начать новую анкету' : 'Start a new questionnaire').press('Enter')
+    await expect(heading(page)).toHaveText(ru ? 'С чего начнём?' : 'How would you like to get started?')
+    expect(starts).toEqual(['?resumeResults=true', ''])
+    expect(writes).toEqual([])
+  })
+}
+
+test('a lost confirmation and failed read require a separate retry for the pending action', async ({ page }) => {
+  const { entry, attempt, writes } = await visit(page, 'en')
+  attempt.state = 'in-progress'
+  attempt.draft = { intentions: ['ai-agents'] }
+  const path = '**/v1/me/personalization/attempts/personal/actions'
+  const requests: string[] = []
+  const progress = { attemptId: attempt.id, revision: 'locked', state: 'applying', actions: [{ action: 'workspace', status: 'pending' }] }
+  await page.route(path, route => {
+    requests.push(route.request().method())
+    if (requests.length <= 2) return route.abort()
+    return route.fulfill({ json: progress })
+  })
+  await page.route(path + '/step', route => {
+    requests.push('step')
+    expect(route.request().postDataJSON()).toMatchObject({ revision: 'locked', action: 'workspace', operation: 'run' })
+    return route.fulfill({ json: { ...progress, state: 'needs-attention', actions: [{ action: 'workspace', status: 'failed' }] } })
+  })
+  await entry.press('Enter')
+  await button(page, 'Save for review').press('Enter')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox', { name: 'Workspace name' }).fill('My space')
+  await button(page, 'Confirm shared change').press('Enter')
+  await button(page, 'Apply confirmed changes').press('Enter')
+  await expect(dialog.getByRole('alert')).toBeFocused()
+  await button(page, 'Retry').press('Enter')
+  await expect(dialog.getByText('Waiting to apply.')).toBeVisible()
+  expect(requests).toEqual(['POST', 'GET', 'GET'])
+  await button(page, 'Retry').press('Enter')
+  await expect(dialog.getByRole('alert')).toContainText('New workspace')
+  expect(requests).toEqual(['POST', 'GET', 'GET', 'step'])
   expect(writes).toEqual([])
 })

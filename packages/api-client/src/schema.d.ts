@@ -787,7 +787,7 @@ export interface paths {
         /** List my attempts, newest first */
         get: operations["QuestionnaireAttemptController_list"];
         put?: never;
-        /** Start or resume my open attempt */
+        /** Resume my open attempt or optionally recover its latest completed results before starting again */
         post: operations["QuestionnaireAttemptController_start"];
         delete?: never;
         options?: never;
@@ -18211,6 +18211,7 @@ export interface components {
         /** @enum {string} */
         ConfigurationUnavailableReason: "already-configured" | "agent-unsupported" | "not-found" | "connector-unsupported" | "schedules-off" | "triggers-off" | "section-off" | "name-taken" | "invalid" | "stale";
         ConfirmedActionsResponse: {
+            display?: components["schemas"]["SetupDisplayPreferences"];
             attemptId: string;
             revision: string;
             /** @enum {string} */
@@ -22673,6 +22674,12 @@ export interface components {
             workspaceId: string | null;
             projectId: string | null;
             hasActions?: boolean;
+            setupDisplay?: {
+                /** @enum {string} */
+                density?: "compact" | "spacious";
+                /** @enum {string} */
+                guidance?: "steps" | "hints" | "minimal";
+            };
             form: components["schemas"]["OnboardingQuestionnaire"];
             cursor: string | null;
             draft: {
@@ -23196,6 +23203,14 @@ export interface components {
         };
         /** @enum {string} */
         SetupAction: "workspace" | "personal" | "project" | "connected-clients" | "repository-import" | "web-sources";
+        SetupDisplayPreferences: {
+            /** @enum {string} */
+            theme?: "light" | "dark" | "system";
+            /** @enum {string} */
+            density?: "compact" | "spacious";
+            /** @enum {string} */
+            guidance?: "steps" | "hints" | "minimal";
+        };
         ShareLinkListResponse: {
             shares: components["schemas"]["ShareLinkSummary"][];
             policy: {
@@ -26947,7 +26962,9 @@ export interface operations {
     };
     QuestionnaireAttemptController_start: {
         parameters: {
-            query?: never;
+            query?: {
+                resumeResults?: boolean;
+            };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";
@@ -29502,7 +29519,7 @@ export interface operations {
                     /** Format: uuid */
                     revision: string;
                     /** Format: uuid */
-                    workspaceId: string | null;
+                    workspaceId?: string | null;
                     /** @enum {string} */
                     action: "workspace" | "personal" | "project" | "connected-clients" | "repository-import" | "web-sources";
                     /** @enum {string} */

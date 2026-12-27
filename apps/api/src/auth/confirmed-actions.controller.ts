@@ -25,7 +25,7 @@ export class ConfirmedActionsController {
     @Param('attemptId', ParseUuidPipe) id: string,
     @Query('workspaceId', OptionalUuidPipe) workspaceId?: string,
   ) {
-    return this.actions.read(principal, id, workspaceId ?? null);
+    return this.actions.read(principal, id, workspaceId);
   }
 
   @Post()

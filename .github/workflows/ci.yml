@@ -215,7 +215,7 @@ jobs:
       # The exact package and runner release key the cache, so only a cold cache touches the Ubuntu mirrors.
       - name: FFmpeg for the notes audio fixtures
         if: matrix.shard == 1
-        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
+        uses: awalsh128/cache-apt-pkgs-action@e2386ded6683564b40299d8b8e2ecd74275cd899 # v2.1.0
         with:
           packages: ffmpeg=7:8.0.1-3ubuntu2
           version: ubuntu26.04-ffmpeg8.0.1-v1

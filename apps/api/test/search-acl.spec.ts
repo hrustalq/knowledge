@@ -57,6 +57,8 @@ type Fixture = WhereRow & { title?: string; project?: { name: string } };
 /** The full PG row the search join selects, for a fixture row. */
 const pgRow = (r: Fixture) => ({
   ...r,
+  urlSlug: 'page-' + r.id.slice(0, 4),
+  project: r.project && { ...r.project, slug: r.project.name.toLowerCase() },
   title: r.title ?? `title ${r.id.slice(0, 4)}`,
   category: 'other',
   defaultBranch: 'main',
@@ -73,11 +75,13 @@ const pgRow = (r: Fixture) => ({
 
 function prismaOver(fixtures: Fixture[]) {
   return {
+    workspace: { findUnique: async () => ({ slug: 'team' }) },
     connectorLink: { findMany: vi.fn(async () => []) }, // no source-backed pages (#674)
     project: { findMany: async () => [] }, // no methodology: no levels (#1126)
     document: {
-      findMany: vi.fn(async ({ where }: { where: Prisma.DocumentWhereInput }) =>
-        fixtures.filter((r) => matchesWhere(where.title ? { AND: where.AND } : where, r)).map(pgRow)
+      findMany: vi.fn(async ({ where: { project, ...where } }: { where: Prisma.DocumentWhereInput }) =>
+        fixtures.filter(r => !project || project.workspaceId === r.workspaceId)
+          .filter((r) => matchesWhere(where.title ? { AND: where.AND } : where, r)).map(pgRow)
           .filter(row => !where.title || row.title.toLowerCase() === (where.title as Prisma.StringFilter).equals?.toString().toLowerCase()),
       ),
     },
@@ -180,10 +184,15 @@ describe('tool searches by exact title', () => {
       const registerTool = vi.fn();
       registerSearchTools({
         server: { registerTool }, guard: { searchScope: async (workspaceId: string) => ({ workspaceId, scope }) },
-        svc: { search: svc, documents, provenance: { decorateResults: (_ws: string, hits: unknown[]) => hits } },
+        svc: { webUrl: () => 'https://kb', search: svc, documents, provenance: { decorateResults: (_ws: string, hits: unknown[]) => hits } },
       } as never);
       const handler = registerTool.mock.calls.find(([name]) => name === 'knowledge_search')![2];
       content = (await handler({ workspaceId: WS, query })).content[0].text;
+      expect(readPageText(content)).toMatchObject({ results: [
+        { memberUrl: 'https://kb/team/alpha/documents/page-' + OPEN.slice(0, 4) },
+        { memberUrl: 'https://kb/team/beta/documents/page-' + OPEN2.slice(0, 4) },
+        { memberUrl: 'https://kb/team/alpha/documents/page-' + SECRET_CHILD.slice(0, 4) },
+      ] });
     }
     expect(openingChunks).toHaveBeenCalledWith(WS, [OPEN, OPEN2, SECRET_CHILD]);
     expect(content).not.toContain(SECRET);

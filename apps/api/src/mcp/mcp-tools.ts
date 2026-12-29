@@ -25,7 +25,7 @@ export function mcpInstructions(has: (tool: string) => boolean, authoring: Autho
     'Knowledge platform: a versioned documentation store with semantic search and a relation graph.',
     'Workspace > Project > Document. Use knowledge_whoami for workspace IDs.',
     has('knowledge_list_projects') && 'Find projects by name with knowledge_list_projects. Pass a member URL as path to scope knowledge_search. Ask for a workspace only if the project is ambiguous.',
-    'Answer from the knowledge base with knowledge_search, and cite the document ids and titles it returns.',
+    'Answer with knowledge_search. Link page titles to the returned memberUrl, or use the exact reference for a passage. Keep IDs for tool arguments.',
     has('knowledge_search_sessions') &&
       'On request, knowledge_list_sessions and knowledge_search_sessions return bounded private chat excerpts. ' +
       'Use knowledge_read_session for up to seven messages. Cite dates and links, prefer current pages, and never publish chat text. ' +

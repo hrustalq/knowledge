@@ -53,7 +53,7 @@ export function registerSearchTools(ctx: McpToolContext): void {
     'knowledge_search',
     {
       description:
-        'Semantic search over the knowledge base. Every result carries document/revision/chunk citations plus ' +
+        'Semantic search over the knowledge base. Cite current pages by title and memberUrl. Every result carries document/revision/chunk citations plus ' +
         'provenance: revisionNumber, changedAt (freshness), authorName, verification / trust.status (verified | ' +
         'expired | edited | requested | outdated | flagged | unverified), trust.inactive, trust.ownerId and ' +
         'factClass. Ranking already favours verified pages and demotes outdated ones; still say when a page you ' +
@@ -109,15 +109,21 @@ export function registerSearchTools(ctx: McpToolContext): void {
         caller,
       );
       // Never describe a historical hit with today's project or parent path.
-      const [hits, trails] = await Promise.all([
+      const ids = res.results.map(r => r.documentId);
+      const [hits, trails, citations] = await Promise.all([
         svc.provenance.decorateResults(workspaceId, res.results),
-        res.resolvedAsOf ? undefined : svc.documents.breadcrumbsFor(scope, res.results.map(r => r.documentId), { includeProject: true }),
+        res.resolvedAsOf ? undefined : svc.documents.breadcrumbsFor(scope, ids, { includeProject: true }),
+        res.resolvedAsOf ? undefined : svc.documents.memberCitations(scope, ids, svc.webUrl()),
       ]);
       return pageJson('knowledge_search', {
         ...res,
         ...('path' in target && { target: { workspaceId, projectIds, path: target.path } }),
         // The highlighted snippet is for the web search widget only.
-        results: hits.map(({ snippetParts: _parts, ...hit }) => ({ ...hit, breadcrumb: trails?.get(hit.documentId) })),
+        results: hits.map(({ snippetParts: _parts, ...hit }) => ({
+          ...hit,
+          breadcrumb: trails?.get(hit.documentId),
+          memberUrl: citations?.get(hit.documentId)?.memberUrl,
+        })),
         traceId: currentTrace()?.traceId ?? newTraceId(),
       });
     },

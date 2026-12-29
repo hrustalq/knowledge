@@ -52,8 +52,14 @@ A paragraph, list item, heading, table, code block, quote/panel or `<details>`
 can be linked on its own (#708). One grammar everywhere:
 
 ```
-/documents/<id>?revision=<revisionId>#L<start>-L<end>     (#L<n> for one line)
+/<workspaceSlug>/<projectSlug>/documents/<documentSlug>?revision=<revisionId>#L<start>-L<end>     (#L<n> for one line)
 ```
+
+MCP returns the stored member route as `memberUrl` on current search hits, page
+reads and page creation. Link the page title to it. For a passage, use the
+complete `reference` returned by a line read over MCP or REST. Existing links
+using `/documents/<id>` still open. API arguments and raw Markdown URLs still
+use the document ID.
 
 - **Lines** are 1-based lines of the stored body as `GET /v1/documents/:id/content`
   returns it: frontmatter excluded, a leading `# Title` counted even though the

@@ -963,6 +963,28 @@ export class DocumentsService {
     }
   }
 
+  /** Current member routes only. A page's URL slug survives title edits and differs from its repository slug. */
+  async memberCitations(scope: AccessScope, ids: string[], webBaseUrl: string) {
+    const citations = new Map<string, { title: string; memberUrl: string }>();
+    if (!ids.length) return citations;
+    const { workspaceId } = scope;
+    const [workspace, pages] = await Promise.all([
+      this.prisma.workspace.findUnique({ where: { id: workspaceId, deletedAt: null }, select: { slug: true } }),
+      this.prisma.document.findMany({
+        where: { workspaceId, project: { workspaceId }, id: { in: [...new Set(ids)] }, AND: [visibilityWhere(scope)] },
+        select: { id: true, title: true, urlSlug: true, project: { select: { slug: true } } },
+      }),
+    ]);
+    // A dev workspace may have no stored route. Never invent one from a title or an ID.
+    if (!workspace) return citations;
+    const base = webBaseUrl.replace(/\/+$/, '') + '/' + encodeURIComponent(workspace.slug);
+    for (const page of pages) {
+      const memberUrl = `${base}/${encodeURIComponent(page.project.slug)}/documents/${encodeURIComponent(page.urlSlug)}`;
+      citations.set(page.id, { title: page.title, memberUrl });
+    }
+    return citations;
+  }
+
   /** Also works for a newly created page with no revision yet. */
   async location(scope: AccessScope, by: { id: string } | { projectId: string; urlSlug: string }): Promise<DocumentLocationResponse> {
     const row = await this.prisma.document.findFirst({

@@ -57,7 +57,7 @@ function patchDocumentQueries(event: KnowledgeEvent, queryClient: QueryClient): 
  * re-asked when a grant or restriction moves (`acl.changed`) and when the
  * person's own standing does (`permissions.changed`).
  */
-export const PERMISSION_READS = ['/v1/skills/installations', '/v1/documents/{id}/permissions', '/v1/projects/{id}/board', '/v1/projects/{id}', '/v1/merge-requests/{id}'] as const
+export const PERMISSION_READS = ['/v1/skills/installations', '/v1/documents/{id}/permissions', '/v1/projects/{id}/board', '/v1/workspaces/{id}/board', '/v1/projects/{id}', '/v1/merge-requests/{id}'] as const
 
 /** Default tracking rules for the knowledge platform's event vocabulary. */
 export const defaultLiveCacheRules: LiveCacheRule[] = [
@@ -231,7 +231,7 @@ export const defaultLiveCacheRules: LiveCacheRule[] = [
   { on: 'glossary.*', invalidate: () => [['/v1/glossary']] },
   { on: 'template.*', invalidate: () => [['/v1/templates']] },
   // A project rename/delete changes the switcher, and re-scopes the page tree.
-  { on: 'project.*', invalidate: () => [['/v1/projects'], ['/v1/documents'], ['/v1/documents/tree'], ['/v1/documents/nav']] },
+  { on: 'project.*', invalidate: () => [['/v1/projects'], ['/v1/workspaces/{id}/board'], ['/v1/projects/{id}/board'], ['/v1/documents'], ['/v1/documents/tree'], ['/v1/documents/nav']] },
   { on: 'relations.*', invalidate: (e) => [['/v1/entities'], ...(e.documentId ? [['/v1/documents/{id}/graph', { id: e.documentId }]] : [])] },
   { on: 'branch.created', invalidate: (e) => (e.documentId ? [['/v1/documents/{id}', { id: e.documentId }]] : []) },
   // The inbox. Addressed frames only ever reach their recipient (the server

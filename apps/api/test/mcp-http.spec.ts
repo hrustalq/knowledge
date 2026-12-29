@@ -615,6 +615,25 @@ describe('project board MCP tools', () => {
     expect(board.saveFromTool).toHaveBeenCalledWith(edit.arguments, expect.objectContaining({ workspaceId: WS_A }));
   });
 
+  it('passes every board filter through and refuses a malformed one before reading', async () => {
+    const { client, board } = await boardClient('viewer', 'read');
+    const filter = { limit: 2, offset: 3, status: ['ready', 'review'], blocked: true, hasDocuments: false, area: ' Billing ', tag: 'api', documentId: MEMO_ID };
+    const read = await client.callTool({ name: 'knowledge_read_board', arguments: { projectId: FLOW_PROJECT, ...filter } });
+    expect(read.isError).toBeFalsy();
+    expect(board.forTool).toHaveBeenCalledWith({ projectId: FLOW_PROJECT, ...filter, area: 'Billing' }, expect.objectContaining({ workspaceId: WS_A }));
+    // Facts first, task text only inside the untrusted block.
+    const [text] = (read.content as { text: string }[]).map(c => c.text);
+    expect(text.split('\n')[0]).not.toContain('Plan delivery');
+    expect(readPageText(text)).toEqual({ tasks: [{ id: 4, title: 'Plan delivery' }] });
+    for (const bad of [
+      { status: 'nope' }, { status: [] }, { blocked: 'yes' }, { area: 'x'.repeat(81) }, { tag: ' ' },
+      { limit: -1 }, { limit: 26 }, { offset: -1 }, { hasDocuments: 'false' }, { blockd: true },
+    ]) {
+      expect((await client.callTool({ name: 'knowledge_read_board', arguments: { projectId: FLOW_PROJECT, ...bad } })).isError).toBe(true);
+    }
+    expect(board.forTool).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses viewer writes and withholds the write tool from read keys', async () => {
     const { client, board } = await boardClient('viewer', 'write');
     expect((await client.callTool(edit)).isError).toBe(true);

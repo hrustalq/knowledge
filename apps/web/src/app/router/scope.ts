@@ -12,7 +12,8 @@ import { useAuthStore } from '@/stores/auth'
 
 const independent = /^\/(?:login|signup|forgot-password|reset-password|verify-email|403|404|auth|oauth|site-sign-in|setup\/workspace|admin)(?:[/?#]|$)/
 const documentLink = /^\/documents\/([^/?#]+)/
-const projectLink = /^\/(settings\/)?projects\/([^/?#]+)/
+// The workspace board shares the projects prefix without claiming the project slug "board".
+const projectLink = /^(?!\/projects\/board(?:[?#]|$))\/(settings\/)?projects\/([^/?#]+)/
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 
 /** Keep the original module paths as entry points for bookmarks and ID-only links. */

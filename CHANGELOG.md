@@ -13,6 +13,18 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Changed
+
+- Filter board tasks in REST, MCP and Assistant Chat by status, unfinished
+  blockers, visible documents, area and tag. Agents can request a count
+  with `limit: 0` or page through compact results with `nextOffset`.
+- Open the board from workspace navigation and filter tasks by project. The
+  board remembers the selection, previews unfinished blockers on hover and
+  opens task details on click. Pick existing tags or add new ones in the editor.
+  Click outside the task panel or mobile navigation to close it.
+
 ## [0.86.0] — 2026-12-29
 
 ### Added

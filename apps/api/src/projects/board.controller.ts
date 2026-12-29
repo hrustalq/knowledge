@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { BoardWriteResponse, ProjectBoardResponse } from '@knowledge/contracts';
 import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
@@ -7,7 +7,7 @@ import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
 import { PermissionService } from '../permissions/permission.service.js';
-import { BoardTaskDto, EditBoardTaskDto } from './board.dto.js';
+import { BoardFilterQuery, BoardTaskDto, EditBoardTaskDto } from './board.dto.js';
 import { BoardService } from './board.service.js';
 
 @ApiTags('projects')
@@ -26,9 +26,13 @@ export class BoardController {
   @Get()
   @Access('viewer', 'project')
   @Returns('ProjectBoardResponse')
-  @ApiOperation({ summary: 'Read project tasks, visible document references and available releases' })
-  async get(@Param('id', ParseUuidPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<ProjectBoardResponse> {
-    return this.board.read(id, await this.scope(id, principal));
+  @ApiOperation({ summary: 'Read project tasks, visible document references and available releases; filters narrow the tasks only' })
+  async get(
+    @Param('id', ParseUuidPipe) id: string,
+    @Query() filter: BoardFilterQuery,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<ProjectBoardResponse> {
+    return this.board.read(id, await this.scope(id, principal), filter);
   }
 
   @Post()

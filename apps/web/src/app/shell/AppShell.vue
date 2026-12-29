@@ -140,6 +140,8 @@ const chromeHeight = computed(
  * by the server on the first frame — see lib/api's rail accessors.
  */
 const mobileOpen = ref(false)
+const desktop = useMediaQuery('(min-width: 1024px)')
+watch(desktop, wide => { if (wide) mobileOpen.value = false })
 
 const railOpen = computed(() => sidebar.open)
 
@@ -250,11 +252,12 @@ function skipToMain() {
          closes it, and the column behind is `inert` (as the collapsed desktop
          rail is) so nothing under the scrim can be reached. -->
     <Transition name="drawer" :duration="260">
-      <div v-if="mobileOpen" class="fixed inset-0 z-40 lg:hidden" @keydown.esc="mobileOpen = false">
+      <div v-if="mobileOpen" class="fixed inset-0 z-40 lg:hidden" @click.self="mobileOpen = false" @keydown.esc="mobileOpen = false">
         <div
           class="kn-drawer-scrim absolute inset-0 bg-black/40"
           aria-hidden="true"
-          @click="mobileOpen = false"
+          @pointerdown.self.prevent="mobileOpen = false"
+          @click.self="mobileOpen = false"
         />
         <FocusScope as-child trapped loop>
           <div

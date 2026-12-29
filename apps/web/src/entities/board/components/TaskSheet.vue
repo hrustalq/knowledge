@@ -9,6 +9,8 @@ import { BOARD_KINDS, BOARD_SKILL_ID, BOARD_STATUSES, type BoardTaskInfo, type P
 import { Input } from '@knowledge/ui/input'
 import { Textarea } from '@knowledge/ui/textarea'
 import { Label } from '@knowledge/ui/label'
+import TaskDetails from './TaskDetails.vue'
+import { useProjectsStore } from '@/stores/projects'
 import BoardSelect from './BoardSelect.vue'
 import BoardLinkPicker from './BoardLinkPicker.vue'
 import { Button } from '@knowledge/ui/button'
@@ -34,11 +36,38 @@ const emit = defineEmits<{ close: []; retry: []; navigate: [id: number] }>()
 const { t } = useI18n()
 const scope = useRouteScope()
 const features = useFeaturesStore()
+const projects = useProjectsStore()
+const projectName = computed(() => projects.items.find(p => p.projectId === props.projectId)?.name)
+const editing = ref(!props.task.id || (!props.routed && props.editable))
 // Keep the version the author actually opened, even if the query refreshes while editing.
-const draft = ref<BoardTaskInfo>({ ...props.task, documentIds: [...props.task.documentIds], related: [...props.task.related], blockedBy: [...props.task.blockedBy] })
-const original = JSON.stringify(draft.value)
+function clone(task: BoardTaskInfo) {
+  return { ...task, tags: [...task.tags], documentIds: [...task.documentIds], related: [...task.related], blockedBy: [...task.blockedBy] }
+}
+const draft = ref(clone(props.task))
+let original = JSON.stringify(draft.value)
 const linkedAtOpen = new Set(props.task.id ? props.task.documentIds : [])
+function edit() {
+  draft.value = clone(props.task)
+  original = JSON.stringify(draft.value)
+  linkedAtOpen.clear()
+  for (const id of props.task.documentIds) linkedAtOpen.add(id)
+  editing.value = true
+}
 const labels = ref('')
+const tags = computed(() => [...new Set([...draft.value.tags, ...labels.value.split(',').map(s => s.trim()).filter(Boolean)])])
+const invalidTags = computed(() => tags.value.length > 32 || tags.value.some(tag => tag.length > 48))
+const suggestions = computed(() => [...new Set(props.board.tasks.flatMap(x => x.tags))]
+  .filter(tag => !draft.value.tags.includes(tag) && tag.toLowerCase().includes(labels.value.trim().toLowerCase())).slice(0, 6))
+function addTags() {
+  if (invalidTags.value) return
+  draft.value.tags = tags.value
+  labels.value = ''
+}
+function tagKey(event: KeyboardEvent) {
+  if (event.isComposing || !['Enter', ','].includes(event.key)) return
+  event.preventDefault()
+  addTags()
+}
 const breakdown = ref('')
 const lines = computed(() => breakdown.value.split('\n').map(s => s.trim()).filter(Boolean))
 const invalid = computed(() => lines.value.length > 50 || lines.value.some(s => s.length > 240))
@@ -112,10 +141,10 @@ watch(() => props.board.documents, pages => {
 })
 let saved = false
 function canLeave() {
-  if (saved) return true
+  if (!editing.value || saved) return true
   if (props.busy) return false
   if (!labels.value && !breakdown.value && !proposal.value && original === JSON.stringify(draft.value)) return true
-  return confirm({ title: t('board.discard'), action: t('common.discard'), destructive: true })
+  return confirm({ title: t('board.discard'), description: draft.value.title.trim() || t('board.add'), action: t('common.discard'), destructive: true })
 }
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate((to, from) => props.routed || to.query.thread !== from.query.thread ? canLeave() : true)
@@ -126,23 +155,34 @@ async function leave(id?: number) {
   else emit('close')
 }
 async function save() {
-  if (disabled.value || invalid.value || !draft.value.title.trim() || proposal.value) return
-  const tags = [...new Set([...draft.value.tags, ...labels.value.split(',').map(s => s.trim()).filter(Boolean)])]
+  if (disabled.value || invalid.value || invalidTags.value || !draft.value.title.trim() || proposal.value) return
   const unlink = [...linkedAtOpen].filter(id => !draft.value.documentIds.includes(id))
   const documentIds = draft.value.documentIds.filter(id => !linkedAtOpen.has(id))
-  saved = await props.persist({ ...draft.value, tags, documentIds }, lines.value, unlink)
+  saved = await props.persist({ ...draft.value, tags: tags.value, documentIds }, lines.value, unlink)
   if (saved) emit('close')
 }
 </script>
 
 <template>
   <Sheet open @update:open="!$event && leave()">
-    <SheetContent class="w-full gap-0 motion-reduce:animate-none sm:max-w-xl" @interact-outside.prevent>
+    <SheetContent class="w-full gap-0 motion-reduce:animate-none sm:max-w-xl">
       <div class="border-b px-5 py-4 pr-12">
-        <SheetTitle>{{ task.id ? '#' + task.id + ' · ' + t(`board.kinds.${task.kind}`) : t('board.add') }}</SheetTitle>
+        <SheetTitle class="flex items-center gap-2 text-sm">
+          <span class="truncate text-muted-foreground">{{ projectName }}</span>
+          <span v-if="task.id" class="shrink-0">#{{ task.id }}<template v-if="task.kind !== 'task'"> · {{ t(`board.kinds.${task.kind}`) }}</template></span>
+          <span v-else class="shrink-0">{{ t('board.add') }}</span>
+        </SheetTitle>
         <SheetDescription class="mt-1 text-xs">{{ t('board.visibility') }}</SheetDescription>
       </div>
-      <form class="flex min-h-0 flex-1 flex-col text-sm" @submit.prevent="save">
+      <template v-if="!editing">
+        <TaskDetails :task="task" :board="board" :project-id="projectId" @navigate="leave" />
+        <footer class="flex flex-wrap justify-end gap-2 border-t p-4">
+          <Button v-if="refreshError" variant="link" @click="emit('retry')">{{ t('common.retry') }}</Button>
+          <Button variant="outline" @click="leave()">{{ t('common.close') }}</Button>
+          <Button v-if="editable" @click="edit">{{ t('board.edit') }}</Button>
+        </footer>
+      </template>
+      <form v-else class="flex min-h-0 flex-1 flex-col text-sm" @submit.prevent="save">
         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
           <section class="space-y-2">
             <template v-if="editable">
@@ -204,12 +244,18 @@ async function save() {
               </div>
             </div>
             <div class="space-y-2">
-              <Label class="grid gap-2">{{ t('board.labels') }}<Input v-model="labels" /></Label>
+              <Label class="grid gap-2">{{ t('board.labels') }}<Input v-model="labels" :placeholder="t('board.tagHint')" :aria-invalid="invalidTags" @keydown="tagKey" /></Label>
               <div v-if="draft.tags.length" class="flex flex-wrap gap-1">
-                <Badge v-for="tag in draft.tags" :key="tag" variant="secondary">
+                <Badge v-for="tag in draft.tags" :key="tag" variant="secondary" class="max-w-full whitespace-normal break-all">
                   {{ tag }}
                   <Button v-if="editable" type="button" variant="ghost" size="icon-sm" class="size-5" :aria-label="t('board.unlink', { name: tag })" @click="draft.tags = draft.tags.filter(x => x !== tag)"><X /></Button>
                 </Badge>
+              </div>
+              <p v-if="invalidTags" role="alert" class="text-xs text-destructive">{{ t('board.tagLimit') }}</p>
+              <div v-if="suggestions.length && draft.tags.length < 32" class="flex flex-wrap gap-1">
+                <Button v-for="tag in suggestions" :key="tag" variant="outline" size="sm" type="button" class="h-auto max-w-full whitespace-normal break-all py-1 text-xs" @click="draft.tags.push(tag); labels = ''">
+                  + {{ tag }}
+                </Button>
               </div>
             </div>
             <div v-if="draft.kind !== 'epic'" class="grid min-w-0 gap-2">
@@ -251,7 +297,7 @@ async function save() {
           </p>
           <p v-if="failure" class="w-full text-destructive" role="alert">{{ failure }}</p>
           <Button type="button" variant="outline" :disabled="busy" @click="leave()">{{ editable ? t('common.cancel') : t('common.close') }}</Button>
-          <Button v-if="editable" type="submit" :disabled="busy || working || invalid || !!proposal || !draft.title.trim()">{{ task.id ? t('common.save') : t('board.create') }}</Button>
+          <Button v-if="editable" type="submit" :disabled="busy || working || invalid || invalidTags || !!proposal || !draft.title.trim()">{{ task.id ? t('common.save') : t('board.create') }}</Button>
         </footer>
       </form>
     </SheetContent>

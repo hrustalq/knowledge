@@ -467,6 +467,7 @@ import type {
   WorkflowRunNodeInfo,
   WorkflowRunResponse,
   WorkspaceAuthPolicyView,
+  WorkspaceBoardResponse,
   WorkspaceDeletionPreviewResponse,
   WorkspaceFeaturesResponse,
   WorkspaceGraphResponse,
@@ -943,6 +944,7 @@ export interface ContractResponses {
   WorkflowRunNodeInfo: WorkflowRunNodeInfo;
   WorkflowRunResponse: WorkflowRunResponse;
   WorkspaceAuthPolicyView: WorkspaceAuthPolicyView;
+  WorkspaceBoardResponse: WorkspaceBoardResponse;
   WorkspaceDeletionPreviewResponse: WorkspaceDeletionPreviewResponse;
   WorkspaceFeaturesResponse: WorkspaceFeaturesResponse;
   WorkspaceGraphResponse: WorkspaceGraphResponse;

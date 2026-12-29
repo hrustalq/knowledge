@@ -1,6 +1,66 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min,
+} from 'class-validator';
 import { BOARD_KINDS, BOARD_STATUSES, type BoardStatus, type BoardTaskInfo } from '@knowledge/contracts';
+import type { BoardFilter } from './board-tools.js';
+
+// Explicit on purpose: `@Type(() => Boolean)` reads the query string 'false' as true.
+function flag({ value }: { value: unknown }) {
+  if (value === 'true' || value === 'false') return value === 'true';
+  return value;
+}
+const list = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.split(',').map(s => s.trim()) : value);
+
+/** The board filters of the MCP and chat tools, as query parameters. */
+export class BoardFilterQuery implements BoardFilter {
+  @ApiPropertyOptional({ enum: BOARD_STATUSES, isArray: true, description: 'Any of these lanes; repeat the parameter or separate with commas' })
+  @Transform(list)
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(BOARD_STATUSES.length)
+  @IsIn(BOARD_STATUSES, { each: true })
+  status?: BoardStatus[];
+
+  @ApiPropertyOptional({ description: 'true: waits on an unfinished blockedBy task. false: nothing blocks it' })
+  @Transform(flag)
+  @IsOptional()
+  @IsBoolean()
+  blocked?: boolean;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Linked to this page' })
+  @IsOptional()
+  @IsUUID()
+  documentId?: string;
+
+  @ApiPropertyOptional({ description: 'true: has a source page the reader may open. false: has none' })
+  @Transform(flag)
+  @IsOptional()
+  @IsBoolean()
+  hasDocuments?: boolean;
+
+  @ApiPropertyOptional({ description: 'Exact area, case-insensitive. Empty: tasks without an area' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  area?: string;
+
+  @ApiPropertyOptional({ description: 'Carries this tag' })
+  @IsOptional()
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(48)
+  tag?: string;
+}
+
+export class WorkspaceBoardQuery extends BoardFilterQuery {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
+}
 
 export class BoardTaskDto {
   @ApiProperty()

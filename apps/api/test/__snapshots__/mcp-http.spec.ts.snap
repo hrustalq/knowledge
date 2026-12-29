@@ -445,8 +445,10 @@ teardown even after a failure. The plan never contains a credential; never write
 
 Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
 planning from a page. Review the proposed tasks with the author and keep private details out of task text.
-Read a task by taskId for its description, version, children and dependents. An unfinished
-blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+Use limit=0 for a count. Filter by status (one lane or several), blocked, documentId,
+hasDocuments, area or tag rather than paging through the board. Read a task by taskId for its description,
+version, source pages, children and dependents. An unfinished blockedBy task blocks progress independently of
+the lane, and the result marks it blocked. Keep work on the board and reference its source pages.
 
 ### Changing content
 
@@ -548,7 +550,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`362f9636f53e\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`6cc69ae3153e\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -838,8 +840,10 @@ teardown even after a failure. The plan never contains a credential; never write
 
 Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
 planning from a page. Review the proposed tasks with the author and keep private details out of task text.
-Read a task by taskId for its description, version, children and dependents. An unfinished
-blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+Use limit=0 for a count. Filter by status (one lane or several), blocked, documentId,
+hasDocuments, area or tag rather than paging through the board. Read a task by taskId for its description,
+version, source pages, children and dependents. An unfinished blockedBy task blocks progress independently of
+the lane, and the result marks it blocked. Keep work on the board and reference its source pages.
 
 ### Changing content
 
@@ -880,7 +884,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`0f75fbeda55d\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`259a1342f22a\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -1218,8 +1222,10 @@ recorded as the page's origin. Either way the template's tags and relations link
 
 Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
 planning from a page. Review the proposed tasks with the author and keep private details out of task text.
-Read a task by taskId for its description, version, children and dependents. An unfinished
-blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+Use limit=0 for a count. Filter by status (one lane or several), blocked, documentId,
+hasDocuments, area or tag rather than paging through the board. Read a task by taskId for its description,
+version, source pages, children and dependents. An unfinished blockedBy task blocks progress independently of
+the lane, and the result marks it blocked. Keep work on the board and reference its source pages.
 
 Use \`knowledge_save_board_task\` for requested changes. Start with a title, documentIds and acceptance
 checks in description. Set kind to epic and pass children as short titles for a breakdown. To edit, pass taskId,
@@ -1375,7 +1381,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`0f2378b88533\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`5970d6490c88\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -1724,8 +1730,10 @@ teardown even after a failure. The plan never contains a credential; never write
 
 Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
 planning from a page. Review the proposed tasks with the author and keep private details out of task text.
-Read a task by taskId for its description, version, children and dependents. An unfinished
-blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+Use limit=0 for a count. Filter by status (one lane or several), blocked, documentId,
+hasDocuments, area or tag rather than paging through the board. Read a task by taskId for its description,
+version, source pages, children and dependents. An unfinished blockedBy task blocks progress independently of
+the lane, and the result marks it blocked. Keep work on the board and reference its source pages.
 
 ### Changing content
 
@@ -1827,7 +1835,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`3dd0a154c7ce\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`9177dee02cd4\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2131,8 +2139,10 @@ teardown even after a failure. The plan never contains a credential; never write
 
 Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
 planning from a page. Review the proposed tasks with the author and keep private details out of task text.
-Read a task by taskId for its description, version, children and dependents. An unfinished
-blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+Use limit=0 for a count. Filter by status (one lane or several), blocked, documentId,
+hasDocuments, area or tag rather than paging through the board. Read a task by taskId for its description,
+version, source pages, children and dependents. An unfinished blockedBy task blocks progress independently of
+the lane, and the result marks it blocked. Keep work on the board and reference its source pages.
 
 ### Changing content
 
@@ -2173,7 +2183,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`10f92ff7f419\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`bc6485117fa0\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2525,8 +2535,10 @@ recorded as the page's origin. Either way the template's tags and relations link
 
 Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
 planning from a page. Review the proposed tasks with the author and keep private details out of task text.
-Read a task by taskId for its description, version, children and dependents. An unfinished
-blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+Use limit=0 for a count. Filter by status (one lane or several), blocked, documentId,
+hasDocuments, area or tag rather than paging through the board. Read a task by taskId for its description,
+version, source pages, children and dependents. An unfinished blockedBy task blocks progress independently of
+the lane, and the result marks it blocked. Keep work on the board and reference its source pages.
 
 Use \`knowledge_save_board_task\` for requested changes. Start with a title, documentIds and acceptance
 checks in description. Set kind to epic and pass children as short titles for a breakdown. To edit, pass taskId,
@@ -2682,7 +2694,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`1917c42b0fe0\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`db33d28977c7\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -3292,7 +3304,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_read_board",
-      "schema": "2b434823a4677463",
+      "schema": "90483ae0f76acf6a",
     },
     {
       "annotations": {
@@ -3804,7 +3816,7 @@ exports[`the offered tool set (#822) > a read key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_read_board",
-      "schema": "2b434823a4677463",
+      "schema": "90483ae0f76acf6a",
     },
     {
       "annotations": {
@@ -4494,7 +4506,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_read_board",
-      "schema": "2b434823a4677463",
+      "schema": "90483ae0f76acf6a",
     },
     {
       "annotations": {
@@ -4585,7 +4597,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": false,
       },
       "name": "knowledge_save_board_task",
-      "schema": "bf6c4349fb9f24cb",
+      "schema": "b06c83e042fd25e7",
     },
     {
       "annotations": {
@@ -5303,7 +5315,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_read_board",
-      "schema": "2b434823a4677463",
+      "schema": "90483ae0f76acf6a",
     },
     {
       "annotations": {
@@ -5387,7 +5399,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": false,
       },
       "name": "knowledge_save_board_task",
-      "schema": "bf6c4349fb9f24cb",
+      "schema": "b06c83e042fd25e7",
     },
     {
       "annotations": {

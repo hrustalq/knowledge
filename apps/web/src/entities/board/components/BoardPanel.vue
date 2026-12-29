@@ -10,6 +10,7 @@ import { useRouteScope } from '@/shared/route-scope'
 import { useProjectsStore } from '@/stores/projects'
 import { newTask } from '../model/board'
 import { useBoard } from '../model/use-board'
+import TaskBlockers from './TaskBlockers.vue'
 import TaskSheet from './TaskSheet.vue'
 
 // Chat supplies identifiers only. Resolve access and content for the current reader.
@@ -21,7 +22,7 @@ const { t } = useI18n()
 const project = computed(() => projects.items.find(p => p.workspaceId === scope.workspaceId && p.projectId === props.projectId))
 const id = computed(() => project.value?.projectId ?? '')
 const selected = ref<number>()
-const { editable, board, tasks, byId, blocked, error, isFetching, refetch, save, failure, busy } = useBoard(id)
+const { editable, board, tasks, byId, error, isFetching, refetch, save, failure, busy } = useBoard(id)
 const rows = computed(() => props.taskId === undefined ? tasks.value : tasks.value.filter(task => task.id === props.taskId))
 const current = computed(() => selected.value === 0 ? newTask('backlog') : byId.value.get(selected.value ?? -1))
 watch([id, () => props.taskId], () => { selected.value = undefined })
@@ -48,9 +49,9 @@ watch(selected, () => { failure.value = '' })
         <div class="max-h-80 divide-y overflow-y-auto">
           <Button v-for="task in rows" :key="task.id" variant="ghost" class="block h-auto w-full space-y-1 whitespace-normal p-2 text-left [overflow-wrap:anywhere]" @click="selected = task.id">
             <span class="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-              {{ t(`board.kinds.${task.kind}`) }} #{{ task.id }}
+              <span v-if="task.kind !== 'task'">{{ t(`board.kinds.${task.kind}`) }}</span> #{{ task.id }}
               <Badge variant="secondary">{{ t(`board.statuses.${task.status}`) }}</Badge>
-              <span v-if="blocked(task)" class="text-destructive">{{ t('board.blocked') }}</span>
+              <TaskBlockers v-if="task.blockedBy.length" :task="task" :by-id="byId" />
               {{ task.area }}
             </span>
             <span class="block">{{ task.title }}</span>

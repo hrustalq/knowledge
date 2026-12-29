@@ -1,7 +1,28 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 const api = (process.env.E2E_API_URL ?? 'http://localhost:3000') + '/v1'
 const workspaceId = process.env.E2E_WORKSPACE_ID ?? '11111111-1111-4111-8111-111111111111'
+
+// Begin the native drag before scrolling: dragTo scrolls its destination into view
+// before the first pointer move, which can move the source out from under the pointer.
+async function dragRight(page: Page, card: Locator, status: string) {
+  const target = page.locator('[data-status="' + status + '"]')
+  await card.scrollIntoViewIfNeeded()
+  const source = (await card.boundingBox())!
+  const track = (await target.locator('..').boundingBox())!
+  const x = source.x + source.width / 2
+  const y = source.y + source.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 20, y, { steps: 4 })
+  await page.mouse.move(track.x + track.width - 28, track.y + 100, { steps: 8 })
+  await page.mouse.move(track.x + track.width - 24, track.y + 100)
+  await expect(target).toBeInViewport({ ratio: 0.95 })
+  const dest = (await target.boundingBox())!
+  await page.mouse.move(dest.x + dest.width / 2, dest.y + 100)
+  await page.mouse.move(dest.x + dest.width / 2, dest.y + 101)
+  await page.mouse.up()
+}
 
 test('review a checklist, move a child and resolve its blocker on the project board', async ({ page, request, context, baseURL }) => {
   await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
@@ -31,10 +52,12 @@ test('review a checklist, move a child and resolve its blocker on the project bo
   await sheet.getByRole('button', { name: 'Create task' }).click()
   const cards = page.locator('[data-task]')
   await expect(cards).toHaveCount(3)
-  const blocker = cards.filter({ hasText: 'Prepare changelog' })
+  const blocker = cards.filter({ has: page.getByText('Prepare changelog', { exact: true }) })
   const child = cards.filter({ hasText: 'Check rollback' })
   const id = await blocker.getAttribute('data-task')
   await child.click()
+  await expect(sheet.getByRole('heading', { name: 'Check rollback' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Edit task' }).click()
   await sheet.getByRole('button', { name: /Blocked by/ }).click()
   await page.getByRole('option', { name: '#' + id + ' · Prepare changelog' }).click()
   await sheet.getByRole('button', { name: /Related tasks/ }).click()
@@ -42,16 +65,18 @@ test('review a checklist, move a child and resolve its blocker on the project bo
   await sheet.getByRole('combobox', { name: 'Status' }).click()
   await page.getByRole('option', { name: 'Ready' }).click()
   await sheet.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(child).toContainText('Blocked')
+  await child.locator('[data-blocked]').hover()
+  await expect(page.getByRole('tooltip')).toContainText('Prepare changelog')
   await page.getByRole('button', { name: 'Blocked', exact: true }).click()
   await expect(cards).toHaveCount(1)
   await page.getByRole('button', { name: 'Clear filters' }).click()
-  await blocker.dragTo(page.locator('[data-status="done"]'))
-  await expect(child).not.toContainText('Blocked')
+  await dragRight(page, blocker, 'done')
+  await expect(child.locator('[data-blocked]')).toHaveCount(0)
   await page.reload()
   await expect(page.locator('[data-status="done"]')).toContainText('Prepare changelog')
   await page.setViewportSize({ width: 390, height: 844 })
   await blocker.click()
+  await sheet.getByRole('button', { name: 'Edit task' }).click()
   await expect(sheet.getByLabel('Area')).toHaveValue('Delivery')
   await expect(sheet.getByLabel('Pin to release')).toContainText('preview-')
   await expect(sheet.getByRole('button', { name: /^#.*Check rollback/ })).toHaveCount(2)
@@ -102,6 +127,7 @@ test('protects a draft on task navigation and transient errors, preserving tags 
   await page.locator('main').getByRole('link', { name: 'Board', exact: true }).click()
   await page.locator('[data-task="' + id + '"]').click()
   const sheet = page.getByRole('dialog')
+  await sheet.getByRole('button', { name: 'Edit task' }).click()
   const title = sheet.getByLabel('Title', { exact: true })
   await title.fill('Launch after review')
   await sheet.getByRole('button', { name: /^#.*Review navigation/ }).click()
@@ -122,4 +148,84 @@ test('protects a draft on task navigation and transient errors, preserving tags 
   await expect(sheet).toHaveCount(0)
   const { tasks } = await (await request.get(api + path)).json()
   expect(tasks[0]).toMatchObject({ title: 'Launch after review', tags: ['design, UX'] })
+})
+
+test('workspace board remembers projects, opens details and protects edits on outside clicks', async ({ page, request, context, baseURL }) => {
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
+  const stamp = Date.now()
+  async function seed(name: string) {
+    const { project } = await (await request.post(api + '/projects', { data: { workspaceId, name: name + stamp } })).json()
+    const { id } = await (await request.post(api + '/projects/' + project.projectId + '/board', { data: {
+      title: name + ' design review', description: 'Review the project milestones', status: 'ready', kind: 'task',
+      documentIds: [], blockedBy: [], related: [], tags: ['design'], area: 'Web',
+    } })).json()
+    return { ...project, card: page.locator('[data-task="' + id + '"]') }
+  }
+  const a = await seed('Atlas')
+  const b = await seed('Mercury')
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Board', exact: true }).first().click()
+  await expect(a.card).toContainText(a.name)
+  await expect(b.card).toContainText(b.name)
+  async function expectUniformCards() {
+    const sizes = await page.locator('[data-task]').evaluateAll(cards => cards.map(card => {
+      const { width, height } = card.getBoundingClientRect()
+      return [width, height]
+    }))
+    expect(sizes.length).toBeGreaterThan(1)
+    expect(sizes.every(([w, h]) => w === 272 && h === 160)).toBe(true)
+  }
+  await expectUniformCards()
+  const filter = page.getByRole('combobox', { name: 'Project', exact: true })
+  await filter.click()
+  await page.getByRole('option', { name: a.name }).click()
+  await expect(b.card).toHaveCount(0)
+  await page.reload()
+  await expect(filter).toContainText(a.name)
+  await expect(b.card).toHaveCount(0)
+  await a.card.click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet).toContainText('Review the project milestones')
+  await page.mouse.click(30, 300)
+  await expect(sheet).toHaveCount(0)
+  await a.card.click()
+  await sheet.getByRole('button', { name: 'Edit task' }).click()
+  const input = sheet.getByLabel('Tags, separated')
+  await input.fill('release')
+  await input.press('Enter')
+  await page.mouse.click(30, 300)
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(sheet.getByText('release', { exact: true })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(a.card).toContainText('release')
+  await filter.click()
+  await page.getByRole('option', { name: 'All projects' }).click()
+  await expect(b.card).toBeVisible()
+  await dragRight(page, b.card, 'review')
+  await expect(page.locator('[data-status="review"]').locator(b.card)).toBeVisible()
+  await page.getByRole('button', { name: 'New task', exact: true }).click()
+  await sheet.getByRole('button', { name: b.name }).click()
+  const longTitle = 'New task ' + stamp + ' ' + 'Release planning '.repeat(12).trim()
+  await sheet.getByLabel('Title', { exact: true }).fill(longTitle)
+  await sheet.getByRole('button', { name: '+ design', exact: true }).click()
+  await sheet.getByLabel('Tags, separated').fill('release, milestone, validation, localization')
+  await sheet.getByRole('button', { name: 'Create task' }).click()
+  const created = page.locator('[data-task]').filter({ hasText: 'New task ' + stamp })
+  await expect(created).toContainText(b.name)
+  await expect(created).toContainText('design')
+  await expect(created).toContainText('+2')
+  await created.click()
+  await expect(sheet.getByRole('heading', { name: longTitle })).toBeVisible()
+  await expect(sheet.getByText('localization', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await expectUniformCards()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectUniformCards()
+  await page.getByRole('button', { name: 'Filters', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: 'All tags' })).toBeVisible()
+  await page.getByRole('button', { name: 'Toggle navigation' }).click()
+  await expect(sheet).toBeVisible()
+  await page.mouse.click(384, 310)
+  await expect(sheet).toHaveCount(0)
 })

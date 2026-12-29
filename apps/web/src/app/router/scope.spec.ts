@@ -54,6 +54,19 @@ describe('member paths', () => {
     expect(router.currentRoute.value.path).toBe('/team/alpha/documents')
   })
 
+  it('keeps the workspace board distinct from a project named board and its task links', async () => {
+    const { router, scope, projects } = fixture()
+    projects.$patch({ items: [{ projectId: 'a', slug: 'board' }] })
+    await router.push('/team/board/board?task=12')
+    expect(scope.projectId).toBe('a')
+    expect(router.resolve('/projects/board').href).toBe('/team/projects/board')
+    await router.push('/projects/board')
+    expect(scope.projectId).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/team/projects/board')
+    await router.push('/team/board')
+    expect(scope.projectId).toBe('a')
+  })
+
   it('scopes a module link before running a draft leave guard', async () => {
     const { router } = fixture()
     await router.push('/team/settings/ai/config')

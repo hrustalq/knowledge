@@ -1,4 +1,10 @@
 {
+  "board": {
+    "title": "Enter a task title.",
+    "link": "Check your links. Use tasks, documents and releases available in this project. Epics must be top-level and dependencies cannot form cycles.",
+    "missing": "This task is no longer on this board.",
+    "stale": "This task changed. Reopen it to review the latest version."
+  },
   "embed": {
     "notAllowlisted": "This Figma file is not in any Figma connector’s allowlist",
     "notFigma": "Not a Figma design, prototype or FigJam link"

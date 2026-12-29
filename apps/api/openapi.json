@@ -5874,6 +5874,224 @@
         ]
       }
     },
+    "/v1/projects/{id}/board": {
+      "get": {
+        "operationId": "BoardController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBoardResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read project tasks, visible document references and available releases",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "BoardController_create",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardTaskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardWriteResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create a task with optional subtasks",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/v1/projects/{id}/board/{taskId}": {
+      "put": {
+        "operationId": "BoardController_edit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditBoardTaskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardWriteResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replace a task at its expected version and optionally decompose it",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/projects": {
       "get": {
         "operationId": "ProjectsController_list",
@@ -56872,7 +57090,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.83.0",
+    "version": "0.85.0",
     "contact": {}
   },
   "tags": [],
@@ -57798,6 +58016,181 @@
             "description": "Take an IdP-managed row (source jit/group/scim) over as manual. Without it such a row answers 409 managedByIdp."
           }
         }
+      },
+      "BoardTaskDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "epic",
+              "bug"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "backlog",
+              "ready",
+              "in-progress",
+              "review",
+              "done"
+            ]
+          },
+          "parentId": {
+            "type": "number",
+            "nullable": true
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "area": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "releaseId": {
+            "type": "string",
+            "nullable": true
+          },
+          "children": {
+            "description": "New child tasks, created in the same transaction.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "kind",
+          "status",
+          "blockedBy",
+          "related",
+          "documentIds",
+          "area",
+          "tags"
+        ]
+      },
+      "EditBoardTaskDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "epic",
+              "bug"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "backlog",
+              "ready",
+              "in-progress",
+              "review",
+              "done"
+            ]
+          },
+          "parentId": {
+            "type": "number",
+            "nullable": true
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "area": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "releaseId": {
+            "type": "string",
+            "nullable": true
+          },
+          "children": {
+            "description": "New child tasks, created in the same transaction.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unlinkDocumentIds": {
+            "description": "Visible source links to remove. Omitted links are preserved.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "kind",
+          "status",
+          "blockedBy",
+          "related",
+          "documentIds",
+          "area",
+          "tags",
+          "version"
+        ]
       },
       "CreateProjectDto": {
         "type": "object",
@@ -76416,6 +76809,105 @@
           "graph"
         ]
       },
+      "BoardStatus": {
+        "type": "string",
+        "enum": [
+          "backlog",
+          "ready",
+          "in-progress",
+          "review",
+          "done"
+        ]
+      },
+      "BoardTaskInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "epic",
+              "bug"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/BoardStatus"
+          },
+          "parentId": {
+            "type": "number",
+            "nullable": true
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "area": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "releaseId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "title",
+          "description",
+          "kind",
+          "status",
+          "parentId",
+          "blockedBy",
+          "related",
+          "documentIds",
+          "area",
+          "tags",
+          "releaseId"
+        ]
+      },
+      "BoardWriteResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
       "BranchAccessResponse": {
         "type": "object",
         "properties": {
@@ -94014,6 +94506,62 @@
           "views"
         ]
       },
+      "ProjectBoardResponse": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoardTaskInfo"
+            }
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "urlSlug": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "urlSlug"
+              ]
+            }
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tasks",
+          "documents",
+          "releases"
+        ]
+      },
       "ProjectBranchInfo": {
         "type": "object",
         "properties": {
@@ -94122,6 +94670,9 @@
       "ProjectCascadeCounts": {
         "type": "object",
         "properties": {
+          "boardTasks": {
+            "type": "number"
+          },
           "documents": {
             "type": "number"
           },
@@ -94148,6 +94699,7 @@
           }
         },
         "required": [
+          "boardTasks",
           "documents",
           "revisions",
           "attachments",
@@ -94180,6 +94732,9 @@
       "ProjectDeletionCounts": {
         "type": "object",
         "properties": {
+          "boardTasks": {
+            "type": "number"
+          },
           "documents": {
             "type": "number"
           },
@@ -94206,6 +94761,7 @@
           }
         },
         "required": [
+          "boardTasks",
           "documents",
           "glossaryTerms",
           "connectors",

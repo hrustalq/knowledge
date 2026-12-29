@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/vue-query'
 import {
   Activity as ActivityIcon,
   BookMarked,
+  Columns3,
   Download,
   Gauge,
   GitBranch,
@@ -207,6 +208,9 @@ const previewFor = computed<Record<RailWidget, string | null>>(() => {
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
+        <Button as-child size="sm">
+          <RouterLink :to="routeScope.projectPath(projectId, '/board')"><Columns3 class="size-4" /> {{ t('board.title') }}</RouterLink>
+        </Button>
         <CloneButton :project-id="project.projectId" :project-name="project.name" />
         <Button variant="outline" size="sm" @click="exportOpen = true">
           <Download class="size-3.5" /> {{ t('export.actionProject') }}

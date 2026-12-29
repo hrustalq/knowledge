@@ -2381,6 +2381,9 @@ export const ASSISTANT_TOOL_NAMES = [
   'code_read',
   'code_search',
   'code_outline',
+  /** Native project board items. */
+  'board_read',
+  'board_save',
   /** Issues and pull requests on a connected repository (docs/features/32). */
   'task_list',
   'task_read',
@@ -2433,6 +2436,7 @@ export const ASSISTANT_TASK_READ_TOOL_NAMES = ['task_list', 'task_read'] as cons
  * hand-maintained copies of one set is a drift waiting to happen.
  */
 export const ASSISTANT_WRITE_TOOL_NAMES = [
+  'board_save',
   'create_document',
   'move_document',
   'propose_update',

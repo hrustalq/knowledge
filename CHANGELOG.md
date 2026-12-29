@@ -15,6 +15,13 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- Plan project work on a board with five stages, epics, subtasks, blockers,
+  related tasks, areas, tags and release pins. Turn a document into a linked
+  task or review a checklist breakdown before saving. Open and edit tasks
+  in Assistant Chat or use the board tools over MCP. (#2235)
+
 ### Fixed
 
 - MCP now returns readable workspace and project links for page citations.

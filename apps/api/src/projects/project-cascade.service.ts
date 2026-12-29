@@ -59,7 +59,7 @@ export class ProjectCascadeService {
    */
   async preview(projectId: string): Promise<ProjectCascadeCounts> {
     const where = { document: { projectId } };
-    const [documents, revisions, attachments, mergeRequests, reviewThreads, pageThreads, workflowRuns, memos] =
+    const [documents, revisions, attachments, mergeRequests, reviewThreads, pageThreads, workflowRuns, memos, boardTasks] =
       await Promise.all([
         this.prisma.document.count({ where: { projectId } }),
         this.prisma.documentRevision.count({ where }),
@@ -69,6 +69,7 @@ export class ProjectCascadeService {
         this.prisma.documentThread.count({ where }),
         this.prisma.workflowRun.count({ where: { projectId } }),
         this.prisma.memo.count({ where: { projectId } }),
+        this.prisma.boardTask.count({ where: { projectId } }),
       ]);
     return {
       documents,
@@ -78,6 +79,7 @@ export class ProjectCascadeService {
       discussions: reviewThreads + pageThreads,
       workflowRuns,
       memos,
+      boardTasks,
       // Each revision stores its source and a normalized JSON beside it; every
       // attachment is one more object.
       storedFiles: revisions * 2 + attachments,

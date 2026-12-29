@@ -24,6 +24,7 @@ import { ResourceAccessService } from '../permissions/resource-access.service.js
 import { AccessRequestsService } from '../permissions/access-requests.service.js';
 import { HistoryService } from '../documents/history.service.js';
 import { IngestionAdminService } from '../ingestion/ingestion-admin.service.js';
+import { BoardService } from '../projects/board.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { ProjectScaffoldService } from '../projects/project-scaffold.service.js';
 import { BlueprintsService } from '../blueprints/blueprints.service.js';
@@ -168,6 +169,7 @@ export class McpServices {
     readonly scriptBroker: SkillScriptBroker,
     readonly tokens: TokenAuthService,
     readonly sessions: AssistantHistoryService,
+    readonly board: BoardService,
   ) {}
 
   /**

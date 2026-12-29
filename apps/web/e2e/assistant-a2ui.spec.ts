@@ -638,3 +638,42 @@ for (const width of [1280, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+test('ProjectBoard and BoardTask share live edits in the chat', async ({ page, request }) => {
+  const api = (process.env.E2E_API_URL ?? 'http://localhost:3000') + '/v1'
+  const workspaceId = process.env.E2E_WORKSPACE_ID ?? WORKSPACE
+  const { project } = await (await request.post(api + '/projects', { data: { workspaceId, name: 'Chat board ' + Date.now() } })).json()
+  const { projectId } = project
+  const path = api + '/projects/' + projectId + '/board'
+  const { id: taskId } = await (await request.post(path, { data: {
+    title: 'Review routing', description: 'Check deep links', status: 'ready', kind: 'task',
+    documentIds: [], blockedBy: [], related: [], tags: [], area: 'Navigation',
+  } })).json()
+  const createSurface = {
+    surfaceId: THREAD_ID, catalogId: CATALOG,
+    components: [
+      { id: 'root', component: 'Column', children: ['item', 'board'] },
+      { id: 'item', component: 'BoardTask', projectId, taskId },
+      { id: 'board', component: 'ProjectBoard', projectId },
+    ],
+  }
+  await openThread(page, [messages[0], {
+    ...messages[1], content: 'Project tasks',
+    uiBlocks: [{ ...surface, messages: [{ version: '1.0', createSurface }] }],
+  }])
+  const rows = page.getByRole('button', { name: /Review routing/ })
+  await expect(rows).toHaveCount(2)
+  await rows.filter({ hasText: 'Check deep links' }).click()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByRole('combobox', { name: 'Status' }).click()
+  await page.getByRole('option', { name: 'In progress' }).click()
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(rows.filter({ hasText: 'In progress' })).toHaveCount(2)
+  await page.getByRole('button', { name: 'New task', exact: true }).click()
+  await sheet.getByLabel('Title', { exact: true }).fill('Check navigation')
+  await sheet.getByRole('button', { name: 'Create task' }).click()
+  await expect(page.getByRole('button', { name: /Check navigation/ })).toBeVisible()
+  expect((await (await request.get(path)).json()).tasks).toMatchObject([
+    { id: taskId, status: 'in-progress' }, { title: 'Check navigation', status: 'backlog' },
+  ])
+})

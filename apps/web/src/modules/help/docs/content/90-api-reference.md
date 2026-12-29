@@ -77,4 +77,13 @@ The table below is generated from the route definitions, so it cannot drift:
 - **Uploads** never pass through the API — request a presigned URL and PUT the bytes at
   storage directly.
 
+## Project boards
+
+Read `GET /v1/projects/{id}/board` for tasks, visible document references
+and release choices. Editors create tasks with `POST` on the same path.
+Use `PUT /v1/projects/{id}/board/{taskId}` with the full task fields and
+the version you read. After a 409, reload and review the changes before
+retrying. Add source links with `documentIds` and explicitly remove existing
+links with `unlinkDocumentIds`. Both writes accept new subtask titles in `children`.
+
 ## The endpoints

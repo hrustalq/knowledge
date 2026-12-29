@@ -1009,6 +1009,41 @@ export interface paths {
         patch: operations["WorkspacesController_updateMember"];
         trace?: never;
     };
+    "/v1/projects/{id}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read project tasks, visible document references and available releases */
+        get: operations["BoardController_get"];
+        put?: never;
+        /** Create a task with optional subtasks */
+        post: operations["BoardController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{id}/board/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a task at its expected version and optionally decompose it */
+        put: operations["BoardController_edit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects": {
         parameters: {
             query?: never;
@@ -10883,6 +10918,43 @@ export interface components {
             /** @description Take an IdP-managed row (source jit/group/scim) over as manual. Without it such a row answers 409 managedByIdp. */
             convertToManual?: boolean;
         };
+        BoardTaskDto: {
+            title: string;
+            description: string;
+            /** @enum {string} */
+            kind: "task" | "epic" | "bug";
+            /** @enum {string} */
+            status: "backlog" | "ready" | "in-progress" | "review" | "done";
+            parentId?: number | null;
+            blockedBy: number[];
+            related: number[];
+            documentIds: string[];
+            area: string;
+            tags: string[];
+            releaseId?: string | null;
+            /** @description New child tasks, created in the same transaction. */
+            children?: string[];
+        };
+        EditBoardTaskDto: {
+            title: string;
+            description: string;
+            /** @enum {string} */
+            kind: "task" | "epic" | "bug";
+            /** @enum {string} */
+            status: "backlog" | "ready" | "in-progress" | "review" | "done";
+            parentId?: number | null;
+            blockedBy: number[];
+            related: number[];
+            documentIds: string[];
+            area: string;
+            tags: string[];
+            releaseId?: string | null;
+            /** @description New child tasks, created in the same transaction. */
+            children?: string[];
+            /** @description Visible source links to remove. Omitted links are preserved. */
+            unlinkDocumentIds?: string[];
+            version: number;
+        };
         CreateProjectDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -16773,6 +16845,27 @@ export interface components {
             graph: components["schemas"]["WorkflowGraph"];
             trigger?: components["schemas"]["WorkflowTrigger"];
         };
+        /** @enum {string} */
+        BoardStatus: "backlog" | "ready" | "in-progress" | "review" | "done";
+        BoardTaskInfo: {
+            id: number;
+            version: number;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            kind: "task" | "epic" | "bug";
+            status: components["schemas"]["BoardStatus"];
+            parentId: number | null;
+            blockedBy: number[];
+            related: number[];
+            documentIds: string[];
+            area: string;
+            tags: string[];
+            releaseId: string | null;
+        };
+        BoardWriteResponse: {
+            id: number;
+        };
         BranchAccessResponse: {
             branchId: string;
             restricted: boolean;
@@ -20784,6 +20877,18 @@ export interface components {
             series: components["schemas"]["AnalyticsDayPoint"][];
             projectId: string;
         };
+        ProjectBoardResponse: {
+            tasks: components["schemas"]["BoardTaskInfo"][];
+            documents: {
+                id: string;
+                title: string;
+                urlSlug: string;
+            }[];
+            releases: {
+                id: string;
+                name: string;
+            }[];
+        };
         ProjectBranchInfo: {
             projectBranchId: string;
             name: string;
@@ -20810,6 +20915,7 @@ export interface components {
             parentDocumentId: components["schemas"]["ScopedSetting<(string|null)>"];
         };
         ProjectCascadeCounts: {
+            boardTasks: number;
             documents: number;
             revisions: number;
             attachments: number;
@@ -20825,6 +20931,7 @@ export interface components {
             lastActiveAt: string;
         };
         ProjectDeletionCounts: {
+            boardTasks: number;
             documents: number;
             glossaryTerms: number;
             connectors: number;
@@ -26444,6 +26551,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListWorkspaceMembersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    BoardController_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectBoardResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    BoardController_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardTaskDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardWriteResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    BoardController_edit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditBoardTaskDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardWriteResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

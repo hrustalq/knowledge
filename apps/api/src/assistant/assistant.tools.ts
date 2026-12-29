@@ -38,6 +38,9 @@ import { webFetchTarget } from './web-fetch-target.js';
 import { AssistantReadToolsService } from './assistant-read-tools.service.js';
 import { CodeResearchService } from '../connectors/code-research/code-research.service.js';
 import { WorkItemToolsService } from '../connectors/work-item-tools.service.js';
+import { BoardService } from '../projects/board.service.js';
+import { boardRead, boardSave, boardTools } from '../projects/board-tools.js';
+import { canSeeProject } from '../permissions/access-scope.js';
 import { FlowsService } from '../flows/flows.service.js';
 import type { FlowRun } from '../flows/flows.service.js';
 import {
@@ -102,7 +105,7 @@ export const FLOW_TOOLS = new Set(['capture_decision', 'mark_outdated']);
  * renders plain text — the one-shot /assistant/ask endpoint — must never be
  * offered them, or the model spends a turn producing a form nobody will see.
  */
-const PANE_ONLY_TOOLS = new Set(['render_component', 'ask_user', 'request_agent_mode', ...FLOW_TOOLS, ...REVIEW_TOOLS.map((t) => t.function.name)]);
+const PANE_ONLY_TOOLS = new Set(['board_read', 'board_save', 'render_component', 'ask_user', 'request_agent_mode', ...FLOW_TOOLS, ...REVIEW_TOOLS.map((t) => t.function.name)]);
 
 /**
  * Tools that act on the draft open in the author's editor (docs/features/34).
@@ -143,6 +146,7 @@ export class AssistantToolsService {
     private readonly tasks: WorkItemToolsService,
     private readonly permissions: PermissionService,
     private readonly flows: FlowsService,
+    private readonly board: BoardService,
   ) {}
 
   /** @param mode 'ask' (default) hides all page writes from the model entirely,
@@ -187,6 +191,7 @@ export class AssistantToolsService {
       // Same rule for the repository tools.
       ...this.code.definitions(),
       ...(opts.tasks ? this.tasks.definitions() : []),
+      ...boardTools,
       ...REVIEW_TOOLS,
       {
         type: 'function',
@@ -624,6 +629,9 @@ export class AssistantToolsService {
       if (READ_TOOL_NAMES.has(name) || SESSION_TOOLS.has(name)) return await this.readTools.execute(name, args, ctx);
 
       switch (name) {
+        case 'board_read':
+        case 'board_save':
+          return await this.boardTool(name, args, ctx);
         case 'read_merge_request':
         case 'resolve_merge_conflicts':
           return await this.reviewMergeRequest(args, ctx, name === 'resolve_merge_conflicts');
@@ -1267,6 +1275,29 @@ export class AssistantToolsService {
     return target.trimmed && result.ok
       ? { ...result, content: `Fetched ${target.url} without the query: only a URL the user pasted or a web result returned is fetched with one.\n${result.content}` }
       : result;
+  }
+
+  private async boardTool(name: string, args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
+    const scope = await this.permissions.toolScope(ctx);
+    const pins = ctx.principal.apiKey?.projectIds;
+    const visible = (p: { id: string; restricted: boolean }) =>
+      (!ctx.projectId || p.id === ctx.projectId) && (!pins?.length || pins.includes(p.id)) && canSeeProject(scope, p);
+    const result = (data: unknown) => ({ ok: true, sources: [], content: wrapUntrusted(JSON.stringify(data), name, 'task') });
+    if (name === 'board_read' && args.projectId === undefined) {
+      const rows = await this.prisma.project.findMany({
+        where: { workspaceId: ctx.workspaceId }, select: { id: true, restricted: true, name: true },
+      });
+      return result({ projects: rows.filter(visible).map(p => ({ projectId: p.id, name: p.name })) });
+    }
+    const input = name === 'board_save' ? boardSave.parse(args) : boardRead.parse(args);
+    const project = await this.prisma.project.findFirst({
+      where: { id: input.projectId, workspaceId: ctx.workspaceId }, select: { id: true, restricted: true },
+    });
+    if (!project || !visible(project)) return this.fail('Project unavailable');
+    const writing = name === 'board_save';
+    await this.permissions.requireResource(ctx.principal, ctx.workspaceId, { type: 'project', id: project.id }, writing ? 'editor' : 'viewer', false);
+    if (writing) return result({ projectId: project.id, ...await this.board.saveFromTool(input, scope) });
+    return result(await this.board.forTool(input, scope));
   }
 
   private fail(message: string): AssistantToolResult {

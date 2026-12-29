@@ -755,6 +755,9 @@ export const useAssistantStore = defineStore('assistant', {
           view.scriptReceipt = { messageId: message.id, outcome: scriptOutcome }
         }
         view.messages.push(message)
+        if (message.toolCalls.some(call => call.tool === 'board_save' && call.ok)) {
+          void this.queryClient.invalidateQueries({ queryKey: ['/v1/projects/{id}/board'] })
+        }
       }
       const body = composerTurn(view, content, documentId, opts, bridge)
       if (view.composer.effort && !this.shared) body.effort = view.composer.effort

@@ -42,8 +42,8 @@ against a closed catalog before a client sees it.
 
 The catalog is the basic subset — `Text`, `Column`, `Row`, `List`, `Card`,
 `Divider`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Tabs`, `Icon`,
-`Image` — plus four Knowledge views,
-`Graph`, `Activity`, `Search` and `MergeRequest`. These are the app's own entities, and a
+`Image` — plus six Knowledge views,
+`Graph`, `Activity`, `Search`, `MergeRequest`, `BoardTask` and `ProjectBoard`. These are the app's own entities, and a
 package may not import an app, so the catalog declares them and the **web
 registers their Vue components** through `A2uiSurface`'s `components` prop.
 
@@ -87,7 +87,7 @@ registers their Vue components** through `A2uiSurface`'s `components` prop.
    bypass that delay.
 6. **Draw.** `GenerativeUiBlock.vue` (already lazy, via `lazy.ts`) dispatches a
    `component: 'a2ui'` block to `A2uiSurface`, passing `:locale` from vue-i18n
-   and the app's `{ Graph, Activity, Search, MergeRequest }` registry.
+   and the app's `{ Graph, Activity, Search, MergeRequest, BoardTask, ProjectBoard }` registry.
 7. **Fold.** A surface is the messages of every turn that wrote to it, in order
    — `ChatMessage.vue` concatenates them per `surfaceId` across the thread's
    messages. Only the **newest** turn carrying a surface renders it; earlier
@@ -98,6 +98,23 @@ registers their Vue components** through `A2uiSurface`'s `components` prop.
    and the handler chain `GenerativeUiBlock → ChatMessage → ChatTranscript →
    ChatPane` posts the next turn. `action.functionCall` `openUrl` is the one
    catalog function that runs locally.
+
+## Project board views
+
+Use the identifiers returned by `board_read` or `board_save`. A surface can include either component.
+
+```json
+[
+  { "id": "item", "component": "BoardTask", "projectId": "550e8400-e29b-41d4-a716-446655440000", "taskId": 42 },
+  { "id": "board", "component": "ProjectBoard", "projectId": "550e8400-e29b-41d4-a716-446655440000" }
+]
+```
+
+The renderer resolves the project in the current workspace and loads live data through the reader's session.
+Opening a row shows the same task sheet as the [project board](82-methodologies.md#project-board).
+Editors can add tasks, move them, link sources or dependencies and split work from chat. A surface never
+saves on render. The editor submits directly to the versioned board API. An Agent mode tool write also
+refreshes open board views.
 
 ## The action turn
 

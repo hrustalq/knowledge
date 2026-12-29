@@ -53,7 +53,7 @@ function setup() {
     workspaceMember: { findMany: async () => [] },
     document: { findUnique: async () => document },
     project: { findUnique: async () => ({ id: projectId, workspaceId, restricted: true }) },
-    skillInstallation: { findMany: vi.fn(async () => [row]) },
+    skillInstallation: { findMany: vi.fn(async (_query: { cursor?: { id: string }; take: number }) => [row]) },
   };
   const policy = new SkillPolicyService(prisma as never, permissions as never, { requireRole: vi.fn() } as never);
   const storage = { readFile: vi.fn(async () => bytes) };
@@ -137,7 +137,9 @@ describe('package resolution (#1919)', () => {
     expect(new Set(entries.map(e => e.installationId)).size).toBe(entries.length);
     const ui = entries.find(e => e.name === 'handoff-ui');
     expect(await resolver.discover(context, { taskRole: 'handoff-ui' })).toEqual({ installations: [ui, named[1]] });
-    expect(await resolver.discover(context, { taskRole: 'documentation' })).toEqual({ installations: [named[0]] });
+    const board = entries.find(e => e.name === 'document-to-task');
+    expect(board).toMatchObject({ target: { kind: 'built-in' }, invocation: { explicitOnly: true } });
+    expect(await resolver.discover(context, { taskRole: 'documentation' })).toEqual({ installations: [named[0], board] });
     expect(JSON.stringify(entries)).not.toMatch(/manifest|files|findings|preflight|instructions/);
     for (const entry of entries) {
       const mismatch = entry.taskRoles.includes('documentation') ? 'handoff-frontend' : 'documentation';
@@ -169,20 +171,36 @@ describe('package resolution (#1919)', () => {
     }
   });
 
+  it('loads the board draft skill and its references on an explicit documentation turn', async () => {
+    const { resolver, files } = setup();
+    const taskRole = 'documentation';
+    const { installations } = await resolver.discover(context, { taskRole });
+    const { installationId } = installations.find(entry => entry.name === 'document-to-task')!;
+    const turn = await selectTurnSkills({
+      resolver, files, context, taskRole, message: 'Draft board work', picks: [installationId], pins: [], legacy: [],
+    });
+    expect(turn.evidence).toMatchObject([{ installationId, taskRole }]);
+    for (const path of ['references/checklist.md', 'assets/brief.md']) {
+      const read = await turn.execute('read_skill_file', { installationId, from: 'SKILL.md', path }, taskRole);
+      expect(read.ok).toBe(true);
+    }
+  });
+
   it('continues past 100 eligible results without counting wrong-role rows or reading bodies', async () => {
     const { resolver, row, findMany, storage } = setup();
     const rows = Array.from({ length: 101 }, (_, n) => ({
       ...row, id: String(n), taskRoles: n === 0 ? ['handoff-ui'] : row.taskRoles,
     }));
-    for (let page = 0; page < 2; page++) {
-      findMany.mockResolvedValueOnce(rows.slice(0, 50)).mockResolvedValueOnce(rows.slice(50, 100)).mockResolvedValueOnce(rows.slice(100));
-    }
+    findMany.mockImplementation(async ({ cursor, take }) => {
+      const start = cursor ? Number(cursor.id) + 1 : 0;
+      return rows.slice(start, start + take);
+    });
     const first = await resolver.discover(context, pin);
     expect(first.installations).toHaveLength(100);
     expect(first.nextOffset).toBe(100);
-    expect(first.installations.at(-1)?.installationId).toBe('99');
     const last = await resolver.discover(context, pin, first.nextOffset);
-    expect(last.installations.map(item => item.installationId)).toEqual(['100']);
+    const stored = [...first.installations, ...last.installations].filter(item => item.target.kind === 'project');
+    expect(stored.map(item => item.installationId)).toEqual(rows.slice(1).map(row => row.id));
     expect(last.nextOffset).toBeUndefined();
     expect(storage.readFile).not.toHaveBeenCalled();
   });

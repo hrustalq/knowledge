@@ -441,6 +441,13 @@ To run it yourself, \`knowledge_get_test_run_plan\` returns the ordered requests
 supply its \`secrets\` and \`inputs\`, send each request with your own HTTP client, capture as each step says, and run
 teardown even after a failure. The plan never contains a credential; never write one into a page or a fixture.
 
+### Work on the project board
+
+Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
+planning from a page. Review the proposed tasks with the author and keep private details out of task text.
+Read a task by taskId for its description, version, children and dependents. An unfinished
+blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+
 ### Changing content
 
 This credential cannot edit pages: it cannot create pages, branches, revisions or merge requests. When the user asks for a
@@ -541,7 +548,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`da7d4b9626a9\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`362f9636f53e\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -631,6 +638,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_propose_relation\` | write | Propose a relation from a page to an entity found in this session (e.g. |
 | \`knowledge_qa_overview\` | read | Which HTTP operations are ready to test, across the OpenAPI specs you may open, worst first. |
 | \`knowledge_query_graph\` | read | TRUSTED-OPERATOR ONLY (plan.md §9): read-only SQL over the graph store. |
+| \`knowledge_read_board\` | read | Read native project work, distinct from external issues. |
 | \`knowledge_read_skill_file\` | read | Read one file from a live package load. |
 | \`knowledge_recall_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
 | \`knowledge_reflect_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
@@ -826,6 +834,13 @@ To run it yourself, \`knowledge_get_test_run_plan\` returns the ordered requests
 supply its \`secrets\` and \`inputs\`, send each request with your own HTTP client, capture as each step says, and run
 teardown even after a failure. The plan never contains a credential; never write one into a page or a fixture.
 
+### Work on the project board
+
+Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
+planning from a page. Review the proposed tasks with the author and keep private details out of task text.
+Read a task by taskId for its description, version, children and dependents. An unfinished
+blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+
 ### Changing content
 
 This credential is **read-only**: it cannot create pages, branches, revisions or merge requests. When the user asks for a
@@ -865,7 +880,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`698ed84d0a9e\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`0f75fbeda55d\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -946,6 +961,7 @@ curl -fsSL -H "Authorization: Bearer $KNOWLEDGE_API_KEY" "https://kb.example.com
 | \`knowledge_load_skill\` | read | Load a learned id and datetime version or a package by installationId, activeVersionId, activatedAt and matching taskRole. |
 | \`knowledge_qa_overview\` | read | Which HTTP operations are ready to test, across the OpenAPI specs you may open, worst first. |
 | \`knowledge_query_graph\` | read | TRUSTED-OPERATOR ONLY (plan.md §9): read-only SQL over the graph store. |
+| \`knowledge_read_board\` | read | Read native project work, distinct from external issues. |
 | \`knowledge_read_skill_file\` | read | Read one file from a live package load. |
 | \`knowledge_recall_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
 | \`knowledge_reflect_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
@@ -1193,10 +1209,24 @@ Decisions, proposals, runbooks, incident reviews, test plans and bug reports hav
 (\`builtin:adr\`, \`builtin:rfc\`, \`builtin:runbook\`, \`builtin:postmortem\`, \`builtin:api-spec\`, \`builtin:use-case\`,
 \`builtin:entity\`, \`builtin:component\`, \`builtin:test-plan\`, \`builtin:test-case\`, \`builtin:test-data\`,
 \`builtin:bug-report\`, \`builtin:research-question\`, \`builtin:intent\`, \`builtin:rule\`, \`builtin:quality-scenario\`,
-\`builtin:work-unit\`, plus the workspace's own); \`knowledge_get_template\` shows a template's sections and the
+legacy \`builtin:work-unit\`, plus the workspace's own); \`knowledge_get_template\` shows a template's sections and the
 placeholders it expects. Pass \`templateRef\` and \`values\` to \`knowledge_create_document\`: without \`content\`
 the server fills the skeleton in, with \`content\` (the skeleton, written out) yours is published and the template is
 recorded as the page's origin. Either way the template's tags and relations link the page into the graph.
+
+### Work on the project board
+
+Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
+planning from a page. Review the proposed tasks with the author and keep private details out of task text.
+Read a task by taskId for its description, version, children and dependents. An unfinished
+blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+
+Use \`knowledge_save_board_task\` for requested changes. Start with a title, documentIds and acceptance
+checks in description. Set kind to epic and pass children as short titles for a breakdown. To edit, pass taskId,
+its current version and only changed fields. Add sources with documentIds and remove them with unlinkDocumentIds.
+Task link and tag arrays replace their lists. Use parentId for hierarchy,
+related for peers, blockedBy for prerequisites, area and tags to classify, and releaseId to pin a listed release.
+Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict before retrying.
 
 ### Start a project from a blueprint
 
@@ -1345,7 +1375,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`1d6e9a9b16eb\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`0f2378b88533\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -1456,6 +1486,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_propose_relation\` | write | Propose a relation from a page to an entity found in this session (e.g. |
 | \`knowledge_qa_overview\` | read | Which HTTP operations are ready to test, across the OpenAPI specs you may open, worst first. |
 | \`knowledge_query_graph\` | read | TRUSTED-OPERATOR ONLY (plan.md §9): read-only SQL over the graph store. |
+| \`knowledge_read_board\` | read | Read native project work, distinct from external issues. |
 | \`knowledge_read_skill_file\` | read | Read one file from a live package load. |
 | \`knowledge_reaudit_note\` | write | Queue the note auditor again for one of your own notes: it re-reads every workspace you can open and rewrites the note’s findings, its summary and its error analysis, spending your model budget. |
 | \`knowledge_recall_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
@@ -1468,6 +1499,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_retain_memory\` | write | Long-term memory: an agent’s own notes from earlier sessions. |
 | \`knowledge_run_skill_script\` | write | Request one granted script on Knowledge after an explicit request. |
 | \`knowledge_run_test_suite\` | write | Run one HTTP operation's cached QA suite on the server against a named test environment: setup, every case (negative first), then teardown, sent by the platform through its try-it proxy rules (source policies, private addresses refused, only servers the spec declares). |
+| \`knowledge_save_board_task\` | write | Create a native board task with title, or edit only supplied fields with taskId and current version. |
 | \`knowledge_scaffold_project\` | write | Create a project from a blueprint in one transaction: the project, its conventions (styleguide, templates, glossary) and every page of its tree, published at once. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
@@ -1688,6 +1720,13 @@ To run it yourself, \`knowledge_get_test_run_plan\` returns the ordered requests
 supply its \`secrets\` and \`inputs\`, send each request with your own HTTP client, capture as each step says, and run
 teardown even after a failure. The plan never contains a credential; never write one into a page or a fixture.
 
+### Work on the project board
+
+Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
+planning from a page. Review the proposed tasks with the author and keep private details out of task text.
+Read a task by taskId for its description, version, children and dependents. An unfinished
+blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+
 ### Changing content
 
 This credential cannot edit pages: it cannot create pages, branches, revisions or merge requests. When the user asks for a
@@ -1788,7 +1827,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`fb605aa29fc4\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`3dd0a154c7ce\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -1879,6 +1918,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_propose_relation\` | write | Propose a relation from a page to an entity found in this session (e.g. |
 | \`knowledge_qa_overview\` | read | Which HTTP operations are ready to test, across the OpenAPI specs you may open, worst first. |
 | \`knowledge_query_graph\` | read | TRUSTED-OPERATOR ONLY (plan.md §9): read-only SQL over the graph store. |
+| \`knowledge_read_board\` | read | Read native project work, distinct from external issues. |
 | \`knowledge_read_skill_file\` | read | Read one file from a live package load. |
 | \`knowledge_recall_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
 | \`knowledge_reflect_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
@@ -2087,6 +2127,13 @@ To run it yourself, \`knowledge_get_test_run_plan\` returns the ordered requests
 supply its \`secrets\` and \`inputs\`, send each request with your own HTTP client, capture as each step says, and run
 teardown even after a failure. The plan never contains a credential; never write one into a page or a fixture.
 
+### Work on the project board
+
+Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
+planning from a page. Review the proposed tasks with the author and keep private details out of task text.
+Read a task by taskId for its description, version, children and dependents. An unfinished
+blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+
 ### Changing content
 
 This credential is **read-only**: it cannot create pages, branches, revisions or merge requests. When the user asks for a
@@ -2126,7 +2173,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`09ac5d054f87\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`10f92ff7f419\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2208,6 +2255,7 @@ curl -fsSL -H "Authorization: Bearer $KNOWLEDGE_API_KEY" "https://kb.example.com
 | \`knowledge_load_skill\` | read | Load a learned id and datetime version or a package by installationId, activeVersionId, activatedAt and matching taskRole. |
 | \`knowledge_qa_overview\` | read | Which HTTP operations are ready to test, across the OpenAPI specs you may open, worst first. |
 | \`knowledge_query_graph\` | read | TRUSTED-OPERATOR ONLY (plan.md §9): read-only SQL over the graph store. |
+| \`knowledge_read_board\` | read | Read native project work, distinct from external issues. |
 | \`knowledge_read_skill_file\` | read | Read one file from a live package load. |
 | \`knowledge_recall_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
 | \`knowledge_reflect_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
@@ -2468,10 +2516,24 @@ Decisions, proposals, runbooks, incident reviews, test plans and bug reports hav
 (\`builtin:adr\`, \`builtin:rfc\`, \`builtin:runbook\`, \`builtin:postmortem\`, \`builtin:api-spec\`, \`builtin:use-case\`,
 \`builtin:entity\`, \`builtin:component\`, \`builtin:test-plan\`, \`builtin:test-case\`, \`builtin:test-data\`,
 \`builtin:bug-report\`, \`builtin:research-question\`, \`builtin:intent\`, \`builtin:rule\`, \`builtin:quality-scenario\`,
-\`builtin:work-unit\`, plus the workspace's own); \`knowledge_get_template\` shows a template's sections and the
+legacy \`builtin:work-unit\`, plus the workspace's own); \`knowledge_get_template\` shows a template's sections and the
 placeholders it expects. Pass \`templateRef\` and \`values\` to \`knowledge_create_document\`: without \`content\`
 the server fills the skeleton in, with \`content\` (the skeleton, written out) yours is published and the template is
 recorded as the page's origin. Either way the template's tags and relations link the page into the graph.
+
+### Work on the project board
+
+Use \`knowledge_read_board\` with projectId for native work units. Check existing work by documentId before
+planning from a page. Review the proposed tasks with the author and keep private details out of task text.
+Read a task by taskId for its description, version, children and dependents. An unfinished
+blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.
+
+Use \`knowledge_save_board_task\` for requested changes. Start with a title, documentIds and acceptance
+checks in description. Set kind to epic and pass children as short titles for a breakdown. To edit, pass taskId,
+its current version and only changed fields. Add sources with documentIds and remove them with unlinkDocumentIds.
+Task link and tag arrays replace their lists. Use parentId for hierarchy,
+related for peers, blockedBy for prerequisites, area and tags to classify, and releaseId to pin a listed release.
+Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict before retrying.
 
 ### Start a project from a blueprint
 
@@ -2620,7 +2682,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`a434372f42ea\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`1917c42b0fe0\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2732,6 +2794,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_propose_relation\` | write | Propose a relation from a page to an entity found in this session (e.g. |
 | \`knowledge_qa_overview\` | read | Which HTTP operations are ready to test, across the OpenAPI specs you may open, worst first. |
 | \`knowledge_query_graph\` | read | TRUSTED-OPERATOR ONLY (plan.md §9): read-only SQL over the graph store. |
+| \`knowledge_read_board\` | read | Read native project work, distinct from external issues. |
 | \`knowledge_read_skill_file\` | read | Read one file from a live package load. |
 | \`knowledge_reaudit_note\` | write | Queue the note auditor again for one of your own notes: it re-reads every workspace you can open and rewrites the note’s findings, its summary and its error analysis, spending your model budget. |
 | \`knowledge_recall_memory\` | read | Long-term memory: an agent’s own notes from earlier sessions. |
@@ -2744,6 +2807,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_retain_memory\` | write | Long-term memory: an agent’s own notes from earlier sessions. |
 | \`knowledge_run_skill_script\` | write | Request one granted script on Knowledge after an explicit request. |
 | \`knowledge_run_test_suite\` | write | Run one HTTP operation's cached QA suite on the server against a named test environment: setup, every case (negative first), then teardown, sent by the platform through its try-it proxy rules (source policies, private addresses refused, only servers the spec declares). |
+| \`knowledge_save_board_task\` | write | Create a native board task with title, or edit only supplied fields with taskId and current version. |
 | \`knowledge_scaffold_project\` | write | Create a project from a blueprint in one transaction: the project, its conventions (styleguide, templates, glossary) and every page of its tree, published at once. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
@@ -2784,6 +2848,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
     "skill-insights knowledge://skills/knowledge-insights b4f4617426ee7939",
     "skill-memory knowledge://skills/knowledge-memory f32f76c07a7d8421",
     "skill-notes knowledge://skills/knowledge-notes a10d0c86c4221301",
+    "skill-projects knowledge://skills/knowledge-projects 8caf29a3f47e7ed5",
     "skill-qa knowledge://skills/knowledge-qa 7642dc24d0d88d2b",
     "skill-quality knowledge://skills/knowledge-quality 28806492be825875",
   ],
@@ -3226,6 +3291,13 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
+      "name": "knowledge_read_board",
+      "schema": "2b434823a4677463",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
       "name": "knowledge_read_skill_file",
       "schema": "377dc389cafca5f4",
     },
@@ -3323,6 +3395,7 @@ exports[`the offered tool set (#822) > a read key 1`] = `
     "skill-insights knowledge://skills/knowledge-insights b4f4617426ee7939",
     "skill-memory knowledge://skills/knowledge-memory f32f76c07a7d8421",
     "skill-notes knowledge://skills/knowledge-notes a10d0c86c4221301",
+    "skill-projects knowledge://skills/knowledge-projects 8caf29a3f47e7ed5",
     "skill-qa knowledge://skills/knowledge-qa 7642dc24d0d88d2b",
     "skill-quality knowledge://skills/knowledge-quality 28806492be825875",
   ],
@@ -3730,6 +3803,13 @@ exports[`the offered tool set (#822) > a read key 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
+      "name": "knowledge_read_board",
+      "schema": "2b434823a4677463",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
       "name": "knowledge_read_skill_file",
       "schema": "377dc389cafca5f4",
     },
@@ -3822,7 +3902,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
     "skill-insights knowledge://skills/knowledge-insights b4f4617426ee7939",
     "skill-memory knowledge://skills/knowledge-memory f32f76c07a7d8421",
     "skill-notes knowledge://skills/knowledge-notes a10d0c86c4221301",
-    "skill-projects knowledge://skills/knowledge-projects 537e61f90af450e9",
+    "skill-projects knowledge://skills/knowledge-projects 8caf29a3f47e7ed5",
     "skill-qa knowledge://skills/knowledge-qa 7642dc24d0d88d2b",
     "skill-quality knowledge://skills/knowledge-quality 28806492be825875",
     "skill-review knowledge://skills/knowledge-review c44947f90f49befe",
@@ -4413,6 +4493,13 @@ exports[`the offered tool set (#822) > a write key 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
+      "name": "knowledge_read_board",
+      "schema": "2b434823a4677463",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
       "name": "knowledge_read_skill_file",
       "schema": "377dc389cafca5f4",
     },
@@ -4492,6 +4579,13 @@ exports[`the offered tool set (#822) > a write key 1`] = `
       },
       "name": "knowledge_run_test_suite",
       "schema": "b7b91acd2b023f32",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": false,
+      },
+      "name": "knowledge_save_board_task",
+      "schema": "bf6c4349fb9f24cb",
     },
     {
       "annotations": {
@@ -4617,7 +4711,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
     "skill-insights knowledge://skills/knowledge-insights b4f4617426ee7939",
     "skill-memory knowledge://skills/knowledge-memory f32f76c07a7d8421",
     "skill-notes knowledge://skills/knowledge-notes a10d0c86c4221301",
-    "skill-projects knowledge://skills/knowledge-projects 537e61f90af450e9",
+    "skill-projects knowledge://skills/knowledge-projects 8caf29a3f47e7ed5",
     "skill-qa knowledge://skills/knowledge-qa 7642dc24d0d88d2b",
     "skill-quality knowledge://skills/knowledge-quality 28806492be825875",
     "skill-review knowledge://skills/knowledge-review c44947f90f49befe",
@@ -5208,6 +5302,13 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
+      "name": "knowledge_read_board",
+      "schema": "2b434823a4677463",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
       "name": "knowledge_read_skill_file",
       "schema": "377dc389cafca5f4",
     },
@@ -5280,6 +5381,13 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
       },
       "name": "knowledge_run_test_suite",
       "schema": "b7b91acd2b023f32",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": false,
+      },
+      "name": "knowledge_save_board_task",
+      "schema": "bf6c4349fb9f24cb",
     },
     {
       "annotations": {

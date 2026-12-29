@@ -590,6 +590,42 @@ async function connect(mcp: McpService, principal: Principal, extras: McpExtras 
   return client;
 }
 
+describe('project board MCP tools', () => {
+  async function boardClient(role: 'viewer' | 'editor', scope: 'read' | 'write') {
+    const access = accessWith(role);
+    Object.assign(access, { workspaceOfProject: async () => WS_A });
+    const { mcp } = service(access);
+    const board = {
+      forTool: vi.fn(async () => ({ tasks: [{ id: 4, title: 'Plan delivery' }] })),
+      saveFromTool: vi.fn(async () => ({ id: 4 })),
+    };
+    Object.assign(mcp, { board });
+    const client = await connect(mcp, keyPrincipal({ id: 'k', scope, workspaceId: WS_A }));
+    return { client, board };
+  }
+
+  const edit = { name: 'knowledge_save_board_task', arguments: { projectId: FLOW_PROJECT, taskId: 4, version: 1, status: 'done' } };
+
+  it('reads with the project scope and lets editors patch an item', async () => {
+    const { client, board } = await boardClient('editor', 'write');
+    const read = await client.callTool({ name: 'knowledge_read_board', arguments: { projectId: FLOW_PROJECT } });
+    expect(JSON.stringify(read.content)).toContain('Plan delivery');
+    expect(board.forTool).toHaveBeenCalledWith({ projectId: FLOW_PROJECT }, expect.objectContaining({ workspaceId: WS_A }));
+    expect((await client.callTool(edit)).isError).toBeFalsy();
+    expect(board.saveFromTool).toHaveBeenCalledWith(edit.arguments, expect.objectContaining({ workspaceId: WS_A }));
+  });
+
+  it('refuses viewer writes and withholds the write tool from read keys', async () => {
+    const { client, board } = await boardClient('viewer', 'write');
+    expect((await client.callTool(edit)).isError).toBe(true);
+    expect(board.saveFromTool).not.toHaveBeenCalled();
+    const { client: read } = await boardClient('editor', 'read');
+    const names = (await read.listTools()).tools.map(t => t.name);
+    expect(names).toContain('knowledge_read_board');
+    expect(names).not.toContain(edit.name);
+  });
+});
+
 describe('member paths and project search', () => {
   const url = 'https://knowledge.hrustalq.dev/personal/network/documents';
   async function scoped() {

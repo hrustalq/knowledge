@@ -1,3 +1,4 @@
+import { BOARD_SKILL_ID } from '@knowledge/contracts/identity';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Injectable } from '@nestjs/common';
@@ -74,6 +75,19 @@ const releases = [
       markdown('SKILL.md', 689, '567263584849799e4eeffb9717067a1f3faae0db4f7cb90335488fd1422de66f'),
       markdown('assets/brief.md', 1331, '594a13f9c390989117c3f4c7d847a297ae8242ddf32f7e861cb0730dc135ea37'),
       markdown('references/checklist.md', 442, 'de9c507535380bb8854d591a150efc2b1b5fdb14b8520d0b7e6d560c47750b1f'),
+    ],
+  },
+  {
+    name: 'document-to-task', role: 'documentation',
+    installationId: BOARD_SKILL_ID,
+    activeVersionId: '33f4f43d-f814-4b36-a25b-01fdaa8fcbb0',
+    invocation: {
+      explicitOnly: true, description: 'Turn a project document into a reviewable board task with acceptance checks and optional subtasks.',
+    },
+    files: [
+      markdown('SKILL.md', 1104, '670393b9a40c935a0d620631295b0519d9af08bd8d58b83c4eb589746324f561'),
+      markdown('assets/brief.md', 366, '220a5426ea1a020b787efbf267ad09d4f8d5d06fcd7a8960521bb1beb9d9d0c7'),
+      markdown('references/checklist.md', 248, '31a393339d27c31d07d6f18ffa647272b8d693fc0397fb7301d0a051908fced0'),
     ],
   },
 ];

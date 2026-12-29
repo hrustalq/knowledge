@@ -86,6 +86,19 @@ resource `knowledge://skill` and the prompt `guide`. Install it from the Connect
 Merge-request actions *are* available. An author's own approval never counts toward the
 merge gate — so an agent that opens a merge request cannot also push it through.
 
+## Work with a project board
+
+Use the **Projects** toolset. Call `knowledge_read_board` with `projectId`
+and a source `documentId` to check existing work. Pass a `taskId` to inspect
+one item. Follow `nextOffset` as `offset` for more results.
+
+With editor and write access, call `knowledge_save_board_task` with a
+`title` and `documentIds` to create linked work. An epic can include
+`children` as an array of new subtask titles. To edit a task, send its
+`taskId`, current `version` and only the fields to change. Use `documentIds`
+to add sources and `unlinkDocumentIds` to remove them. Task link and tag lists
+replace previous values. Read again if another editor saved first.
+
 ## Suggested flow for an agent
 
 1. `knowledge_whoami` — find the scope.

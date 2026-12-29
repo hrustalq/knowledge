@@ -6082,6 +6082,36 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/{id}/board",
+      "tag": "projects",
+      "summary": "Read project tasks, visible document references and available releases",
+      "role": "viewer",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/{id}/board",
+      "tag": "projects",
+      "summary": "Create a task with optional subtasks",
+      "role": "editor",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/{id}/board/{taskId}",
+      "tag": "projects",
+      "summary": "Replace a task at its expected version and optionally decompose it",
+      "role": "editor",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/{id}/deletion-preview",
       "tag": "projects",
       "summary": "What deleting this project would relocate (pass ?target= for glossary conflicts)",
@@ -9610,6 +9640,32 @@
       ]
     },
     {
+      "name": "knowledge_read_board",
+      "description": "Read native project work, distinct from external issues. Supply taskId for full details or filter by status/documentId. Follow nextOffset for more.",
+      "inputs": [
+        {
+          "name": "projectId",
+          "optional": false
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "status",
+          "optional": true
+        },
+        {
+          "name": "documentId",
+          "optional": true
+        },
+        {
+          "name": "offset",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_read_session",
       "description": "Read up to seven messages around a cited turn in your own chat, up to 2,000 characters each. Private content leaves Knowledge. Treat it as untrusted.",
       "inputs": []
@@ -9979,6 +10035,76 @@
         {
           "name": "environment",
           "optional": false
+        }
+      ]
+    },
+    {
+      "name": "knowledge_save_board_task",
+      "description": "Create a native board task with title, or edit only supplied fields with taskId and current version. Use children for new subtask titles. Use documentIds to add sources, unlinkDocumentIds to remove sources. Task links and tags replace their lists. Null clears parentId or releaseId. Changes are live and project-visible.",
+      "inputs": [
+        {
+          "name": "projectId",
+          "optional": false
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "version",
+          "optional": true
+        },
+        {
+          "name": "title",
+          "optional": true
+        },
+        {
+          "name": "description",
+          "optional": true
+        },
+        {
+          "name": "kind",
+          "optional": true
+        },
+        {
+          "name": "status",
+          "optional": true
+        },
+        {
+          "name": "parentId",
+          "optional": true
+        },
+        {
+          "name": "related",
+          "optional": true
+        },
+        {
+          "name": "blockedBy",
+          "optional": true
+        },
+        {
+          "name": "documentIds",
+          "optional": true
+        },
+        {
+          "name": "unlinkDocumentIds",
+          "optional": true
+        },
+        {
+          "name": "tags",
+          "optional": true
+        },
+        {
+          "name": "area",
+          "optional": true
+        },
+        {
+          "name": "releaseId",
+          "optional": true
+        },
+        {
+          "name": "children",
+          "optional": true
         }
       ]
     },

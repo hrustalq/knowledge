@@ -1,7 +1,7 @@
 import type { SearchRequest, SearchResponse } from '@knowledge/contracts';
 import { UUID_RE } from '@knowledge/contracts/ids';
 import { memberProjects, memberQuery, uniqueProject, type MemberQuery } from '@knowledge/contracts/member-path';
-import { ApiClient, ApiError, normalizeUrl } from './api.js';
+import { ApiClient, ApiError, deployment } from './api.js';
 import type { Flags, Parsed } from './args.js';
 import { DEFAULT_PROFILE, readConfig } from './config.js';
 import { CliError } from './errors.js';
@@ -18,21 +18,25 @@ export function selectors(flags: Flags) {
   }
 }
 
+/** /api is reserved by the member router. Other mounts need an explicit --api-base. */
 export function splitDeployment(flags: Flags) {
-  if (!flags.url) return;
-  const base = normalizeUrl(flags.url);
-  if (!URL.canParse(base)) throw new CliError('Use a deployment origin or a member URL.', 2);
-  const url = new URL(base);
-  if (url.username || url.password) throw new CliError('Use a deployment URL without credentials.', 2);
-  if (base.replace(/^https?:\/\/[^/?#]+/i, '')) {
-    if (flags.path) throw new CliError('Supply one member URL.', 2);
-    flags.path = base;
+  if (!flags.url || flags.apiBase) return;
+  const { raw, url } = deployment(flags.url);
+  if (/^\/(?:api)?\/*$/.test(url.pathname)) return;
+  if (flags.path) throw new CliError('Supply one member URL.', 2);
+  // A pasted link only selects a member route. A configured API base takes precedence.
+  flags.path = raw;
+  delete flags.url;
+}
+
+export function checkMemberOrigin(base: string, query: MemberQuery) {
+  if (query.path?.origin && query.path.origin !== new URL(base).origin) {
+    throw new CliError('Member URL belongs to another deployment.');
   }
-  flags.url = url.origin;
 }
 
 async function lookup(api: ApiClient, query: MemberQuery, pin?: string | null) {
-  if (query.path?.origin && api.base !== query.path.origin) throw new CliError('Member URL belongs to another deployment.');
+  checkMemberOrigin(api.base, query);
   try {
     const { workspaces } = await api.workspaces();
     return await memberProjects(workspaces.filter(w => !pin || w.workspaceId === pin), async w => {
@@ -68,15 +72,18 @@ interface LookupContext {
   fetch?: typeof fetch;
 }
 
-function savedConnection(flags: Flags, ctx: LookupContext) {
+function savedConnection(flags: Flags, ctx: LookupContext, memberOrigin?: string) {
   const env = ctx.env ?? process.env;
   const cfg = readConfig(configPath(env));
   if (!cfg.bindings.length && !Object.keys(cfg.profiles).length && cfg.activeProfile === DEFAULT_PROFILE &&
-      !flags.profile && !env.KNOWLEDGE_PROFILE && (flags.url || env.KNOWLEDGE_URL)) cfg.profiles[DEFAULT_PROFILE] = {};
+      !flags.profile && !env.KNOWLEDGE_PROFILE) {
+    if (!flags.url && !env.KNOWLEDGE_URL && memberOrigin) flags.url = memberOrigin;
+    cfg.profiles[DEFAULT_PROFILE] = {};
+  }
   const target = resolveTarget(cfg, ctx.cwd ?? process.cwd(), { ...flags, workspace: undefined, project: undefined }, env);
   const { url, apiKey } = target.profile;
   if (!url) throw new CliError('Configure a Knowledge profile first.');
-  const api = new ApiClient({ url, apiKey, fetch: ctx.fetch, redirect: 'error' });
+  const api = new ApiClient({ url, apiKey, fetch: ctx.fetch });
   return { target, api };
 }
 
@@ -104,10 +111,9 @@ export async function projectsCommand({ flags, positionals, command }: Parsed, r
   if (resolve && !input && !flags.path && !flags.workspace) throw new CliError('Use knowledge resolve <project name, ID or member URL>.', 2);
   const query = input?.includes('/') && !flags.path && !search
     ? selectors({ ...flags, path: input, project: undefined }) : selectors({ ...flags, project: input });
-  const { api, target } = savedConnection(flags, ctx);
-  if (query.path?.origin && query.path.origin !== api.base) throw new CliError('Member URL belongs to another deployment.');
+  const { api, target } = savedConnection(flags, ctx, query.path?.origin);
+  checkMemberOrigin(api.base, query);
   const connection = await api.connection();
-  if (connection.url !== api.base + '/v1/mcp') throw new CliError('Cannot verify the configured server.');
   const pin = connection.memory?.workspaceId ?? target.profile.workspaceId;
   if (search) {
     const limit = Number(flags.limit ?? 8);

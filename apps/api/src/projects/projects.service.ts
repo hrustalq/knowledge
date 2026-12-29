@@ -14,6 +14,7 @@ import type { Prisma, Project } from '@prisma/client';
 import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
 import { LISTED_PAGE } from '../common/listed-page.js';
+import { boardLock } from './board.service.js';
 import { lockSubject } from '../common/subject-lock.js';
 import { ActivityService } from '../activity/activity.service.js';
 import { ProjectCommitsService } from '../git/project-commits.service.js';
@@ -53,6 +54,7 @@ const ZERO_CASCADE: ProjectCascadeCounts = {
   mergeRequests: 0,
   discussions: 0,
   workflowRuns: 0,
+  boardTasks: 0,
   memos: 0,
   storedFiles: 0,
 };
@@ -64,6 +66,7 @@ const ZERO_COUNTS: ProjectDeletionCounts = {
   workflowDefinitions: 0,
   activeWorkflowRuns: 0,
   pendingImports: 0,
+  boardTasks: 0,
   memos: 0,
   watchers: 0,
 };
@@ -308,11 +311,8 @@ export class ProjectsService {
    * Moving is also the truthful operation — the pages are still wanted, it is
    * the folder that is not.
    *
-   * Six tables key off a project and only two of them announce it. `documents`,
-   * `glossary_terms` and `connectors` carry real FKs, so PostgreSQL refuses;
-   * `workflow_definitions`, `workflow_runs` and `import_jobs` carry none and
-   * would silently be left pointing at an id that no longer resolves. All six
-   * move together in one transaction, or none does.
+   * Move all project holdings in one transaction, including native tasks
+   * and tables without a project FK.
    */
   async remove(
     projectId: string,
@@ -379,6 +379,7 @@ export class ProjectsService {
         await this.lockNotLast(tx, project);
         // Whatever the cascade does not own: the project-scoped rows that
         // outlive its documents.
+        await tx.boardTask.deleteMany({ where: { projectId } });
         await tx.glossaryTerm.deleteMany({ where: { projectId } });
         await tx.connector.deleteMany({ where: { projectId } });
         await tx.workflowRunNode.deleteMany({ where: { run: { projectId } } });
@@ -446,7 +447,9 @@ export class ProjectsService {
       });
       await tx.workflowRun.updateMany({ where: { projectId }, data: { projectId: moveContentsTo } });
       await tx.importJob.updateMany({ where: { projectId }, data: { projectId: moveContentsTo } });
-      // Memos carry no FK either (#901), and a memo left behind is listed by no screen.
+      // Keep workspace pins. A release scoped to the old project cannot follow a task.
+      await tx.boardTask.updateMany({ where: { projectId, release: { projectId } }, data: { releaseId: null } });
+      await tx.boardTask.updateMany({ where: { projectId }, data: { projectId: moveContentsTo } });
       await tx.memo.updateMany({ where: { projectId }, data: { projectId: moveContentsTo } });
       await repointProjectPointers(tx, project, destination);
 
@@ -480,6 +483,7 @@ export class ProjectsService {
    */
   private async lockNotLast(tx: Prisma.TransactionClient, project: { id: string; workspaceId: string }): Promise<void> {
     await lockSubject(tx, `projects:${project.workspaceId}`);
+    await lockSubject(tx, boardLock(project.id));
     const siblings = await tx.project.count({ where: { workspaceId: project.workspaceId, id: { not: project.id } } });
     if (siblings === 0) throw new BadRequestException(t('error.project.lastInWorkspace'));
   }
@@ -487,8 +491,6 @@ export class ProjectsService {
   /**
    * Everything that keys off a project, counted in one round trip.
    *
-   * The three FK-bearing tables are what PostgreSQL would refuse on; the other
-   * three carry no FK and would dangle instead, which is worse for being quiet.
    * Watchers neither block nor move, but losing a subscription without pressing
    * anything is worth being told about.
    */
@@ -500,6 +502,7 @@ export class ProjectsService {
       workflowDefinitions,
       activeWorkflowRuns,
       pendingImports,
+      boardTasks,
       memos,
       watchers,
     ] = await Promise.all([
@@ -513,6 +516,7 @@ export class ProjectsService {
       this.prisma.importJob.count({
         where: { projectId, status: { in: ['awaiting-upload', 'queued', 'running'] } },
       }),
+      this.prisma.boardTask.count({ where: { projectId } }),
       this.prisma.memo.count({ where: { projectId } }),
       this.prisma.notificationSubscription.count({
         where: { subjectType: 'project', subjectId: projectId, muted: false },
@@ -525,6 +529,7 @@ export class ProjectsService {
       workflowDefinitions,
       activeWorkflowRuns,
       pendingImports,
+      boardTasks,
       memos,
       watchers,
     };

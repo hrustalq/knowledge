@@ -6,6 +6,7 @@ the CLI. If you are running the platform yourself, start with the
 [server setup guide](configuration.md).
 
 - [Set up a client with the wizard](#set-up-a-client-with-the-wizard)
+- [Set up Codex with a prefixed API](#set-up-codex-with-a-prefixed-api)
 - [Configure a client manually](#configure-a-client-manually)
 - [Verify the connection](#verify-the-connection)
 - [Find a project and search its pages](#find-a-project-and-search-its-pages)
@@ -38,8 +39,8 @@ npm install --global @hrustalq/knowledge-cli@latest
 > server running the updated MCP implementation.
 
 1. **Choose Set up this project.** Pick a profile name for the deployment.
-   Enter the server origin, such as `https://knowledge.hrustalq.dev`, or paste
-   a member link such as `https://knowledge.hrustalq.dev/personal/network/documents`.
+   Enter the REST base, such as `https://knowledge.hrustalq.dev/api`. For a
+   root-mounted API, enter the web origin or paste a full member link.
 2. **Sign in.** Use the browser or paste a key into the private prompt. For
    search, start with read access. You can also create a key in Knowledge
    under **Settings → AI → Connect**. Supported MCP clients can use browser
@@ -60,6 +61,39 @@ npm install --global @hrustalq/knowledge-cli@latest
 The CLI stores profiles, bindings and installation records in
 `~/.config/knowledge/config.json`. Keep this file private. It can contain keys.
 
+## Set up Codex with a prefixed API
+
+If Connect AI shows `https://knowledge.hrustalq.dev/api/v1/mcp`, remove
+`/v1/mcp` to get the REST base. Use the full base for `--api-base` or
+`KNOWLEDGE_URL`. The wizard and `--url` also recognize the reserved `/api`
+path. Use `--api-base` for any other prefix that could be a workspace name.
+The CLI never probes alternative paths with your key.
+
+If your saved profile already has the right base, skip `init`. Otherwise,
+start in an unbound directory and approve **All workspaces** in the browser.
+
+```sh
+knowledge init --profile vpn --profile-only --api-base https://knowledge.hrustalq.dev/api \
+  --auth browser --knowledge all --sign-in oauth --memory off --kit no
+knowledge doctor --profile vpn
+knowledge resolve https://knowledge.hrustalq.dev/vpn/ --profile vpn --json
+knowledge install --profile vpn --harness codex --sign-in oauth --memory off --kit no --dry-run
+knowledge install --profile vpn --harness codex --sign-in oauth --memory off --kit no
+```
+
+**CLI sign-in.** The browser opens `/setup/connect` on the web origin and
+returns a CLI API key to a local callback. With all workspaces selected,
+`doctor` can warn about an unpinned key and unavailable automatic memory.
+The link above selects workspace `vpn` for this lookup. Its `projectId`
+is `null` even when only one project is visible. Run `knowledge projects
+--profile vpn` to see all accessible projects again.
+
+**Codex sign-in.** Check that `~/.codex/config.toml` contains the full
+`/api/v1/mcp` URL. Restart Codex and complete its separate OAuth prompt
+(or run `codex mcp login knowledge`). Ask Codex to call `knowledge_whoami`
+and check the account and workspaces. Both sign-ins work without copying
+a token into a command or the repository.
+
 ## Configure a client manually
 
 Use this route if you manage your own client files. The **Connect AI** page
@@ -69,9 +103,10 @@ authentication.
 
 | What you are configuring | Example |
 | --- | --- |
-| Deployment origin for the CLI | `https://knowledge.hrustalq.dev` |
+| Web origin | `https://knowledge.hrustalq.dev` |
+| REST base for the CLI | `https://knowledge.hrustalq.dev/api` |
 | Member link for selecting a project | `https://knowledge.hrustalq.dev/personal/network/documents` |
-| Streamable HTTP endpoint for the MCP client | `https://knowledge.hrustalq.dev/v1/mcp` |
+| Streamable HTTP endpoint for the MCP client | `https://knowledge.hrustalq.dev/api/v1/mcp` |
 
 Make `KNOWLEDGE_API_KEY` available to the process that launches your client.
 A key saved in a CLI profile does not populate the client's environment.
@@ -88,7 +123,7 @@ Use `.mcp.json` in the project or `~/.claude.json` for your user account.
   "mcpServers": {
     "knowledge": {
       "type": "http",
-      "url": "https://knowledge.hrustalq.dev/v1/mcp",
+      "url": "https://knowledge.hrustalq.dev/api/v1/mcp",
       "headers": { "Authorization": "Bearer ${KNOWLEDGE_API_KEY}" }
     }
   }
@@ -102,7 +137,7 @@ in place.
 
 ```toml
 [mcp_servers.knowledge]
-url = "https://knowledge.hrustalq.dev/v1/mcp"
+url = "https://knowledge.hrustalq.dev/api/v1/mcp"
 bearer_token_env_var = "KNOWLEDGE_API_KEY"
 ```
 
@@ -115,7 +150,7 @@ account. Cursor uses the `env:` prefix in its header reference.
 {
   "mcpServers": {
     "knowledge": {
-      "url": "https://knowledge.hrustalq.dev/v1/mcp",
+      "url": "https://knowledge.hrustalq.dev/api/v1/mcp",
       "headers": { "Authorization": "Bearer ${env:KNOWLEDGE_API_KEY}" }
     }
   }

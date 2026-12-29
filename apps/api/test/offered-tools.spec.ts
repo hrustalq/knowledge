@@ -131,3 +131,30 @@ it('keeps provider echoes out of warnings and usage for package calls', async ()
   expect(record).toHaveBeenCalledTimes(2);
   expect(JSON.stringify([record.mock.calls, warn.mock.calls])).not.toMatch(/private|secret body/);
 });
+
+describe('native board tools in chat', () => {
+  const projectId = '55555555-5555-4555-8555-555555555555';
+  const ctx = { principal: { userId: 'u' } as never, workspaceId: 'w', projectId };
+  const row = { id: projectId, restricted: false, name: 'Docs' };
+  const prisma = { project: { findFirst: async () => row, findMany: async () => [row] } };
+  const permissions = { toolScope: async () => ({ bypass: true }), requireResource: vi.fn() };
+  const board = { saveFromTool: vi.fn(async () => ({ id: 3 })), forTool: vi.fn(async () => ({ tasks: [] })) };
+  const service = new AssistantToolsService(
+    { requireRole: vi.fn() } as never, prisma as never, {} as never, {} as never, {} as never, {} as never,
+    {} as never, {} as never, {} as never, {} as never, permissions as never, {} as never, board as never,
+  );
+
+  it('discovers allowed projects, respects project context and requires Agent mode to write', async () => {
+    expect((await service.execute('board_read', {}, ctx)).content).toContain('Docs');
+    expect((await service.execute('board_read', { projectId }, { ...ctx, projectId: 'other' })).ok).toBe(false);
+    expect(board.forTool).not.toHaveBeenCalled();
+    expect((await service.execute('board_read', { projectId }, ctx)).ok).toBe(true);
+    expect(board.forTool).toHaveBeenCalledTimes(1);
+    const task = { projectId, title: 'Check the new page' };
+    expect((await service.execute('board_save', task, { ...ctx, mode: 'ask' })).ok).toBe(false);
+    expect(board.saveFromTool).not.toHaveBeenCalled();
+    expect((await service.execute('board_save', task, { ...ctx, mode: 'agent' })).ok).toBe(true);
+    expect(permissions.requireResource).toHaveBeenLastCalledWith(ctx.principal, 'w', { type: 'project', id: projectId }, 'editor', false);
+    expect(board.saveFromTool).toHaveBeenCalledWith(task, { bypass: true });
+  });
+});

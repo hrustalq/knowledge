@@ -74,6 +74,8 @@ import { PRODUCT_VERSION } from '../config/version.js';
  *   knowledge_query_graph       → knowledge.query_graph       (Phase 5, audited)
  *   knowledge_get_historical_context → knowledge.get_historical_context (Phase 5)
  *   knowledge_ingest            → knowledge.ingest            (Phase 5)
+ *   knowledge_read_board       → project tasks, dependencies and releases
+ *   knowledge_save_board_task  → create, decompose or edit a native task
  *   knowledge_list_projects     → knowledge.list_projects     (projects layer)
  *   knowledge_list_blueprints   → what a new project can start from (#716)
  *   knowledge_scaffold_project  → a project + conventions + pages from a blueprint (#716)

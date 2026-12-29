@@ -50,6 +50,7 @@ describe('built-in methodologies', () => {
     expect(new Set(refs).size).toBe(refs.length);
     expect(levelOf('builtin:quality-scenario', kdc.levels)?.key).toBe('behavior');
     expect(levelOf('builtin:work-unit', kdc.levels)?.key).toBe('units');
+    expect(kdc.tree.some(node => node.collection?.template === 'builtin:work-unit')).toBe(false);
     expect(kdc.agents!.map((a) => [a.key, a.minTier])).toEqual([
       ['modeller', 'large'],
       ['system-designer', 'large'],

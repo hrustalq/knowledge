@@ -13,6 +13,27 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.86.0] — 2026-12-29
+
+### Added
+
+- Plan project work on a board with five stages, epics, subtasks, blockers,
+  related tasks, areas, tags and release pins. Turn a document into a linked
+  task or review a checklist breakdown before saving. Open and edit tasks
+  in Assistant Chat or use the board tools over MCP. (#2235)
+
+### Fixed
+
+- Assistant Chat could spend a turn retrying a merge request with only a
+  title and description. It now asks for the page IDs and edits together
+  and limits retries when they are missing. (#2238)
+- MCP now returns readable workspace and project links for page citations.
+  Generated skills use the page title as the link text, and passage links
+  preserve the revision and line numbers. (#2234)
+- The CLI can reopen profiles saved with an API prefix such as `/api`.
+  Member links resolve against the web origin, and Codex installs keep the
+  prefix in the MCP endpoint. Existing profiles need no new sign-in. (#2225)
+
 ## [0.85.0] — 2026-12-26
 
 ### Added
@@ -10321,7 +10342,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.85.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.86.0...HEAD
+[0.86.0]: https://github.com/hrustalq/knowledge/compare/v0.85.0...v0.86.0
 [0.85.0]: https://github.com/hrustalq/knowledge/compare/v0.84.1...v0.85.0
 [0.84.1]: https://github.com/hrustalq/knowledge/compare/v0.84.0...v0.84.1
 [0.84.0]: https://github.com/hrustalq/knowledge/compare/v0.83.0...v0.84.0

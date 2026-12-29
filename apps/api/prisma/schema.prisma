@@ -8,6 +8,7 @@ datasource db {
 }
 
 model Document {
+  boardTasks BoardTask[]
   id                    String    @id @default(uuid()) @db.Uuid
   /// Stable member URL, assigned on insert by assign_member_slug.
   urlSlug               String    @default(dbgenerated()) @map("url_slug")
@@ -750,6 +751,7 @@ model Workspace {
 // to its workspace. No FK on workspace_id, mirroring documents.workspace_id:
 // in AUTH_MODE=none the demo workspace row need not exist.
 model Project {
+  boardTasks BoardTask[]
   id              String    @id @default(uuid()) @db.Uuid
   /// Stable member URL, assigned on insert by assign_member_slug.
   slug            String    @default(dbgenerated())
@@ -4843,6 +4845,7 @@ model SsoAuthRequest {
 /// A named instant in a workspace (#81): "v2.3", "Q3 audit". Not a git tag —
 /// a point on the graph's valid-time axis that `asOf=tag:<name>` resolves to.
 model ReleaseTag {
+  boardTasks BoardTask[]
   id          String   @id @default(uuid()) @db.Uuid
   /// No FK, house policy.
   workspaceId String   @map("workspace_id") @db.Uuid
@@ -6111,4 +6114,32 @@ model SkillScriptInvocation {
   @@index([workspaceId, runId])
   @@index([workspaceId, reservedAt])
   @@map("skill_script_invocations")
+}
+
+/// Native work units. Stable numbers survive a project move. The whole board
+/// moves or is destroyed together, so task links never require renumbering.
+model BoardTask {
+  id          Int      @id @default(autoincrement())
+  projectId   String   @map("project_id") @db.Uuid
+  project     Project  @relation(fields: [projectId], references: [id])
+  title       String
+  description String
+  kind        String
+  status      String
+  area        String
+  tags        String[]
+  releaseId   String?  @map("release_id") @db.Uuid
+  release     ReleaseTag? @relation(fields: [releaseId], references: [id], onDelete: SetNull)
+  documents   Document[]
+  parentId    Int?     @map("parent_id")
+  blockedBy   Int[]    @map("blocked_by")
+  related     Int[]
+  version     Int      @default(1)
+  createdBy   String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([projectId, id])
+  @@index([releaseId])
+  @@map("board_tasks")
 }

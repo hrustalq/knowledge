@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Left navigation rail: brand, workspace switcher, primary nav, and the
 // Projects → Pages navigation stack (Confluence-style space sidebar).
-import { memberPath } from '@/shared/route-scope'
+import { memberPath, useRouteScope } from '@/shared/route-scope'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { BookMarked, ChevronRight, Inbox, Library } from 'lucide-vue-next'
+import { Columns3, BookMarked, ChevronRight, Inbox, Library } from 'lucide-vue-next'
 import { SwitcherCreateDialog } from '@/modules/projects'
 import { Collapse } from '@knowledge/ui/collapse'
 import { usePermission } from '@/stores/permissions'
@@ -30,6 +30,7 @@ const notesNav = computed(() => auth.me?.notesEnabled === true || features.isOn(
 
 const route = useRoute()
 const router = useRouter()
+const scope = useRouteScope()
 
 // The workspace create dialog is owned here; a new project is the
 // /projects/new wizard (#716), carrying whatever was typed into the filter.
@@ -93,6 +94,14 @@ watch(inKnowledge, (inside) => {
 
     <nav class="space-y-px px-2" :aria-label="t('nav.primary')">
       <SidebarNavLink :item="HOME_NAV" />
+      <RouterLink
+        v-if="scope.projectId"
+        :to="scope.projectPath(scope.projectId, '/board')"
+        class="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm"
+        :class="memberPath(route.path) === '/board' ? NAV_CURRENT : NAV_IDLE"
+      >
+        <Columns3 class="size-4" /> {{ t('board.title') }}
+      </RouterLink>
       <!-- The person's own library, and its recordings tab: drawn when `/me`
            says notes are on or the workspace runs recordings, because every
            notes route answers 404 otherwise. -->

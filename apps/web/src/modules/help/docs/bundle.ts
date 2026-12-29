@@ -153,7 +153,7 @@ export function buildSkill(): string {
 
   return `---
 name: knowledge-platform
-description: Use when working on the Knowledge platform — its REST API (/v1/*), its MCP server (knowledge_* tools), or the monorepo itself (apps/api NestJS + worker, apps/web Vue SSR, Postgres + MinIO + ArcadeDB). Covers documents, revisions and branches, the ingestion pipeline, search, merge requests, workflows, connectors and agents.
+description: Use when working on the Knowledge platform — its REST API (/v1/*), its MCP server (knowledge_* tools), or the monorepo itself (apps/api NestJS + worker, apps/web Vue SSR, Postgres + MinIO + ArcadeDB). Covers project boards, documents, revisions and branches, the ingestion pipeline, search, merge requests, workflows, connectors and agents.
 ---
 
 # Knowledge platform
@@ -165,6 +165,14 @@ ${pick('overview')}
 ## Ingestion
 
 ${pick('ingestion')}
+
+## Project boards
+
+Track work units on the project board. Link source pages with \`documentIds\`.
+Read \`GET /v1/projects/{id}/board\` or use \`knowledge_read_board\` with \`projectId\`.
+Review a proposed breakdown with the author. Use \`knowledge_save_board_task\` to create
+an epic with child titles or edit an item by \`taskId\` and current \`version\`.
+The \`document-to-task\` skill drafts a proposal for review.
 
 ## REST API
 

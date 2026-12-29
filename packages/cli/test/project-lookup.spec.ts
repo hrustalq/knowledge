@@ -31,6 +31,7 @@ function setup(configured = true) {
     calls.push(url);
     expect(new URL(url).origin).toBe(origin);
     switch (new URL(url).pathname) {
+      case '/api/v1/mcp/connection':
       case '/v1/mcp/connection': return Response.json({ url: origin + '/v1/mcp', authMode: 'api-key',
         memory: { workspaceId, access: 'write', scope: 'write', mcpOnly: false, reason: null, auto: true } });
       case '/v1/workspaces': return Response.json({ workspaces: [{ workspaceId, slug: 'personal', name: 'My Space' }] });
@@ -114,5 +115,38 @@ it('looks up a pasted deployment URL with an explicit key before setup without p
   const resolved = await run('resolve', '--url', link, '--api-key', 'secret');
   expect(resolved.code, resolved.text).toBe(0);
   expect(resolved.result).toMatchObject({ workspaceId, projectId, path: '/documents' });
+  expect(fs.existsSync(file)).toBe(false);
+});
+
+it('keeps stored and environment keys on their exact REST base, including on the same origin', async () => {
+  const { run, calls, file, env } = setup();
+  const url = origin + '/api';
+  writeConfig({ ...emptyConfig(), profiles: { default: { url, apiKey: 'secret' } } }, file);
+  const before = fs.readFileSync(file, 'utf8');
+  for (const base of [origin, origin + '/different', 'https://foreign.invalid/api']) {
+    expect((await run('projects', '--api-base', base)).code).toBe(1);
+    expect((await run('init', '--profile-only', '--api-base', base)).code).toBe(1);
+    expect((await run('config', 'set', 'url', base)).code).toBe(1);
+  }
+  expect((await run('resolve', 'https://other.invalid/personal/network')).code).toBe(1);
+  env.KNOWLEDGE_URL = origin;
+  expect((await run('version')).code).toBe(1);
+  env.KNOWLEDGE_API_KEY = 'env-secret';
+  expect((await run('init', '--profile-only', '--url', url)).code).toBe(1);
+  expect((await run('skills', 'lock', '--harness', 'codex', '--url', url)).code).toBe(1);
+  expect(calls).toEqual([]);
+  expect(fs.readFileSync(file, 'utf8')).toBe(before);
+});
+
+it('validates the REST base before setup and rejects a mismatched advertised endpoint', async () => {
+  const { run, calls, file } = setup(false);
+  const init = (base: string) => run('init', '--profile-only', '--api-base', base, '--api-key', 'secret');
+  for (const base of ['https://', 'https://secret@kb.test/api', 'ftp://kb.test/api', origin + '/api?', origin + '/api#',
+    origin + '/api?query', origin + '/api#section', origin + '/api/../other', origin + '/api/v1/mcp']) {
+    expect((await init(base)).code).not.toBe(0);
+  }
+  expect(calls).toEqual([]);
+  expect((await init(origin + '/api')).code).toBe(1);
+  expect(calls).toEqual([origin + '/api/v1/mcp/connection']);
   expect(fs.existsSync(file)).toBe(false);
 });

@@ -45,7 +45,7 @@ foreign key. That has two consequences worth knowing:
   because the next page created would have nowhere to go.
 - **Deleting a project is move-then-delete.** Pages are never deleted anywhere in this
   product, so a project that holds anything cannot simply vanish: name a destination
-  (`DELETE /v1/projects/:id?moveContentsTo=…`) and its documents, glossary terms,
+  (`DELETE /v1/projects/:id?moveContentsTo=…`) and its board tasks, documents, glossary terms,
   connectors, workflows and imports in flight are reassigned there in one transaction
   before the emptied project is dropped. Without a destination the call is refused
   (409, `reason: 'not-empty'`) and carries the full holding, so you can see what is in
@@ -62,7 +62,7 @@ before you confirm.
 
 `DELETE /v1/projects/:id?mode=cascade&confirm=<the project's name>` is the other option,
 and the only operation anywhere in the product that removes a page. It destroys the
-project's documents along with everything downstream of them — every revision, the files
+project's board tasks and documents along with everything downstream of them — every revision, the files
 in object storage, attachments, merge requests, review and page discussions, workflow
 runs, graph vertices and search index entries. There is no undo, nothing is archived, and
 the bytes are removed rather than hidden behind a version marker.
@@ -76,6 +76,26 @@ before either is paid.
 Moving a page between projects moves **its whole subtree**. A page nested under it stays
 nested under it; the moved page itself is re-rooted in the target project unless the same
 call names a new parent there.
+
+## Plan work on the project board
+
+Open a project and choose **Board**. Drag cards between Backlog, Ready, In progress,
+Review and Done, or open a card and change its status. A task shows **Blocked**
+while any task listed under **Blocked by** is unfinished. Moving either card
+keeps the dependency. **Related tasks** links the cards in both directions.
+
+Create an epic for a larger goal. Under **Add subtasks**, enter one title per
+line. New children start in Backlog with the epic's area, tags, visible source
+links and release pin. Use the filters above the lanes to narrow the board.
+
+From a page's menu, choose **Linked tasks** to check existing work. Choose
+**Create task from page** to review one linked task. **Split checklist into epic**
+picks up unchecked Markdown items. For a longer document, **Draft with assistant**
+runs the built-in `document-to-task` skill. Review the proposal and edit the
+fields before you create the task. The original page stays intact.
+
+Project readers can see the text you save. Link private documents without
+copying sensitive details. Only people with access to a source can see its link.
 
 ## Why the graph does not know about projects
 

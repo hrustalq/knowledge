@@ -164,16 +164,33 @@ function readMcpTools() {
       const config = balanced(src, src.indexOf('{', match.index + match[0].length - 1))
       if (!config) continue
 
+      const fields = resolveToolFields(file, src, config)
       tools.push({
         name: match[1],
-        description: readDescription(config),
-        inputs: readInputs(config),
+        description: readDescription(fields),
+        inputs: readInputs(fields),
       })
     }
   }
 
   tools.sort((a, b) => a.name.localeCompare(b.name))
   return tools
+}
+
+/** Some definitions are shared with chat. Follow the named import without executing API modules. */
+function resolveToolFields(file, src, config) {
+  const shape = config.match(/inputSchema:\s*(\w+)\.shape\b/)?.[1]
+  if (!shape) return config
+  const description = config.match(/description:\s*(\w+)/)?.[1]
+  for (const [, names, path] of src.matchAll(/import\s*\{([^}]+)\}\s*from\s*'(\.[^']+)\.js'/g)) {
+    if (!names.split(',').map(s => s.trim()).includes(shape)) continue
+    const shared = readFileSync(resolve(dirname(file), path + '.ts'), 'utf8')
+    const start = shared.indexOf('export const ' + shape + ' = z.strictObject({')
+    const inputs = start < 0 ? null : balanced(shared, shared.indexOf('{', start))
+    const literal = shared.split('export const ' + description + ' = ')[1]?.split('\n')[0]
+    if (inputs && literal) return 'description: ' + literal + '\ninputSchema: {' + inputs + '}'
+  }
+  throw new Error('Cannot resolve shared MCP fields for ' + shape + ' in ' + file)
 }
 
 /** Text inside the braces starting at `open`, brace-balanced, quotes skipped. */

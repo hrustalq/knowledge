@@ -160,6 +160,7 @@ const rows = computed(() => {
     { key: 'workflowDefinitions', icon: Workflow, n: c.workflowDefinitions },
     { key: 'activeWorkflowRuns', icon: Loader2, n: c.activeWorkflowRuns },
     { key: 'pendingImports', icon: FileUp, n: c.pendingImports },
+    { key: 'boardTasks', icon: Workflow, n: c.boardTasks },
     { key: 'memos', icon: AudioLines, n: c.memos },
     { key: 'watchers', icon: Eye, n: c.watchers },
   ]
@@ -191,6 +192,7 @@ const cascadeRows = computed(() => {
       ['mergeRequests', c.mergeRequests],
       ['discussions', c.discussions],
       ['workflowRuns', c.workflowRuns],
+      ['boardTasks', c.boardTasks],
       ['memos', c.memos],
     ] as const
   ).filter(([, n]) => n > 0)

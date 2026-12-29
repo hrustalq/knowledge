@@ -1364,6 +1364,7 @@ export interface CreateProjectResponse {
 
 /** What a project holds, and therefore what a deletion has to relocate. */
 export interface ProjectDeletionCounts {
+  boardTasks: number;
   documents: number;
   glossaryTerms: number;
   connectors: number;
@@ -1412,6 +1413,7 @@ export type ProjectDeletionMode = (typeof PROJECT_DELETION_MODES)[number];
  * second number is the one that says what "delete everything" costs.
  */
 export interface ProjectCascadeCounts {
+  boardTasks: number;
   documents: number;
   revisions: number;
   attachments: number;
@@ -2253,7 +2255,7 @@ export const MCP_TOOLSETS = {
   embeds: { tools: ['knowledge_get_embed', 'knowledge_find_embeds'] },
   chat: { tools: ['knowledge_search_chat'] },
   sessions: { feature: 'assistant', tools: ['knowledge_list_sessions', 'knowledge_search_sessions', 'knowledge_read_session'] },
-  projects: { tools: ['knowledge_list_blueprints', 'knowledge_scaffold_project'] },
+  projects: { tools: ['knowledge_list_blueprints', 'knowledge_scaffold_project', 'knowledge_read_board', 'knowledge_save_board_task'] },
   // Registered over HTTP only, with COLLAB_ENABLED (#316).
   drafts: { tools: ['knowledge_get_draft', 'knowledge_suggest_draft_edit'] },
 } as const satisfies Record<string, { feature?: WorkspaceFeature; tools: readonly string[] }>;
@@ -2288,4 +2290,35 @@ export function toolsetOf(tool: string): McpToolset | null {
 /** The section a toolset is switched by, if any. */
 export function featureOfToolset(toolset: McpToolset): WorkspaceFeature | null {
   return (MCP_TOOLSETS[toolset] as { feature?: WorkspaceFeature }).feature ?? null;
+}
+
+/** Project work is independent of pages and external tracker mirrors. */
+export const BOARD_SKILL_ID = '6dcf568e-3408-41a0-b06e-99932bcebfd4';
+export const BOARD_STATUSES = ['backlog', 'ready', 'in-progress', 'review', 'done'] as const;
+export const BOARD_KINDS = ['task', 'epic', 'bug'] as const;
+export type BoardStatus = (typeof BOARD_STATUSES)[number];
+export interface BoardTaskInfo {
+  id: number;
+  version: number;
+  title: string;
+  description: string;
+  kind: (typeof BOARD_KINDS)[number];
+  status: BoardStatus;
+  parentId: number | null;
+  blockedBy: number[];
+  related: number[];
+  documentIds: string[];
+  area: string;
+  tags: string[];
+  releaseId: string | null;
+}
+
+export interface ProjectBoardResponse {
+  tasks: BoardTaskInfo[];
+  documents: { id: string; title: string; urlSlug: string }[];
+  releases: { id: string; name: string }[];
+}
+
+export interface BoardWriteResponse {
+  id: number;
 }

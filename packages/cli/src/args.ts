@@ -12,6 +12,7 @@ const FLAGS: Record<string, FlagKind> = {
   'all-managed': 'boolean',
   'profile-only': 'boolean',
   url: 'string',
+  'api-base': 'string',
   profile: 'string',
   harness: 'multi',
   os: 'string',
@@ -91,6 +92,7 @@ export interface Flags {
   allManaged?: boolean;
   profileOnly?: boolean;
   url?: string;
+  apiBase?: string;
   profile?: string;
   harness?: string[];
   os?: string;
@@ -207,6 +209,10 @@ export function parseArgs(argv: readonly string[]): Parsed {
       const list = (values[key] ??= []) as string[];
       list.push(...parts);
     } else values[key] = value;
+  }
+  if (flags.apiBase) {
+    if (flags.url) throw new CliError('Use --api-base with --path or supply --url alone.', 2);
+    flags.url = flags.apiBase;
   }
   return { command: positionals.shift() ?? null, positionals, flags };
 }

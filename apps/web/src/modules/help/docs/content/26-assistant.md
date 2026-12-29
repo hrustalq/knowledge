@@ -39,6 +39,17 @@ newest first. Looking up an existing request or mentioning its number leaves
 the list unchanged. A request you can no longer access shows only its number
 and an availability notice.
 
+## Work with the board in chat
+
+Ask “Show the blocked tasks in the Delivery project” or “Open task #42 on
+the Delivery board.” The assistant can show a live board or a single item.
+Select a card to inspect its links and subtasks. Editors can change status,
+add dependencies, pin a release and save directly from chat.
+
+Ask mode can look up work with `board_read`. To have the assistant make a
+change, use Agent mode and name the project and task. A successful
+`board_save` updates the project immediately.
+
 ## The tools it has
 
 The assistant can search the knowledge base, read documents and explore the

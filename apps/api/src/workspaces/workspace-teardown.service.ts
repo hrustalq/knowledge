@@ -93,6 +93,7 @@ export class WorkspaceTeardownService {
       async (tx) => {
         // The one child whose FK does not cascade and which has no workspace_id.
         await tx.assistantMessage.deleteMany({ where: { thread: { workspaceId } } });
+        await tx.boardTask.deleteMany({ where: { project: { workspaceId } } });
         // Kept rows stop naming the workspace before its projects are gone.
         await nullWorkspaceReferences(tx, workspaceId);
         for (const model of WORKSPACE_ROWS) await delegateOf(tx, model).deleteMany({ where: { workspaceId } });

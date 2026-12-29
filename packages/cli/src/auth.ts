@@ -89,7 +89,7 @@ export function openBrowser(url: string): void {
 }
 
 export interface BrowserAuthOptions {
-  /** The deployment root, e.g. `https://knowledge.hrustalq.dev`. */
+  /** REST base. The Connect page lives at its web origin, outside the API prefix. */
   url: string;
   workspaceId?: string;
   keyScope?: ApiKeyScope;

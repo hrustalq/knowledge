@@ -13,8 +13,8 @@ import type { Prisma } from '@prisma/client';
  *   and never deletes the row (docs/features/88, a note). A model filed here
  *   must have both columns nullable.
  * - `parent` — no `workspace_id`; leaves with a workspace-owned parent row,
- *   through an `ON DELETE CASCADE` FK (`assistant_messages` is the one without
- *   one, and is deleted explicitly by thread).
+ *   through an `ON DELETE CASCADE` FK (`assistant_messages` and `board_tasks` lack
+ *   one and are deleted explicitly by thread and project).
  * - `platform` — not owned by any workspace.
  *
  * Every Prisma model is listed — `workspace-teardown.inventory.spec.ts` fails
@@ -213,6 +213,7 @@ export const WORKSPACE_TEARDOWN = {
   SiteVersionPage: 'page',
 
   AssistantMessage: 'parent',
+  BoardTask: 'parent',
   AssistantThreadShare: 'parent',
   ProjectCommitParent: 'parent',
   ProjectCommitChange: 'parent',

@@ -1,0 +1,5 @@
+export { default as TaskSheet } from './components/TaskSheet.vue'
+export { default as BoardSelect } from './components/BoardSelect.vue'
+export { default as BoardPanel } from './components/BoardPanel.vue'
+export { newTask } from './model/board'
+export { useBoard } from './model/use-board'

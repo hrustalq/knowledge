@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { ChatCompletionFunctionTool, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import { AssistantClient, type AiCallContext } from '../src/assistant/assistant.client.js';
 import { AssistantToolsService } from '../src/assistant/assistant.tools.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { parseMarkdown } from '../src/common/frontmatter.js';
@@ -7,6 +9,7 @@ const ctx = { principal: DEV_PRINCIPAL, workspaceId: 'ws', mode: 'agent' as cons
 const first = { documentId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', markdown: '## First' };
 const second = { documentId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', markdown: '## Second' };
 const batch = { title: 'Update terms', description: 'Consistent names', pages: [first, second] };
+const metadata = { title: batch.title, description: batch.description };
 
 function fixture() {
   const other = { projectId: 'project', defaultBranch: 'main', workspaceId: 'ws', level: 'edit' };
@@ -38,7 +41,36 @@ function fixture() {
     readTools: { definitions: () => [] },
     code: { definitions: () => [] },
   });
-  return { svc, other, documents, create, withTransaction };
+  return { svc, other, documents, create, withTransaction, findUnique };
+}
+
+// Split plain JSON across deltas and interleave calls by index, as in Chat Completions.
+function streamedProposals(rounds: object[][], maxToolCalls = 20) {
+  const f = fixture();
+  const client = new AssistantClient({ record: vi.fn() } as never);
+  const name = 'propose_update';
+  const complete = vi.fn(async ({ tools }: { tools?: ChatCompletionFunctionTool[]; messages: ChatCompletionMessageParam[] }) => {
+    const calls = tools?.some(t => t.function.name === name) && rounds.shift();
+    if (!calls) return [{ choices: [{ delta: { content: 'Done' } }] }];
+    const json = calls.map(args => JSON.stringify(args));
+    return [0, 1].map(part => ({ choices: [{ delta: {
+      tool_calls: json.map((args, index) => part === 0
+        ? { index, id: `call-${rounds.length}-${index}`, function: { name, arguments: args.slice(0, 18) } }
+        : { index, function: { arguments: args.slice(18) } }),
+    } }] }));
+  });
+  Object.assign(client, { clientFor: () => ({ chat: { completions: { create: complete } } }) });
+  const execute = vi.fn((tool: string, args: Record<string, unknown>) => f.svc.execute(tool, args, ctx));
+  const call = {
+    config: { enabled: true, provider: 'opencode-go', model: 'deepseek-v4.1-flash', maxToolCalls },
+    userId: 'me', locale: 'source', operation: 'chat-stream',
+  } as AiCallContext;
+  const tools = f.svc.definitions('agent').filter(t => t.function.name === name);
+  const run = () => client.runWithToolsStream(call, [], tools, execute, {
+    delta: vi.fn(), toolStart: vi.fn(), toolEnd: vi.fn(), roundEnd: vi.fn(),
+  });
+  const replies = () => complete.mock.calls.at(-1)![0].messages.filter(m => m.role === 'tool');
+  return { ...f, run, execute, complete, replies };
 }
 
 describe('Assistant Chat propose_update', () => {
@@ -46,12 +78,70 @@ describe('Assistant Chat propose_update', () => {
     const { svc, withTransaction } = fixture();
     const definition = (mode: 'agent' | 'ask') => svc.definitions(mode).find(t => t.function.name === 'propose_update');
     expect(definition('agent')?.function.parameters).toMatchObject({
-      required: ['title'],
-      properties: { pages: { type: 'array', maxItems: 20, items: { required: ['documentId'], properties: { documentTitle: { type: 'string' } } } } },
+      type: 'object', required: ['title', 'pages'],
+      properties: { pages: { type: 'array', minItems: 1, maxItems: 20, items: {
+        required: ['documentId'], anyOf: [{ required: ['markdown'] }, { required: ['documentTitle'] }],
+        properties: { documentId: { type: 'string' }, documentTitle: { type: 'string' }, markdown: { type: 'string' } },
+      } } },
     });
     expect(definition('ask')).toBeUndefined();
     expect((await svc.execute('propose_update', batch, { ...ctx, mode: 'ask' })).ok).toBe(false);
     expect(withTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each([metadata, { ...metadata, pages: [first, { documentId: second.documentId }] }])(
+    'explains how to supply missing page edits before looking up any page (#%#)', async args => {
+      const { svc, findUnique, withTransaction } = fixture();
+      const result = await svc.execute('propose_update', args, ctx);
+      expect(result.ok).toBe(false);
+      const { error } = JSON.parse(result.content);
+      for (const field of ['read_document', '"pages"', '"documentId"', '"markdown"', 'documentTitle']) {
+        expect(error).toContain(field);
+      }
+      expect(findUnique).not.toHaveBeenCalled();
+      expect(withTransaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('replays recovery guidance and executes the entire corrected stream beyond the trace limit', async () => {
+    const corrected = { ...batch, pages: [{ ...first, markdown: 'body '.repeat(150) }, second] };
+    const f = streamedProposals([[metadata], [corrected]]);
+    const result = await f.run();
+    expect(result.trace.map(call => call.ok)).toEqual([false, true]);
+    expect(f.replies()[0].content).toContain('read_document');
+    expect(result.trace[1].arguments).toHaveLength(500);
+    expect(f.execute.mock.calls[1][1]).toEqual(corrected);
+    expect(f.documents.writeRevision).toHaveBeenCalledTimes(2);
+    expect(f.create).toHaveBeenCalledOnce();
+  });
+
+  it('bounds metadata-only retries even when the wording changes, then asks for an answer', async () => {
+    const f = streamedProposals(Array.from({ length: 11 }, (_, i) => [{ ...metadata, title: 'Edit ' + i }]));
+    const result = await f.run();
+    expect(result.content).toBe('Done');
+    expect(f.execute).toHaveBeenCalledTimes(3);
+    expect(f.complete.mock.calls.at(-1)![0].tools).toBeUndefined();
+    expect(f.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it('answers every call in a burst without spending the corrected proposal’s budget on repeats', async () => {
+    const f = streamedProposals([[metadata, metadata, metadata, batch]], 2);
+    await f.run();
+    expect(f.execute).toHaveBeenCalledTimes(2);
+    expect(f.replies().map(m => m.tool_call_id)).toEqual(['call-0-0', 'call-0-1', 'call-0-2', 'call-0-3']);
+    expect(f.replies()[2].content).toContain('read_document');
+    expect(f.create).toHaveBeenCalledOnce();
+  });
+
+  it('keeps page-level refusals separate from the missing-arguments limit', async () => {
+    const rename = { title: 'Rename', documentId: first.documentId, documentTitle: 'New name' };
+    const f = streamedProposals([[metadata], [metadata], [batch], [metadata], [rename]]);
+    f.other.level = 'view';
+    const result = await f.run();
+    expect(result.trace.map(call => call.ok)).toEqual([false, false, false, false, true]);
+    expect(f.replies()[2].content).toContain('but not edit it');
+    expect(f.documents.getSource).toHaveBeenCalledExactlyOnceWith(first.documentId);
+    expect(f.create).toHaveBeenCalledOnce();
   });
 
   it('writes both full bodies with their own frontmatter and opens one MR on the shared branch', async () => {

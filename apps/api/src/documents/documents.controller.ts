@@ -440,11 +440,15 @@ export class DocumentsController {
     }
     const target = await this.documents.contentRevision(id, revision);
     // A named revision's bytes never change; the head moves, so it revalidates.
-    if (named) setCachePolicy(res, 'immutable');
+    // A passage also depends on the current member route. Let Express validate its complete body.
+    if (named && !span) setCachePolicy(res, 'immutable');
     void this.analytics.view(caller, id, target.revision.id);
-    if (notModified(req, res, 'content', target.revision.id, at ?? null)) return undefined;
+    if (!span && notModified(req, res, 'content', target.revision.id, at ?? null)) return undefined;
     const content = withAsOf(await this.documents.readContent(target), at);
-    return span ? contentLines(content, span, this.config.get('WEB_BASE_URL', { infer: true })) : content;
+    if (!span) return content;
+    const scope = await this.permissions.scopeFor(principal, target.workspaceId);
+    const citations = await this.documents.memberCitations(scope, [id], this.config.get('WEB_BASE_URL', { infer: true }));
+    return contentLines(content, span, citations.get(id)?.memberUrl);
   }
 
   @Get(':id/connectors')

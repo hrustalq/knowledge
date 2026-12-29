@@ -2,6 +2,12 @@ import type { RouteRecordRaw } from 'vue-router'
 
 export const WORKSPACE_SETUP_PATH = '/setup/workspace'
 
+export const boardRoute: RouteRecordRaw = {
+  path: '/:workspaceSlug/:projectSlug/board',
+  component: () => import('./pages/ProjectBoardPage.vue'),
+  meta: { fill: true },
+}
+
 export const routes: RouteRecordRaw[] = [
   { path: WORKSPACE_SETUP_PATH, component: () => import('./pages/WorkspaceSetupPage.vue'), meta: { authCard: true } },
   // A project as something you read (docs/features/24) — the counterpart to

@@ -30,7 +30,7 @@ export interface Fixture {
 
 export const KEY = 'kn_test_key_1a2b3c4d5e6f';
 
-export async function startFixture(ids?: Pick<Fixture['state'], 'workspaceId' | 'projectId'>): Promise<Fixture> {
+export async function startFixture(ids?: Partial<Pick<Fixture['state'], 'workspaceId' | 'projectId'>> & { prefix?: string; multi?: boolean }): Promise<Fixture> {
   const rowId = '55555555-5555-4555-8555-555555555555';
   const state: Fixture['state'] = {
     stamp: 'abc123def456',
@@ -49,10 +49,20 @@ export async function startFixture(ids?: Pick<Fixture['state'], 'workspaceId' | 
   };
 
   state.sessionProjects.set(state.projectId, null);
+  const prefix = ids?.prefix ?? '';
   let url = '';
   const server = http.createServer((req, res) => {
-    const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+    const request = new URL(req.url ?? '/', 'http://127.0.0.1');
     state.requests.push(`${req.method} ${req.url}`);
+    if (request.pathname === '/redirect/v1/mcp/connection') {
+      res.writeHead(307, { location: url + '/v1/mcp/connection' });
+      return res.end();
+    }
+    if (!request.pathname.startsWith(prefix + '/')) {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      return res.end('<html>Web app</html>');
+    }
+    const path = request.pathname.slice(prefix.length);
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
@@ -120,16 +130,24 @@ export async function startFixture(ids?: Pick<Fixture['state'], 'workspaceId' | 
     }
     if (path === '/v1/workspaces') {
       return json(200, {
-        workspaces: [{ workspaceId: state.workspaceId, name: 'RTech OMS', createdAt: '2026-01-01T00:00:00.000Z', memberCount: 2, myRole: 'admin' }],
+        workspaces: [
+          { workspaceId: state.workspaceId, slug: 'oms', name: 'RTech OMS', createdAt: '2026-01-01T00:00:00.000Z', memberCount: 2, myRole: 'admin' },
+          ...(ids?.multi ? [{ workspaceId: 'second', slug: 'vpn', name: 'VPN' }] : []),
+        ],
       });
     }
+    if (path === '/v1/search') return json(200, { results: [] });
     if (path === '/v1/projects') {
+      if (ids?.multi && request.searchParams.get('workspaceId') === 'second') {
+        return json(200, { projects: [{ projectId: 'research', slug: 'research', name: 'Ресерч' }] });
+      }
       return json(200, {
         projects: [
           {
             projectId: state.projectId,
             workspaceId: state.workspaceId,
             name: 'Orders',
+            slug: 'orders',
             description: null,
             avatarUrl: null,
             avatarEmoji: null,
@@ -265,7 +283,7 @@ export async function startFixture(ids?: Pick<Fixture['state'], 'workspaceId' | 
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
-  url = `http://127.0.0.1:${port}`;
+  url = 'http://127.0.0.1:' + port + prefix;
   return {
     url,
     state,

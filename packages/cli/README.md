@@ -15,12 +15,13 @@ opencode, Zed).
 ## Find a project or paste a link
 
 Use an exact display name, slug, ID, or a workspace/project path wherever
-setup asks for a project. Use a full member URL as the server URL to configure
-that project directly. The CLI keeps only the deployment origin and resolved
-IDs in the profile.
+setup asks for a project. The CLI stores the REST base and resolved IDs.
+For an API served under a prefix, use `--api-base` or `KNOWLEDGE_URL` with
+the prefix included. The wizard and `--url` also recognize `/api`.
+A full member URL uses the web origin and keeps the configured API base.
 
 ```sh
-knowledge init --url https://knowledge.hrustalq.dev/personal/network/documents
+knowledge init --api-base https://knowledge.hrustalq.dev/api --path /personal/network/documents
 knowledge projects search net
 knowledge resolve "Network Services" --json
 knowledge resolve https://knowledge.hrustalq.dev/personal/network/documents
@@ -113,7 +114,7 @@ to overwrite subsequent edits. It cannot revoke a separately created key.
 
 ## Flags
 
-`--url`, `--profile`, `--harness` (repeatable / comma-separated), `--os`,
+`--url`, `--api-base`, `--profile`, `--harness` (repeatable / comma-separated), `--os`,
 `--knowledge all|workspace|project`, `--workspace`, `--project`,
 `--mcp global|project`, `--skills global|project`, `--hooks global|project`,
 `--skill stack|single`, `--kit yes|no`, `--sign-in key|oauth`, `--auth env|flag|prompt|browser`,
@@ -145,7 +146,7 @@ knowledge install --lock skill-lock.json --skills project --dry-run
 knowledge install --lock skill-lock.json --skills project
 ```
 
-The lock records the server origin, harness, stamp and sorted skill names
+The lock records the REST base, harness, stamp and sorted skill names
 with SHA-256 digests. Review it before sharing. You can remove entries to
 select a subset. The generated files themselves may contain workspace details
 and should stay local. Learned procedures remain available only through MCP.

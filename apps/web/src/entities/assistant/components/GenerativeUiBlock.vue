@@ -15,6 +15,7 @@ import type { AssistantUiBlock, AssistantViewBlock } from '@knowledge/contracts'
 import type { A2uiActionMessage } from '@knowledge/a2ui'
 import { A2uiSurface, type A2uiComponentRegistry } from '@knowledge/a2ui/components'
 import { Card, CardContent, CardHeader, CardTitle } from '@knowledge/ui/card'
+import { BoardPanel } from '@/entities/board'
 import { GraphView } from '@/entities/graph'
 import { ActivityFeed } from '@/entities/document'
 import { MergeRequestReview } from '@/entities/merge-request'
@@ -25,7 +26,10 @@ const emit = defineEmits<{ action: [message: A2uiActionMessage] }>()
 const { t, locale } = useI18n()
 
 /** The catalog's domain components — the package declares them, the app draws them. */
-const domain: A2uiComponentRegistry = { Graph: GraphView, Activity: ActivityFeed, Search: SearchWidget, MergeRequest: MergeRequestReview }
+const domain: A2uiComponentRegistry = {
+  Graph: GraphView, Activity: ActivityFeed, Search: SearchWidget, MergeRequest: MergeRequestReview,
+  BoardTask: BoardPanel, ProjectBoard: BoardPanel,
+}
 
 const view = computed<AssistantViewBlock | null>(() =>
   props.block.component === 'a2ui' ? null : props.block,

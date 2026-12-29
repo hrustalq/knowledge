@@ -772,6 +772,12 @@ export type I18nTranslations = {
         "sourceRecipeMessage": string;
     };
     "error": {
+        "board": {
+            "title": string;
+            "link": string;
+            "missing": string;
+            "stale": string;
+        };
         "embed": {
             "notAllowlisted": string;
             "notFigma": string;

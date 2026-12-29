@@ -24,6 +24,9 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- MCP now returns readable workspace and project links for page citations.
+  Generated skills use the page title as the link text, and passage links
+  preserve the revision and line numbers. (#2234)
 - The CLI can reopen profiles saved with an API prefix such as `/api`.
   Member links resolve against the web origin, and Codex installs keep the
   prefix in the MCP endpoint. Existing profiles need no new sign-in. (#2225)

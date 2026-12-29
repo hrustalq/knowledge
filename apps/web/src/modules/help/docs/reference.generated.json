@@ -8092,7 +8092,7 @@
     },
     {
       "name": "knowledge_create_document",
-      "description": "Create a new page from markdown in a project, optionally nested under another page. It is indexed in the background (poll knowledge_get_document for status \"indexed\"). To change an existing page, branch and open a merge request instead. To start from a template (an ADR, RFC, runbook…), pass templateRef and the placeholder values knowledge_get_template lists — with no content the server fills the template in; with content, yours wins and the template is recorded as where the page came from. kind test-fixture creates a QA test fixture: content is its YAML or JSON body (fixture: 1, steps with call / manual, optional inputs and teardown; credentials only as {{secret.x}}), validated against the specs you can open; openapi / asyncapi create a spec. None of these take a template. To create the page from a local file instead of pasting it, pass upload: true and no content: the reply carries an upload URL, then call knowledge_finalize_upload.",
+      "description": "Create a new page from markdown in a project, optionally nested under another page. Returns its memberUrl for citations. It is indexed in the background (poll knowledge_get_document for status \"indexed\"). To change an existing page, branch and open a merge request instead. To start from a template (an ADR, RFC, runbook…), pass templateRef and the placeholder values knowledge_get_template lists — with no content the server fills the template in; with content, yours wins and the template is recorded as where the page came from. kind test-fixture creates a QA test fixture: content is its YAML or JSON body (fixture: 1, steps with call / manual, optional inputs and teardown; credentials only as {{secret.x}}), validated against the specs you can open; openapi / asyncapi create a spec. None of these take a template. To create the page from a local file instead of pasting it, pass upload: true and no content: the reply carries an upload URL, then call knowledge_finalize_upload.",
       "inputs": [
         {
           "name": "workspaceId",
@@ -8572,7 +8572,7 @@
     },
     {
       "name": "knowledge_get_document",
-      "description": "Get a document, its head (or a given) revision and indexed chunk summaries, plus `backlinks`: the pages you can open whose current text links to it, with the headings they link to.",
+      "description": "Get a document, its memberUrl for citations, its head (or a given) revision and indexed chunk summaries, plus `backlinks`: the pages you can open whose current text links to it, with the headings they link to.",
       "inputs": [
         {
           "name": "documentId",
@@ -8586,7 +8586,7 @@
     },
     {
       "name": "knowledge_get_document_content",
-      "description": "The full markdown (and parsed frontmatter) of a document at its default-branch head or a given revision. Read this before writing a revision: a revision replaces the whole page. `markdown` is the body without its frontmatter block; posting it back as-is keeps the frontmatter. Pass `lines` ({ start, end }, 1-based, inclusive, counting that `markdown`) for just those lines: the answer adds startLine, endLine, totalLines and `reference`, a link to exactly that passage pinned to the revision — cite a passage with it (a reader opens it highlighted, re-found on a newer head). Out of range is an error.",
+      "description": "The title, memberUrl and full markdown (with parsed frontmatter) of a document at its default-branch head or a given revision. Read this before writing a revision: a revision replaces the whole page. `markdown` is the body without its frontmatter block; posting it back as-is keeps the frontmatter. Pass `lines` ({ start, end }, 1-based, inclusive, counting that `markdown`) for just those lines: the answer adds startLine, endLine, totalLines and `reference`, a link to exactly that passage pinned to the revision — cite a passage with it (a reader opens it highlighted, re-found on a newer head). Out of range is an error.",
       "inputs": [
         {
           "name": "documentId",
@@ -10148,7 +10148,7 @@
     },
     {
       "name": "knowledge_search",
-      "description": "Semantic search over the knowledge base. Every result carries document/revision/chunk citations plus provenance: revisionNumber, changedAt (freshness), authorName, verification / trust.status (verified | expired | edited | requested | outdated | flagged | unverified), trust.inactive, trust.ownerId and factClass. Ranking already favours verified pages and demotes outdated ones; still say when a page you relied on is outdated, expired or edited since verification. Archived pages are absent unless includeArchived is true. The response traceId identifies this search. With asOf, it searches the text each page held then, and a result whose validTo is set has since been superseded. A result may say where its page sits: layer (system | component | interface | code | concept, from its entity keys) and communityPath (the titles of its communities, broadest first; never under asOf).",
+      "description": "Semantic search over the knowledge base. Cite current pages by title and memberUrl. Every result carries document/revision/chunk citations plus provenance: revisionNumber, changedAt (freshness), authorName, verification / trust.status (verified | expired | edited | requested | outdated | flagged | unverified), trust.inactive, trust.ownerId and factClass. Ranking already favours verified pages and demotes outdated ones; still say when a page you relied on is outdated, expired or edited since verification. Archived pages are absent unless includeArchived is true. The response traceId identifies this search. With asOf, it searches the text each page held then, and a result whose validTo is set has since been superseded. A result may say where its page sits: layer (system | component | interface | code | concept, from its entity keys) and communityPath (the titles of its communities, broadest first; never under asOf).",
       "inputs": [
         {
           "name": "workspaceId",

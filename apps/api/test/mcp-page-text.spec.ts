@@ -106,7 +106,7 @@ const PLAIN: Record<string, string> = {
   knowledge_patch_document: 'ids and status of the caller\'s write',
   knowledge_ingest: 'the queued job',
   knowledge_move_document: 'only page and placement ids',
-  knowledge_create_document: 'ids of the caller\'s new page',
+  knowledge_create_document: 'ids and server-generated member URL of the caller\'s new page',
   knowledge_create_note: 'ids and status of the caller\'s own write',
   knowledge_reaudit_note: 'the queued pass’s audit state, the caller’s own stamps',
   knowledge_retain_memory: 'ids and status of the caller\'s own memory write',

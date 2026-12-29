@@ -182,7 +182,9 @@ old instructions and rediscover when connected. Never install a copy.`,
    \`edited\`, \`requested\`, \`outdated\`, \`flagged\`, \`unverified\`). Ranking already favours verified pages and demotes
    outdated ones; when you rely on an outdated, expired or edited page, say so next to the citation.
 2. When a chunk is not enough, ${c.ref('knowledge_get_document_content')} for the whole page.
-3. Answer with citations: the page title and a link \`${c.webUrl}/documents/<documentId>\`.
+3. Link the page title to the returned \`memberUrl\` (\`${c.webUrl}/<workspaceSlug>/<projectSlug>/documents/<documentSlug>\`).
+   For a passage, request \`lines\` and use the returned \`reference\` unchanged, including its revision and line anchor.
+   Keep IDs for tool arguments. If a link is missing, give the title and say the link is unavailable. Never guess slugs.
 4. If search finds nothing relevant, say so plainly. Do not fill the gap from general knowledge as if the knowledge base
    had said it.
 ${feedbackStep}${reportStep}${flagStep}`,
@@ -421,7 +423,8 @@ the entire subtree within the same project.`,
 2. ${c.ref('knowledge_create_document')} with a title and the full markdown body. Frontmatter is allowed and indexed
    (\`tags\`, \`relations\`).
 3. It indexes in the background — ${c.ref('knowledge_get_document')} reports \`headRevisionStatus: "indexed"\` when search can
-   find it. Link the user to \`${c.webUrl}/documents/<documentId>\`.`,
+   find it. Link the new page title to the scoped \`memberUrl\` returned by the create call. If unavailable, give the
+   title and say the link is missing. Never guess slugs or create a public share to cite a page.`,
     });
   if (c.has('knowledge_create_document'))
     out.push({

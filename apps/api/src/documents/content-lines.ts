@@ -31,15 +31,14 @@ function sliceLines(lines: string[], span: LineSpan): string[] {
  * returned (frontmatter excluded), plus the passage link to cite — pinned to
  * the revision, so the lines it names never move. Out of range is a 400.
  */
-export function contentLines(content: DocumentContentResponse, span: LineSpan, webBaseUrl: string): DocumentContentResponse {
+export function contentLines(content: DocumentContentResponse, span: LineSpan, memberUrl: string | undefined): DocumentContentResponse {
   const lines = content.markdown.split('\n');
-  const web = webBaseUrl.replace(/\/+$/, '');
   return {
     ...content,
     markdown: sliceLines(lines, span).join('\n'),
     startLine: span.start,
     endLine: span.end,
     totalLines: lines.length,
-    reference: `${web}/documents/${content.documentId}?revision=${content.revisionId}#${formatPageRef(span)}`,
+    reference: memberUrl && `${memberUrl}?revision=${content.revisionId}#${formatPageRef(span)}`,
   };
 }

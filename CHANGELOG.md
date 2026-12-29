@@ -24,6 +24,9 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Assistant Chat could spend a turn retrying a merge request with only a
+  title and description. It now asks for the page IDs and edits together
+  and limits retries when they are missing. (#2238)
 - MCP now returns readable workspace and project links for page citations.
   Generated skills use the page title as the link text, and passage links
   preserve the revision and line numbers. (#2234)

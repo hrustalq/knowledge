@@ -262,8 +262,14 @@ to existing pages. In `propose_update`, `title` names the merge request and
 - `markdown` supplies the full replacement body. A bare body keeps the page's
   frontmatter. Omit `documentTitle` to keep the current name.
 
-A single page can use these fields at the top level. The tool checks edit
-access on every page. All pages must be distinct and share a project and
+Use `pages` even for one page. The server still accepts older single-page
+calls with the edit fields at the top level. If a proposal lacks page IDs
+or edits, the tool returns an example so the agent can correct the call.
+Repeated incomplete proposals in a single batch count as one attempt.
+After three incomplete attempts without a complete proposal, the assistant
+stops trying to write and can ask for clarification.
+
+The tool checks edit access on every page. All pages must be distinct and share a project and
 default branch. If a batch includes an unchanged page, the tool identifies it
 so the agent can retry with only the changed pages.
 

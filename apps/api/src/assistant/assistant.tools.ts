@@ -58,6 +58,7 @@ import { readPromptFields } from './prompt-fields.js';
 import { HANDOFF_TARGETS } from '../agents/agent-capabilities.js';
 import { UUID_RE, mergeRequestNumber } from '@knowledge/contracts';
 import { wrapUntrusted } from '../common/untrusted.js';
+import { MAX_PROPOSAL_PAGES, proposalArguments } from './proposal-arguments.js';
 import { REVIEW_TOOLS, validResolutions } from './merge-request-review.js';
 
 /** Tools that mutate the workspace — require 'editor', not just 'viewer'. Exported so
@@ -85,12 +86,10 @@ const UI_COMPONENTS = new Set(['graph', 'activity', 'search']);
 const MAX_PROMPT_FIELDS = 4;
 const MAX_PROMPT_OPTIONS = 8;
 
-// Bound the number of revision writes in one draft transaction.
-const MAX_PROPOSAL_PAGES = 20;
 const PROPOSAL_PAGE_FIELDS = {
-  documentId: { type: 'string', description: 'UUID of the existing document' },
-  documentTitle: { type: 'string', maxLength: 300, description: 'New page title in the tree, search and breadcrumbs. Omit to keep the current title.' },
-  markdown: { type: 'string', description: 'Full replacement body. Omit for a title-only rename. Use ## for sections, ### for subsections and omit the page title.' },
+  documentId: { type: 'string', minLength: 1, description: 'UUID of the existing document' },
+  documentTitle: { type: 'string', minLength: 1, maxLength: 300, description: 'New page title in the tree, search and breadcrumbs. Omit to keep the current title.' },
+  markdown: { type: 'string', minLength: 1, description: 'Full replacement body. Omit for a title-only rename. Use ## for sections, ### for subsections and omit the page title.' },
 };
 
 /**
@@ -434,26 +433,30 @@ export class AssistantToolsService {
         function: {
           name: 'propose_update',
           description:
-            'Open ONE merge request for human review without changing live pages. For related changes to several ' +
-            'existing pages in the same project with the same default branch, send them together in pages. ' +
-            'Read each page with read_document first. Provide documentId and either documentTitle to rename the ' +
-            'page, markdown to replace its body, or both. For one page pass these fields at the top level. ' +
-            'Each page keeps its frontmatter ' +
-            '(tags, relations). Use edit_relations to change those.',
+            'Open ONE merge request for human review without changing live pages. Read each existing page ' +
+            'with read_document first. Always supply pages, even for one page. Each entry needs its documentId ' +
+            'and the full replacement markdown, a new documentTitle, or both. Group related edits in the same ' +
+            'project and default branch. Each page keeps its frontmatter (tags, relations). Use edit_relations to change those.',
           parameters: {
             type: 'object',
+            additionalProperties: false,
             properties: {
-              ...PROPOSAL_PAGE_FIELDS,
+              title: { type: 'string', minLength: 1, description: 'Merge request title summarizing the change' },
               pages: {
                 type: 'array',
                 minItems: 1,
                 maxItems: MAX_PROPOSAL_PAGES,
-                items: { type: 'object', properties: PROPOSAL_PAGE_FIELDS, required: ['documentId'] },
+                items: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: PROPOSAL_PAGE_FIELDS,
+                  required: ['documentId'],
+                  anyOf: [{ required: ['markdown'] }, { required: ['documentTitle'] }],
+                },
               },
-              title: { type: 'string', description: 'Merge request title, e.g. summarizing the change' },
               description: { type: 'string', description: 'Optional merge request description explaining why' },
             },
-            required: ['title'],
+            required: ['title', 'pages'],
           },
         },
       },
@@ -916,28 +919,14 @@ export class AssistantToolsService {
   }
 
   private async proposeUpdate(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
-    const title = clip(args.title, 300);
-    if (!title) return this.fail('title is required');
-    if (args.pages !== undefined && (args.documentId !== undefined || args.markdown !== undefined || args.documentTitle !== undefined)) {
-      return this.fail('Use either pages or a single page at the top level.');
-    }
-    const pages = args.pages === undefined ? [args] : args.pages;
-    if (!Array.isArray(pages) || !pages.length || pages.length > MAX_PROPOSAL_PAGES) {
-      return this.fail(`Provide between 1 and ${MAX_PROPOSAL_PAGES} pages per merge request.`);
-    }
+    const proposal = proposalArguments(args);
+    if (typeof proposal === 'string') return this.fail(proposal);
+    const { title, pages } = proposal;
 
     // Authorize every page before fetching any bodies or starting the transaction.
     const updates: { documentId: string; title: string; markdown?: string; titleChange?: { from: string; to: string } }[] = [];
     let target: { projectId: string; defaultBranch: string } | undefined;
     for (const page of pages) {
-      if (typeof page?.documentId !== 'string') return this.fail('Each page requires a documentId.');
-      if (page.markdown !== undefined && (typeof page.markdown !== 'string' || !page.markdown.trim())) {
-        return this.fail('Provide non-empty markdown or omit it for a rename.');
-      }
-      if (page.documentTitle !== undefined &&
-          (typeof page.documentTitle !== 'string' || !page.documentTitle.trim() || page.documentTitle.length > 300)) {
-        return this.fail('documentTitle must be a non-empty page title of at most 300 characters.');
-      }
       const doc = await this.requireWorkspaceDocument(page.documentId, ctx, 'edit');
       if (typeof doc === 'string') return this.fail(doc);
       if (updates.some((update) => update.documentId === doc.id)) return this.fail('Include each document only once.');

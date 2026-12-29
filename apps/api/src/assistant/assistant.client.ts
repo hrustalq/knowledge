@@ -15,6 +15,7 @@ import { estimatePrompt, type ContextMeter } from './context-meter.js';
 import { clipToolResult, resultChars, toolLimits, type ToolLimits } from './tool-budget.js';
 import { ReasoningStream } from './reasoning-stream.js';
 import { parseModelList } from './model-list.js';
+import { proposalArguments } from './proposal-arguments.js';
 import { errorText } from '@knowledge/utils/error-text';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
 import {
@@ -101,6 +102,15 @@ function withModelWindow(ctx: AiCallContext, model?: AiDiscoveredModel): AiCallC
 // tool traces do not need a copy of a web query or an outbound URL.
 function traceArguments(call: { name: string; arguments: string }): string {
   return SESSION_TOOLS.has(call.name) || WEB_TOOLS.has(call.name) || SKILL_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
+}
+
+function toolArguments(raw: string): Record<string, unknown> {
+  try {
+    return JSON.parse(raw || '{}') as Record<string, unknown>;
+  } catch {
+    // Let the tool return its structured error for missing arguments.
+    return {};
+  }
 }
 
 /** How many distinct provider configurations keep a live SDK instance. */
@@ -633,6 +643,7 @@ export class AssistantClient {
     let tokensLeft = limits.tokens ?? Infinity;
     let previousReads = '';
     let repeatedReads = 0;
+    let incompleteProposals = 0;
     let promptSent = false;
     let closingAttempted = false;
     let used = 0;
@@ -664,7 +675,7 @@ export class AssistantClient {
       // A successful load in the preceding round may have unlocked one explicit request.
       const script = loop.scriptTool?.();
       const available = script ? [...tools, script] : tools;
-      const onlyQuestions = serverLeft <= 0 || repeatedReads >= 3;
+      const onlyQuestions = serverLeft <= 0 || repeatedReads >= 3 || incompleteProposals >= 3;
       const closing = budgetLeft <= 0 || onlyQuestions;
       let candidates = closing ? free : available;
       if (onlyQuestions) candidates = free.filter(t => PROMPT_TOOLS.has(t.function.name));
@@ -736,17 +747,25 @@ export class AssistantClient {
       tokensLeft -= round.used ?? estimate;
       let spent = 0;
       let promptPlanned = false;
+      let incompletePlanned = false;
       const planned = round.toolCalls.map((call) => {
         const isOffered = offeredNames.has(call.name);
         const prompt = PROMPT_TOOLS.has(call.name);
+        // A batch may contain several versions of the same incomplete proposal.
+        // Charge one attempt and leave room for a corrected call, even in this batch.
+        const args = isOffered && call.name === 'propose_update' ? toolArguments(call.arguments) : undefined;
+        const proposal = args === undefined ? undefined : proposalArguments(args);
+        const incomplete = typeof proposal === 'string';
+        if (incomplete && incompletePlanned) return { call, isOffered, allowed: false, error: proposal };
         const allowed = isOffered && !contextFull && callsLeft > 0 &&
           (prompt ? !promptPlanned : serverLeft > 0) && (FREE_TOOLS.has(call.name) || spent++ < budgetLeft);
         if (allowed) {
+          if (incomplete) incompletePlanned = true;
           callsLeft--;
           if (prompt) promptPlanned = true;
           else serverLeft--;
         }
-        return { call, isOffered, allowed };
+        return { call, isOffered, allowed, args, incomplete };
       });
       const results: (ToolExecutionResult | undefined)[] = [];
 
@@ -755,13 +774,7 @@ export class AssistantClient {
         at: number,
       ): Promise<void> => {
         await loop.toolStart?.(call.name, traceArguments(call));
-        let args: Record<string, unknown> = {};
-        try {
-          args = JSON.parse(call.arguments || '{}') as Record<string, unknown>;
-        } catch {
-          // The model produced invalid JSON — run the tool with no args so it
-          // gets a structured error back instead of the turn failing.
-        }
+        const args = planned[at].args ?? toolArguments(call.arguments);
         let result: ToolExecutionResult;
         try {
           result = await execute(call.name, args, call.id, chars);
@@ -773,6 +786,11 @@ export class AssistantClient {
             content: JSON.stringify({ error: 'Tool execution failed' }),
             ok: false,
           };
+        }
+        // Count missing arguments across rounds, independent of MR wording.
+        // A complete proposal resets the guard, even if a page check fails.
+        if (call.name === 'propose_update') {
+          incompleteProposals = planned[at].incomplete && result.ok === false ? incompleteProposals + 1 : 0;
         }
         results[at] = result;
         await loop.toolEnd?.(call.name, result.ok ?? true);
@@ -827,7 +845,7 @@ export class AssistantClient {
         used += estimateTokens(content);
         convo.push({ role: 'tool', tool_call_id: id, content });
       };
-      for (const [at, { call, allowed, isOffered }] of planned.entries()) {
+      for (const [at, { call, allowed, isOffered, error }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
         if (!allowed) await loop.onRefused?.(call.name, SKILL_TOOLS.has(call.name) || SESSION_TOOLS.has(call.name) ? '' : call.arguments);
         if (!isOffered) {
@@ -844,7 +862,7 @@ export class AssistantClient {
         }
         const result = allowed ? results[at] : undefined;
         if (!result) {
-          replay(call.id, JSON.stringify({ error: 'Tool budget for this turn is exhausted; answer with what you have.' }));
+          replay(call.id, JSON.stringify({ error: error ?? 'Tool budget for this turn is exhausted; answer with what you have.' }));
           continue;
         }
         if (PROMPT_TOOLS.has(call.name) && result.ok !== false) {

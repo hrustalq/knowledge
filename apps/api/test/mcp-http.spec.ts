@@ -8,6 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { DocumentsService } from '../src/documents/documents.service.js';
 import { McpController } from '../src/mcp/mcp.controller.js';
 import { readPageText } from '../src/common/page-text.js';
 import { wrapUntrusted } from '../src/common/untrusted.js';
@@ -241,6 +242,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
   const search = { search: vi.fn(async () => ({ results: [] })) };
   const documents = {
     breadcrumbsFor: vi.fn(async () => new Map()),
+    memberCitations: vi.fn<DocumentsService['memberCitations']>(async () => new Map()),
     createDocument: vi.fn(async () => ({ documentId: 'd' })),
     moveDocument: vi.fn(),
     getTree: vi.fn(async () => ({ nodes: [] })),
@@ -629,6 +631,77 @@ describe('member paths and project search', () => {
       expect(result.isError).toBe(true);
     }
     expect(search.search).not.toHaveBeenCalled();
+  });
+});
+
+describe('member citations (#2234)', () => {
+  const title = 'Renamed installation guide';
+  const memberUrl = 'https://kb.example.com/' + ['équipe', 'βeta', 'documents', '安装-2'].map(encodeURIComponent).join('/');
+  const revisionId = '12345678-1234-4123-8123-123456789012';
+
+  async function setup(role: 'editor' | null) {
+    const { mcp, documents, search } = service(accessWith(role));
+    const prisma = {
+      workspace: { findUnique: vi.fn(async () => ({ slug: 'équipe' })) },
+      document: { findMany: vi.fn(async () => [{ id: DOC_A, title, urlSlug: '安装-2', project: { slug: 'βeta' } }]) },
+    };
+    documents.memberCitations.mockImplementation(DocumentsService.prototype.memberCitations.bind({ prisma }));
+    Object.assign(documents, {
+      getDocument: async () => ({ document: { documentId: DOC_A, title } }),
+      getBacklinks: async () => ({ backlinks: [] }),
+    });
+    documents.getContent.mockResolvedValue({ revisionId, markdown: 'a\nb\nc\nd\ne', frontmatter: {} });
+    documents.createDocument.mockResolvedValue({ documentId: DOC_A });
+    Object.assign(mcp.permissions, { requireHistoryAs: vi.fn() });
+    vi.spyOn(mcp, 'webUrl').mockReturnValue('https://kb.example.com/');
+    const client = await connect(mcp, keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A }));
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const res = await client.callTool({ name, arguments: args });
+      expect(res.isError).toBeFalsy();
+      return readPageText((res.content as { text: string }[])[0]!.text);
+    };
+    return { call, client, documents, search, prisma };
+  }
+
+  it('returns stored slugs on create, search and read, even after a title change', async () => {
+    const { call, search, prisma } = await setup('editor');
+    expect(await call('knowledge_create_document', { workspaceId: WS_A, projectId: WS_B, title: '安装', content: 'Hello' }))
+      .toMatchObject({ documentId: DOC_A, memberUrl });
+    const hit = { documentId: DOC_A, title, revisionId, chunkId: 'c', score: 1, snippet: 'Hello' };
+    search.search.mockResolvedValueOnce({ results: [hit] } as never);
+    expect(await call('knowledge_search', { workspaceId: WS_A, query: 'Hello' }))
+      .toMatchObject({ results: [{ title, memberUrl, documentId: DOC_A }] });
+    expect(prisma.document.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ workspaceId: WS_A, project: { workspaceId: WS_A }, id: { in: [DOC_A] } }),
+    }));
+    expect(await call('knowledge_get_document', { documentId: DOC_A })).toMatchObject({ document: { title }, memberUrl });
+    expect(await call('knowledge_get_document_content', { documentId: DOC_A })).toMatchObject({ title, memberUrl });
+  });
+
+  it('keeps a successful write successful if the route lookup fails', async () => {
+    const { call, documents } = await setup('editor');
+    documents.memberCitations.mockRejectedValueOnce(new Error('lookup failed'));
+    expect(await call('knowledge_create_document', { workspaceId: WS_A, projectId: WS_B, title, content: 'Hello' }))
+      .toEqual({ documentId: DOC_A });
+  });
+
+  it('pins ranges and single lines to the exact revision on the same member route', async () => {
+    const { call, documents } = await setup('editor');
+    for (const [end, hash, markdown] of [[5, 'L3-L5', 'c\nd\ne'], [3, 'L3', 'c']] as const) {
+      const result = await call('knowledge_get_document_content', { documentId: DOC_A, revisionId, lines: { start: 3, end } });
+      expect(result).toMatchObject({ title, memberUrl, markdown, reference: `${memberUrl}?revision=${revisionId}#${hash}` });
+      expect(documents.getContent).toHaveBeenCalledWith(DOC_A, revisionId);
+    }
+  });
+
+  it('does not resolve a route for a denied read or attach a current path to historical search', async () => {
+    const denied = await setup(null);
+    expect((await denied.client.callTool({ name: 'knowledge_get_document_content', arguments: { documentId: DOC_A } })).isError).toBe(true);
+    expect(denied.documents.memberCitations).not.toHaveBeenCalled();
+    const { call, search, documents } = await setup('editor');
+    search.search.mockResolvedValueOnce({ results: [{ documentId: DOC_A }], resolvedAsOf: '2026-01-01' } as never);
+    expect(await call('knowledge_search', { workspaceId: WS_A, query: 'earlier' })).not.toHaveProperty('results.0.memberUrl');
+    expect(documents.memberCitations).not.toHaveBeenCalled();
   });
 });
 
@@ -2103,6 +2176,25 @@ describe('renderSkill', () => {
         // `needs` is the sync twin of "has a section": the resources are listed from it.
         expect(stackToolsets((name) => offered.has(name)).map((key) => `knowledge-${key}`).sort()).toEqual(stack.slice(1).map((s) => s.name).sort());
       }
+    });
+
+    it('teaches titled member links in the download, guide and stack resources (#2234)', async () => {
+      const { mcp } = service(accessWith('editor'));
+      vi.spyOn(mcp, 'whoami').mockResolvedValue(full.whoami);
+      const principal = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A });
+      const client = await connect(mcp, principal);
+      const resource = async (uri: string) => ((await client.readResource({ uri })).contents[0] as { text: string }).text;
+      const single = await mcp.skillFor(principal);
+      expect(await resource('knowledge://skill')).toBe(single);
+      expect((await client.getPrompt({ name: 'guide' })).messages[0].content).toEqual({ type: 'text', text: single });
+      const core = await resource('knowledge://skills/knowledge-core');
+      const authoring = await resource('knowledge://skills/knowledge-authoring');
+      for (const text of [single, core, authoring]) {
+        expect(text).toMatch(/page title .*`memberUrl`/);
+        expect(text).not.toMatch(/\/documents\/<documentId>(?!\.md)/);
+      }
+      expect(core).toContain('use the returned `reference` unchanged');
+      expect(authoring).toContain('returned by the create call');
     });
 
     it('lists each stack skill as a resource only when it is offered', async () => {

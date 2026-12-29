@@ -14,7 +14,7 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
     'knowledge_get_document',
     {
       description:
-        'Get a document, its head (or a given) revision and indexed chunk summaries, plus `backlinks`: the pages ' +
+        'Get a document, its memberUrl for citations, its head (or a given) revision and indexed chunk summaries, plus `backlinks`: the pages ' +
         'you can open whose current text links to it, with the headings they link to.',
       inputSchema: {
         documentId: z.string().uuid(),
@@ -27,8 +27,12 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
       if (revisionId) await guard.history(workspaceId, documentId, [revisionId]);
       const doc = await svc.documents.getDocument(documentId, revisionId);
       void svc.analytics.view(caller, documentId, revisionId);
-      const { backlinks } = await svc.documents.getBacklinks(documentId, await guard.scope(workspaceId));
-      return pageJson('knowledge_get_document', { ...doc, backlinks });
+      const scope = await guard.scope(workspaceId);
+      const [{ backlinks }, citations] = await Promise.all([
+        svc.documents.getBacklinks(documentId, scope),
+        svc.documents.memberCitations(scope, [documentId], svc.webUrl()),
+      ]);
+      return pageJson('knowledge_get_document', { ...doc, backlinks, memberUrl: citations.get(documentId)?.memberUrl });
     },
   );
 
@@ -39,7 +43,7 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
     'knowledge_get_document_content',
     {
       description:
-        'The full markdown (and parsed frontmatter) of a document at its default-branch head or a given revision. Read this before writing a revision: a revision replaces the whole page. ' +
+        'The title, memberUrl and full markdown (with parsed frontmatter) of a document at its default-branch head or a given revision. Read this before writing a revision: a revision replaces the whole page. ' +
         '`markdown` is the body without its frontmatter block; posting it back as-is keeps the frontmatter. ' +
         'Pass `lines` ({ start, end }, 1-based, inclusive, counting that `markdown`) for just those lines: the answer adds startLine, endLine, totalLines and `reference`, ' +
         'a link to exactly that passage pinned to the revision — cite a passage with it (a reader opens it highlighted, re-found on a newer head). Out of range is an error.',
@@ -53,9 +57,15 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
       const workspaceId = await guard.doc(documentId, 'viewer');
       if (revisionId) await guard.branches(documentId, { revisionIds: [revisionId] }, 'viewer');
       if (revisionId) await guard.history(workspaceId, documentId, [revisionId]);
-      const content = await svc.documents.getContent(documentId, revisionId);
+      const scope = await guard.scope(workspaceId);
+      const [content, citations] = await Promise.all([
+        svc.documents.getContent(documentId, revisionId),
+        svc.documents.memberCitations(scope, [documentId], svc.webUrl()),
+      ]);
       void svc.analytics.view(caller, documentId, content.revisionId);
-      return pageJson('knowledge_get_document_content', lines ? contentLines(content, lines, svc.webUrl()) : content);
+      const citation = citations.get(documentId);
+      const body = lines ? contentLines(content, lines, citation?.memberUrl) : content;
+      return pageJson('knowledge_get_document_content', { ...body, ...citation });
     },
   );
 
@@ -289,7 +299,7 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
     'knowledge_create_document',
     {
       description:
-        'Create a new page from markdown in a project, optionally nested under another page. It is indexed in the background (poll knowledge_get_document for status "indexed"). To change an existing page, branch and open a merge request instead. ' +
+        'Create a new page from markdown in a project, optionally nested under another page. Returns its memberUrl for citations. It is indexed in the background (poll knowledge_get_document for status "indexed"). To change an existing page, branch and open a merge request instead. ' +
         'To start from a template (an ADR, RFC, runbook…), pass templateRef and the placeholder values knowledge_get_template lists — with no content the server fills the template in; with content, yours wins and the template is recorded as where the page came from. ' +
         'kind test-fixture creates a QA test fixture: content is its YAML or JSON body (fixture: 1, steps with call / manual, optional inputs and teardown; credentials only as {{secret.x}}), validated against the specs you can open; openapi / asyncapi create a spec. None of these take a template. ' +
         'To create the page from a local file instead of pasting it, pass upload: true and no content: the reply carries an upload URL, then call knowledge_finalize_upload.',
@@ -330,7 +340,8 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
       if (upload && (content || templateRef)) throw new Error('upload replaces content and templateRef: pass one of them.');
       if (!content && !templateRef && !upload) throw new Error('Pass content, a templateRef to start from, or upload: true.');
       if (upload) assertUploadSize(svc, sizeBytes);
-      await svc.permissions.requireCreateUnder(await guard.scope(workspaceId), {
+      const scope = await guard.scope(workspaceId);
+      await svc.permissions.requireCreateUnder(scope, {
         projectId,
         ...(parentId ? { parentId } : {}),
       });
@@ -351,9 +362,12 @@ export function registerDocumentsTools(ctx: McpToolContext): void {
         },
         principal.userId,
       );
-      if (!upload) return json(created);
+      // Creation has committed. A missing citation must not prompt a retry that creates another page.
+      const citations = await svc.documents.memberCitations(scope, [created.documentId], svc.webUrl()).catch(() => null);
+      const page = { ...created, memberUrl: citations?.get(created.documentId)?.memberUrl };
+      if (!upload) return json(page);
       // With no content the page is created with an empty draft revision: that is the one to upload into.
-      return json({ ...created, ...(await uploadTicket(svc, created.documentId, created.revisionId, sizeBytes!)) });
+      return json({ ...page, ...(await uploadTicket(svc, created.documentId, created.revisionId, sizeBytes!)) });
     },
   );
 

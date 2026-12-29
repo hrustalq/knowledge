@@ -52,6 +52,8 @@ const ORIGIN: Record<string, UntrustedOrigin> = {
   knowledge_list_api_operations: 'spec',
   knowledge_get_api_operation: 'spec',
   knowledge_diff_api_spec: 'spec',
+  knowledge_read_board: 'task',
+  knowledge_save_board_task: 'task',
   knowledge_list_work_items: 'task',
   knowledge_handoff_work_item: 'task',
   knowledge_get_page_insights: 'search',

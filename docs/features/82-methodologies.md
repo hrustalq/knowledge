@@ -186,11 +186,11 @@ from a settled plan:
 | L3 Behavior | `use-case`, `quality-scenario` | `system-designer` (large) |
 | L4 Architecture | `adr`, `component` | `system-designer` |
 | L5 Contracts | `api-spec` | `contract-writer` (medium) |
-| L6 Units | `work-unit` | `unit-writer` (small) |
+| L6 Units | Project board (legacy `work-unit` pages still resolve) | `unit-writer` (small) |
 | L7 Code | — | — |
 
-Each level's guidance says what the level answers and when it is complete. The tree has a section per level and a
-Glossary page. The conventions are a styleguide (one invariant per rule page, glossary terms only, measurable goals, no
+Each level's guidance says what the level answers and when it is complete. The tree has a section for each document level and a
+Glossary page. Use the project board for L6. The conventions are a styleguide (one invariant per rule page, glossary terms only, measurable goals, no
 solution in an intent, link the level above) and five glossary terms. One workflow, *Draft rules from an entity*, runs
 `ai.generate` → `ai.draft` (`builtin:rule`) → `review` from an `erd` page. The agents carry read, draft and ask tools
 only: a level agent with a write tool would be skipped in Ask mode, the default, so writing stays with Agent mode's
@@ -202,6 +202,46 @@ an `investigator` agent (medium; `researcher` is a built-in key). Only `question
 
 Four built-in templates were added for KDC, in English and Russian: `intent`, `rule`, `quality-scenario` and
 `work-unit`. The scaffold wizard's start cards show a methodology's level count.
+
+## Project board
+
+Every project has a **Board** in its navigation and overview. It works with or without a methodology.
+In Knowledge-Driven Construction, plan L6 units as tasks and link the rules and contracts they implement.
+Older pages remain readable. No conversion runs automatically.
+
+From a document, **Linked tasks** filters the board by that page. **Create task from page** starts a draft
+with the source attached. Review the title and acceptance checks, or choose **Split checklist into epic**
+to turn open Markdown checkboxes into editable child titles. The parser skips checked items and fenced
+examples. **Draft with assistant** uses the explicit `document-to-task` skill in Ask mode. The author can
+discard the suggestion or edit it before saving. Neither path changes the source document.
+
+Drag a card or change its status in the editor. The stages are Backlog, Ready, In progress, Review and Done.
+A task remains marked blocked while any prerequisite is unfinished. Completing or reopening a prerequisite
+changes the marker without moving its dependents. Related tasks link both ways. Parents and prerequisites
+cannot form cycles. Epics are top-level items. New children start in Backlog and inherit the parent's visible
+source references, area, tags and release pin. Search by title, description or number and combine filters
+for epic, area, tag, release, document and blockers.
+
+Project readers can see task text. Reference a restricted page by link and keep sensitive details out of
+the title and description. The server filters document references per reader and preserves hidden links
+during edits. Only project editors may write. Guests cannot see or change release pins. Deleting a release clears its pin. Moving a project's contents
+moves its board and retains workspace-wide pins. A confirmed project cascade removes its board.
+
+### API and agents
+
+- `GET /v1/projects/{id}/board` returns tasks, accessible document choices and available releases.
+  `POST` to the same path creates a task. `PUT /v1/projects/{id}/board/{taskId}` replaces an item at
+  its current `version`. Both writes accept up to 50 new `children` titles in one transaction and return
+  the parent item ID. A conflicting version returns HTTP 409. Reload and reconcile the edit.
+- In Assistant Chat use `board_read` to discover projects or inspect work. In Agent mode `board_save`
+  can apply requested changes. [A2UI board views](92-a2ui-surfaces.md#project-board-views) share the editor.
+- The MCP **Projects** toolset exposes `knowledge_read_board` and, for write access,
+  `knowledge_save_board_task`. Use `projectId` and optionally `documentId` or `status`. Follow `nextOffset`
+  in pages of 25. Supply `taskId` to inspect details, children and dependents. To create an epic send
+  `title`, `kind: "epic"`, `documentIds` and `children`. To edit send `taskId`, `version` and changed fields.
+  Use `documentIds` to add sources and `unlinkDocumentIds` to remove them. Task links and tags replace their lists.
+  Set `parentId` or `releaseId` to null to clear it.
+  Connected repository issues continue to use their own tracker tools.
 
 ## Routes
 

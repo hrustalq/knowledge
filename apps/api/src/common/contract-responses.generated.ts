@@ -57,6 +57,7 @@ import type {
   AssistantSuggestResponse,
   AuthSessionResponse,
   BlueprintEntry,
+  BoardWriteResponse,
   BranchAccessResponse,
   BulkRejectCapturesResponse,
   CaptureInfo,
@@ -346,6 +347,7 @@ import type {
   PlaudSettingsResponse,
   PostAssistantMessageResponse,
   ProjectAnalyticsResponse,
+  ProjectBoardResponse,
   ProjectBreakingChangeSettings,
   ProjectCaptureParentSettings,
   ProjectDeletionPreview,
@@ -531,6 +533,7 @@ export interface ContractResponses {
   AssistantSuggestResponse: AssistantSuggestResponse;
   AuthSessionResponse: AuthSessionResponse;
   BlueprintEntry: BlueprintEntry;
+  BoardWriteResponse: BoardWriteResponse;
   BranchAccessResponse: BranchAccessResponse;
   BulkRejectCapturesResponse: BulkRejectCapturesResponse;
   CaptureInfo: CaptureInfo;
@@ -820,6 +823,7 @@ export interface ContractResponses {
   PlaudSettingsResponse: PlaudSettingsResponse;
   PostAssistantMessageResponse: PostAssistantMessageResponse;
   ProjectAnalyticsResponse: ProjectAnalyticsResponse;
+  ProjectBoardResponse: ProjectBoardResponse;
   ProjectBreakingChangeSettings: ProjectBreakingChangeSettings;
   ProjectCaptureParentSettings: ProjectCaptureParentSettings;
   ProjectDeletionPreview: ProjectDeletionPreview;

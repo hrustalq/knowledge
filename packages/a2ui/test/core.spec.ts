@@ -207,6 +207,18 @@ describe('compiling a model answer', () => {
     })
   })
 
+  it('accepts project and item references and rejects a board item without its number', () => {
+    const projectId = '55555555-5555-4555-8555-555555555555'
+    const compile = (props: Record<string, unknown>) => compileAgentTurn(
+      '<a2ui>' + JSON.stringify({ components: [{ id: 'root', projectId, ...props }] }) + '</a2ui>',
+      { surfaceId: 't' },
+    )
+    expect(compile({ component: 'ProjectBoard' }).messages).toHaveLength(1)
+    expect(compile({ component: 'BoardTask', taskId: 8 }).messages).toHaveLength(1)
+    expect(() => compile({ component: 'BoardTask' })).toThrow(A2uiCompileError)
+    expect(() => compile({ component: 'BoardTask', taskId: 8, status: 'done' })).toThrow(A2uiCompileError)
+  })
+
   it('rejects a block the catalog refuses, naming the component', () => {
     const answer = `<a2ui>${JSON.stringify({ components: [{ id: 'root', component: 'Text' }] })}</a2ui>`
     expect(() => compileAgentTurn(answer, { surfaceId: 't' })).toThrow(A2uiCompileError)

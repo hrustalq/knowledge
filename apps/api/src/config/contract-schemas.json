@@ -8237,6 +8237,105 @@
       "graph"
     ]
   },
+  "BoardStatus": {
+    "type": "string",
+    "enum": [
+      "backlog",
+      "ready",
+      "in-progress",
+      "review",
+      "done"
+    ]
+  },
+  "BoardTaskInfo": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number"
+      },
+      "version": {
+        "type": "number"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "task",
+          "epic",
+          "bug"
+        ]
+      },
+      "status": {
+        "$ref": "#/components/schemas/BoardStatus"
+      },
+      "parentId": {
+        "type": "number",
+        "nullable": true
+      },
+      "blockedBy": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "related": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "documentIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "area": {
+        "type": "string"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "releaseId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "version",
+      "title",
+      "description",
+      "kind",
+      "status",
+      "parentId",
+      "blockedBy",
+      "related",
+      "documentIds",
+      "area",
+      "tags",
+      "releaseId"
+    ]
+  },
+  "BoardWriteResponse": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "id"
+    ]
+  },
   "BranchAccessResponse": {
     "type": "object",
     "properties": {
@@ -25835,6 +25934,62 @@
       "views"
     ]
   },
+  "ProjectBoardResponse": {
+    "type": "object",
+    "properties": {
+      "tasks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/BoardTaskInfo"
+        }
+      },
+      "documents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "urlSlug": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "urlSlug"
+          ]
+        }
+      },
+      "releases": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ]
+        }
+      }
+    },
+    "required": [
+      "tasks",
+      "documents",
+      "releases"
+    ]
+  },
   "ProjectBranchInfo": {
     "type": "object",
     "properties": {
@@ -25943,6 +26098,9 @@
   "ProjectCascadeCounts": {
     "type": "object",
     "properties": {
+      "boardTasks": {
+        "type": "number"
+      },
       "documents": {
         "type": "number"
       },
@@ -25969,6 +26127,7 @@
       }
     },
     "required": [
+      "boardTasks",
       "documents",
       "revisions",
       "attachments",
@@ -26001,6 +26160,9 @@
   "ProjectDeletionCounts": {
     "type": "object",
     "properties": {
+      "boardTasks": {
+        "type": "number"
+      },
       "documents": {
         "type": "number"
       },
@@ -26027,6 +26189,7 @@
       }
     },
     "required": [
+      "boardTasks",
       "documents",
       "glossaryTerms",
       "connectors",

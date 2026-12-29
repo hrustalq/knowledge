@@ -40,6 +40,7 @@ import {
   Globe,
   History,
   Layers,
+  Columns3,
   LayoutTemplate,
   Lock,
   LockOpen,
@@ -95,6 +96,7 @@ import { CollabDraftBadge } from '@/entities/rich-editor'
 import { ComponentDeclarationNotice } from '@/entities/code'
 import { UsedByRail } from '@/entities/code'
 import { useAuthStore } from '@/stores/auth'
+import { loadAssistantStore } from '@/entities/assistant'
 import { usePermission } from '@/stores/permissions'
 import { useFeaturesStore } from '@/stores/features'
 import { useDocumentsStore } from '@/stores/documents'
@@ -161,6 +163,7 @@ const route = useRoute()
 const router = useRouter()
 const queryClient = useQueryClient()
 const auth = useAuthStore()
+const canPlan = usePermission('project:edit', () => routeScope.projectId)
 const canContribute = usePermission('workspace:contribute')
 const layout = useLayoutStore()
 const store = useDocumentsStore()
@@ -758,7 +761,7 @@ async function openFixChat(agent: string, passage: string, feedback: string) {
   const draft = t('mention.fixDraft', { passage: passage.slice(0, 8000), proposal: feedback.slice(0, 16000) })
   const title = t('mention.fixTitle', { passage: excerpt(passage, 80) })
   try {
-    const { useAssistantStore } = await import('@/entities/assistant')
+    const { useAssistantStore } = await loadAssistantStore()
     const thread = await useAssistantStore().createDiscussionChat(id, agent, title, draft)
     await router.push('/assistant/' + encodeURIComponent(thread))
   } catch (error) {
@@ -1163,6 +1166,16 @@ watch(visibility, (now, before) => {
               </DropdownMenuItem>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
+          <DropdownMenuItem as-child>
+            <RouterLink :to="{ path: routeScope.projectPath(detail.document.projectId, '/board'), query: { document: documentId } }">
+              <Columns3 class="size-4" /> {{ t('board.linked') }}
+            </RouterLink>
+          </DropdownMenuItem>
+          <DropdownMenuItem v-if="canPlan && !viewingRevision && !archived" as-child>
+            <RouterLink :to="{ path: routeScope.projectPath(detail.document.projectId, '/board'), query: { from: documentId } }">
+              <Columns3 class="size-4" /> {{ t('board.from') }}
+            </RouterLink>
+          </DropdownMenuItem>
           <DropdownMenuItem v-if="canContribute && saveAsPage" @select="saveAsOpen = true">
             <LayoutTemplate class="size-4" /> {{ t('templates.saveAs.action') }}
           </DropdownMenuItem>
@@ -1196,6 +1209,16 @@ watch(visibility, (now, before) => {
       <!-- ⋯ spelled out for the phone's aside (assets/style.css), which has
            the room to show every action at once: the same items, as rows. -->
       <span class="kn-bar-rule kn-aside-only" aria-hidden="true" />
+      <Button as-child variant="ghost" size="sm" class="kn-aside-only">
+        <RouterLink :to="{ path: routeScope.projectPath(detail.document.projectId, '/board'), query: { document: documentId } }">
+          <Columns3 class="size-4" /><span class="kn-bar-label">{{ t('board.linked') }}</span>
+        </RouterLink>
+      </Button>
+      <Button v-if="canPlan && !viewingRevision && !archived" as-child variant="ghost" size="sm" class="kn-aside-only">
+        <RouterLink :to="{ path: routeScope.projectPath(detail.document.projectId, '/board'), query: { from: documentId } }">
+          <Columns3 class="size-4" /><span class="kn-bar-label">{{ t('board.from') }}</span>
+        </RouterLink>
+      </Button>
       <!-- Export stays one row with its formats behind it, as in ⋯. -->
       <DropdownMenu>
         <DropdownMenuTrigger as-child>

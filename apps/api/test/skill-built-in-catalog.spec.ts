@@ -62,7 +62,7 @@ describe('release-owned skill catalog (#1918)', () => {
     const member = workspace();
     const entries = await member.list();
     const [entry] = entries;
-    expect(entries.map(e => e.name)).toEqual(['release-notes', ...handoffs]);
+    expect(entries.map(e => e.name)).toEqual(['release-notes', ...handoffs, 'document-to-task']);
     expect(new Set(entries.flatMap(e => [e.installationId, e.activeVersionId])).size).toBe(entries.length * 2);
     expect(entry).toEqual({
       installationId, activeVersionId: versionId, activeDigest: digest, name: 'release-notes',
@@ -79,7 +79,7 @@ describe('release-owned skill catalog (#1918)', () => {
     expect(fs.readFile).not.toHaveBeenCalled();
   });
 
-  it.each(['release-notes', ...handoffs])('pins and validates the complete %s tree for members and guests', async name => {
+  it.each(['release-notes', ...handoffs, 'document-to-task'])('pins and validates the complete %s tree for members and guests', async name => {
     const member = workspace();
     const entry = (await member.list()).find(e => e.name === name)!;
     const { installationId, activeVersionId: versionId, activeDigest: digest } = entry;

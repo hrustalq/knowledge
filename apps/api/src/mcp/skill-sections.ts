@@ -88,9 +88,9 @@ export const TOOLSET_SKILLS: Partial<Record<McpToolset, { title: string; when: s
     needs: 'knowledge_create_branch',
   },
   projects: {
-    title: 'Starting a project',
-    when: 'creating a new project from a blueprint, with its page tree and conventions',
-    needs: 'knowledge_scaffold_project',
+    title: 'Projects and boards',
+    when: 'working with a project board or starting a project from a blueprint',
+    needs: 'knowledge_read_board',
   },
   review: {
     title: 'Reviewing merge requests',
@@ -432,10 +432,28 @@ Decisions, proposals, runbooks, incident reviews, test plans and bug reports hav
 (\`builtin:adr\`, \`builtin:rfc\`, \`builtin:runbook\`, \`builtin:postmortem\`, \`builtin:api-spec\`, \`builtin:use-case\`,
 \`builtin:entity\`, \`builtin:component\`, \`builtin:test-plan\`, \`builtin:test-case\`, \`builtin:test-data\`,
 \`builtin:bug-report\`, \`builtin:research-question\`, \`builtin:intent\`, \`builtin:rule\`, \`builtin:quality-scenario\`,
-\`builtin:work-unit\`, plus the workspace's own); ${c.ref('knowledge_get_template')} shows a template's sections and the
+legacy \`builtin:work-unit\`, plus the workspace's own); ${c.ref('knowledge_get_template')} shows a template's sections and the
 placeholders it expects. Pass \`templateRef\` and \`values\` to ${c.ref('knowledge_create_document')}: without \`content\`
 the server fills the skeleton in, with \`content\` (the skeleton, written out) yours is published and the template is
 recorded as the page's origin. Either way the template's tags and relations link the page into the graph.`,
+    });
+  if (c.has('knowledge_read_board'))
+    out.push({
+      toolset: 'projects',
+      text: `### Work on the project board
+
+Use ${c.ref('knowledge_read_board')} with projectId for native work units. Check existing work by documentId before
+planning from a page. Review the proposed tasks with the author and keep private details out of task text.
+Read a task by taskId for its description, version, children and dependents. An unfinished
+blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.` +
+        (c.has('knowledge_save_board_task') ? `
+
+Use ${c.ref('knowledge_save_board_task')} for requested changes. Start with a title, documentIds and acceptance
+checks in description. Set kind to epic and pass children as short titles for a breakdown. To edit, pass taskId,
+its current version and only changed fields. Add sources with documentIds and remove them with unlinkDocumentIds.
+Task link and tag arrays replace their lists. Use parentId for hierarchy,
+related for peers, blockedBy for prerequisites, area and tags to classify, and releaseId to pin a listed release.
+Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict before retrying.` : ''),
     });
   if (c.has('knowledge_scaffold_project'))
     out.push({

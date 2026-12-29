@@ -26,6 +26,8 @@ export function mcpInstructions(has: (tool: string) => boolean, authoring: Autho
     'Workspace > Project > Document. Use knowledge_whoami for workspace IDs.',
     has('knowledge_list_projects') && 'Find projects by name with knowledge_list_projects. Pass a member URL as path to scope knowledge_search. Ask for a workspace only if the project is ambiguous.',
     'Answer from the knowledge base with knowledge_search, and cite the document ids and titles it returns.',
+    has('knowledge_read_board') && 'Use knowledge_read_board for project tasks, epics and blockers.' +
+      (has('knowledge_save_board_task') ? ' Use knowledge_save_board_task for requested board changes.' : ''),
     has('knowledge_search_sessions') &&
       'On request, knowledge_list_sessions and knowledge_search_sessions return bounded private chat excerpts. ' +
       'Use knowledge_read_session for up to seven messages. Cite dates and links, prefer current pages, and never publish chat text. ' +
@@ -158,6 +160,7 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'knowledge_run_test_suite',
   // Resolves or dismisses a contradiction between pages (#81).
   'knowledge_resolve_conflict',
+  'knowledge_save_board_task',
   // Creates a project with its conventions and every page of a blueprint (#716).
   'knowledge_scaffold_project',
   // Writes a note into the person's own archive (#1447). A `read` or `capture`

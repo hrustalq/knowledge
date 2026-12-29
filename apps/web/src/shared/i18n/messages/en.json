@@ -1,4 +1,68 @@
 {
+  "board": {
+    "discard": "Discard unsaved task changes?",
+    "refreshError": "Could not refresh the board. Your draft is still open.",
+    "title": "Board",
+    "add": "New task",
+    "create": "Create task",
+    "addIn": "Add task to {lane}",
+    "refresh": "Refresh board",
+    "search": "Search tasks or #ID",
+    "epics": "All epics",
+    "areas": "All areas",
+    "tags": "All tags",
+    "releases": "All releases",
+    "blocked": "Blocked",
+    "reset": "Clear filters",
+    "missing": "This task or document is unavailable. Refresh the board.",
+    "empty": "No tasks yet. Start with a task or use the menu on a document to plan work from it.",
+    "noMatches": "No tasks match these filters.",
+    "noTasks": "No tasks",
+    "linked": "Linked tasks",
+    "from": "Create task from page",
+    "visibility": "Task text is visible to project readers. Document access stays unchanged.",
+    "documents": "Source documents",
+    "chooseDocument": "Link a document…",
+    "unlink": "Unlink {name}",
+    "derive": "Use “{title}” to prepare a draft for review.",
+    "split": "Split checklist into epic",
+    "skill": "Draft with assistant",
+    "preparing": "Preparing draft…",
+    "noItems": "No open checklist items found. Add subtasks below or save one task.",
+    "prompt": "Use the document-to-task skill on this document. Draft a board task in English. Use one Markdown H1 title, a short description with acceptance checks, then unchecked checkboxes only for independent subtasks.",
+    "noProposal": "The assistant returned no usable task. Check the assistant conversation or fill in the task manually.",
+    "apply": "Use this draft",
+    "name": "Title",
+    "kind": "Type",
+    "status": "Status",
+    "description": "Description and acceptance checks",
+    "area": "Area",
+    "release": "Pin to release",
+    "none": "None",
+    "labels": "Tags, separated by commas",
+    "parent": "Parent task or epic",
+    "openParent": "Open parent #{id}",
+    "children": "Subtasks",
+    "blocks": "Blocks",
+    "decompose": "Add subtasks",
+    "onePerLine": "One title per line. New subtasks start in Backlog.",
+    "limit": "Use up to 50 titles, each 240 characters or fewer.",
+    "blockedBy": "Blocked by",
+    "related": "Related tasks",
+    "chooseTask": "Link a task…",
+    "statuses": {
+      "backlog": "Backlog",
+      "ready": "Ready",
+      "in-progress": "In progress",
+      "review": "Review",
+      "done": "Done"
+    },
+    "kinds": {
+      "task": "Task",
+      "bug": "Bug",
+      "epic": "Epic"
+    }
+  },
   "scriptAccess": {
     "mcp": "MCP",
     "digest": "SHA-256",
@@ -4445,6 +4509,7 @@
         "workflowDefinitions": "{n} workflow | {n} workflows",
         "activeWorkflowRuns": "{n} run in flight | {n} runs in flight",
         "pendingImports": "{n} import in progress | {n} imports in progress",
+        "boardTasks": "{n} board task | {n} board tasks",
         "memos": "{n} memo | {n} memos",
         "watchers": "{n} watcher | {n} watchers"
       },
@@ -4464,6 +4529,7 @@
         "mergeRequests": "{n} merge request | {n} merge requests",
         "discussions": "{n} discussion | {n} discussions",
         "workflowRuns": "{n} workflow run | {n} workflow runs",
+        "boardTasks": "{n} board task | {n} board tasks",
         "memos": "{n} memo | {n} memos"
       }
     },
@@ -5461,6 +5527,16 @@
     "task_read": {
       "running": "Reading an issue",
       "done": "Read an issue"
+    },
+    "board_read": {
+      "running": "Reading the project board",
+      "done": "Read the project board",
+      "failed": "Could not read the project board"
+    },
+    "board_save": {
+      "running": "Saving a board task",
+      "done": "Saved a board task",
+      "failed": "Could not save the board task"
     },
     "task_create": {
       "running": "Opening an issue",
@@ -6840,7 +6916,7 @@
       },
       "projects": {
         "label": "Projects",
-        "description": "Start a project from a blueprint."
+        "description": "Start a project from a blueprint and work with its board, tasks and epics."
       },
       "drafts": {
         "label": "Shared drafts",

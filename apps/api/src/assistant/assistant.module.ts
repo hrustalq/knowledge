@@ -1,3 +1,4 @@
+import { ProjectsCoreModule } from '../projects/projects-core.module.js';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { SkillScriptsCoreModule } from '../skill-packages/skill-scripts-core.module.js';
 import { SkillImportsCoreModule } from '../skill-packages/skill-imports-core.module.js';
@@ -32,6 +33,7 @@ import { MemoryCoreModule } from '../memory/memory-core.module.js';
 @Module({
   imports: [
     AgentCoreModule,
+    ProjectsCoreModule,
     // Imported directly rather than reached through the AiModule forwardRef:
     // the web tools need AiConfigService and SourcePolicyService, both
     // controller-free, and a forwardRef'd dependency would need @Inject at

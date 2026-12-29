@@ -7,8 +7,8 @@
  * (so the model is told exactly what the renderer can draw).
  *
  * `components` describes what the renderer draws. Every component except the
- * four Knowledge-domain ones — `Graph`, `Activity`, `Search`, `MergeRequest` — is implemented
- * in this package (`src/components`); those four are supplied by the app
+ * Knowledge-domain components is implemented
+ * in this package (`src/components`); domain views are supplied by the app
  * through the renderer's registry, because they are the app's own components
  * and a package may not import an app.
  */
@@ -172,6 +172,21 @@ const COMPONENTS: Record<string, A2uiComponentSpec> = {
       url: { type: 'string', description: 'Image URL.', required: true },
       description: { type: 'string', description: 'Alt text.' },
       fit: { type: 'string', description: 'How the image fills its box.', values: ['contain', 'cover', 'fill'] },
+    },
+  },
+  BoardTask: {
+    name: 'BoardTask',
+    description: 'Show a live native board item with its task editor. Use the IDs returned by board_read or board_save.',
+    props: {
+      projectId: { type: 'string', description: 'Project UUID.', required: true },
+      taskId: { type: 'number', description: 'Board task number without #.', required: true },
+    },
+  },
+  ProjectBoard: {
+    name: 'ProjectBoard',
+    description: 'Browse a live project board and let the user open, add and edit tasks.',
+    props: {
+      projectId: { type: 'string', description: 'Project UUID from board_read.', required: true },
     },
   },
   MergeRequest: {

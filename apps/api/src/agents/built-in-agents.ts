@@ -144,7 +144,7 @@ const READ_TOOLS = [
 /** One list, shared with the harness and the Ask-mode gate — see contracts. */
 const WRITE_TOOLS = [...ASSISTANT_WRITE_TOOL_NAMES];
 /** Asking the user a question, and rendering a real component inline. */
-const UI_TOOLS = ['ask_user', 'render_component', 'read_merge_request'];
+const UI_TOOLS = ['board_read', 'ask_user', 'render_component', 'read_merge_request'];
 /**
  * The draft open in the author's editor (docs/features/34). Named for both
  * conversational agents: it changes nothing until the author accepts it, so it

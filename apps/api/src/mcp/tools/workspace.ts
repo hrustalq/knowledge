@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { boardRead, boardSave, READ_BOARD, SAVE_BOARD } from '../../projects/board-tools.js';
 import type { ScaffoldProjectDto } from '../../projects/projects.dto.js';
 import { SUPPORTED_LOCALES } from '@knowledge/contracts';
 import { wrapUntrusted } from '../../common/untrusted.js';
@@ -60,6 +61,24 @@ export function registerWorkspaceTools(ctx: McpToolContext): void {
     },
     async ({ workspaceId, search, path }) => {
       return json(await guard.projectList(workspaceId, search, path));
+    },
+  );
+
+  server.registerTool(
+    'knowledge_read_board',
+    { description: READ_BOARD, inputSchema: boardRead.shape },
+    async (input) => {
+      const workspaceId = await guard.project(input.projectId, 'viewer');
+      return pageJson('knowledge_read_board', await svc.board.forTool(input, await guard.pages(workspaceId)));
+    },
+  );
+
+  server.registerTool(
+    'knowledge_save_board_task',
+    { description: SAVE_BOARD, inputSchema: boardSave.shape },
+    async (input) => {
+      const workspaceId = await guard.project(input.projectId, 'editor');
+      return pageJson('knowledge_save_board_task', await svc.board.saveFromTool(input, await guard.pages(workspaceId)));
     },
   );
 

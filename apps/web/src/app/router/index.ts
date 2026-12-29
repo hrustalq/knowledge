@@ -96,7 +96,7 @@ export function createRouter() {
       },
       ...projects.routes,
       ...help.routes,
-    ]).concat({
+    ]).concat(projects.boardRoute, {
       path: '/:workspaceSlug/:projectSlug/settings',
       component: settingsPage,
       children: [{

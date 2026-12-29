@@ -67,9 +67,9 @@ const AGENTS: BlueprintAgent[] = [
     description: 'Units of work: one buildable piece each, with checks someone can run.',
     instructions:
       RULES('unit writer', 'L6') +
-      ' A unit of work is small enough to finish in one go, links the rules it reads and writes and the contracts it touches, ' +
+      ' Draft board tasks for review instead of creating pages. A unit of work is small enough to finish in one go, links the rules it reads and writes and the contracts it touches, ' +
       'and ends in acceptance checks someone can run.',
-    tools: TOOLS,
+    tools: [...TOOLS, 'board_read'],
     minTier: 'small',
   },
 ];
@@ -160,12 +160,13 @@ const LEVELS: BlueprintLevel[] = [
   level(
     'units',
     ['L6 Units', 'L6 Единицы работы'],
+    // Continue to classify legacy pages. New units live on the board.
     ['builtin:work-unit'],
     'unit-writer',
     ['Buildable pieces of work, each with its checks.', 'Собираемые части работы, у каждой свои проверки.'],
     [
-      'This level answers what to build next: units small enough to finish in one go, each linking the rules it reads and writes and the contracts it touches, each ending in acceptance checks someone can run. It is complete when every contract and component is covered by units.',
-      'Этот уровень отвечает «что строить дальше»: единицы, которые можно закончить за один заход, каждая со ссылками на правила, которые она читает и пишет, и на контракты, которые затрагивает, и с проверками приёмки, которые можно запустить. Он готов, когда все контракты и компоненты покрыты единицами.',
+      'Plan units on the project board. Propose tasks small enough to finish in one go, each linking the rules it reads and writes and the contracts it touches, each ending in acceptance checks someone can run. It is complete when every contract and component is covered by units.',
+      'Планируй работу на доске проекта. Предлагай задачи, которые можно закончить за один заход, каждая со ссылками на правила, которые она читает и пишет, и на контракты, которые затрагивает, и с проверками приёмки, которые можно запустить. Он готов, когда все контракты и компоненты покрыты единицами.',
     ],
   ),
   level(
@@ -222,11 +223,6 @@ export const CONSTRUCTION_BLUEPRINT: Blueprint = {
       category: 'contract',
       collection: { template: 'builtin:api-spec' },
       guidance: ['One page per interface between components.', 'По странице на интерфейс между компонентами.'],
-    }),
-    page('L6 Units', 'L6 Единицы работы', {
-      category: 'process',
-      collection: { template: 'builtin:work-unit', pattern: 'WU-{{n:3}}: ' },
-      guidance: ['One page per buildable unit of work, numbered.', 'По странице на единицу работы, с номером.'],
     }),
     page('L7 Code', 'L7 Код', {
       guidance: ['Where the code lives: link the repository and its entry points.', 'Где живёт код: ссылка на репозиторий и его точки входа.'],

@@ -105,6 +105,8 @@ const TOOLS: Record<string, ToolVocabulary> = {
   // deliberately: "opened an issue" and "commented on an issue" are things that
   // happened outside this workspace and cannot be taken back, and the trail is
   // the only place a reader finds out that they did.
+  board_read: { icon: LayoutList, running: 'tool.board_read.running', done: 'tool.board_read.done', failed: 'tool.board_read.failed' },
+  board_save: { icon: SquarePen, running: 'tool.board_save.running', done: 'tool.board_save.done', failed: 'tool.board_save.failed' },
   task_list: { icon: CircleDot, running: 'tool.task_list.running', done: 'tool.task_list.done' },
   task_read: { icon: CircleDot, running: 'tool.task_read.running', done: 'tool.task_read.done' },
   task_create: { icon: TicketPlus, running: 'tool.task_create.running', done: 'tool.task_create.done' },

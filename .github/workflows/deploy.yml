@@ -260,7 +260,7 @@ jobs:
           . ./.env
           set +a
           compose="docker compose -f docker-compose.prod.yml"
-          $compose up -d --wait postgres redis minio arcadedb
+          $compose up -d --wait postgres redis minio arcadedb </dev/null
           $compose exec -T \
             -e PGHOST=127.0.0.1 \
             -e PGUSER="$POSTGRES_USER" \
@@ -269,16 +269,35 @@ jobs:
             -e DATABASE_URL="$DATABASE_URL" \
             -e DATABASE_OWNER_URL="$DATABASE_OWNER_URL" \
             postgres sh -s < deploy/postgres-roles.sh
+          # stdin carries the rest of this script over SSH (#2242).
           $compose run --rm --no-deps \
             -e DATABASE_URL="$DATABASE_OWNER_URL" \
-            api npx prisma migrate deploy
-          $compose up -d --remove-orphans
+            api npx prisma migrate deploy </dev/null
+          $compose up -d --remove-orphans </dev/null
+          services=$($compose config --services)
           i=0
           while [ "$i" -lt 30 ]; do
             if curl -fsS -o /dev/null http://127.0.0.1:3000/healthz \
               && curl -fsS -o /dev/null http://127.0.0.1:5173/; then
-              echo "api and web answer on loopback"
+              for service in api worker git web; do
+                case "$service" in
+                  api|worker) image=knowledge-api ;;
+                  git)
+                    # Git is optional outside the production profile.
+                    echo "$services" | grep -qx git || continue
+                    image=knowledge-api-git ;;
+                  web) image=knowledge-web ;;
+                esac
+                id=$($compose ps -q "$service")
+                actual=$(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$id")
+                if [ "$actual" != "true $image:$TAG" ]; then
+                  echo "::error::$service expected running $image:$TAG, got $actual"
+                  exit 1
+                fi
+                echo "$service running $image:$TAG"
+              done
               docker image prune -f >/dev/null
+              echo "rollout verified $TAG"
               exit 0
             fi
             i=$((i + 1))
@@ -289,7 +308,9 @@ jobs:
           $compose logs --tail=80 api web
           exit 1
           REMOTE
-          } | ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" sh -s
+          } | ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" sh -s | tee "$RUNNER_TEMP/rollout.log"
+          # A truncated sh -s stream can exit zero before the checks run.
+          grep -Fxq "rollout verified $TAG" "$RUNNER_TEMP/rollout.log"
 
       # The public endpoint answering is necessary but not proof of the version;
       # require Swagger to report the tag that was just deployed.

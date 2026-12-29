@@ -13,6 +13,12 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Deployments could stop after migration while the previous release kept serving traffic. The rollout now verifies the running application images and both loopback endpoints before public version verification. (#2242)
+
 ## [0.86.0] — 2026-12-29
 
 ### Added

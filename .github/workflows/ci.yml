@@ -80,6 +80,9 @@ jobs:
       - name: Dependency rules
         run: bun run depcruise
 
+      - name: Test streamed deployment and Compose tag change
+        run: bash scripts/deploy-rollout.test.sh --compose
+
       - name: Test
         run: bun run test
 

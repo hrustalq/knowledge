@@ -20,10 +20,15 @@ in the pull request that introduces them — see
 - Filter board tasks in REST, MCP and Assistant Chat by status, unfinished
   blockers, visible documents, area and tag. Agents can request a count
   with `limit: 0` or page through compact results with `nextOffset`.
+
 - Open the board from workspace navigation and filter tasks by project. The
   board remembers the selection, previews unfinished blockers on hover and
   opens task details on click. Pick existing tags or add new ones in the editor.
   Click outside the task panel or mobile navigation to close it.
+
+### Fixed
+
+- Deployments could stop after migration while the previous release kept serving traffic. The rollout now verifies the running application images and both loopback endpoints before public version verification. (#2242)
 
 ## [0.86.0] — 2026-12-29
 

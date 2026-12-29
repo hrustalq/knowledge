@@ -1,3 +1,4 @@
+import { ReadCacheCoreModule } from '../cache/read-cache.module.js';
 import { Module } from '@nestjs/common';
 import { ActivityCoreModule } from '../activity/activity-core.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
@@ -12,7 +13,7 @@ import { ProjectsService } from './projects.service.js';
  * ProjectsModule imports this and re-exports it.
  */
 @Module({
-  imports: [PrismaModule, ActivityCoreModule, PermissionsCoreModule, GitCoreModule],
+  imports: [ReadCacheCoreModule, PrismaModule, ActivityCoreModule, PermissionsCoreModule, GitCoreModule],
   providers: [ProjectsService, BoardService],
   exports: [ProjectsService, BoardService],
 })

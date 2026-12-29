@@ -179,7 +179,7 @@ function readMcpTools() {
 
 /** Some definitions are shared with chat. Follow the named import without executing API modules. */
 function resolveToolFields(file, src, config) {
-  const shape = config.match(/inputSchema:\s*(\w+)\.shape\b/)?.[1]
+  const shape = config.match(/inputSchema:\s*(\w+)(?:\.shape)?(?=\s*(?:,|$))/)?.[1]
   if (!shape) return config
   const description = config.match(/description:\s*(\w+)/)?.[1]
   for (const [, names, path] of src.matchAll(/import\s*\{([^}]+)\}\s*from\s*'(\.[^']+)\.js'/g)) {

@@ -2319,6 +2319,16 @@ export interface ProjectBoardResponse {
   releases: { id: string; name: string }[];
 }
 
+export interface WorkspaceBoardTask extends BoardTaskInfo {
+  projectId: string;
+}
+
+export interface WorkspaceBoardResponse {
+  projects: { id: string; name: string; editable: boolean }[];
+  tasks: WorkspaceBoardTask[];
+  releases: { id: string; name: string; projectId: string | null }[];
+}
+
 export interface BoardWriteResponse {
   id: number;
 }

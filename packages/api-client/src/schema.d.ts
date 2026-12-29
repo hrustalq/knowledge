@@ -1009,6 +1009,23 @@ export interface paths {
         patch: operations["WorkspacesController_updateMember"];
         trace?: never;
     };
+    "/v1/workspaces/{id}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read accessible workspace tasks, optionally filtered by project, lane, blockers, pages, area or tag */
+        get: operations["WorkspaceBoardController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{id}/board": {
         parameters: {
             query?: never;
@@ -1016,7 +1033,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read project tasks, visible document references and available releases */
+        /** Read project tasks, visible document references and available releases; filters narrow the tasks only */
         get: operations["BoardController_get"];
         put?: never;
         /** Create a task with optional subtasks */
@@ -23172,6 +23189,36 @@ export interface components {
             }[];
             updatedAt: string | null;
         };
+        WorkspaceBoardResponse: {
+            projects: {
+                id: string;
+                name: string;
+                editable: boolean;
+            }[];
+            tasks: components["schemas"]["WorkspaceBoardTask"][];
+            releases: {
+                id: string;
+                name: string;
+                projectId: string | null;
+            }[];
+        };
+        WorkspaceBoardTask: {
+            id: number;
+            version: number;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            kind: "task" | "epic" | "bug";
+            status: components["schemas"]["BoardStatus"];
+            parentId: number | null;
+            blockedBy: number[];
+            related: number[];
+            documentIds: string[];
+            area: string;
+            tags: string[];
+            releaseId: string | null;
+            projectId: string;
+        };
         WorkspaceCandidate: {
             userId: string;
             email: string;
@@ -26573,9 +26620,78 @@ export interface operations {
             };
         };
     };
+    WorkspaceBoardController_get: {
+        parameters: {
+            query?: {
+                /** @description Any of these lanes; repeat the parameter or separate with commas */
+                status?: ("backlog" | "ready" | "in-progress" | "review" | "done")[];
+                /** @description true: waits on an unfinished blockedBy task. false: nothing blocks it */
+                blocked?: boolean;
+                /** @description Linked to this page */
+                documentId?: string;
+                /** @description true: has a source page the reader may open. false: has none */
+                hasDocuments?: boolean;
+                /** @description Exact area, case-insensitive. Empty: tasks without an area */
+                area?: string;
+                /** @description Carries this tag */
+                tag?: string;
+                projectId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceBoardResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     BoardController_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Any of these lanes; repeat the parameter or separate with commas */
+                status?: ("backlog" | "ready" | "in-progress" | "review" | "done")[];
+                /** @description true: waits on an unfinished blockedBy task. false: nothing blocks it */
+                blocked?: boolean;
+                /** @description Linked to this page */
+                documentId?: string;
+                /** @description true: has a source page the reader may open. false: has none */
+                hasDocuments?: boolean;
+                /** @description Exact area, case-insensitive. Empty: tasks without an area */
+                area?: string;
+                /** @description Carries this tag */
+                tag?: string;
+            };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";

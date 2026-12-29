@@ -447,8 +447,10 @@ recorded as the page's origin. Either way the template's tags and relations link
 
 Use ${c.ref('knowledge_read_board')} with projectId for native work units. Check existing work by documentId before
 planning from a page. Review the proposed tasks with the author and keep private details out of task text.
-Read a task by taskId for its description, version, children and dependents. An unfinished
-blockedBy task blocks progress independently of the lane. Keep work on the board and reference its source pages.` +
+Use limit=0 for a count. Filter by status (one lane or several), blocked, documentId,
+hasDocuments, area or tag rather than paging through the board. Read a task by taskId for its description,
+version, source pages, children and dependents. An unfinished blockedBy task blocks progress independently of
+the lane, and the result marks it blocked. Keep work on the board and reference its source pages.` +
         (c.has('knowledge_save_board_task') ? `
 
 Use ${c.ref('knowledge_save_board_task')} for requested changes. Start with a title, documentIds and acceptance

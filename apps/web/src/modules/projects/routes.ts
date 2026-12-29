@@ -9,6 +9,7 @@ export const boardRoute: RouteRecordRaw = {
 }
 
 export const routes: RouteRecordRaw[] = [
+  { ...boardRoute, path: '/projects/board' },
   { path: WORKSPACE_SETUP_PATH, component: () => import('./pages/WorkspaceSetupPage.vue'), meta: { authCard: true } },
   // A project as something you read (docs/features/24) — the counterpart to
   // /settings/projects/:id, which is the form you edit it in. Declared

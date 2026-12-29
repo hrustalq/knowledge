@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Left navigation rail: brand, workspace switcher, primary nav, and the
 // Projects → Pages navigation stack (Confluence-style space sidebar).
-import { memberPath, useRouteScope } from '@/shared/route-scope'
+import { memberPath } from '@/shared/route-scope'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
@@ -30,7 +30,6 @@ const notesNav = computed(() => auth.me?.notesEnabled === true || features.isOn(
 
 const route = useRoute()
 const router = useRouter()
-const scope = useRouteScope()
 
 // The workspace create dialog is owned here; a new project is the
 // /projects/new wizard (#716), carrying whatever was typed into the filter.
@@ -95,10 +94,9 @@ watch(inKnowledge, (inside) => {
     <nav class="space-y-px px-2" :aria-label="t('nav.primary')">
       <SidebarNavLink :item="HOME_NAV" />
       <RouterLink
-        v-if="scope.projectId"
-        :to="scope.projectPath(scope.projectId, '/board')"
+        to="/projects/board"
         class="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm"
-        :class="memberPath(route.path) === '/board' ? NAV_CURRENT : NAV_IDLE"
+        :class="['/projects/board', '/board'].includes(memberPath(route.path)) ? NAV_CURRENT : NAV_IDLE"
       >
         <Columns3 class="size-4" /> {{ t('board.title') }}
       </RouterLink>

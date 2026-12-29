@@ -205,7 +205,11 @@ Four built-in templates were added for KDC, in English and Russian: `intent`, `r
 
 ## Project board
 
-Every project has a **Board** in its navigation and overview. It works with or without a methodology.
+Open **Board** from the sidebar to see tasks across the workspace. The project filter remembers
+your last choice in this browser, separately for each account and workspace. **All projects** clears
+that choice. A project overview or document link opens the board for that project directly.
+When creating a task across several editable projects, choose its project first.
+The board works with or without a methodology.
 In Knowledge-Driven Construction, plan L6 units as tasks and link the rules and contracts they implement.
 Older pages remain readable. No conversion runs automatically.
 
@@ -215,8 +219,13 @@ to turn open Markdown checkboxes into editable child titles. The parser skips ch
 examples. **Draft with assistant** uses the explicit `document-to-task` skill in Ask mode. The author can
 discard the suggestion or edit it before saving. Neither path changes the source document.
 
+Select a card to see its details and follow links to documents and other tasks. Use **Edit task**
+to make changes. Clicking outside closes the panel, with confirmation for unsaved edits.
+Choose an existing tag or type one and press Enter or comma. Cards show the first three tags
+and the number of additional tags. Details show all tags.
+
 Drag a card or change its status in the editor. The stages are Backlog, Ready, In progress, Review and Done.
-A task remains marked blocked while any prerequisite is unfinished. Completing or reopening a prerequisite
+Hover over the blocked icon to see unfinished prerequisites. The icon stays until all are done. Completing or reopening a prerequisite
 changes the marker without moving its dependents. Related tasks link both ways. Parents and prerequisites
 cannot form cycles. Epics are top-level items. New children start in Backlog and inherit the parent's visible
 source references, area, tags and release pin. Search by title, description or number and combine filters
@@ -229,6 +238,9 @@ moves its board and retains workspace-wide pins. A confirmed project cascade rem
 
 ### API and agents
 
+- `GET /v1/workspaces/{id}/board` returns projects the reader can open, their tasks and available
+  releases. Pass `projectId` to limit tasks and releases to one project. A guest with access only
+  to an individual page cannot open its project board.
 - `GET /v1/projects/{id}/board` returns tasks, accessible document choices and available releases.
   `POST` to the same path creates a task. `PUT /v1/projects/{id}/board/{taskId}` replaces an item at
   its current `version`. Both writes accept up to 50 new `children` titles in one transaction and return
@@ -236,12 +248,28 @@ moves its board and retains workspace-wide pins. A confirmed project cascade rem
 - In Assistant Chat use `board_read` to discover projects or inspect work. In Agent mode `board_save`
   can apply requested changes. [A2UI board views](92-a2ui-surfaces.md#project-board-views) share the editor.
 - The MCP **Projects** toolset exposes `knowledge_read_board` and, for write access,
-  `knowledge_save_board_task`. Use `projectId` and optionally `documentId` or `status`. Follow `nextOffset`
-  in pages of 25. Supply `taskId` to inspect details, children and dependents. To create an epic send
+  `knowledge_save_board_task`. Pass `projectId` and the filters below. Set `limit` to 0 for just the total
+  or 1–25 for a compact list (default 25). Lists omit descriptions, count visible sources and name only
+  pinned releases. Long rows can shorten a page. Pass `nextOffset` as `offset` with the same filters
+  until it is null. Supply `taskId` to read the full task, children and dependents regardless of filters.
+  To create an epic send
   `title`, `kind: "epic"`, `documentIds` and `children`. To edit send `taskId`, `version` and changed fields.
   Use `documentIds` to add sources and `unlinkDocumentIds` to remove them. Task links and tags replace their lists.
   Set `parentId` or `releaseId` to null to clear it.
   Connected repository issues continue to use their own tracker tools.
+
+Both GET routes, `board_read` and `knowledge_read_board` combine filters with AND. The filters narrow
+tasks only. For example, `?status=ready,review&blocked=false&area=Billing&hasDocuments=true` selects
+work in either lane that can proceed and has a visible source.
+
+| Filter | Meaning |
+| --- | --- |
+| `status` | One of `backlog`, `ready`, `in-progress`, `review`, `done`, or any of several. Repeat the query parameter or use commas over HTTP. Pass an array to tools. |
+| `blocked` | `true` requires an unfinished prerequisite. `false` includes tasks with only completed prerequisites. |
+| `documentId` | Linked to this visible document UUID. |
+| `hasDocuments` | `true` requires a visible document. `false` also matches when all links are hidden. |
+| `area` | Exact match ignoring case and surrounding whitespace. Use an empty string for unassigned tasks. |
+| `tag` | Exact tag after trimming whitespace. |
 
 ## Routes
 

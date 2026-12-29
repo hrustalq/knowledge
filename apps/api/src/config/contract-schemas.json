@@ -35855,6 +35855,149 @@
       "updatedAt"
     ]
   },
+  "WorkspaceBoardResponse": {
+    "type": "object",
+    "properties": {
+      "projects": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "editable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "editable"
+          ]
+        }
+      },
+      "tasks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkspaceBoardTask"
+        }
+      },
+      "releases": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "projectId"
+          ]
+        }
+      }
+    },
+    "required": [
+      "projects",
+      "tasks",
+      "releases"
+    ]
+  },
+  "WorkspaceBoardTask": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "number"
+      },
+      "version": {
+        "type": "number"
+      },
+      "title": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "task",
+          "epic",
+          "bug"
+        ]
+      },
+      "status": {
+        "$ref": "#/components/schemas/BoardStatus"
+      },
+      "parentId": {
+        "type": "number",
+        "nullable": true
+      },
+      "blockedBy": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "related": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "documentIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "area": {
+        "type": "string"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "releaseId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "area",
+      "blockedBy",
+      "description",
+      "documentIds",
+      "id",
+      "kind",
+      "parentId",
+      "projectId",
+      "related",
+      "releaseId",
+      "status",
+      "tags",
+      "title",
+      "version"
+    ]
+  },
   "WorkspaceCandidate": {
     "type": "object",
     "properties": {

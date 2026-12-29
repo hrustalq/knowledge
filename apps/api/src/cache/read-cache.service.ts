@@ -17,6 +17,8 @@ import { SharedRedis } from '../redis/shared-redis.js';
  * the TTL is only the backstop.
  */
 export const READ_CACHE_FAMILIES = {
+  /** Only versioned task fields. Project, document links and release pins are resolved live. */
+  boardTask: { key: (id: number, version: number) => `board-task:${id}:${version}`, ttlMs: 300_000 },
   /** A finalized revision's raw bytes. Immutable: a revision never changes, so nothing invalidates it. */
   content: { key: (revisionId: string) => `content:${revisionId}`, ttlMs: 24 * 3_600_000 },
   /** A query's embedding in one embedding space. Immutable: the signature names the space. */
@@ -66,6 +68,38 @@ export class ReadCache {
     const value = await load();
     this.redis.set(full, JSON.stringify(value), 'PX', ttlMs ?? this.defaultTtlMs).catch(() => undefined);
     return value;
+  }
+
+  get enabled(): boolean {
+    return this.redis !== null;
+  }
+
+  /** One round trip for immutable values, one batched source read for misses.
+   * The source supplies the actual keys, since a version may change mid-read. */
+  async many<T>(ns: CacheNamespace, keys: string[], load: (missing: string[]) => Promise<Map<string, T>>, ttlMs: number) {
+    const redis = this.redis;
+    if (!redis || !keys.length) return load(keys);
+    const full = (key: string) => `cache:${ns}:${key}`;
+    const hits = new Map<string, T>();
+    try {
+      const values = await redis.mget(...keys.map(full));
+      values.forEach((value, i) => {
+        if (value !== null) hits.set(keys[i]!, JSON.parse(value) as T);
+      });
+    } catch (e) {
+      this.logger.debug(`read-cache batch miss on error: ${(e as Error).message}`);
+      return load(keys);
+    }
+    const missing = keys.filter(key => !hits.has(key));
+    if (!missing.length) return hits;
+    const rows = await load(missing);
+    const batch = redis.pipeline();
+    for (const [key, row] of rows) {
+      hits.set(key, row);
+      batch.set(full(key), JSON.stringify(row), 'PX', ttlMs);
+    }
+    void batch.exec().catch(() => undefined);
+    return hits;
   }
 
   /** Drop one key, so the next read goes to the source. Never throws. */

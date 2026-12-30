@@ -57586,7 +57586,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.86.0",
+    "version": "0.87.0",
     "contact": {}
   },
   "tags": [],
@@ -62462,6 +62462,19 @@
             "type": "string",
             "nullable": true,
             "description": "Instruction seeded into every scheduled run."
+          },
+          "scheduleProjectId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "scheduleAction": {
+            "type": "string",
+            "enum": [
+              "report",
+              "propose",
+              "apply"
+            ]
           },
           "enabled": {
             "type": "boolean",
@@ -71422,6 +71435,9 @@
       "AgentRunSummary": {
         "type": "object",
         "properties": {
+          "maintenanceSummary": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -72051,6 +72067,13 @@
           "scheduleNote": {
             "type": "string",
             "nullable": true
+          },
+          "scheduleProjectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "scheduleAction": {
+            "$ref": "#/components/schemas/MaintenanceAction"
           },
           "scheduleOwner": {
             "type": "string",
@@ -77511,6 +77534,9 @@
       "BuiltInAgentKey": {
         "type": "string",
         "enum": [
+          "fact-checker",
+          "reconciler",
+          "board-groomer",
           "router",
           "researcher",
           "author",
@@ -89995,6 +90021,14 @@
         },
         "required": [
           "ok"
+        ]
+      },
+      "MaintenanceAction": {
+        "type": "string",
+        "enum": [
+          "report",
+          "propose",
+          "apply"
         ]
       },
       "MarkNotificationsReadResponse": {

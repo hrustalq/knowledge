@@ -1,3 +1,5 @@
+import { ProjectsCoreModule } from '../projects/projects-core.module.js';
+import { MaintenancePublishSweeper } from './maintenance-publish.sweeper.js';
 import { ConflictsCoreModule } from '../conflicts/conflicts-core.module.js';
 import { SkillImportsCoreModule } from '../skill-packages/skill-imports-core.module.js';
 import { forwardRef, Module } from '@nestjs/common';
@@ -42,6 +44,7 @@ import { AgentOutcomesController } from './agent-outcomes.controller.js';
  */
 @Module({
   imports: [
+    ProjectsCoreModule,
     PrismaModule,
     AiCoreModule,
     SkillImportsCoreModule,
@@ -70,7 +73,7 @@ import { AgentOutcomesController } from './agent-outcomes.controller.js';
     DecisionClientModule,
   ],
   controllers: [AiController, AiUsageController, AgentWebhookController, AgentOutcomesController],
-  providers: [AiAgentsService, AgentRunsService, AgentTriggersService, AgentRecipesService, AgentFindingsService, AgentTiebreakService, AiPluginsService, AiSettingsService, McpClientService, SecretResealService],
+  providers: [MaintenancePublishSweeper, AiAgentsService, AgentRunsService, AgentTriggersService, AgentRecipesService, AgentFindingsService, AgentTiebreakService, AiPluginsService, AiSettingsService, McpClientService, SecretResealService],
   // AgentFindingsService for the drift check's publisher (docs/features/35),
   // which proposes through the very path the Propose button takes.
   // AgentRunsService for the workspace home's running agents (#1243).

@@ -1,12 +1,12 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AGENT_SCHEDULE_TICK_MINUTES, isScheduleDue, RUNNABLE_AGENTS } from '@knowledge/contracts';
+import { AGENT_SCHEDULE_TICK_MINUTES, isMaintenanceAgent, isScheduleDue, RUNNABLE_AGENTS } from '@knowledge/contracts';
 import { requeueStale, staleFailure } from '../common/requeue-stale.js';
 import { withSubjectLock } from '../common/subject-lock.js';
 import type { Env } from '../config/env.js';
 import { asLocale } from '../i18n/locale.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { runFrameAddress } from '../ai/run-privacy.js';
+import { runFrameAddress, RESTRICTED_RUN_PREFIX } from '../ai/run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { transitionRun } from './run-activity.js';
 import { AgentProducer } from './agent.producer.js';
@@ -170,10 +170,15 @@ export class AgentScheduleSweeper implements OnModuleInit, OnModuleDestroy {
         // Back-pressure under the manual start's lock (#815): never a second
         // run while one is in flight, even one a click queued mid-tick.
         const queued = await withSubjectLock(this.prisma, agentRunLockKey(agent.workspaceId, agent.key), async () => {
+          const projectId = isMaintenanceAgent(agent.key) ? agent.scheduleProjectId : null;
+          if (isMaintenanceAgent(agent.key) && !projectId) return false;
+          const subjectKey = projectId ? RESTRICTED_RUN_PREFIX + projectId : null;
+          const note = agent.scheduleNote ? { note: agent.scheduleNote } : undefined;
+          const input = projectId ? { ...note, maintenanceAction: agent.scheduleAction ?? 'report' } : note;
           const inFlight = await this.prisma.agentRun.count({
             // Unscoped runs only, as the manual start counts (#1248): a page run
             // a trigger started does not skip the workspace-wide pass.
-            where: { workspaceId: agent.workspaceId, agentKey: agent.key, subjectKey: null, status: { in: ['pending', 'running'] } },
+            where: { workspaceId: agent.workspaceId, agentKey: agent.key, subjectKey, status: { in: ['pending', 'running'] } },
           });
           if (inFlight > 0) return false;
           const run = await this.prisma.agentRun.create({
@@ -184,7 +189,7 @@ export class AgentScheduleSweeper implements OnModuleInit, OnModuleDestroy {
               trigger: 'schedule',
               createdBy: agent.scheduleOwner!,
               locale: asLocale(owner?.locale),
-              input: agent.scheduleNote ? { note: agent.scheduleNote } : undefined,
+              projectId, subjectKey, input,
             },
           });
           await this.prisma.aiAgent.update({ where: { id: agent.id }, data: { lastRunAt: new Date() } });

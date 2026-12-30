@@ -152,6 +152,7 @@ export class AgentFindingsService {
     principal: Principal,
   ): Promise<ProposeAgentFindingResponse> {
     const { run, finding } = await this.findingOf(workspaceId, runId, index, principal);
+    if (run.agentKey === 'board-groomer') throw new BadRequestException(t('agent.maintenanceScope'));
     if (finding.mergeRequestId) {
       throw new ConflictException({
         statusCode: 409,
@@ -202,6 +203,7 @@ export class AgentFindingsService {
       const mergeRequestId = await this.onlyAgentProposal(documentId, () => openDraftMergeRequest(this, {
         documentId,
         branch,
+        expectedHeadRevisionId: (run.details as AgentRunDetails | null)?.maintenance?.heads?.[documentId],
         title,
         // The evidence travels with the proposal: a reviewer deciding whether
         // a page drifted wants the pull request that moved it.

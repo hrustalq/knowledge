@@ -109,8 +109,10 @@ export const AGENT_DOCUMENT_CAPABILITIES = {
   // The author can publish new pages, propose edits and rearrange the tree.
   author: { document: 'create', surface: 'interactive', handoff: null },
 
-  // Judges a draft and answers in JSON. A page it says should change is the
-  // author's to change.
+  // These workers only stage evidence. The API handles opted-in actions.
+  'fact-checker': { document: 'none', surface: 'background', handoff: null },
+  'reconciler': { document: 'none', surface: 'background', handoff: null },
+  'board-groomer': { document: 'none', surface: 'background', handoff: null },
   reviewer: { document: 'none', surface: 'interactive', handoff: 'author' },
 
   // Writes a page *body*, never a page: the editor's suggestion

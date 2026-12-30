@@ -1766,6 +1766,8 @@ model AiAgent {
   scheduleEnabled   Boolean   @default(false) @map("schedule_enabled")
   scheduleMinutes   Int?      @map("schedule_minutes")
   /// Extra instruction seeded into every scheduled run.
+  scheduleProjectId String? @map("schedule_project_id") @db.Uuid
+  scheduleAction    String? @map("schedule_action")
   scheduleNote      String?   @map("schedule_note")
   /// Who owns scheduled runs: they execute as this user and are capped by that
   /// user's role. NOT NULL in effect for scheduling — the sweeper skips a row

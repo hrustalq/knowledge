@@ -664,3 +664,54 @@ reset, capability warnings) and **Runs** (findings with links to the pages they
 cite). Both follow `AiSkillsPanel`'s shape. The editor sends **only changed
 fields** — sending an untouched one would turn a shipped default into an
 override and freeze it against future releases.
+
+## Scheduled project maintenance (#2250)
+
+In **Settings → AI → Agents**, choose a project for each maintenance agent.
+The project must be unrestricted and in the current workspace. Save the
+project first to try **Run now**. Read the run's coverage, warnings and
+findings before enabling writes. Manual runs only report. For unattended
+operation enable the existing scheduler on the worker
+(`AGENT_SCHEDULE_ENABLED=true`) and set the interval or local time on each
+agent. A workspace has one schedule per agent. The post-publication reviewer
+can continue to listen for `page.indexed` across the workspace independently.
+
+The existing agent PATCH accepts `scheduleProjectId` and `scheduleAction`.
+Omitting the action on a project change resets it to `report`. Only the
+two documentation agents accept `propose`. Only the board agent accepts
+`apply`. Set `scheduleMinutes` to 120 and `scheduleKind` to `interval` for a
+two-hour pass. For a weekly pass use `weekly`, `scheduleWeekdays: [1]` for
+Monday, a 24-hour `scheduleTime` and an IANA `scheduleTimezone`.
+
+- **Fact checker** reads up to three cited HTTPS Markdown links per fragment
+  through the workspace web policy. Links with credentials, query strings
+  and internal document paths are excluded. A refusal cannot support a
+  correction. The agent sends no page-derived search queries.
+- **Documentation reconciler** uses the selected project's single enabled
+  codebase connector. It opens the configured branch snapshot and supplies
+  changed filenames between passes as leads (up to 5,000 tracked files and
+  60 hints). Only a successful file read can substantiate an edit. Local
+  checkouts and unpublished work are outside its view.
+- Both documentation agents prioritize changed heads and rotate through
+  other pages. A pass visits up to 24 candidates, stops after four grounded
+  reviews, and advances through long pages in overlapping 30,000-character
+  windows. A correction requires a unique passage and a matching evidence
+  quote. The API opens a merge request against the reviewed revision. A
+  person reviews the diff and decides whether to merge.
+- **Board groomer** reads the project board and reviews open tasks in
+  batches of 12. Each pass covers up to 240 tasks or 20 findings, then
+  resumes next time. The first visible source page supplies evidence for
+  short description corrections and additions to related or blocking links.
+  Both task numbers must appear in the evidence. A dependency also requires
+  explicit direction. The regular board writer checks versions and cycles.
+  Ambiguous suggestions stay in the report. The agent cannot create or
+  delete tasks, remove links or set status, title, release or parent.
+
+The worker stages findings. The API checks the current project, enabled
+schedule, owner, admin role, action and page head again before writing.
+A disabled schedule stops further publication. The publisher claims a
+ten-minute lease on completed runs from the last day. A recovered attempt
+uses the existing proposal claim and task version checks. Open the run
+again after publication to see applied task numbers and merge request links.
+Coverage counts refer to one bounded pass. A missing source or a skipped
+change needs a follow-up check.

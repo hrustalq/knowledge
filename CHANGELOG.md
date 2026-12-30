@@ -13,6 +13,21 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- Schedule project fact checks, repository comparisons and board grooming in
+  AI settings. Manual runs report findings. Scheduled runs can open correction
+  requests or update descriptions and add links on unfinished tasks. (#2250)
+
+### Operations
+
+- Apply the additive migration before starting the API and worker. Schedules
+  require `AGENT_SCHEDULE_ENABLED=true` on the worker. Disable new schedules
+  and drain their runs before rolling back. The older build ignores both
+  nullable columns on `ai_agents`.
+
 ## [0.87.0] — 2026-12-30
 
 ### Added

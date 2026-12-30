@@ -62,6 +62,8 @@ import {
   type ResolvedAgent,
 } from './agent-registry.service.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
+import { WebResearchService } from '../assistant/web-research.service.js';
+import { BoardService } from '../projects/board.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import { GlossaryService } from '../glossary/glossary.service.js';
@@ -252,6 +254,8 @@ export class AgentServices {
     private readonly packages: SkillPackageResolver,
     private readonly packageFiles: SkillPackageFilesService,
     private readonly scriptBroker: SkillScriptBroker,
+    readonly board: BoardService,
+    readonly web: WebResearchService,
   ) {
     // The same wrapper is where a run's step log is written (#1247): a step per
     // model call (per round of a tool loop) and per tool call, each asked

@@ -349,7 +349,7 @@ const severityClass = (f: AgentFinding) =>
             {{ t('ai.runs.applyRelations') }}
           </Button>
           <Button
-            v-else-if="canPropose(f)"
+            v-else-if="run.agentKey !== 'board-groomer' && canPropose(f)"
             variant="outline"
             size="sm"
             :disabled="proposing !== null"

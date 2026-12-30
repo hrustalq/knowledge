@@ -3,6 +3,7 @@ import { Prisma, type AgentRun, type AgentRunStep as StoredStep, type AiAgent } 
 import {
   ACTIVE_RUNS_PAGE,
   UUID_RE,
+  isMaintenanceAgent, MAINTENANCE_ACTIONS,
   AGENT_RUN_STAGES,
   AGENT_RUN_STEP_KINDS,
   ASSISTANT_TOOL_NAMES,
@@ -40,7 +41,7 @@ import { LISTED_PAGE } from '../common/listed-page.js';
 import { visibilityWhere, WORKSPACE_AUDIENCE } from '../permissions/access-scope.js';
 import { publicOperation, transitionRun } from '../agents/run-activity.js';
 import { runTitles } from './run-titles.js';
-import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
+import { RESTRICTED_RUN_PREFIX, mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { currentLocale, t } from '../i18n/t.js';
 import { methodologyScopes } from '../projects/methodology-scope.js';
@@ -58,6 +59,8 @@ import type { CreateAiAgentDto, UpdateAiAgentDto } from './ai.dto.js';
 
 /** The fields whose change restarts a time-of-day schedule's slot count. */
 const SCHEDULE_SHAPE = [
+  'scheduleProjectId',
+  'scheduleAction',
   'scheduleEnabled',
   'scheduleKind',
   'scheduleMinutes',
@@ -176,7 +179,26 @@ export class AiAgentsService {
     let scheduleOwner: string | null | undefined;
     if (dto.scheduleEnabled) scheduleOwner = userId ?? existing?.scheduleOwner ?? null;
 
+    if (isMaintenanceAgent(key)) {
+      const projectId = dto.scheduleProjectId === undefined ? existing?.scheduleProjectId : dto.scheduleProjectId;
+      const mode = dto.scheduleAction ?? existing?.scheduleAction ?? 'report';
+      if ((mode !== 'report' && mode !== (key === 'board-groomer' ? 'apply' : 'propose')) ||
+          ((dto.scheduleEnabled ?? existing?.scheduleEnabled) && !projectId) ||
+          (projectId && (!await this.prisma.project.findFirst({ where: { id: projectId, workspaceId, restricted: false } }) ||
+            (principal.apiKey?.projectIds && !principal.apiKey.projectIds.includes(projectId))))) {
+        throw new BadRequestException(t('agent.maintenanceScope'));
+      }
+      if (dto.scheduleAction || dto.scheduleProjectId !== undefined) scheduleOwner = userId;
+      // Choosing a different project never carries a previous opt-in along.
+      if (dto.scheduleProjectId !== undefined && dto.scheduleProjectId !== existing?.scheduleProjectId) {
+        dto.scheduleAction ??= 'report';
+      }
+    } else if (dto.scheduleProjectId != null || dto.scheduleAction) {
+      throw new BadRequestException(t('agent.maintenanceScope'));
+    }
     const data = {
+      scheduleProjectId: dto.scheduleProjectId,
+      scheduleAction: dto.scheduleAction,
       name: dto.name,
       description: dto.description,
       instructions: dto.instructions,
@@ -437,6 +459,8 @@ function toSummary(agent: ResolvedAgent, row: AiAgent | null, visible: Map<strin
     scheduleWeekdays: weekdaysOf(row?.scheduleWeekdays),
     scheduleTimezone: row?.scheduleTimezone ?? null,
     scheduleNote: row?.scheduleNote ?? null,
+    scheduleProjectId: row?.scheduleProjectId ?? null,
+    scheduleAction: MAINTENANCE_ACTIONS.find(a => a === row?.scheduleAction) ?? 'report',
     scheduleOwner: row?.scheduleOwner ?? null,
     lastRunAt: row?.lastRunAt?.toISOString() ?? null,
     // Only a schedule that can actually start has a next run: an owner is
@@ -557,7 +581,11 @@ export class AgentRunsService {
     // the trigger guard already reads, so the processor runs it after any other
     // agent's run on the same page instead of beside it.
     // ponytail: a multi-page run stays unscoped (per-agent lock only); give it one subject row per page if overlapping page sets collide in practice.
-    const subjectKey = documentIds?.length === 1 ? `doc:${documentIds[0]}` : null;
+    const projectId = isMaintenanceAgent(agentKey)
+      ? input.projectId ?? (await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: agentKey } } }))?.scheduleProjectId
+      : null;
+    const pageKey = documentIds?.length === 1 ? `doc:${documentIds[0]}` : null;
+    const subjectKey = projectId ? RESTRICTED_RUN_PREFIX + projectId : pageKey;
 
     // Back-pressure, the ConnectorScheduleSweeper rule: one run per agent at a
     // time, so an impatient second click queues nothing. Count and insert under
@@ -578,6 +606,10 @@ export class AgentRunsService {
 
       const row = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: agentKey } } });
       if (row?.enabled === false) throw new BadRequestException(t('error.ai.agentDisabled', { key: agentKey }));
+      if (isMaintenanceAgent(agentKey) && (!projectId || (principal.apiKey?.projectIds && !principal.apiKey.projectIds.includes(projectId)) ||
+          !await this.prisma.project.findFirst({ where: { id: projectId, workspaceId, restricted: false } }))) {
+        throw new BadRequestException(t('agent.maintenanceScope'));
+      }
       const runInput: Record<string, Prisma.InputJsonValue> = {};
       if (input.taskRole) {
         runInput.taskRole = input.taskRole;
@@ -594,6 +626,7 @@ export class AgentRunsService {
           agentKey,
           agentId: row?.id ?? null,
           trigger: 'manual',
+          ...(projectId && { projectId }),
           subjectKey,
           createdBy: principal.userId,
           locale: principal.locale,
@@ -924,6 +957,8 @@ function toRunSummary(
     workspaceId: run.workspaceId,
     agentKey: run.agentKey,
     agentName,
+    ...(isMaintenanceAgent(run.agentKey) && run.subjectKey?.startsWith(RESTRICTED_RUN_PREFIX) && run.summary
+      ? { maintenanceSummary: run.summary } : {}),
     trigger: run.trigger as AgentRunTrigger,
     triggerId: run.triggerId,
     subjectKey: run.subjectKey && /^(doc|mr):/.test(run.subjectKey) ? run.subjectKey : null,

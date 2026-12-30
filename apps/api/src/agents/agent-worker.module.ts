@@ -1,6 +1,7 @@
 import { AuthTokensModule } from '../auth/auth-tokens.module.js';
 import { SkillScriptsCoreModule } from '../skill-packages/skill-scripts-core.module.js';
 import { SkillImportsCoreModule } from '../skill-packages/skill-imports-core.module.js';
+import { ProjectsCoreModule } from '../projects/projects-core.module.js';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { GraphModule } from '../graph/graph.module.js';
@@ -80,6 +81,7 @@ import { MemoryCoreModule } from '../memory/memory-core.module.js';
     // which is exactly how it came to be unreachable from here in the first
     // place.
     WebResearchModule,
+    ProjectsCoreModule,
     // The repository tools (docs/features/31), imported for the same canary
     // reason — and, unlike the web pair, about to be used: the archaeologist
     // reads a codebase from here.

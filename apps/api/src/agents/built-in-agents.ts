@@ -189,6 +189,21 @@ export const BUILT_IN_AGENT_DEFAULTS: Record<
   BuiltInAgentKey,
   BuiltInAgentDefault
 > = {
+  'fact-checker': {
+    key: 'fact-checker', name: 'agent.factChecker', description: 'agent.factCheckerDesc',
+    instructions: 'Check concrete published claims against the cited public sources. Separate plans from verified results.',
+    tools: ['web_fetch'], skillIds: [], purpose: 'review', surfaces: ['background'], requires: ['json', 'tools'],
+  },
+  reconciler: {
+    key: 'reconciler', name: 'agent.reconciler', description: 'agent.reconcilerDesc',
+    instructions: 'Compare the selected page with actual repository files. Treat plans and parallel work as such. Report only material discrepancies.',
+    tools: CODE_TOOLS, skillIds: [], purpose: 'review', surfaces: ['background'], requires: ['json', 'tools'],
+  },
+  'board-groomer': {
+    key: 'board-groomer', name: 'agent.boardGroomer', description: 'agent.boardGroomerDesc',
+    instructions: 'Review open tasks for missing evidence, duplicate scope, stale descriptions and dependencies. Preserve acceptance criteria and distinguish local work from deployment.',
+    tools: [], skillIds: [], purpose: 'review', surfaces: ['background'], requires: ['json'],
+  },
   router: {
     key: 'router',
     name: 'agent.router',

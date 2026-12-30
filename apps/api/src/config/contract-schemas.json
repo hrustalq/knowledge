@@ -2322,6 +2322,9 @@
   "AgentRunSummary": {
     "type": "object",
     "properties": {
+      "maintenanceSummary": {
+        "type": "string"
+      },
       "id": {
         "type": "string"
       },
@@ -2951,6 +2954,13 @@
       "scheduleNote": {
         "type": "string",
         "nullable": true
+      },
+      "scheduleProjectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "scheduleAction": {
+        "$ref": "#/components/schemas/MaintenanceAction"
       },
       "scheduleOwner": {
         "type": "string",
@@ -8411,6 +8421,9 @@
   "BuiltInAgentKey": {
     "type": "string",
     "enum": [
+      "fact-checker",
+      "reconciler",
+      "board-groomer",
       "router",
       "researcher",
       "author",
@@ -20895,6 +20908,14 @@
     },
     "required": [
       "ok"
+    ]
+  },
+  "MaintenanceAction": {
+    "type": "string",
+    "enum": [
+      "report",
+      "propose",
+      "apply"
     ]
   },
   "MarkNotificationsReadResponse": {

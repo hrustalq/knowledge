@@ -1935,7 +1935,15 @@ export interface ListAiBudgetsResponse {
  * meaningful, and what lets a release improve a shipped prompt for every
  * workspace that never touched it.
  */
+export const MAINTENANCE_AGENTS = ['fact-checker', 'reconciler', 'board-groomer'] as const;
+export const MAINTENANCE_ACTIONS = ['report', 'propose', 'apply'] as const;
+export type MaintenanceAction = (typeof MAINTENANCE_ACTIONS)[number];
+export function isMaintenanceAgent(key: string): key is (typeof MAINTENANCE_AGENTS)[number] {
+  return MAINTENANCE_AGENTS.some(k => k === key);
+}
+
 export const BUILT_IN_AGENT_KEYS = [
+  ...MAINTENANCE_AGENTS,
   'router',
   'researcher',
   'author',
@@ -2049,6 +2057,7 @@ export function isTicketScopedAgent(key: string): boolean {
  * a pull request, a ticket, a memo, an operation, a merge request.
  */
 export const RUNNABLE_AGENTS: ReadonlySet<string> = new Set<BuiltInAgentKey>([
+  ...MAINTENANCE_AGENTS,
   'curator',
   'reviewer',
   'glossarist',
@@ -2071,7 +2080,7 @@ export const BACKGROUND_RUN_AGENTS: ReadonlySet<string> = new Set([
  * is the event that starts them (#433) — no Run button, no schedule.
  */
 export function isTriggerableAgent(key: string): boolean {
-  return RUNNABLE_AGENTS.has(key) || isTicketScopedAgent(key);
+  return (!isMaintenanceAgent(key) && RUNNABLE_AGENTS.has(key)) || isTicketScopedAgent(key);
 }
 
 /**
@@ -2081,6 +2090,7 @@ export function isTriggerableAgent(key: string): boolean {
  * `issueId` the report it judges (docs/features/38).
  */
 export interface AgentRunInput {
+  maintenanceAction?: MaintenanceAction;
   effort?: ReasoningEffort;
   skillScript?: AgentScriptRequest;
   /** Explicit selection for shared packages. Absent for legacy runs. */
@@ -2547,6 +2557,8 @@ export interface AiAgentSummary {
   /** IANA zone; null reads as UTC. */
   scheduleTimezone: string | null;
   scheduleNote: string | null;
+  scheduleProjectId?: string | null;
+  scheduleAction?: MaintenanceAction;
   scheduleOwner: string | null;
   lastRunAt: string | null;
   /**
@@ -3702,6 +3714,13 @@ export interface DriftAffectedUsages {
  * to say writes nothing.
  */
 export interface AgentRunDetails {
+  maintenance?: {
+    cursor?: string;
+    offsets?: Record<string, number>;
+    fileHashes?: Record<string, string>;
+    heads?: Record<string, string>;
+    edits?: Array<{ index: number; taskId: number; version: number; description?: string; related?: number[]; blockedBy?: number[] }>;
+  };
   affectedUsages?: DriftAffectedUsages;
   /**
    * Every spec document the check compared against the code (#78, phase 8),
@@ -3838,6 +3857,8 @@ export interface DraftPageProposalResponse {
 }
 
 export interface AgentRunSummary {
+  /** Server-generated progress counts for project maintenance. */
+  maintenanceSummary?: string;
   id: string;
   workspaceId: string;
   agentKey: string;

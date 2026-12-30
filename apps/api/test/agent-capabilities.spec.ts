@@ -53,6 +53,7 @@ describe('agent document capabilities', () => {
     const reads = withSkills(readTools.definitions());
     const repo = [...reads, ...names(code.definitions())].sort();
     const expected: Partial<Record<BuiltInAgentKey, string[]>> = {
+      'fact-checker': ['web_fetch'], reconciler: names(code.definitions()),
       author, researcher: ask, archaeologist: repo, sentinel: repo,
       curator: reads, cartographer: reads, surveyor: reads, digest: reads, scribe: reads, secretary: reads,
       'note-auditor': ['read_document'], scaffolder: ['list_document_tree', 'search_knowledge'],

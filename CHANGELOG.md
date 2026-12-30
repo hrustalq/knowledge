@@ -13,6 +13,21 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.88.0] — 2026-12-30
+
+### Added
+
+- Schedule project fact checks, repository comparisons and board grooming in
+  AI settings. Manual runs report findings. Scheduled runs can open correction
+  requests or update descriptions and add links on unfinished tasks. (#2250)
+
+### Operations
+
+- Apply the additive migration before starting the API and worker. Schedules
+  require `AGENT_SCHEDULE_ENABLED=true` on the worker. Disable new schedules
+  and drain their runs before rolling back. The older build ignores both
+  nullable columns on `ai_agents`.
+
 ## [0.87.0] — 2026-12-30
 
 ### Added
@@ -10377,7 +10392,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.87.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.88.0...HEAD
+[0.88.0]: https://github.com/hrustalq/knowledge/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/hrustalq/knowledge/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/hrustalq/knowledge/compare/v0.85.0...v0.86.0
 [0.85.0]: https://github.com/hrustalq/knowledge/compare/v0.84.1...v0.85.0

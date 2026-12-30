@@ -246,6 +246,7 @@ const stepMeta = (s: AgentRunStep) => [
         </Button>
       </section>
 
+      <p v-if="run.maintenanceSummary" class="text-sm wrap-anywhere">{{ run.maintenanceSummary }}</p>
       <section v-if="run.findingCount" aria-labelledby="run-findings" class="rounded-md border">
         <h2 id="run-findings" class="px-3 py-2 text-sm font-semibold">
           {{ t('ai.runs.findings', { count: run.findingCount }) }}

@@ -12460,6 +12460,10 @@ export interface components {
             scheduleTimezone?: string | null;
             /** @description Instruction seeded into every scheduled run. */
             scheduleNote?: string | null;
+            /** Format: uuid */
+            scheduleProjectId?: string | null;
+            /** @enum {string} */
+            scheduleAction?: "report" | "propose" | "apply";
             /** @description Defaults to true. */
             enabled?: boolean;
         };
@@ -15567,6 +15571,7 @@ export interface components {
         /** @enum {string} */
         AgentRunStepKind: "model" | "tool" | "warning" | "model-start" | "tool-start" | "claimed" | "requeued" | "exhausted" | "succeeded" | "failed" | "cancelled" | "truncated";
         AgentRunSummary: {
+            maintenanceSummary?: string;
             id: string;
             workspaceId: string;
             agentKey: string;
@@ -15705,6 +15710,8 @@ export interface components {
             scheduleWeekdays: number[] | null;
             scheduleTimezone: string | null;
             scheduleNote: string | null;
+            scheduleProjectId?: string | null;
+            scheduleAction?: components["schemas"]["MaintenanceAction"];
             scheduleOwner: string | null;
             lastRunAt: string | null;
             nextRunAt: string | null;
@@ -16962,7 +16969,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        BuiltInAgentKey: "router" | "researcher" | "author" | "reviewer" | "drafter" | "planner" | "extractor" | "glossarist" | "transcriber" | "curator" | "architect" | "cartographer" | "archaeologist" | "sentinel" | "surveyor" | "digest" | "linter" | "auditor" | "arbiter" | "atlas" | "harvester" | "coach" | "scribe" | "tester" | "secretary" | "note-auditor" | "interpreter" | "scaffolder" | "memorist" | "reflector" | "consolidator" | "configurator";
+        BuiltInAgentKey: "fact-checker" | "reconciler" | "board-groomer" | "router" | "researcher" | "author" | "reviewer" | "drafter" | "planner" | "extractor" | "glossarist" | "transcriber" | "curator" | "architect" | "cartographer" | "archaeologist" | "sentinel" | "surveyor" | "digest" | "linter" | "auditor" | "arbiter" | "atlas" | "harvester" | "coach" | "scribe" | "tester" | "secretary" | "note-auditor" | "interpreter" | "scaffolder" | "memorist" | "reflector" | "consolidator" | "configurator";
         /** @enum {string} */
         BuiltInTemplateKey: "adr" | "rfc" | "runbook" | "postmortem" | "api-spec" | "use-case" | "entity" | "component" | "test-plan" | "test-case" | "test-data" | "bug-report" | "research-question" | "intent" | "rule" | "quality-scenario" | "work-unit";
         BulkRejectCapturesResponse: {
@@ -19786,6 +19793,8 @@ export interface components {
         LogoutResponse: {
             ok: boolean;
         };
+        /** @enum {string} */
+        MaintenanceAction: "report" | "propose" | "apply";
         MarkNotificationsReadResponse: {
             updated: number;
             unreadCount: number;

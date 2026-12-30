@@ -1,3 +1,4 @@
+import { maintenanceRunners } from './runners/maintenance.js';
 import type { AgentRunner } from './agent-services.js';
 import { arbiterRunner } from './runners/arbiter.js';
 import { archaeologistRunner } from './runners/archaeologist.js';
@@ -24,6 +25,7 @@ import { testerRunner } from './runners/tester.js';
  */
 export const AGENT_RUNNERS: ReadonlyMap<string, AgentRunner> = new Map(
   [
+    ...maintenanceRunners,
     arbiterRunner,
     archaeologistRunner,
     atlasRunner,

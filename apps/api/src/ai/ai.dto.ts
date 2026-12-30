@@ -23,6 +23,7 @@ import {
 import { Type } from 'class-transformer';
 import { MAX_DEFINITION_CHARS, MAX_TERM_CHARS } from '../glossary/glossary.dto.js';
 import {
+  MAINTENANCE_ACTIONS, type MaintenanceAction,
   REASONING_EFFORTS,
   type ReasoningEffort,
   MODEL_TIERS,
@@ -1196,6 +1197,17 @@ export class UpdateAiAgentDto {
   @IsString()
   @MaxLength(2_000, { message: vmsg('maxLength') })
   scheduleNote?: string | null;
+
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  @IsOptional()
+  @NULLABLE<UpdateAiAgentDto>('scheduleProjectId')
+  @IsUUID()
+  scheduleProjectId?: string | null;
+
+  @ApiPropertyOptional({ enum: MAINTENANCE_ACTIONS })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(MAINTENANCE_ACTIONS)
+  scheduleAction?: MaintenanceAction;
 
   // Not nullable: `enabled` is a real column with its own default, not an
   // inherited field. Describing the default in prose rather than declaring

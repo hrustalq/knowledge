@@ -15,6 +15,7 @@ import {
   AGENT_SCHEDULE_TICK_MINUTES,
   ASSISTANT_TOOL_NAMES,
   BACKGROUND_RUN_AGENTS,
+  isMaintenanceAgent, type MaintenanceAction,
   isConnectorScopedAgent,
   isTicketScopedAgent,
   nextScheduledRun,
@@ -26,6 +27,7 @@ import {
   type ListAiModelsResponse,
   type ListConnectorsResponse,
 } from '@knowledge/contracts'
+import { useProjectsStore } from '@/stores/projects'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { useStartAgentRun } from '@/shared/api/agent-runs'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
@@ -68,6 +70,8 @@ const router = useRouter()
 const props = defineProps<{ canManage: boolean }>()
 
 const workspaceId = getWorkspaceId()
+const projects = useProjectsStore()
+const availableProjects = computed(() => projects.items.filter(p => p.workspaceId === workspaceId && !p.restricted))
 const query = useQuery(apiQueryOptions('/v1/ai/agents', { query: { workspaceId } }))
 const agents = computed(() => (query.data.value as ListAiAgentsResponse | undefined)?.agents ?? [])
 
@@ -123,6 +127,8 @@ const blank = {
   scheduleWeekdays: [1] as number[],
   scheduleTimezone: '',
   scheduleNote: '',
+  scheduleProjectId: '',
+  scheduleAction: 'report' as MaintenanceAction,
 }
 const form = ref({ ...blank })
 /** What the agent looked like when the dialog opened, so submit can send only what changed. */
@@ -162,6 +168,8 @@ function openEdit(agent: AiAgentSummary) {
     scheduleWeekdays: agent.scheduleWeekdays ?? [...blank.scheduleWeekdays],
     scheduleTimezone: agent.scheduleTimezone ?? '',
     scheduleNote: agent.scheduleNote ?? '',
+    scheduleProjectId: agent.scheduleProjectId ?? '',
+    scheduleAction: agent.scheduleAction ?? 'report',
   }
   form.value = { ...loaded, skillIds: [...loaded.skillIds], tools: [...loaded.tools], scheduleWeekdays: [...loaded.scheduleWeekdays] }
   snapshot.value = { ...loaded, tools: [...loaded.tools], scheduleWeekdays: [...loaded.scheduleWeekdays] }
@@ -283,6 +291,14 @@ async function submit() {
   await saveAgent(f, editable.value && pinsChanged.value)
 }
 
+function maintenancePatch(key: string, f: typeof blank, s: typeof blank) {
+  if (!isMaintenanceAgent(key)) return {}
+  return {
+    ...(f.scheduleProjectId !== s.scheduleProjectId && { scheduleProjectId: f.scheduleProjectId || null }),
+    ...(f.scheduleAction !== s.scheduleAction && { scheduleAction: f.scheduleAction }),
+  }
+}
+
 async function saveAgent(f: typeof blank, writePins: boolean) {
   const modelId = f.modelId === ROUTED ? null : f.modelId
   try {
@@ -320,6 +336,8 @@ async function saveAgent(f: typeof blank, writePins: boolean) {
         scheduleWeekdays?: number[] | null
         scheduleTimezone?: string | null
         scheduleNote?: string | null
+        scheduleProjectId?: string | null
+        scheduleAction?: MaintenanceAction
       } = { workspaceId }
       if (writePins) body.skillIds = f.skillIds
       if (f.name !== s.name) body.name = f.name.trim()
@@ -328,6 +346,7 @@ async function saveAgent(f: typeof blank, writePins: boolean) {
       if (JSON.stringify([...f.tools].sort()) !== JSON.stringify([...s.tools].sort())) body.tools = f.tools
       if (f.modelId !== s.modelId) body.modelId = modelId
       if (f.effort !== s.effort) body.effort = f.effort
+      Object.assign(body, maintenancePatch(editing.value.key, f, s))
       if (f.scheduleEnabled !== s.scheduleEnabled) body.scheduleEnabled = f.scheduleEnabled
       if (f.scheduleKind !== s.scheduleKind) body.scheduleKind = f.scheduleKind
       if (f.scheduleMinutes !== s.scheduleMinutes) body.scheduleMinutes = f.scheduleMinutes
@@ -361,6 +380,10 @@ async function toggle(agent: AiAgentSummary, enabled: boolean) {
 }
 
 async function runNow(agent: AiAgentSummary) {
+  if (isMaintenanceAgent(agent.key) && !agent.scheduleProjectId) {
+    openEdit(agent)
+    return
+  }
   const scoped = isConnectorScopedAgent(agent.key)
   if (scoped && !repositories.value.length) {
     toast.error(t('ai.agents.noRepositories'))
@@ -661,6 +684,28 @@ async function remove(agent: AiAgentSummary) {
             with no executor behind it is a failed job every interval.
           -->
           <div v-if="editing?.runnable" class="space-y-3 border-t pt-4">
+            <div v-if="isMaintenanceAgent(editing.key)" class="space-y-2">
+              <label class="block space-y-1">
+                <span class="text-sm font-medium">{{ t('ai.agents.maintenanceProject') }}</span>
+                <Select v-model="form.scheduleProjectId" required @update:model-value="form.scheduleAction = 'report'">
+                  <SelectTrigger class="w-full min-w-0"><SelectValue :placeholder="t('ai.agents.selectProject')" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="project in availableProjects" :key="project.projectId" :value="project.projectId">
+                      {{ project.name }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </label>
+              <p class="text-muted-foreground text-xs">{{ t('ai.agents.manualReport') }}</p>
+              <label v-if="form.scheduleEnabled" class="flex items-start gap-2.5 text-sm">
+                <Checkbox
+                  class="mt-0.5"
+                  :model-value="form.scheduleAction !== 'report'"
+                  @update:model-value="form.scheduleAction = $event === true ? (editing.key === 'board-groomer' ? 'apply' : 'propose') : 'report'"
+                />
+                {{ editing.key === 'board-groomer' ? t('ai.agents.applyEdits') : t('ai.agents.proposeFixes') }}
+              </label>
+            </div>
             <label class="flex items-start gap-2.5">
               <Checkbox
                 class="mt-0.5"
@@ -767,7 +812,7 @@ async function remove(agent: AiAgentSummary) {
           <!-- A ticket-scoped agent (#433) has no Run button and no schedule: a
                trigger is the only way it starts. -->
           <AgentTriggersEditor
-            v-if="editing && (editing.runnable || isTicketScopedAgent(editing.key))"
+            v-if="editing && !isMaintenanceAgent(editing.key) && (editing.runnable || isTicketScopedAgent(editing.key))"
             :agent="editing"
           />
         </form>

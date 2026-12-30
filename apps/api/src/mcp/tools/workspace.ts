@@ -66,7 +66,7 @@ export function registerWorkspaceTools(ctx: McpToolContext): void {
 
   server.registerTool(
     'knowledge_read_board',
-    { description: READ_BOARD, inputSchema: boardRead.shape },
+    { description: READ_BOARD, inputSchema: boardRead },
     async (input) => {
       const workspaceId = await guard.project(input.projectId, 'viewer');
       return pageJson('knowledge_read_board', await svc.board.forTool(input, await guard.pages(workspaceId)));
@@ -75,7 +75,7 @@ export function registerWorkspaceTools(ctx: McpToolContext): void {
 
   server.registerTool(
     'knowledge_save_board_task',
-    { description: SAVE_BOARD, inputSchema: boardSave.shape },
+    { description: SAVE_BOARD, inputSchema: boardSave },
     async (input) => {
       const workspaceId = await guard.project(input.projectId, 'editor');
       return pageJson('knowledge_save_board_task', await svc.board.saveFromTool(input, await guard.pages(workspaceId)));

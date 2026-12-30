@@ -1,4 +1,5 @@
 import { BoardController } from './board.controller.js';
+import { WorkspaceBoardController } from './workspace-board.controller.js';
 import { Module } from '@nestjs/common';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { ProjectsCoreModule } from './projects-core.module.js';
@@ -43,7 +44,7 @@ import { BlueprintGenerateService } from '../blueprints/blueprint-generate.servi
     // Blueprints and the scaffold write, shared with MCP (#822).
     ProjectScaffoldCoreModule,
   ],
-  controllers: [BoardController, ProjectsController, BlueprintsController],
+  controllers: [WorkspaceBoardController, BoardController, ProjectsController, BlueprintsController],
   providers: [ProjectOverviewService, ProjectCascadeService, BlueprintDeriveService, BlueprintGenerateService],
   // The cascade is exported because connector revert reuses it to undo a page
   // this product otherwise has no way to delete (docs/features/26). Blueprints

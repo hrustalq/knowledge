@@ -13,6 +13,41 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.87.0] — 2026-12-30
+
+### Added
+
+- Link GitHub and GitLab code to a workspace, project or document. A shared
+  import index needs no publishing project. Choose folders for monorepos,
+  refresh the index from Connections and inspect pinned submodule coverage. (#2246)
+
+### Changed
+
+- Filter board tasks in REST, MCP and Assistant Chat by status, unfinished
+  blockers, visible documents, area and tag. Agents can request a count
+  with `limit: 0` or page through compact results with `nextOffset`.
+
+- Open the board from workspace navigation and filter tasks by project. The
+  board remembers the selection, previews unfinished blockers on hover and
+  opens task details on click. Pick existing tags or add new ones in the editor.
+  Click outside the task panel or mobile navigation to close it.
+
+### Fixed
+
+- Deployments could stop after migration while the previous release kept serving traffic. The rollout now verifies the running application images and both loopback endpoints before public version verification. (#2242)
+
+- `knowledge_code_usages` and `GET /v1/code-usages` now combine matching
+  indexes and return each importer once per repository and revision. Use
+  `projectId` or `contextDocumentId` to include narrower scopes, or
+  `connectorId` to isolate a link. Check `indexStatus` for incomplete results. (#2246)
+
+### Operations
+
+- Apply `20271230100000_shared_code_indexes` before upgrading the API, MCP
+  server and worker. Existing connectors retain their publishing projects.
+  The migration is additive. The previous release can run against the upgraded
+  schema, but cannot manage shared indexes. Drain code-index jobs before rollback.
+
 ## [0.86.0] — 2026-12-29
 
 ### Added
@@ -10342,7 +10377,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.86.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.87.0...HEAD
+[0.87.0]: https://github.com/hrustalq/knowledge/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/hrustalq/knowledge/compare/v0.85.0...v0.86.0
 [0.85.0]: https://github.com/hrustalq/knowledge/compare/v0.84.1...v0.85.0
 [0.84.1]: https://github.com/hrustalq/knowledge/compare/v0.84.0...v0.84.1

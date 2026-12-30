@@ -41,6 +41,7 @@ const props = defineProps<{
   methods: { app: boolean; oauth: boolean }
   canStoreSecrets: boolean
   connections: ConnectionSummary[]
+  initialConnection?: ConnectionSummary
   /** Started from a project's page: new links land there unless changed. */
   projectId?: string
 }>()
@@ -120,6 +121,10 @@ watch(
       step.value = 'provider'
       provider.value = null
       result.value = null
+      if (props.initialConnection) {
+        choose(props.initialConnection.provider)
+        finish(props.initialConnection)
+      }
     } else wait.stop()
   },
 )

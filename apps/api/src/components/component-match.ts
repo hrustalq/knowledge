@@ -104,10 +104,18 @@ export function repositorySegments(value: string): string[] {
     .filter(Boolean);
 }
 
+export function repositoryMatches(url: string, repository?: string | null) {
+  if (!repository) return true;
+  const wanted = repositorySegments(repository);
+  const have = repositorySegments(url);
+  return wanted.length > 0 && wanted.length <= have.length && wanted.every((s, i) => have[have.length - wanted.length + i] === s);
+}
+
 export interface CodeConnectorRef {
   id: string;
   /** The connector's `repoUrl`. */
   repoUrl: string;
+  branch?: string;
   /**
    * The project the connector's pages land in. A connector and the page that
    * declares its repository usually sit in the same project, and that is the
@@ -143,11 +151,7 @@ export function resolveDeclaration(
       ? { connectorId: connectors[0].id, warning: null }
       : { connectorId: null, warning: 'ambiguous-repository' };
   }
-  const wanted = repositorySegments(block.repository);
-  const matches = connectors.filter((c) => {
-    const have = repositorySegments(c.repoUrl);
-    return wanted.length > 0 && wanted.length <= have.length && wanted.every((s, i) => have[have.length - wanted.length + i] === s);
-  });
+  const matches = connectors.filter((c) => repositoryMatches(c.repoUrl, block.repository));
   const local = projectId === null ? matches : matches.filter((c) => c.projectId === projectId);
   if (local.length === 1) return { connectorId: local[0].id, warning: null };
   // Two bindings in one project read the same repository: the preference cannot

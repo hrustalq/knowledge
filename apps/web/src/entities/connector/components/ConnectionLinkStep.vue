@@ -12,13 +12,14 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
 import { Loader2, Lock, Plus, Search, X, ArrowLeft } from 'lucide-vue-next'
 import {
   CONNECTOR_RESOURCE_KEYS,
   connectionKindsFor,
   connectorKindInfo,
+  type CodeLinksResponse,
   type ConnectionLinkResult,
   type ConnectionNamespace,
   type ConnectionResource,
@@ -39,6 +40,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { INTERCOM_REGIONS } from '@/entities/connector/model/connection-providers'
 import { useProjectsStore } from '@/stores/projects'
+import CodeLinksList from './CodeLinksList.vue'
 import ConnectionBranchSelect from './ConnectionBranchSelect.vue'
 import ConnectionNamespaceTree from './ConnectionNamespaceTree.vue'
 import RepositoryScopeCard from './RepositoryScopeCard.vue'
@@ -56,6 +58,23 @@ if (!projects.loaded) void projects.fetchList()
 const kinds = computed(() => connectionKindsFor(props.connection.provider))
 const kind = ref<ConnectorKind>(kinds.value[0])
 const isRepo = computed(() => kind.value === 'codebase' || kind.value === 'markdown-git')
+
+const supportsIndex = computed(() => kind.value === 'codebase' && ['github', 'gitlab'].includes(props.connection.provider))
+const publish = ref(false)
+const indexOnly = computed(() => supportsIndex.value && !publish.value)
+const saved = ref(false)
+const queryClient = useQueryClient()
+function refreshLinks() {
+  void indexes.refetch()
+  void queryClient.invalidateQueries({ queryKey: ['/v1/connections'] })
+  void queryClient.invalidateQueries({ queryKey: ['/v1/documents/{id}/component/usages'] })
+}
+const indexes = useQuery(computed(() => ({
+  ...apiQueryOptions('/v1/connections/{id}/code-links', { path: { id: props.connection.id } }),
+  enabled: supportsIndex.value,
+  refetchInterval: (query: { state: { data?: CodeLinksResponse } }) => query.state.data?.links.some(link => link.status === 'indexing') ? 3000 : false,
+})))
+const codeLinks = computed(() => indexes.data.value?.links ?? [])
 
 // --- what the connection reaches ---
 
@@ -119,7 +138,10 @@ const projectName = (id: string) => projects.items.find((p) => p.projectId === i
 
 // --- picks: a resource (or a typed entry) and where it lands ---
 
+const scopes = ['workspace', 'project', 'document'] as const
 interface Destination {
+  scope: typeof scopes[number]
+  documentId: string
   projectId: string
   folder: string
 }
@@ -133,7 +155,15 @@ interface Pick {
 }
 const picks = reactive<Pick[]>([])
 // Started from a project's page, that project; otherwise a deliberate choice, never a guess.
-const destination = (): Destination => ({ projectId: props.projectId ?? '', folder: '' })
+const destination = (): Destination => ({
+  scope: props.projectId ? 'project' : 'workspace', projectId: props.projectId ?? '', documentId: '', folder: '',
+})
+const nav = useQuery(computed(() => ({
+  ...apiQueryOptions('/v1/documents/nav', { query: { workspaceId } }),
+  enabled: indexOnly.value && (codeLinks.value.some(l => l.documentId) || picks.some(p => p.destinations.some(d => d.scope === 'document'))),
+})))
+const documents = computed(() => nav.data.value?.pages ?? [])
+const documentName = (id: string) => documents.value.find(p => p.documentId === id)?.title ?? id
 /** A typed repository URL is on the connection's own host, so say so rather than github.com. */
 function placeholderOf(field: { key: string; placeholder?: string }): string | undefined {
   return field.key === 'repoUrl' && props.connection.site ? `${props.connection.site}/group/repository` : field.placeholder
@@ -260,7 +290,16 @@ function labelOf(config: Record<string, string>): string {
   const first = CONNECTOR_RESOURCE_KEYS[kind.value].map((k) => config[k]?.trim()).find(Boolean) ?? kind.value
   return first.replace(/^https?:\/\/[^/]+\//, '')
 }
-const ready = computed(() => pairs.value.length > 0 && picks.every((p) => p.resource || typedFields.value.every((f) => !f.required || p.config[f.key]?.trim())))
+const codeRequests = computed(() => picks.flatMap(p => p.destinations.map(d => ({
+  repoUrl: p.config.repoUrl?.trim(), scope: d.scope, branch: p.branch.trim(), folder: d.folder.trim(),
+  ...(d.scope !== 'workspace' && { projectId: d.projectId }),
+  ...(d.scope === 'document' && { documentId: d.documentId }),
+}))))
+const ready = computed(() => {
+  if (indexOnly.value) return codeRequests.value.length > 0 && codeRequests.value.every(r =>
+    r.repoUrl && (r.scope === 'workspace' || r.projectId) && (r.scope !== 'document' || r.documentId))
+  return pairs.value.length > 0 && picks.every((p) => p.resource || typedFields.value.every((f) => !f.required || p.config[f.key]?.trim()))
+})
 
 const saving = ref(false)
 const error = ref<string | null>(null)
@@ -268,11 +307,22 @@ async function link() {
   saving.value = true
   error.value = null
   try {
+    if (indexOnly.value) {
+      saved.value = false
+      for (const body of codeRequests.value) {
+        await api.post('/v1/connections/{id}/code-links', { path: { id: props.connection.id }, body })
+      }
+      saved.value = true
+      picks.splice(0)
+      if (!listable.value) addTyped()
+      return
+    }
     const res = await api.post('/v1/connections/{id}/links', { path: { id: props.connection.id }, body: { links: pairs.value } })
     emit('linked', res.results)
   } catch (e) {
     error.value = errorMessage(e, t)
   } finally {
+    if (indexOnly.value) refreshLinks()
     saving.value = false
   }
 }
@@ -294,6 +344,18 @@ async function link() {
         {{ connectorKindInfo(k)?.label ?? k }}
       </button>
     </div>
+
+    <template v-if="supportsIndex && !scopeOpen">
+      <label class="flex cursor-pointer items-center gap-2 text-sm">
+        <Checkbox v-model="publish" :disabled="saving" />
+        {{ t('connectors.link.code.publish') }}
+      </label>
+      <p class="text-muted-foreground text-xs">{{ t(publish ? 'connectors.link.code.publishHint' : 'connectors.link.code.hint') }}</p>
+      <template v-if="indexOnly">
+        <p v-if="indexes.isError.value" role="alert" class="text-destructive text-xs">{{ errorMessage(indexes.error.value, t) }}</p>
+        <CodeLinksList :links="codeLinks" :connection-id="connection.id" :project-name="projectName" :document-name="documentName" @changed="refreshLinks" />
+      </template>
+    </template>
 
     <details v-if="linked.length" class="rounded-lg border px-3 py-2 text-xs">
       <summary class="text-muted-foreground hover:text-foreground cursor-pointer select-none">
@@ -341,7 +403,7 @@ async function link() {
             @listable="treeListable = $event"
           />
           <!-- The other half of the picker: the whole node as a scope, rather than its rows one by one. -->
-          <Button v-if="selected" size="sm" variant="outline" class="w-full" @click="openScope">
+          <Button v-if="selected && !indexOnly" size="sm" variant="outline" class="w-full" @click="openScope">
             {{ selected.type === 'user' ? t('connectors.scopes.linkAccount') : t('connectors.scopes.linkNamespace') }}
           </Button>
         </div>
@@ -407,7 +469,7 @@ async function link() {
     </template>
 
     <!-- Nowhere to land: say so before anyone fills in a form that cannot be sent. -->
-    <p v-if="projects.loaded && !projects.items.length" class="text-panel-warning-ink text-sm" role="status">
+    <p v-if="!indexOnly && projects.loaded && !projects.items.length" class="text-panel-warning-ink text-sm" role="status">
       {{ t('connectors.link.noProjects') }}
       <RouterLink to="/settings/projects" class="underline underline-offset-2">{{ t('connectors.link.createProject') }}</RouterLink>
     </p>
@@ -416,7 +478,7 @@ async function link() {
          They are hidden while a scope sub-view is open: the rows unmount, but their
          state lives in `picks`, so Back returns to every row exactly as it was left. -->
     <section v-if="picks.length && !scopeOpen" class="space-y-3">
-      <h3 class="text-sm font-medium">{{ t('connectors.link.destinations') }}</h3>
+      <h3 class="text-sm font-medium">{{ t(indexOnly ? 'connectors.link.code.scope' : 'connectors.link.destinations') }}</h3>
       <div v-for="(p, i) in picks" :key="p.key" class="space-y-2.5 rounded-lg border p-3">
         <div class="flex min-w-0 items-center gap-2">
           <p v-if="p.resource" class="min-w-0 flex-1 truncate text-sm font-medium" :class="{ 'font-mono text-xs': isRepo }" :title="p.label">
@@ -444,6 +506,10 @@ async function link() {
           :default-branch="p.resource.defaultBranch"
           :label="t('connectors.link.branch')"
         />
+        <label v-if="!p.resource && isRepo" class="block space-y-1">
+          <span class="text-muted-foreground text-xs">{{ t('connectors.link.branch') }}</span>
+          <Input v-model="p.branch" class="h-8 font-mono text-xs" :placeholder="t('connectors.link.code.default')" />
+        </label>
         <label v-if="p.resource && kind === 'jira'" class="block space-y-1">
           <span class="text-muted-foreground text-xs">{{ t('connectors.link.jql') }}</span>
           <Input v-model="p.config.jql" class="h-8 font-mono text-xs" />
@@ -451,15 +517,34 @@ async function link() {
 
         <!-- Where it lands: one row per project. Same resource, two projects, two folders is two connectors. -->
         <div class="space-y-1.5">
-          <div v-for="(d, j) in p.destinations" :key="j" class="flex min-w-0 flex-wrap items-end gap-2">
-            <label class="block min-w-0 flex-1 basis-40 space-y-1">
+          <div v-for="(d, j) in p.destinations" :key="j" class="relative flex min-w-0 flex-wrap items-end gap-2">
+            <label v-if="indexOnly" class="block min-w-0 flex-1 basis-full space-y-1 sm:basis-32" :class="{ 'max-sm:pe-10': p.destinations.length > 1 }">
+              <span class="text-muted-foreground text-xs">{{ t('connectors.link.code.scope') }}</span>
+              <Select v-model="d.scope">
+                <SelectTrigger class="h-8 w-full text-xs"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="scope in scopes" :key="scope" :value="scope">{{ t(`connectors.link.code.${scope}`) }}</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            <label v-if="!indexOnly || d.scope !== 'workspace'" class="block min-w-0 flex-1 basis-40 space-y-1">
               <span class="text-muted-foreground text-xs">{{ t('connectors.link.project') }}</span>
-              <Select v-model="d.projectId">
+              <Select v-model="d.projectId" @update:model-value="d.documentId = ''">
                 <SelectTrigger class="h-8 w-full min-w-0 text-xs"><SelectValue :placeholder="t('connectors.link.pickProject')" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem v-for="proj in projects.items" :key="proj.projectId" :value="proj.projectId">{{ proj.name }}</SelectItem>
                 </SelectContent>
               </Select>
+            </label>
+            <label v-if="indexOnly && d.scope === 'document'" class="block min-w-0 flex-1 basis-44 space-y-1">
+              <span class="text-muted-foreground text-xs">{{ t('connectors.link.code.document') }}</span>
+              <Select v-model="d.documentId" :disabled="!d.projectId || nav.isPending.value">
+                <SelectTrigger class="h-8 w-full min-w-0 text-xs"><SelectValue :placeholder="t('connectors.link.code.choose')" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="page in documents.filter(doc => doc.projectId === d.projectId)" :key="page.documentId" :value="page.documentId">{{ page.title }} · {{ page.slug }}</SelectItem>
+                </SelectContent>
+              </Select>
+              <span v-if="nav.isError.value" role="alert" class="text-destructive text-xs">{{ errorMessage(nav.error.value, t) }}</span>
             </label>
             <label v-if="isRepo" class="block min-w-0 flex-1 basis-32 space-y-1">
               <span class="text-muted-foreground text-xs">{{ t('connectors.link.folder') }}</span>
@@ -470,14 +555,15 @@ async function link() {
               size="sm"
               variant="ghost"
               class="size-8 p-0"
-              :aria-label="t('connectors.link.removeDestination')"
+              :class="{ 'max-sm:absolute max-sm:end-0 max-sm:top-5': indexOnly }"
+              :aria-label="t(indexOnly ? 'connectors.link.code.unlink' : 'connectors.link.removeDestination')"
               @click="p.destinations.splice(j, 1)"
             >
               <X class="size-3.5" />
             </Button>
           </div>
           <button type="button" class="text-muted-foreground hover:text-foreground flex items-center gap-1 text-xs" @click="p.destinations.push(destination())">
-            <Plus class="size-3" aria-hidden="true" /> {{ t('connectors.link.addDestination') }}
+            <Plus class="size-3" aria-hidden="true" /> {{ t(indexOnly ? 'connectors.link.code.add' : 'connectors.link.addDestination') }}
           </button>
         </div>
       </div>
@@ -487,12 +573,13 @@ async function link() {
       <Plus class="size-3" aria-hidden="true" /> {{ t('connectors.link.addTyped') }}
     </button>
 
+    <p v-if="saved && indexOnly && !error" class="text-sm" role="status">{{ t('connectors.link.code.saved') }}</p>
     <p v-if="error" class="text-destructive text-xs" role="alert">{{ error }}</p>
     <div v-if="!scopeOpen" class="flex flex-wrap items-center justify-end gap-2">
-      <Button variant="ghost" @click="emit('skip')">{{ t('connectors.link.skip') }}</Button>
+      <Button variant="ghost" @click="emit('skip')">{{ t(saved && indexOnly ? 'connectors.link.code.done' : 'connectors.link.skip') }}</Button>
       <Button :disabled="!ready || saving" @click="link">
         <Loader2 v-if="saving" class="size-4 animate-spin" aria-hidden="true" />
-        {{ t('connectors.link.submit', { count: pairs.length }, pairs.length) }}
+        {{ indexOnly ? t('connectors.link.code.submit') : t('connectors.link.submit', { count: pairs.length }, pairs.length) }}
       </Button>
     </div>
   </div>

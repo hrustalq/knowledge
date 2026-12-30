@@ -1278,15 +1278,17 @@ export class AssistantToolsService {
       });
       return result({ projects: rows.filter(visible).map(p => ({ projectId: p.id, name: p.name })) });
     }
-    const input = name === 'board_save' ? boardSave.parse(args) : boardRead.parse(args);
+    const writing = name === 'board_save';
+    // Validate every argument before any lookup, as each tool's own schema.
+    const save = writing ? boardSave.parse(args) : undefined;
+    const read = writing ? undefined : boardRead.parse(args);
     const project = await this.prisma.project.findFirst({
-      where: { id: input.projectId, workspaceId: ctx.workspaceId }, select: { id: true, restricted: true },
+      where: { id: (save ?? read)!.projectId, workspaceId: ctx.workspaceId }, select: { id: true, restricted: true },
     });
     if (!project || !visible(project)) return this.fail('Project unavailable');
-    const writing = name === 'board_save';
     await this.permissions.requireResource(ctx.principal, ctx.workspaceId, { type: 'project', id: project.id }, writing ? 'editor' : 'viewer', false);
-    if (writing) return result({ projectId: project.id, ...await this.board.saveFromTool(input, scope) });
-    return result(await this.board.forTool(input, scope));
+    if (save) return result({ projectId: project.id, ...await this.board.saveFromTool(save, scope) });
+    return result(await this.board.forTool(read!, scope));
   }
 
   private fail(message: string): AssistantToolResult {

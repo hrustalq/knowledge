@@ -25,7 +25,7 @@ graph, the drift check and the knowledge-health dashboard.
     symbols: [ResponsivePopover]   # optional; narrows "used" to these exports
   ```
 
-  A declaration that resolves to no connector shows a warning on the page
+  A declaration with no usable binding shows a warning on the page
   (`no-connector`, `ambiguous-repository`, `unknown-repository`, `no-paths`)
   and gets no usage data. Nothing fails silently.
 - **A built-in template**, `builtin:component` (feature [42](42-page-templates.md)):
@@ -69,11 +69,12 @@ filter ask the same questions and must get the same answers.
   it, and only when there are none, to the deepest repo-wiki module page
   ([46](46-repo-wiki.md)) containing it. A page that only mentions the file
   never counts: a mention is a claim about the text, not about the code.
-- **Resolves.** `repository` matches a connector whose URL ends with it, so
+- **Resolves for publishing and graph edges.** `repository` matches a connector whose URL ends with it, so
   `repo`, `owner/repo` and the full URL all work. Since feature 91 the page's own
   project wins: among matching connectors, the page's project's connector is
   chosen first; only when none matches does the unique workspace connector win,
-  and only two or more remaining matches are `ambiguous-repository`.
+  and only two or more remaining matches are `ambiguous-repository`. Usage
+  reads resolve visible links independently and combine overlapping bindings.
 - **Missing.** A declared path is missing when no file at the head answers to
   it: a file that is gone, a directory with nothing left under it, or a glob
   matching nothing. A connector never indexed with its file list reports
@@ -102,6 +103,41 @@ imports, nothing else. Python package roots and Go module paths are follow-ups.
 in one transaction, so a reader sees one head or the next. An index failure
 warns on the run and leaves the previous head's index in place; it never fails
 the run.
+
+**Checking a path over MCP.** Give `knowledge_code_usages` a `workspaceId` and
+repository-relative `path`. Add `projectId` to include the project's links,
+or `contextDocumentId` to include that page, its project and the workspace.
+A document context works for any visible page. Supplying both IDs requires
+that the page belongs to that project. Give `documentId` alone to look up a
+component page's declared paths and symbols in its own context.
+
+Use `knowledge_list_connectors` to discover visible links. Filter with
+`repository` (a URL or suffix) or `connectorId` (one link's ID). Both must
+match when supplied. A workspace-only call includes workspace code links
+and, for compatibility, visible publishing connectors. With project context
+it includes only that project's publishing connectors. Index-only project
+and document links require their context.
+
+Overlapping folders of one index are searched together. Both the target and
+the importer must be inside the combined folders. Results for one repository,
+revision and importer merge before the limit is applied. Different commits or
+repositories retain separate entries even for equal paths. Use `sourceIds`
+and `sources` for provenance. The single `connector` field identifies a
+publishing destination only when the answer has one unambiguous publisher.
+
+Read `indexStatus` before interpreting an empty `usages` list.
+
+- `unresolved` means no matching source was selected. Check `warning`.
+- `unavailable` means no usable index yet. Check the last refresh or pull
+  and whether the publishing pipeline runs `knowledge.imports`.
+- `partial` means a source is missing, refreshing, stale after a failure,
+  or missing a pinned submodule. Inspect `sources` for details.
+- `indexed` means the selected indexes were available. An empty result means
+  no matching external importer was found in the indexed files. The target
+  itself may be absent. Check the indexed commit before relying on freshness.
+
+See [repository scopes](91-repo-scopes-and-pipelines.md#shared-code-indexes)
+for setup, lifecycle, limits and submodule handling.
 
 **The declaration is a row; the edges are derived.** Ingestion records a page's
 `component:` block into `component_declarations` when its default-branch head
@@ -171,12 +207,13 @@ waiting for the next pull.
 | --- | --- |
 | `GET /v1/documents/:id/component` | viewer, the page |
 | `GET /v1/documents/:id/component/usages` | viewer, the page |
-| `GET /v1/code-usages?workspaceId=&path=&repository=` | viewer, the workspace |
+| `GET /v1/code-usages?workspaceId=&path=&projectId=&contextDocumentId=&repository=&connectorId=` | viewer, visible matching links |
 | `POST /v1/components/drafts` | editor, `202` |
 
 | MCP tool | Guard |
 | --- | --- |
-| `knowledge_code_usages({ path \| documentId, symbols? })` | viewer; read tool |
+| `knowledge_code_usages({ workspaceId, path, projectId?, contextDocumentId?, connectorId?, repository?, symbols?, limit? })` | viewer, visible matching links |
+| `knowledge_code_usages({ documentId, symbols?, limit? })` | viewer, component page |
 | `knowledge_document_component({ workspaceId, paths, connectorId?, symbols?, name?, projectId?, parentId? })` | editor; in `WRITE_TOOLS`, hidden from read-only keys |
 | `knowledge_impact_analysis("component:<name>")` | unchanged; now walks `code` edges too |
 
@@ -200,12 +237,13 @@ the health page.
 - LSP/SCIP references. v1 is import-based with a name filter.
 - Python package roots and Go module paths.
 - Proactive gap findings ("a heavily imported file with no component page").
-- Branches other than the default, beyond the pull request overlay.
+- Branch comparison across revisions of one link. Each link tracks one ref.
 - Writing usage lists into page markdown or the search index.
 
 ## Verification
 
-- Specs: `code-imports.spec.ts` (resolver, barrels, file list),
+- Specs include `code-links.spec.ts` (overlaps and visibility),
+  `code-checkout.spec.ts` (pinned imports and refresh), `code-imports.spec.ts` (resolver, barrels, file list),
   `component-declarations.spec.ts`, `component-usages.spec.ts` (non-admin
   viewer counts hidden pages), `component-drift.spec.ts` (overlay, cap, path
   fixes), `component-draft.spec.ts`, `component-health.spec.ts`.

@@ -232,6 +232,7 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
   }
 
   function itemCrumbs(path: string): Crumb[] | undefined {
+    if (path === '/projects/board') return [{ label: t('board.title') }]
     if (path === '/board') return [...pageRoot().slice(0, 1), { label: t('board.title') }]
     if (path.startsWith('/assistant/')) return [{ label: t('nav.assistant') }]
     if (path.startsWith('/merge-requests/')) {

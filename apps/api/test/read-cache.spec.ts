@@ -10,6 +10,11 @@ function fakeRedis() {
   const store = new Map<string, string>();
   return {
     store,
+    mget: vi.fn(async (...keys: string[]) => keys.map(k => store.get(k) ?? null)),
+    pipeline: () => ({
+      set: (k: string, v: string) => store.set(k, v),
+      exec: async () => [],
+    }),
     get: vi.fn(async (k: string) => store.get(k) ?? null),
     set: vi.fn(async (k: string, v: string) => void store.set(k, v)),
     del: vi.fn(async (...keys: string[]) => keys.forEach((k) => store.delete(k))),
@@ -49,6 +54,24 @@ describe('ReadCache (#472)', () => {
     expect(await cache.wrap('ws', 'k', load)).toEqual({ v: 2 });
   });
 
+  it('batches misses, keeps versions distinct and falls back on corrupt or unavailable Redis', async () => {
+    const redis = fakeRedis();
+    const cache = cacheWith(redis);
+    const load = vi.fn(async (keys: string[]) => new Map(keys.map(key => [key, { key }])));
+    const many = (keys: string[]) => cache.many('ws', keys, load, 1000);
+    await many(['a:1', 'b:1']);
+    await many(['a:1', 'b:2']);
+    expect(load).toHaveBeenLastCalledWith(['b:2']);
+    expect((await many(['a:1', 'b:2'])).get('a:1')).toEqual({ key: 'a:1' });
+    expect(load).toHaveBeenCalledTimes(2);
+    redis.store.set('cache:ws:a:1', '{');
+    await many(['a:1', 'b:2']);
+    expect(load).toHaveBeenLastCalledWith(['a:1', 'b:2']);
+    redis.mget.mockRejectedValueOnce(new Error('offline'));
+    await many(['b:2']);
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
   it('every key carries a TTL', async () => {
     const redis = fakeRedis();
     await cacheWith(redis).wrap('ws', 'k', async () => 1);
@@ -73,6 +96,7 @@ describe('ReadCache (#472)', () => {
     // AccessScope, no page list, no search result) and carry no credential.
     // Add it here with that argument in the PR, or do not add it.
     expect(Object.keys(READ_CACHE_FAMILIES).sort()).toEqual([
+      'boardTask', // Versioned, scope-independent fields only.
       'content',
       'embedding',
       'healthSettings',

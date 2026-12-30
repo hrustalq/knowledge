@@ -7,7 +7,7 @@ answer, and each one is allowed a different kind:
 | --------------------------------------------------------- | ------------------------------------------------------------ | ---------------------- |
 | [Query cache](#the-web-client-one-client-one-cache)       | Every answer the web app shows, per tab                      | No                     |
 | [Browser HTTP cache](#cache-control-on-every-response)    | Authenticated GETs (revalidated), revisions (for a year)     | No                     |
-| [Redis read cache](#the-redis-read-cache)                 | Scope-free answers: revision bytes, query embeddings, settings | Yes, every process     |
+| [Redis read cache](#the-redis-read-cache)                 | Scope-free answers: revision bytes, query embeddings, versioned task fields, settings | Yes, every process     |
 | [Process-local access cache](#the-process-local-access-cache) | Membership rows and `AccessScope`s of the processes reading them | No — process-local; every entry keyed on workspace, person and API-key identity |
 | [Service worker](#the-service-worker)                     | The build's code and an offline page                         | No, and no data at all |
 | Published-site render cache                               | Rendered public pages ([44](../features/44-docs-portal.md#the-render-cache)) | Yes, public content only |
@@ -168,6 +168,8 @@ read-through cache over its own ioredis client:
 
 - **`wrap(namespace, key, load, ttlMs?)`** returns the cached answer, or
   `load()`'s, which it stores for next time.
+- **`many(namespace, keys, load, ttlMs)`** reads a batch of immutable values via MGET,
+  loads misses together and pipelines writes under the versions returned by the source.
 - **`invalidate(namespace, key)`** drops one key.
 - **`invalidateWorkspace(id)`** drops all of a workspace's keys. Workspace
   teardown ([65](../features/65-workspace-deletion.md)) calls it, so a deleted
@@ -186,10 +188,14 @@ The families, with what invalidates each, are declared together in
 
 | Family           | Key                                     | TTL           | Invalidated by                                 |
 | ---------------- | --------------------------------------- | ------------- | ---------------------------------------------- |
+| `boardTask`      | `board-task:{id}:{version}` (per workspace) | 5 min | A write increments the version, so the previous key falls out of use |
 | `content`        | `content:{revisionId}`                  | 24 h          | Nothing: a finalized revision never changes    |
 | `embedding`      | `embedding:{signature}:{sha256(text)}`  | 24 h          | Nothing: the signature names the vector space  |
 | `healthSettings` | `health-settings` (per workspace)       | env default   | `VerificationPolicyService.update`, its one writer |
 
+- **`boardTask`** stores only fields shared by everyone allowed to read a task version.
+  PostgreSQL selects visible projects, task IDs and versions, document references and release pins
+  on every request. A project move or release deletion can change these without a version bump.
 - **`content`**: a revision's raw bytes, read by `DocumentsService.readContent`
   on every content GET that is not a 304.
 - **`embedding`**: the single-text `embed` call that every search, ask and

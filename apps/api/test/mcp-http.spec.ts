@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DocumentsService } from '../src/documents/documents.service.js';
+import { ComponentsService } from '../src/components/components.service.js';
+import { ComponentUsagesService } from '../src/components/component-usages.service.js';
 import { McpController } from '../src/mcp/mcp.controller.js';
 import { readPageText } from '../src/common/page-text.js';
 import { wrapUntrusted } from '../src/common/untrusted.js';
@@ -380,7 +382,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
       similarPages: vi.fn(async () => [{ documentId: 'd-1', title: 'Billing', score: 0.91 }]),
       list: vi.fn(async () => ({ captures: [], nextCursor: null })),
     },
-    componentUsages: {},
+    componentUsages: { links: async () => [] },
     componentDrafts: {
       start: vi.fn(async (_p: Principal, input: { paths: string[] }) => ({
         runId: 'run-9',
@@ -615,6 +617,25 @@ describe('project board MCP tools', () => {
     expect(board.saveFromTool).toHaveBeenCalledWith(edit.arguments, expect.objectContaining({ workspaceId: WS_A }));
   });
 
+  it('passes every board filter through and refuses a malformed one before reading', async () => {
+    const { client, board } = await boardClient('viewer', 'read');
+    const filter = { limit: 2, offset: 3, status: ['ready', 'review'], blocked: true, hasDocuments: false, area: ' Billing ', tag: 'api', documentId: MEMO_ID };
+    const read = await client.callTool({ name: 'knowledge_read_board', arguments: { projectId: FLOW_PROJECT, ...filter } });
+    expect(read.isError).toBeFalsy();
+    expect(board.forTool).toHaveBeenCalledWith({ projectId: FLOW_PROJECT, ...filter, area: 'Billing' }, expect.objectContaining({ workspaceId: WS_A }));
+    // Facts first, task text only inside the untrusted block.
+    const [text] = (read.content as { text: string }[]).map(c => c.text);
+    expect(text.split('\n')[0]).not.toContain('Plan delivery');
+    expect(readPageText(text)).toEqual({ tasks: [{ id: 4, title: 'Plan delivery' }] });
+    for (const bad of [
+      { status: 'nope' }, { status: [] }, { blocked: 'yes' }, { area: 'x'.repeat(81) }, { tag: ' ' },
+      { limit: -1 }, { limit: 26 }, { offset: -1 }, { hasDocuments: 'false' }, { blockd: true },
+    ]) {
+      expect((await client.callTool({ name: 'knowledge_read_board', arguments: { projectId: FLOW_PROJECT, ...bad } })).isError).toBe(true);
+    }
+    expect(board.forTool).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses viewer writes and withholds the write tool from read keys', async () => {
     const { client, board } = await boardClient('viewer', 'write');
     expect((await client.callTool(edit)).isError).toBe(true);
@@ -789,7 +810,166 @@ describe('list tools that fit a tool result (#743)', () => {
   });
 });
 
+describe('code usages over MCP', () => {
+  it('selects one visible binding of a shared repository and reports whether it has an index', async () => {
+    const { mcp } = service(accessWith('viewer'));
+    const repository = 'org/repo';
+    const connectorId = FLOW_CHILD_A;
+    const bindings = [FLOW_CHILD_B, connectorId].map(id => ({
+      id, config: { repoUrl: 'https://github.com/org/repo.git' }, projectId: id, project: { id, restricted: true },
+    }));
+    const findMany = vi.fn(async ({ where }: { where: { connectorId: string } }) => where.connectorId === connectorId
+      ? [{ importerPath: 'app.ts', importedPath: 'lib.ts', names: ['run'], headSha: 'abc' }]
+      : []);
+    const prisma = {
+      connector: {
+        findMany: async () => bindings,
+        findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, name: repository }),
+      },
+      codeBinding: { findMany: async () => [] },
+      codeImport: { findMany, findFirst: async () => null },
+      codeFile: { findFirst: async () => null },
+      componentDeclaration: { findMany: async () => [] },
+      connectorLink: { findMany: async () => [] },
+      document: { findMany: async () => [] },
+    };
+    const components = new ComponentsService(prisma as never, mcp.graph, mcp.storage);
+    const denied = new Set<string>();
+    Object.assign(mcp.permissions, {
+      scopeFor: async () => ({ workspaceId: WS_A, denied, bypass: false }),
+      visibleDocumentIds: async () => new Set(),
+    });
+    Object.assign(mcp, { componentUsages: new ComponentUsagesService(prisma as never, components, mcp.permissions) });
+    const client = await connect(mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A }));
+    const call = async (args: object) => {
+      const result = await client.callTool({
+        name: 'knowledge_code_usages', arguments: { workspaceId: WS_A, path: 'lib.ts', repository, ...args },
+      });
+      expect(result.isError).toBeFalsy();
+      const raw = (result.content as { text: string }[])[0].text;
+      expect(JSON.parse(raw.split('\n')[0])).toHaveProperty('indexStatus');
+      return readPageText(raw);
+    };
+    expect(await call({})).toMatchObject({ warning: null, indexStatus: 'partial', usages: [{ path: 'app.ts' }] });
+    findMany.mockClear();
+    expect(await call({ connectorId: WS_B })).toMatchObject({ connector: null, indexStatus: 'unresolved' });
+    expect(await call({ connectorId, repository: 'org/other' })).toMatchObject({ warning: 'unknown-repository' });
+    expect(findMany).not.toHaveBeenCalled();
+    expect(await call({ connectorId: FLOW_CHILD_B })).toMatchObject({ indexStatus: 'unavailable', usages: [] });
+    const selected = await call({ connectorId });
+    expect(selected).toMatchObject({
+      connector: { id: connectorId }, indexStatus: 'indexed', headSha: 'abc',
+      usages: [{ path: 'app.ts', imports: [{ path: 'lib.ts', names: ['run'] }] }],
+    });
+    denied.add(FLOW_CHILD_B);
+    expect(await call({})).toEqual(selected);
+    expect(await call({ connectorId: FLOW_CHILD_B })).toMatchObject({ connector: null, indexStatus: 'unresolved' });
+    await client.close();
+  });
+
+  it('discovers workspace, project and document links and searches their shared index once through the SDK', async () => {
+    const { mcp } = service(accessWith('viewer'));
+    const repository = {
+      id: FLOW_CHILD_A, repoUrl: 'https://github.com/org/app', branch: 'Dev', headSha: 'abc', indexedAt: new Date(),
+      submodules: [{ path: 'vendor/lib', repoUrl: null, commit: 'def', status: 'unavailable' }],
+    };
+    const project = { id: FLOW_CHILD_B, workspaceId: WS_A, restricted: false };
+    const links = [WS_A, FLOW_CHILD_B, FLOW_PAGE].map((id, i) => ({
+      id, repository, folder: i ? 'lib' : '', project: i ? project : null, projectId: i ? project.id : null,
+      documentId: i === 2 ? FLOW_PAGE : null, document: i === 2 ? { projectId: project.id } : null,
+    }));
+    const findMany = vi.fn(async () => [{ importerPath: 'lib/app.ts', importedPath: 'lib/run.ts', names: ['run'] }]);
+    const prisma = {
+      connector: { findMany: async () => [] }, codeBinding: { findMany: async () => links },
+      codeRepositoryImport: { findMany }, componentDeclaration: { findMany: async () => [] },
+      document: { findFirst: async () => ({ projectId: project.id }) },
+    };
+    const components = new ComponentsService(prisma as never, mcp.graph, mcp.storage);
+    Object.assign(mcp.permissions, { scopeFor: async () => ({ workspaceId: WS_A, bypass: true }) });
+    Object.assign(mcp, {
+      connectors: { list: async () => [] },
+      componentUsages: new ComponentUsagesService(prisma as never, components, mcp.permissions),
+    });
+    const client = await connect(mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A }));
+    const call = async (name: string, args: object) => {
+      const result = await client.callTool({ name, arguments: { workspaceId: WS_A, ...args } });
+      expect(result.isError).toBeFalsy();
+      return readPageText((result.content as { text: string }[])[0].text);
+    };
+    expect(await call('knowledge_list_connectors', {})).toMatchObject([
+      { kind: 'code-index', projectId: null }, { projectId: project.id, documentId: null }, { documentId: FLOW_PAGE },
+    ]);
+    const args = { contextDocumentId: FLOW_PAGE, repository: 'org/app', path: 'lib/run.ts' };
+    expect(await call('knowledge_code_usages', args)).toMatchObject({
+      indexStatus: 'partial', sources: [{ id: repository.id, status: 'partial' }], usages: [{ path: 'lib/app.ts' }], truncated: 0,
+    });
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(await call('knowledge_code_usages', { ...args, connectorId: FLOW_PAGE })).toMatchObject({
+      indexStatus: 'indexed', sources: [{ submodules: [] }], usages: [{ path: 'lib/app.ts' }],
+    });
+    await client.close();
+  });
+
+  it('refuses conflicting targets, blank paths and a different workspace before lookup', async () => {
+    const { mcp } = service(accessWith('viewer'));
+    const lookup = vi.fn();
+    Object.assign(mcp.componentUsages, { forPath: lookup, forDocument: lookup });
+    const client = await connect(mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A }));
+    for (const args of [
+      { workspaceId: WS_A, path: '  ' }, { path: 'lib.ts' }, { workspaceId: WS_B, path: 'lib.ts' },
+      { documentId: FLOW_PAGE, path: 'lib.ts' }, { documentId: FLOW_PAGE, connectorId: FLOW_CHILD_A },
+      { documentId: FLOW_PAGE, workspaceId: WS_B },
+    ]) {
+      expect((await client.callTool({ name: 'knowledge_code_usages', arguments: args })).isError).toBe(true);
+    }
+    expect(lookup).not.toHaveBeenCalled();
+    await client.close();
+  });
+});
+
 describe('McpService over a principal', () => {
+  it('dispatches every scoped tool through the SDK and propagates a refused guard without performing the action', async () => {
+    const access = accessWith('admin');
+    vi.spyOn(access, 'workspaceOf').mockResolvedValue(WS_A);
+    const { mcp } = service(access);
+    const principal = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A, toolsets: MCP_TOOLSET_KEYS });
+    const guard = mcp.guardFor(principal);
+    const refuse = vi.fn(async () => { throw new ForbiddenException(); });
+    for (const key of Object.keys(guard)) Object.assign(guard, { [key]: refuse });
+    vi.spyOn(mcp, 'guardFor').mockReturnValue(guard);
+    const client = await connect(mcp, principal, { drafts: fakeDrafts() });
+    const { tools } = await client.listTools();
+    expect(tools.map(t => t.name).sort()).toEqual(MCP_TOOLSET_KEYS.flatMap(k => [...MCP_TOOLSETS[k].tools]).sort());
+    // Exercise the advertised required inputs, plus choices that only the handler can express.
+    const values: Record<string, unknown> = {
+      items: [{ content: 'sample' }], paths: ['lib.ts'], bindings: [], session: { client: 'codex' },
+      edits: [{ startLine: 1, endLine: 1, content: 'sample' }], citedDocumentIds: [FLOW_PAGE],
+      activatedAt: null, parentId: null, path: 'scripts/test.sh', targetKey: 'service:sample',
+    };
+    const choices: Record<string, object> = {
+      knowledge_search: { workspaceId: WS_A }, knowledge_export: { documentId: FLOW_PAGE },
+      knowledge_code_usages: { workspaceId: WS_A, path: 'lib.ts' }, knowledge_create_merge_request: { documentId: FLOW_PAGE },
+      knowledge_get_historical_context: { atRevisionId: WS_A }, knowledge_find_embeds: { fileKey: 'sample' },
+    };
+    for (const { name, inputSchema, annotations } of tools) {
+      expect(annotations?.readOnlyHint, name).toBe(!WRITE_TOOLS.has(name) && !CAPTURE_TOOLS.has(name));
+      if (name === 'knowledge_whoami') continue; // Identity has no scoped guard.
+      const args: Record<string, unknown> = { ...choices[name] };
+      for (const key of inputSchema.required ?? []) {
+        const field = inputSchema.properties![key] as { type?: string; enum?: string[]; format?: string };
+        if (Object.hasOwn(values, key)) args[key] = values[key];
+        else if (field.format === 'uuid') args[key] = WS_A;
+        else if (field.type === 'integer') args[key] = 1;
+        else args[key] = field.enum?.[0] ?? 'sample';
+      }
+      refuse.mockClear();
+      const result = await client.callTool({ name, arguments: args });
+      expect(refuse, name).toHaveBeenCalled();
+      expect(result.isError, name).toBe(true);
+    }
+    await client.close();
+  });
+
   it('names only tools that exist in WRITE_TOOLS and CAPTURE_TOOLS', () => {
     const { mcp } = service(accessWith('admin'));
     const names = new Set(mcp.toolsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A, toolsets: MCP_TOOLSET_KEYS }), { drafts: fakeDrafts() }).map((t) => t.name));

@@ -303,6 +303,7 @@ describe('CodeImportsService', () => {
     let rows: Row[] = [];
     let paths: FileRow[] = [];
     const tx = {
+      connector: { update: vi.fn() },
       codeImport: {
         deleteMany: async ({ where }: { where: { connectorId: string } }) => {
           rows = rows.filter((r) => r.connectorId !== where.connectorId);

@@ -15,6 +15,8 @@ import { CONNECTOR_QUEUE, CONNECTOR_SCOPE_QUEUE } from './connector.constants.js
  */
 export type ConnectorTask = { kind: 'fill'; itemIds: string[] } | { kind: 'apply' };
 
+export interface CodeJobData { repositoryId: string; pendingId: string }
+
 export interface ConnectorJobData {
   runId: string;
   task?: ConnectorTask;
@@ -33,9 +35,15 @@ export interface ConnectorScopeJobData {
 @Injectable()
 export class ConnectorProducer {
   constructor(
-    @InjectQueue(CONNECTOR_QUEUE) private readonly queue: Queue<ConnectorJobData | ConnectorAclJobData>,
+    @InjectQueue(CONNECTOR_QUEUE) private readonly queue: Queue<ConnectorJobData | ConnectorAclJobData | CodeJobData>,
     @InjectQueue(CONNECTOR_SCOPE_QUEUE) private readonly scopeQueue: Queue<ConnectorScopeJobData>,
   ) {}
+
+  async enqueueCode(repositoryId: string, pendingId: string) {
+    await this.queue.add('code-index', { repositoryId, pendingId }, {
+      jobId: pendingId, attempts: 1, removeOnComplete: true, removeOnFail: 100,
+    });
+  }
 
   /**
    * jobId = connector_runs.id, so a double-enqueue collapses into one job.

@@ -2742,6 +2742,46 @@
     },
     {
       "method": "POST",
+      "path": "/v1/connections/{id}/code-indexes/{repositoryId}/refresh",
+      "tag": "connections",
+      "summary": "Refresh a shared index at its selected branch with pinned submodules",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connections/{id}/code-links",
+      "tag": "connections",
+      "summary": "List shared repository indexes and the scopes that use them",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/connections/{id}/code-links",
+      "tag": "connections",
+      "summary": "Link a code index to a workspace, project or document without publishing pages",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/connections/{id}/code-links/{bindingId}",
+      "tag": "connections",
+      "summary": "Remove one code link, retaining indexes still used elsewhere",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/connections/{id}/links",
       "tag": "connections",
       "summary": "Link resources to projects: one connector per pair, duplicates reported, never deletes",
@@ -2914,7 +2954,7 @@
       "method": "GET",
       "path": "/v1/code-usages",
       "tag": "connectors",
-      "summary": "Where a file, directory or glob is used in one of the workspace's code connectors, the pages documenting each usage site, and the component pages covering the path. Pages the caller may not open are counted, never titled",
+      "summary": "Where a file, directory or glob is used across matching code indexes, the pages documenting each usage site, and the component pages covering the path. Pages the caller may not open are counted, never titled",
       "role": null,
       "source": null,
       "public": false,
@@ -6084,7 +6124,7 @@
       "method": "GET",
       "path": "/v1/projects/{id}/board",
       "tag": "projects",
-      "summary": "Read project tasks, visible document references and available releases",
+      "summary": "Read project tasks, visible document references and available releases; filters narrow the tasks only",
       "role": "viewer",
       "source": "project",
       "public": false,
@@ -7722,6 +7762,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/{id}/board",
+      "tag": "workspaces",
+      "summary": "Read accessible workspace tasks, optionally filtered by project, lane, blockers, pages, area or tag",
+      "role": "viewer",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/{id}/candidates",
       "tag": "workspaces",
       "summary": "Users who are not members yet, for the add-member picker (workspace admin: one full email; platform admin: any fragment)",
@@ -7966,7 +8016,7 @@
     },
     {
       "name": "knowledge_code_usages",
-      "description": "Where code is used, from a codebase connector's import index at its indexed head: every file importing the given path (a file, directory or glob) or the code a component page declares, what each imports, and the pages documenting each usage site — component pages covering it first, else its repo wiki module page. Also lists the component pages covering the path. Give documentId, or workspaceId + path. Use it before editing a file, to find which callers and which docs a change reaches. TS/JS resolves relative imports, tsconfig path aliases and workspace packages; other languages relative imports only.",
+      "description": "Where code is used, from a codebase connector's import index at its indexed head: every file importing the given path (a file, directory or glob) or the code a component page declares, what each imports, and the pages documenting each usage site — component pages covering it first, else its repo wiki module page. Also lists the component pages covering the path. Give documentId, or workspaceId + path. Use it with projectId or contextDocumentId to include project or document links. Matching scopes combine. Use connectorId to narrow to one link. Check sources for commits and submodule coverage. Only indexStatus=\"indexed\" can establish that the index has no matching callers. Imports inside the queried paths are excluded. TS/JS resolves relative imports, tsconfig path aliases and workspace packages; other languages relative imports only.",
       "inputs": [
         {
           "name": "documentId",
@@ -7978,6 +8028,18 @@
         },
         {
           "name": "path",
+          "optional": true
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "contextDocumentId",
+          "optional": true
+        },
+        {
+          "name": "connectorId",
           "optional": true
         },
         {
@@ -9118,7 +9180,7 @@
     },
     {
       "name": "knowledge_list_connectors",
-      "description": "List the external systems this workspace syncs with (Confluence, Jira, Notion, markdown/git). Each entry says which direction it moves content, how many pages it has claimed, and how its last sync went.",
+      "description": "List the external systems this workspace syncs with (Confluence, Jira, Notion, markdown/git). Includes code-index links with scope and coverage for knowledge_code_usages. Only publishing connectors support knowledge_sync_connector.",
       "inputs": [
         {
           "name": "workspaceId",
@@ -9641,7 +9703,7 @@
     },
     {
       "name": "knowledge_read_board",
-      "description": "Read native project work, distinct from external issues. Supply taskId for full details or filter by status/documentId. Follow nextOffset for more.",
+      "description": "Read native project work, distinct from external issues. Lists are compact: total, up to 25 tasks without descriptions, documents as a count, empty fields omitted. Narrow with status, blocked, documentId, hasDocuments, area and tag before paging with offset=nextOffset. Supply taskId for one task in full.",
       "inputs": [
         {
           "name": "projectId",
@@ -9656,7 +9718,27 @@
           "optional": true
         },
         {
+          "name": "blocked",
+          "optional": true
+        },
+        {
           "name": "documentId",
+          "optional": true
+        },
+        {
+          "name": "hasDocuments",
+          "optional": true
+        },
+        {
+          "name": "area",
+          "optional": true
+        },
+        {
+          "name": "tag",
+          "optional": true
+        },
+        {
+          "name": "limit",
           "optional": true
         },
         {

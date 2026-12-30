@@ -1,9 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { CodeUsagePage, CodeUsagesResponse, ComponentDeclarationWarning } from '@knowledge/contracts';
+import type { CodeLink, CodeSubmodule, CodeUsagePage, CodeUsagesResponse, ComponentDeclarationWarning } from '@knowledge/contracts';
 import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { LISTED_PAGE } from '../common/listed-page.js';
 import { t } from '../i18n/t.js';
-import type { AccessScope } from '../permissions/access-scope.js';
+import { inside, codeLinksFor } from './code-links.js';
+import { mergeUsages, type UsagePart } from './merge-usages.js';
+import { canSeeProject, visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
@@ -13,7 +15,7 @@ import {
   documentingPages,
   importedPathPrefilter,
   overlayImports,
-  resolveDeclaration,
+  repositoryMatches,
   usageSites,
   type ChangedFile,
   type ImportRow,
@@ -76,37 +78,132 @@ export class ComponentUsagesService {
   ): Promise<CodeUsagesResponse> {
     const view = await this.components.view(documentId);
     if (!view) throw new NotFoundException(t('error.component.notDeclared', { id: documentId }));
-    return this.answer(scope, {
-      connectorId: view.warning ? null : (view.connector?.id ?? null),
-      warning: view.warning,
-      paths: view.paths,
+    return this.lookup(scope, {
+      repository: view.repository, paths: view.paths, contextDocumentId: documentId,
       symbols: opts.symbols?.length ? opts.symbols : view.symbols,
-      selfId: documentId,
-      limit: opts.limit ?? DEFAULT_USAGE_LIMIT,
+      selfId: documentId, limit: opts.limit ?? DEFAULT_USAGE_LIMIT,
     });
   }
 
-  /**
-   * The usages of a file, directory or glob in one of the workspace's code
-   * connectors, chosen by `repository` the way a declaration chooses one.
-   */
+  links(scope: AccessScope) {
+    return codeLinksFor(this.prisma, scope);
+  }
+
   async forPath(
     scope: AccessScope,
-    input: { path: string; repository?: string | null; symbols?: string[]; limit?: number },
+    input: { path: string; connectorId?: string; repository?: string | null; symbols?: string[]; limit?: number;
+      projectId?: string; contextDocumentId?: string },
   ): Promise<CodeUsagesResponse> {
     const paths = [input.path.trim().replace(/^\.?\//, '')].filter(Boolean);
-    const { connectorId, warning } = resolveDeclaration(
-      { repository: blankToNull(input.repository), paths },
-      await this.components.codeConnectors(scope.workspaceId),
-    );
-    return this.answer(scope, {
-      connectorId,
-      warning,
-      paths,
-      symbols: input.symbols ?? [],
-      selfId: null,
-      limit: input.limit ?? DEFAULT_USAGE_LIMIT,
+    return this.lookup(scope, {
+      ...input, paths, symbols: input.symbols ?? [], selfId: null, limit: input.limit ?? DEFAULT_USAGE_LIMIT,
     });
+  }
+
+  private async lookup(scope: AccessScope, input: Omit<Ask, 'connectorId' | 'warning'> & {
+    connectorId?: string; repository?: string | null; projectId?: string; contextDocumentId?: string;
+  }): Promise<CodeUsagesResponse> {
+    let projectId = input.projectId;
+    const { contextDocumentId, connectorId, paths, limit } = input;
+    const workspaceId = scope.workspaceId;
+    if (contextDocumentId) {
+      const doc = await this.prisma.document.findFirst({
+        where: { id: contextDocumentId, workspaceId, projectId, archivedAt: null, ...visibilityWhere(scope) },
+        select: { projectId: true },
+      });
+      if (!doc) throw new NotFoundException();
+      projectId = doc.projectId;
+    } else if (projectId) {
+      const project = await this.prisma.project.findFirst({ where: { id: projectId, workspaceId }, select: { id: true, restricted: true } });
+      if (!project || !canSeeProject(scope, project)) throw new NotFoundException();
+    }
+    const repository = blankToNull(input.repository);
+    const [connectors, links] = await Promise.all([this.components.codeConnectors(workspaceId, scope), this.links(scope)]);
+    const candidates = connectors.filter(c => (!connectorId || c.id === connectorId) && (!projectId || projectId === c.projectId));
+    const legacy = candidates.filter(c => repositoryMatches(c.repoUrl, repository));
+    const scoped = links.filter(l =>
+      (!l.projectId || l.projectId === projectId) && (!l.documentId || l.documentId === contextDocumentId) &&
+      (!connectorId || l.id === connectorId || l.repositoryId === connectorId));
+    const groups = new Map<string, CodeLink[]>();
+    for (const link of scoped) {
+      if (!repositoryMatches(link.repoUrl, repository)) continue;
+      if (!paths.some(p => /[*?]/.test(p) || inside(link.folder, p) || inside(p.replace(/\/+$/, ''), link.folder))) continue;
+      groups.set(link.repositoryId, []);
+    }
+    // A second visible folder may contain the importer even if it cannot contain the target.
+    for (const link of scoped) groups.get(link.repositoryId)?.push(link);
+    const ask: Ask = { ...input, connectorId: null, warning: null };
+    if (!paths.length || (!legacy.length && !groups.size)) {
+      ask.warning = 'no-connector';
+      if (repository && (candidates.length || scoped.length)) ask.warning = 'unknown-repository';
+      if (!paths.length) ask.warning = 'no-paths';
+      return this.empty(ask);
+    }
+    if (!groups.size && legacy.length === 1) return this.answer(scope, { ...ask, connectorId: legacy[0].id });
+    const parts: UsagePart[] = [];
+    // Bound concurrent queries even when a workspace has a large number of bindings.
+    ask.limit = Number.MAX_SAFE_INTEGER;
+    for (const { id, repoUrl, branch } of legacy) {
+      const result = await this.answer(scope, { ...ask, connectorId: id });
+      const status = result.indexStatus === 'indexed' ? 'indexed' : 'unavailable';
+      const source = result.sources?.[0] ?? { id, repoUrl, branch: branch ?? '', headSha: result.headSha, status, submodules: [] };
+      parts.push({ result, source });
+    }
+    for (const group of groups.values()) parts.push(await this.sharedAnswer(scope, ask, group));
+    return mergeUsages(parts, limit);
+  }
+
+  private empty(ask: Ask): CodeUsagesResponse {
+    return {
+      connector: null,
+      indexStatus: 'unresolved',
+      headSha: null,
+      paths: ask.paths,
+      symbols: ask.symbols,
+      components: [],
+      hiddenComponents: 0,
+      usages: [],
+      truncated: 0,
+      warning: ask.warning,
+    };
+  }
+
+  private async sharedAnswer(scope: AccessScope, ask: Ask, group: CodeLink[]): Promise<UsagePart> {
+    const { workspaceId } = scope;
+    const { paths } = ask;
+    const { repositoryId: id, repoUrl, branch, headSha, indexedAt } = group[0];
+    const submodules = [...new Map(group.flatMap(l => l.submodules).map(m => [m.path, m])).values()];
+    const status = group.some(l => l.status === 'partial') ? 'partial' : group[0].status;
+    const result = this.empty(ask);
+    result.headSha = headSha;
+    result.indexStatus = 'unavailable';
+    if (indexedAt) {
+      result.indexStatus = status === 'indexed' ? 'indexed' : 'partial';
+      const prefilter = importedPathPrefilter(paths);
+      const rows = await this.prisma.codeRepositoryImport.findMany({
+        where: { repositoryId: id, ...(prefilter && { OR: prefilter.map(importedPath => ({ importedPath })) }) },
+        select: { importerPath: true, importedPath: true, names: true },
+      });
+      const allowed = (path: string) => group.some(l => inside(l.folder, path));
+      const sites = usageSites(paths, ask.symbols, rows.filter(r => allowed(r.importedPath) && allowed(r.importerPath)));
+      const workspaceWide = group.some(l => !l.projectId);
+      const destinations = group.map(l => ({ projectId: l.projectId ?? undefined, id: l.documentId ?? undefined }));
+      const declarations = await this.prisma.componentDeclaration.findMany({
+        where: {
+          workspaceId,
+          document: { workspaceId, archivedAt: null, ...LISTED_PAGE, ...visibilityWhere(scope), OR: workspaceWide ? undefined : destinations },
+        },
+        select: { documentId: true, paths: true, symbols: true, componentKey: true, repository: true, document: { select: { title: true } } },
+      });
+      const live = declarations.filter(d => d.documentId !== ask.selfId && repositoryMatches(repoUrl, d.repository));
+      const titles = new Map(live.map(d => [d.documentId, d.document.title]));
+      const page = (id: string) => ({ id, title: titles.get(id)! });
+      result.components = live.filter(d => paths.some(p => allowed(p) && coversFile(d.paths, p))).map(d => page(d.documentId));
+      result.usages = sites.map(site => ({
+        ...site, pages: documentingPages(site.path, live, []).map(page), hiddenPages: 0,
+      }));
+    }
+    return { result, source: { id, repoUrl, branch, headSha, status, submodules } };
   }
 
   /**
@@ -198,23 +295,12 @@ export class ComponentUsagesService {
   }
 
   private async answer(scope: AccessScope, ask: Ask): Promise<CodeUsagesResponse> {
-    const empty: CodeUsagesResponse = {
-      connector: null,
-      headSha: null,
-      paths: ask.paths,
-      symbols: ask.symbols,
-      components: [],
-      hiddenComponents: 0,
-      usages: [],
-      truncated: 0,
-      warning: ask.warning,
-    };
-    if (!ask.connectorId) return empty;
+    if (!ask.connectorId) return this.empty(ask);
     const connectorId = ask.connectorId;
 
     const prefilter = importedPathPrefilter(ask.paths);
     const [connector, rows, declarations, links] = await Promise.all([
-      this.prisma.connector.findUnique({ where: { id: connectorId }, select: { id: true, name: true } }),
+      this.prisma.connector.findUnique({ where: { id: connectorId }, select: { id: true, name: true, config: true, codeSubmodules: true } }),
       this.prisma.codeImport.findMany({
         where: { connectorId, ...(prefilter ? { OR: prefilter.map((importedPath) => ({ importedPath })) } : {}) },
         select: { importerPath: true, importedPath: true, names: true, headSha: true },
@@ -228,11 +314,12 @@ export class ComponentUsagesService {
         select: { externalId: true, documentId: true },
       }),
     ]);
-    if (!connector) return empty;
-    const headSha =
-      rows[0]?.headSha ??
-      (await this.prisma.codeImport.findFirst({ where: { connectorId }, select: { headSha: true } }))?.headSha ??
-      null;
+    if (!connector) return this.empty(ask);
+    // A repository can have files but no internal imports. The host may also
+    // omit its SHA, so the presence of a stored row is the evidence of an index.
+    const index = rows[0] ??
+      (await this.prisma.codeImport.findFirst({ where: { connectorId }, select: { headSha: true } })) ??
+      (await this.prisma.codeFile.findFirst({ where: { connectorId }, select: { headSha: true } }));
 
     // A page that is archived, or still head-less behind a merge request,
     // documents nothing a reader should be sent to — the rule the edges follow.
@@ -265,9 +352,17 @@ export class ComponentUsagesService {
     };
 
     const components = split(componentIds);
+    const submodules = (connector.codeSubmodules ?? []) as unknown as CodeSubmodule[];
+    const config = connector.config as Record<string, string>;
+    let indexStatus: CodeUsagesResponse['indexStatus'] = index ? 'indexed' : 'unavailable';
+    if (index && submodules.some(s => s.status !== 'indexed')) indexStatus = 'partial';
     return {
-      connector,
-      headSha,
+      connector: { id: connector.id, name: connector.name },
+      indexStatus,
+      ...(submodules.length && { sources: [{
+        id: connector.id, repoUrl: config.repoUrl, branch: config.branch ?? '', headSha: index?.headSha ?? null, status: indexStatus, submodules,
+      }] }),
+      headSha: index?.headSha ?? null,
       paths: ask.paths,
       symbols: ask.symbols,
       components: components.pages,

@@ -75,6 +75,40 @@ export class UpdateCredentialDto {
   credential!: string;
 }
 
+export class LinkCodeDto {
+  @ApiProperty({ enum: ['workspace', 'project', 'document'] })
+  @IsIn(['workspace', 'project', 'document'])
+  scope!: 'workspace' | 'project' | 'document';
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  repoUrl!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(250)
+  branch?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  folder?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  documentId?: string;
+}
+
 export class ConnectionLinkDto {
   @ApiProperty({ enum: CONNECTOR_KINDS })
   @IsIn(CONNECTOR_KINDS as unknown as string[])

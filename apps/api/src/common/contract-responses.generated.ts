@@ -77,6 +77,7 @@ import type {
   ChatSubscriptionEntry,
   ChatSubscriptionsResponse,
   CheckSourcePolicyResponse,
+  CodeLinksResponse,
   CodeUsagesResponse,
   CollabCapabilitiesResponse,
   CompareResponse,
@@ -467,6 +468,7 @@ import type {
   WorkflowRunNodeInfo,
   WorkflowRunResponse,
   WorkspaceAuthPolicyView,
+  WorkspaceBoardResponse,
   WorkspaceDeletionPreviewResponse,
   WorkspaceFeaturesResponse,
   WorkspaceGraphResponse,
@@ -553,6 +555,7 @@ export interface ContractResponses {
   ChatSubscriptionEntry: ChatSubscriptionEntry;
   ChatSubscriptionsResponse: ChatSubscriptionsResponse;
   CheckSourcePolicyResponse: CheckSourcePolicyResponse;
+  CodeLinksResponse: CodeLinksResponse;
   CodeUsagesResponse: CodeUsagesResponse;
   CollabCapabilitiesResponse: CollabCapabilitiesResponse;
   CompareResponse: CompareResponse;
@@ -943,6 +946,7 @@ export interface ContractResponses {
   WorkflowRunNodeInfo: WorkflowRunNodeInfo;
   WorkflowRunResponse: WorkflowRunResponse;
   WorkspaceAuthPolicyView: WorkspaceAuthPolicyView;
+  WorkspaceBoardResponse: WorkspaceBoardResponse;
   WorkspaceDeletionPreviewResponse: WorkspaceDeletionPreviewResponse;
   WorkspaceFeaturesResponse: WorkspaceFeaturesResponse;
   WorkspaceGraphResponse: WorkspaceGraphResponse;

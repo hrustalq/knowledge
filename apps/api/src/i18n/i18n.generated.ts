@@ -1352,6 +1352,8 @@ export type I18nTranslations = {
             "notionDatabaseRequired": string;
             "pullRequestsReadGitOnly": string;
             "pullRequestsCommentGitOnly": string;
+            "codeLocation": string;
+            "codeScope": string;
             "repoUrlShape": string;
             "repoNotFound": string;
             "repoNotFoundNoCredential": string;

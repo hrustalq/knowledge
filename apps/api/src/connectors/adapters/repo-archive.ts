@@ -79,9 +79,8 @@ export interface RepoHost {
   owner: string;
   repo: string;
   /**
-   * The whole namespace path (`group/sub/repo`). GitLab nests groups, and its
-   * API addresses a project by that path; `owner`/`repo` keep the first two
-   * segments the archive routes have always used (#424).
+   * The whole namespace path (`group/sub/repo`). On GitLab `owner`
+   * includes all enclosing groups and `repo` is the final segment.
    */
   path: string;
 }
@@ -90,9 +89,11 @@ export function repoHost(ctx: ConnectorContext): RepoHost {
   const raw = trimBaseUrl(requireConfig(ctx.config, 'repoUrl')).replace(/\.git$/, '');
   const url = new URL(raw);
   const segments = url.pathname.replace(/^\/+|\/+$/g, '').split('/');
-  const [owner, repo] = segments;
+  const owner = segments.slice(0, -1).join('/');
+  const repo = segments.at(-1);
   if (!owner || !repo) throw new Error(t('error.connector.repoUrlShape', {}, ctx.locale));
   const provider = gitProviderOf(url.hostname);
+  if (provider === 'github' && segments.length !== 2) throw new Error(t('error.connector.repoUrlShape', {}, ctx.locale));
   const kind = provider === 'git' ? 'other' : provider;
   return { kind, origin: url.origin, owner, repo, path: segments.join('/') };
 }
@@ -235,9 +236,8 @@ export function downloadRepoArchiveAtTag(ctx: ConnectorContext, tag: string): Pr
  * and the same per-run caching as the tag archive; `branch` in the result is
  * the commit.
  *
- * The URL differs from the tag's on GitHub only: codeload answers `zip/<sha>`
- * for a commit where `zip/refs/tags/<sha>` is a 404, so the commit path picks
- * that form; GitLab's `/-/archive/<sha>/…` takes a commit like any ref. The
+ * GitHub codeload answers `zip/<sha>` for a commit. GitLab uses its repository
+ * archive API so a private project accepts the connection's API token. The
  * raw error is thrown, never the branch `explain404` — a commit is not a
  * branch, and the explanation would mislead.
  */
@@ -274,7 +274,8 @@ export function downloadRepoArchive(ctx: ConnectorContext): Promise<RepoArchive>
  */
 function archiveUrl(host: RepoHost, branch: string, ref: string | undefined, asCommit: boolean): string {
   if (host.kind === 'gitlab') {
-    return `${host.origin}/${host.owner}/${host.repo}/-/archive/${encodeURIComponent(branch)}/${host.repo}-${branch}.zip`;
+    if (asCommit) return `${host.origin}/api/v4/projects/${encodeURIComponent(host.path)}/repository/archive.zip?sha=${encodeURIComponent(branch)}`;
+    return `${host.origin}/${host.path}/-/archive/${encodeURIComponent(branch)}/${host.repo}-${encodeURIComponent(branch)}.zip`;
   }
   const base = `https://codeload.github.com/${host.owner}/${host.repo}/zip`;
   if (asCommit) return `${base}/${encodeURIComponent(branch)}`;

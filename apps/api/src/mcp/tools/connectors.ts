@@ -10,12 +10,14 @@ export function registerConnectorsTools(ctx: McpToolContext): void {
     'knowledge_list_connectors',
     {
       description:
-        'List the external systems this workspace syncs with (Confluence, Jira, Notion, markdown/git). Each entry says which direction it moves content, how many pages it has claimed, and how its last sync went.',
+        'List the external systems this workspace syncs with (Confluence, Jira, Notion, markdown/git). Includes code-index links with scope and coverage for knowledge_code_usages. Only publishing connectors support knowledge_sync_connector.',
       inputSchema: { workspaceId: z.string().uuid() },
     },
     async ({ workspaceId }) => {
       await guard.ws(workspaceId, 'viewer');
-      return json(await svc.connectors.list(await guard.scope(workspaceId)));
+      const scope = await guard.scope(workspaceId);
+      const [connectors, links] = await Promise.all([svc.connectors.list(scope), svc.componentUsages.links(scope)]);
+      return pageJson('knowledge_list_connectors', [...connectors, ...links.map(link => ({ ...link, kind: 'code-index' }))]);
     },
   );
 

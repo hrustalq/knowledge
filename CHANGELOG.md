@@ -15,6 +15,12 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- Link GitHub and GitLab code to a workspace, project or document. A shared
+  import index needs no publishing project. Choose folders for monorepos,
+  refresh the index from Connections and inspect pinned submodule coverage. (#2246)
+
 ### Changed
 
 - Filter board tasks in REST, MCP and Assistant Chat by status, unfinished
@@ -29,6 +35,18 @@ in the pull request that introduces them — see
 ### Fixed
 
 - Deployments could stop after migration while the previous release kept serving traffic. The rollout now verifies the running application images and both loopback endpoints before public version verification. (#2242)
+
+- `knowledge_code_usages` and `GET /v1/code-usages` now combine matching
+  indexes and return each importer once per repository and revision. Use
+  `projectId` or `contextDocumentId` to include narrower scopes, or
+  `connectorId` to isolate a link. Check `indexStatus` for incomplete results. (#2246)
+
+### Operations
+
+- Apply `20271230100000_shared_code_indexes` before upgrading the API, MCP
+  server and worker. Existing connectors retain their publishing projects.
+  The migration is additive. The previous release can run against the upgraded
+  schema, but cannot manage shared indexes. Drain code-index jobs before rollback.
 
 ## [0.86.0] — 2026-12-29
 

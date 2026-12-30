@@ -91,15 +91,19 @@ function namesOf(imports: CodeUsagesResponse['usages'][number]['imports']): stri
       </template>
     </p>
 
-    <p v-if="!usages.usages.length" class="text-xs text-muted-foreground">
-      {{ usages.headSha ? t('component.usedBy.none') : t('component.usedBy.notIndexed') }}
+    <p v-if="usages.indexStatus === 'partial'" class="text-panel-warning-ink text-xs">{{ t('connectors.link.code.incomplete') }}</p>
+    <p v-if="!usages.usages.length && usages.indexStatus !== 'partial'" class="text-xs text-muted-foreground">
+      {{ usages.indexStatus === 'indexed' ? t('component.usedBy.none') : t('component.usedBy.notIndexed') }}
     </p>
 
-    <ul v-else class="max-h-80 space-y-2 overflow-y-auto pr-1">
-      <li v-for="site in usages.usages" :key="site.path" class="space-y-0.5">
+    <ul v-if="usages.usages.length" class="max-h-80 space-y-2 overflow-y-auto pr-1">
+      <li v-for="site in usages.usages" :key="JSON.stringify([site.sourceIds, site.path])" class="space-y-0.5">
         <p class="flex items-center gap-1.5 text-xs">
           <FileCode class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span class="truncate font-mono" :title="site.path">{{ site.path }}</span>
+        </p>
+        <p v-for="source in usages.sources?.filter(s => site.sourceIds?.includes(s.id))" :key="source.id" class="text-muted-foreground break-all pl-5 text-xs">
+          {{ source.repoUrl }} · {{ source.headSha?.slice(0, 7) || source.branch }}
         </p>
         <p class="truncate pl-5 text-xs text-muted-foreground" :title="namesOf(site.imports)">
           {{ namesOf(site.imports) }}

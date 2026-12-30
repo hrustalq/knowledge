@@ -228,12 +228,13 @@ export class ConnectionsService {
    */
   async remove(id: string): Promise<void> {
     const row = await this.require(id);
-    const [users, scopes] = await Promise.all([
+    const [users, scopes, indexes] = await Promise.all([
       this.prisma.connector.findMany({ where: { connectionId: id }, select: { name: true }, orderBy: { name: 'asc' } }),
       this.prisma.connectorScope.findMany({ where: { connectionId: id }, select: { externalId: true }, orderBy: { externalId: 'asc' } }),
+      this.prisma.codeRepository.findMany({ where: { connectionId: id, bindings: { some: {} } }, select: { repoUrl: true } }),
     ]);
-    if (users.length || scopes.length) {
-      const connectors = users.map((c) => c.name);
+    if (users.length || scopes.length || indexes.length) {
+      const connectors = [...users.map((c) => c.name), ...indexes.map(i => i.repoUrl)];
       const namespaces = scopes.map((s) => s.externalId);
       throw new ConflictException({
         statusCode: 409,
@@ -519,6 +520,7 @@ export class ConnectionsService {
 }
 
 const SUMMARY_INCLUDE = {
+  _count: { select: { codeRepositories: { where: { bindings: { some: {} } } } } },
   connectors: { select: { id: true, name: true, kind: true, projectId: true }, orderBy: { name: 'asc' } },
   credentialRow: { select: { userId: true, secretHint: true } },
 } satisfies Prisma.ConnectionInclude;
@@ -556,6 +558,7 @@ function appResource(r: GithubRepoSummary): ConnectionResource {
 
 function toSummary(
   row: Connection & {
+    _count?: { codeRepositories: number };
     connectors: Array<{ id: string; name: string; kind: string; projectId: string }>;
     credentialRow: { userId: string | null; secretHint: string | null } | null;
   },
@@ -575,6 +578,7 @@ function toSummary(
     credentialId: row.credentialId,
     ownerId,
     ownerLeft: row.credentialId !== null && (ownerId === null || !members.has(ownerId)),
+    codeIndexCount: row._count?.codeRepositories ?? 0,
     connectors: row.connectors.map((c) => ({ ...c, kind: c.kind as ConnectorKind })),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

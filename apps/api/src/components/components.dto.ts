@@ -45,8 +45,24 @@ export class CodeUsagesQueryDto extends ComponentUsagesQueryDto {
   @MaxLength(1000, { message: vmsg('maxLength') })
   path!: string;
 
+  @ApiPropertyOptional({ description: 'Include indexes linked to this project' })
+  @IsOptional()
+  @Matches(UUID_RE)
+  projectId?: string;
+
+  @ApiPropertyOptional({ description: 'Include indexes linked to this page and its project' })
+  @IsOptional()
+  @Matches(UUID_RE)
+  contextDocumentId?: string;
+
+  @ApiPropertyOptional({ description: 'Only this publishing connector or code link in the selected scopes' })
+  @IsOptional()
+  @IsString()
+  @Matches(UUID_RE)
+  connectorId?: string;
+
   @ApiPropertyOptional({
-    description: 'owner/repo, or any tail of the connector\'s URL; optional when the workspace has one code connector',
+    description: 'owner/repo, or any tail of the connector\'s URL; optional repository filter',
   })
   @IsOptional()
   @IsString()

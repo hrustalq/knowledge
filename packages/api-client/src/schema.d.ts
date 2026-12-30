@@ -5589,6 +5589,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connections/{id}/code-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List shared repository indexes and the scopes that use them */
+        get: operations["ConnectionsController_codeLinks"];
+        put?: never;
+        /** Link a code index to a workspace, project or document without publishing pages */
+        post: operations["ConnectionsController_linkCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{id}/code-indexes/{repositoryId}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh a shared index at its selected branch with pinned submodules */
+        post: operations["ConnectionsController_refreshCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{id}/code-links/{bindingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove one code link, retaining indexes still used elsewhere */
+        delete: operations["ConnectionsController_unlinkCode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{id}/links": {
         parameters: {
             query?: never;
@@ -6982,7 +7034,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Where a file, directory or glob is used in one of the workspace's code connectors, the pages documenting each usage site, and the component pages covering the path. Pages the caller may not open are counted, never titled */
+        /** Where a file, directory or glob is used across matching code indexes, the pages documenting each usage site, and the component pages covering the path. Pages the caller may not open are counted, never titled */
         get: operations["CodeUsagesController_list"];
         put?: never;
         post?: never;
@@ -12889,6 +12941,15 @@ export interface components {
              */
             credentialId?: string;
         };
+        LinkCodeDto: {
+            /** @enum {string} */
+            scope: "workspace" | "project" | "document";
+            repoUrl: string;
+            branch?: string;
+            folder?: string;
+            projectId?: string;
+            documentId?: string;
+        };
         ConnectionLinkDto: {
             /** @enum {string} */
             kind: "confluence" | "confluence-server" | "jira" | "notion" | "markdown-git" | "codebase" | "google-drive" | "linear" | "zendesk" | "intercom" | "figma" | "web";
@@ -17167,6 +17228,23 @@ export interface components {
             headingPath: string[];
             snippet: string;
         };
+        CodeLink: {
+            id: string;
+            repositoryId: string;
+            repoUrl: string;
+            branch: string;
+            folder: string;
+            projectId: string | null;
+            documentId: string | null;
+            /** @enum {string} */
+            status: "indexing" | "indexed" | "partial" | "failed" | "unavailable";
+            headSha: string | null;
+            indexedAt: string | null;
+            submodules: components["schemas"]["CodeSubmodule"][];
+        };
+        CodeLinksResponse: {
+            links: components["schemas"]["CodeLink"][];
+        };
         CodeSample: {
             lang: components["schemas"]["CodeSampleLang"];
             source: string;
@@ -17176,11 +17254,19 @@ export interface components {
         };
         /** @enum {string} */
         CodeSampleLang: "curl" | "javascript" | "python" | "go";
+        CodeSubmodule: {
+            path: string;
+            repoUrl: string | null;
+            commit: string | null;
+            /** @enum {string} */
+            status: "indexed" | "unavailable" | "limit" | "cycle";
+        };
         CodeUsagePage: {
             id: string;
             title: string;
         };
         CodeUsageSite: {
+            sourceIds?: string[];
             path: string;
             imports: {
                 path: string;
@@ -17189,11 +17275,23 @@ export interface components {
             pages: components["schemas"]["CodeUsagePage"][];
             hiddenPages: number;
         };
+        CodeUsageSource: {
+            id: string;
+            repoUrl: string;
+            branch: string;
+            headSha: string | null;
+            /** @enum {string} */
+            status: "indexing" | "indexed" | "partial" | "failed" | "unavailable";
+            submodules: components["schemas"]["CodeSubmodule"][];
+        };
         CodeUsagesResponse: {
             connector: {
                 id: string;
                 name: string;
             } | null;
+            /** @enum {string} */
+            indexStatus: "unresolved" | "unavailable" | "indexed" | "partial";
+            sources?: components["schemas"]["CodeUsageSource"][];
             headSha: string | null;
             paths: string[];
             symbols: string[];
@@ -17405,6 +17503,7 @@ export interface components {
             credentialId: string | null;
             ownerId: string | null;
             ownerLeft: boolean;
+            codeIndexCount?: number;
             connectors: {
                 id: string;
                 name: string;
@@ -41927,6 +42026,176 @@ export interface operations {
             };
         };
     };
+    ConnectionsController_codeLinks: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeLinksResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectionsController_linkCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkCodeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeLinksResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectionsController_refreshCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                repositoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectionsController_unlinkCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                bindingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     ConnectionsController_link: {
         parameters: {
             query?: never;
@@ -46628,7 +46897,13 @@ export interface operations {
                 workspaceId: string;
                 /** @description A file, a directory or a glob, relative to the repository root */
                 path: string;
-                /** @description owner/repo, or any tail of the connector's URL; optional when the workspace has one code connector */
+                /** @description Include indexes linked to this project */
+                projectId?: string;
+                /** @description Include indexes linked to this page and its project */
+                contextDocumentId?: string;
+                /** @description Only this publishing connector or code link in the selected scopes */
+                connectorId?: string;
+                /** @description owner/repo, or any tail of the connector's URL; optional repository filter */
                 repository?: string;
             };
             header?: {

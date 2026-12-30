@@ -77,6 +77,7 @@ import type {
   ChatSubscriptionEntry,
   ChatSubscriptionsResponse,
   CheckSourcePolicyResponse,
+  CodeLinksResponse,
   CodeUsagesResponse,
   CollabCapabilitiesResponse,
   CompareResponse,
@@ -554,6 +555,7 @@ export interface ContractResponses {
   ChatSubscriptionEntry: ChatSubscriptionEntry;
   ChatSubscriptionsResponse: ChatSubscriptionsResponse;
   CheckSourcePolicyResponse: CheckSourcePolicyResponse;
+  CodeLinksResponse: CodeLinksResponse;
   CodeUsagesResponse: CodeUsagesResponse;
   CollabCapabilitiesResponse: CollabCapabilitiesResponse;
   CompareResponse: CompareResponse;

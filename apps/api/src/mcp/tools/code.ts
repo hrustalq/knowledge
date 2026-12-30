@@ -17,17 +17,23 @@ export function registerCodeTools(ctx: McpToolContext): void {
         'the given path (a file, directory or glob) or the code a component page declares, what each imports, and ' +
         'the pages documenting each usage site — component pages covering it first, else its repo wiki module ' +
         'page. Also lists the component pages covering the path. Give documentId, or workspaceId + path. Use it ' +
-        'before editing a file, to find which callers and which docs a change reaches. TS/JS resolves relative ' +
+        'with projectId or contextDocumentId to include project or document links. Matching scopes combine. ' +
+        'Use connectorId to narrow to one link. Check sources for commits and submodule coverage. ' +
+        'Only indexStatus="indexed" can establish that the index has no matching callers. ' +
+        'Imports inside the queried paths are excluded. TS/JS resolves relative ' +
         'imports, tsconfig path aliases and workspace packages; other languages relative imports only.',
       inputSchema: {
         documentId: z.string().uuid().optional().describe('A component page: its declared paths and symbols'),
         workspaceId: z.string().uuid().optional().describe('With path'),
-        path: z.string().min(1).max(1000).optional().describe('A file, directory or glob, relative to the repository root'),
+        path: z.string().trim().min(1).max(1000).optional().describe('A file, directory or glob, relative to the repository root'),
+        projectId: z.string().uuid().optional().describe('With path: include this project'),
+        contextDocumentId: z.string().uuid().optional().describe('With path: include this page and its project'),
+        connectorId: z.string().uuid().optional().describe('With path: codebase connector or code link ID in the selected scopes'),
         repository: z
           .string()
           .max(500)
           .optional()
-          .describe('With path: owner/repo; optional when the workspace has exactly one code connector'),
+          .describe('With path: optional repository filter, e.g. owner/repo'),
         symbols: z
           .array(z.string().min(1))
           .max(50)
@@ -36,16 +42,18 @@ export function registerCodeTools(ctx: McpToolContext): void {
         limit: z.number().int().min(1).max(MAX_USAGE_LIMIT).optional(),
       },
     },
-    async ({ documentId, workspaceId, path, repository, symbols, limit }) => {
+    async ({ documentId, workspaceId, projectId, contextDocumentId, path, connectorId, repository, symbols, limit }) => {
       if (!documentId === !path) throw new Error('Give exactly one of documentId or path');
       if (documentId) {
         const scope = await guard.scope(await guard.doc(documentId, 'viewer'));
+        if (connectorId || repository || projectId || contextDocumentId) throw new Error('Repository and scope filters apply only to path');
+        if (workspaceId && workspaceId !== scope.workspaceId) throw new Error('Document does not belong to this workspace');
         return pageJson('knowledge_code_usages', await svc.componentUsages.forDocument(scope, documentId, { symbols, limit }));
       }
       if (!workspaceId) throw new Error('path needs a workspaceId');
       await guard.ws(workspaceId, 'viewer');
-      return pageJson('knowledge_code_usages', 
-        await svc.componentUsages.forPath(await guard.scope(workspaceId), { path: path!, repository, symbols, limit }),
+      return pageJson('knowledge_code_usages',
+        await svc.componentUsages.forPath(await guard.scope(workspaceId), { path: path!, projectId, contextDocumentId, connectorId, repository, symbols, limit }),
       );
     },
   );

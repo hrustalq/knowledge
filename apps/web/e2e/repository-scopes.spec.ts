@@ -165,7 +165,7 @@ test.beforeEach(async ({ context, baseURL }) => {
  * connection, and the resources step mounts once that connection is chosen.
  * Returns the open dialog.
  */
-async function openResources(page: Page, use = 'Use'): Promise<Locator> {
+async function openResources(page: Page, use = 'Use', publish = true): Promise<Locator> {
   await page.goto(prefix + '/settings/connectors?tab=connections')
   await expect(page.getByRole('heading', { level: 1, name: use === 'Use' ? 'Connectors' : 'Коннекторы' })).toBeVisible()
   const dialog = page.getByRole('dialog')
@@ -182,6 +182,7 @@ async function openResources(page: Page, use = 'Use'): Promise<Locator> {
   const existing = dialog.locator('section').filter({ hasText: /Already connected|Уже подключено/ })
   await existing.getByRole('button', { name: use, exact: true }).click()
   await expect(dialog.getByRole('navigation', { name: use === 'Use' ? 'Namespaces' : 'Пространства имён' })).toBeVisible()
+  if (publish) await dialog.getByRole('checkbox', { name: use === 'Use' ? 'Publish pages to a project' : 'Публиковать страницы в проекте' }).click()
   return dialog
 }
 
@@ -265,8 +266,36 @@ test('the tree reads one level per request and draws an expander only where upst
   for (const name of ['acme/platform/repo-a', 'acme/platform/repo-b', 'acme/platform/repo-c']) {
     await expect(page.getByText(name, { exact: true })).toBeVisible()
   }
-  await expect(page.getByRole('checkbox')).toHaveCount(3)
+  await expect(resourceRows(page).getByRole('checkbox')).toHaveCount(3)
   await expect(page.getByRole('navigation', { name: 'Path' })).toContainText('acme/platform')
+})
+
+test('index-only links allow a workspace without a project and a second project folder on one repository', async ({ page }) => {
+  const sent: Record<string, unknown>[] = []
+  await page.route('**/connections/*/code-links', async route => {
+    if (route.request().method() === 'POST') sent.push(route.request().postDataJSON())
+    await route.fulfill({ json: { links: [] } })
+  })
+  const dialog = await openResources(page, 'Use', false)
+  await tree(page).getByRole('button', { name: 'acme', exact: true }).click()
+  await tree(page).getByRole('button', { name: 'acme/platform', exact: true }).click()
+  await rowCheckbox(page, 'acme/platform/repo-a').click()
+  const submit = dialog.getByRole('button', { name: 'Link and index code' })
+  await expect(submit).toBeEnabled()
+  await expect(dialog.getByRole('combobox', { name: 'Project' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Add another scope or folder' }).click()
+  await dialog.getByRole('combobox', { name: 'Code access' }).last().click()
+  await page.getByRole('option', { name: 'Project', exact: true }).click()
+  await expect(submit).toBeDisabled()
+  await dialog.getByRole('combobox', { name: 'Project' }).click()
+  await page.getByRole('option', { name: PROJECT, exact: true }).click()
+  await dialog.getByPlaceholder('whole repository').last().fill('apps/web')
+  await submit.click()
+  await expect(dialog.getByText(/Code links saved/)).toBeVisible()
+  expect(sent).toHaveLength(2)
+  expect(sent[0]).toMatchObject({ scope: 'workspace', folder: '' })
+  expect(sent[0]).not.toHaveProperty('projectId')
+  expect(sent[1]).toMatchObject({ scope: 'project', projectId: expect.any(String), folder: 'apps/web', repoUrl: sent[0].repoUrl })
 })
 
 test('Load more appends the namespace page and keeps a row picked on page 1', async ({ page }) => {
@@ -279,7 +308,7 @@ test('Load more appends the namespace page and keeps a row picked on page 1', as
   await tree(page).getByRole('button', { name: 'acme', exact: true }).click()
   await tree(page).getByRole('button', { name: 'acme/big', exact: true }).click()
 
-  const boxes = page.getByRole('checkbox')
+  const boxes = resourceRows(page).getByRole('checkbox')
   await expect(boxes).toHaveCount(100)
   expect(reads.at(-1)?.searchParams.get('namespace')).toBe('acme/big')
   expect(reads.at(-1)?.searchParams.get('page')).toBe('1')
@@ -551,7 +580,7 @@ test('All repositories is still the flat listing, and a plain git connection cre
       expect(url.searchParams.has('namespace'), 'All repositories never asks for a namespace').toBe(false)
       expect(url.searchParams.has('page'), 'All repositories is one page').toBe(false)
     }
-    await expect(page.getByRole('checkbox')).toHaveCount(FLAT_TOTAL)
+    await expect(resourceRows(page).getByRole('checkbox')).toHaveCount(FLAT_TOTAL)
 
     // --- a second workspace, a plain git connection, the typed path ----------
     const seeded = await seedWorkspace(request, GIT_WORKSPACE, GIT_PROJECT, (id) => {

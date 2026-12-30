@@ -47,6 +47,7 @@ import {
 import { resolveConnectorPipeline } from '../connectors/pipeline.js';
 import type { CodeEdge } from '../graph/code-edge.js';
 import { GraphService } from '../graph/graph.service.js';
+import { canSeeProject, type AccessScope } from '../permissions/access-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { componentKeyFor, missingPaths, resolveDeclaration, type CodeConnectorRef } from './component-match.js';
@@ -700,16 +701,18 @@ export class ComponentsService {
     return rows;
   }
 
-  /** The workspace's codebase connectors that name a repository, oldest first. */
-  async codeConnectors(workspaceId: string): Promise<CodeConnectorRef[]> {
+  /** Background resolution sees all bindings. Path lookups see the same projects as the connector list. */
+  async codeConnectors(workspaceId: string, scope?: AccessScope): Promise<CodeConnectorRef[]> {
     const rows = await this.prisma.connector.findMany({
       where: { workspaceId, kind: 'codebase' },
-      select: { id: true, config: true, projectId: true },
+      select: { id: true, config: true, projectId: true, project: scope && { select: { id: true, restricted: true } } },
       orderBy: { createdAt: 'asc' },
     });
     return rows.flatMap((r) => {
-      const repoUrl = (r.config as Record<string, unknown> | null)?.repoUrl;
-      return typeof repoUrl === 'string' && repoUrl.trim() ? [{ id: r.id, repoUrl, projectId: r.projectId }] : [];
+      if (scope && !canSeeProject(scope, r.project)) return [];
+      const { repoUrl, branch } = (r.config as Record<string, unknown> | null) ?? {};
+      if (typeof repoUrl !== 'string' || !repoUrl.trim()) return [];
+      return [{ id: r.id, repoUrl, projectId: r.projectId, ...(typeof branch === 'string' && { branch }) }];
     });
   }
 }

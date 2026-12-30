@@ -16,6 +16,42 @@ registry and QuickJS sandbox, the repository pipeline file with its editor and s
 templates, and this record are all merged. The session issues are listed in
 [Phases](#phases).
 
+## Shared code indexes
+
+In **Settings → Connectors → Connections**, choose **Manage code** on a
+GitHub or GitLab account. Select repositories and a branch or follow the
+default. Choose workspace, project or document access for each folder.
+Leave the folder empty for the whole repository. Add rows to connect multiple
+folders or overlapping scopes. A workspace link works before the first project
+exists. Select **Publish pages to a project** to create a publishing connector
+with its own wiki, pipeline, schedule and project. Existing publishing
+connectors and group discovery retain their settings.
+
+The admin endpoints under `/v1/connections/{id}` are `GET` and `POST /code-links`,
+`DELETE /code-links/{bindingId}` and `POST /code-indexes/{repositoryId}/refresh`.
+A code-only link indexes imports without writing pages or graph edges. Each
+connection, normalized repository URL and case-sensitive branch has one
+`code_repositories` row. A blank branch follows the default. Repeated links to
+the same scope and folder reuse a `code_bindings` row. The worker runs on first
+link and manual refresh. It atomically replaces `code_repository_imports` only
+for the current refresh. Failure retains the previous index. Removing a link
+keeps the index while another link uses it. An account in use cannot be deleted.
+
+The shared worker pins the parent before downloading its archive. The
+publishing imports parser reuses the archive from its pull. Both read
+`.gitmodules` and resolve child commits from the parent's Git tree. The
+checkout mounts children at their declared paths before resolving imports.
+Relative and SSH-style remotes resolve to HTTPS. A child on another origin
+can only use public GitHub or GitLab access. Account credentials stay on the
+original origin. Missing pins, inaccessible children, cycles and limits are
+reported in source coverage. A missing pin never falls back to a moving branch.
+The walk allows four nested levels and 32 children within the archive budget.
+
+Apply migration `20271230100000_shared_code_indexes` before updating the API,
+worker and MCP server. Existing publishing connectors pick up submodules on
+their next indexed pull. [Code usages](51-component-pages.md) describes
+lookup context, visibility and deduplication.
+
 ## The problem
 
 A repository connector is one repository↔project binding, and everything around it was flat:

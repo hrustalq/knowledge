@@ -9,6 +9,7 @@ import { PermissionsCoreModule } from '../permissions/permissions-core.module.js
 import { StorageModule } from '../storage/storage.module.js';
 import { ComponentsCoreModule } from '../components/components-core.module.js';
 import { ConnectorAdaptersModule } from './adapters/adapters.module.js';
+import { CodeRepositoriesService } from './code-repositories.service.js';
 import { CodeImportsService } from './code-imports.service.js';
 import { ConnectorAclService } from './connector-acl.service.js';
 import { ConnectorDiscoveryService } from './connector-discovery.service.js';
@@ -80,6 +81,7 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     PluginResolverModule,
   ],
   providers: [
+    CodeRepositoriesService,
     ConnectorsService,
     ConnectorAclService,
     ConnectorLinksService,
@@ -135,6 +137,7 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     },
   ],
   exports: [
+    CodeRepositoriesService,
     ConnectorsService,
     ConnectorAclService,
     ConnectorLinksService,

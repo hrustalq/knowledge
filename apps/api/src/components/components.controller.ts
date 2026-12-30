@@ -70,7 +70,7 @@ export class CodeUsagesController {
   @Access('viewer', 'query')
   @ApiOperation({
     summary:
-      'Where a file, directory or glob is used in one of the workspace\'s code connectors, the pages documenting ' +
+      'Where a file, directory or glob is used across matching code indexes, the pages documenting ' +
       'each usage site, and the component pages covering the path. Pages the caller may not open are counted, ' +
       'never titled',
   })

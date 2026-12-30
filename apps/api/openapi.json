@@ -30759,6 +30759,272 @@
         ]
       }
     },
+    "/v1/connections/{id}/code-links": {
+      "get": {
+        "operationId": "ConnectionsController_codeLinks",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeLinksResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List shared repository indexes and the scopes that use them",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "ConnectionsController_linkCode",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeLinksResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Link a code index to a workspace, project or document without publishing pages",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/connections/{id}/code-indexes/{repositoryId}/refresh": {
+      "post": {
+        "operationId": "ConnectionsController_refreshCode",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "repositoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Refresh a shared index at its selected branch with pinned submodules",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/connections/{id}/code-links/{bindingId}": {
+      "delete": {
+        "operationId": "ConnectionsController_unlinkCode",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bindingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Remove one code link, retaining indexes still used elsewhere",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/v1/connections/{id}/links": {
       "post": {
         "operationId": "ConnectionsController_link",
@@ -38119,10 +38385,37 @@
             }
           },
           {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "description": "Include indexes linked to this project",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contextDocumentId",
+            "required": false,
+            "in": "query",
+            "description": "Include indexes linked to this page and its project",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "connectorId",
+            "required": false,
+            "in": "query",
+            "description": "Only this publishing connector or code link in the selected scopes",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "repository",
             "required": false,
             "in": "query",
-            "description": "owner/repo, or any tail of the connector's URL; optional when the workspace has one code connector",
+            "description": "owner/repo, or any tail of the connector's URL; optional repository filter",
             "schema": {
               "type": "string"
             }
@@ -38173,7 +38466,7 @@
             }
           }
         },
-        "summary": "Where a file, directory or glob is used in one of the workspace's code connectors, the pages documenting each usage site, and the component pages covering the path. Pages the caller may not open are counted, never titled",
+        "summary": "Where a file, directory or glob is used across matching code indexes, the pages documenting each usage site, and the component pages covering the path. Pages the caller may not open are counted, never titled",
         "tags": [
           "connectors"
         ]
@@ -63390,6 +63683,38 @@
           }
         }
       },
+      "LinkCodeDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "workspace",
+              "project",
+              "document"
+            ]
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "repoUrl"
+        ]
+      },
       "ConnectionLinkDto": {
         "type": "object",
         "properties": {
@@ -78407,6 +78732,85 @@
           "snippet"
         ]
       },
+      "CodeLink": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repositoryId": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "indexing",
+              "indexed",
+              "partial",
+              "failed",
+              "unavailable"
+            ]
+          },
+          "headSha": {
+            "type": "string",
+            "nullable": true
+          },
+          "indexedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "submodules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodeSubmodule"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "repositoryId",
+          "repoUrl",
+          "branch",
+          "folder",
+          "projectId",
+          "documentId",
+          "status",
+          "headSha",
+          "indexedAt",
+          "submodules"
+        ]
+      },
+      "CodeLinksResponse": {
+        "type": "object",
+        "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodeLink"
+            }
+          }
+        },
+        "required": [
+          "links"
+        ]
+      },
       "CodeSample": {
         "type": "object",
         "properties": {
@@ -78444,6 +78848,37 @@
           "go"
         ]
       },
+      "CodeSubmodule": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "commit": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "indexed",
+              "unavailable",
+              "limit",
+              "cycle"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "repoUrl",
+          "commit",
+          "status"
+        ]
+      },
       "CodeUsagePage": {
         "type": "object",
         "properties": {
@@ -78462,6 +78897,12 @@
       "CodeUsageSite": {
         "type": "object",
         "properties": {
+          "sourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "path": {
             "type": "string"
           },
@@ -78503,6 +78944,48 @@
           "hiddenPages"
         ]
       },
+      "CodeUsageSource": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "headSha": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "indexing",
+              "indexed",
+              "partial",
+              "failed",
+              "unavailable"
+            ]
+          },
+          "submodules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodeSubmodule"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "repoUrl",
+          "branch",
+          "headSha",
+          "status",
+          "submodules"
+        ]
+      },
       "CodeUsagesResponse": {
         "type": "object",
         "properties": {
@@ -78525,6 +79008,21 @@
               }
             ],
             "nullable": true
+          },
+          "indexStatus": {
+            "type": "string",
+            "enum": [
+              "unresolved",
+              "unavailable",
+              "indexed",
+              "partial"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CodeUsageSource"
+            }
           },
           "headSha": {
             "type": "string",
@@ -78571,6 +79069,7 @@
         },
         "required": [
           "connector",
+          "indexStatus",
           "headSha",
           "paths",
           "symbols",
@@ -79465,6 +79964,9 @@
           },
           "ownerLeft": {
             "type": "boolean"
+          },
+          "codeIndexCount": {
+            "type": "number"
           },
           "connectors": {
             "type": "array",

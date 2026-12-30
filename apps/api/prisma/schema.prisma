@@ -8,6 +8,7 @@ datasource db {
 }
 
 model Document {
+  codeBindings CodeBinding[]
   boardTasks BoardTask[]
   id                    String    @id @default(uuid()) @db.Uuid
   /// Stable member URL, assigned on insert by assign_member_slug.
@@ -751,6 +752,7 @@ model Workspace {
 // to its workspace. No FK on workspace_id, mirroring documents.workspace_id:
 // in AUTH_MODE=none the demo workspace row need not exist.
 model Project {
+  codeBindings CodeBinding[]
   boardTasks BoardTask[]
   id              String    @id @default(uuid()) @db.Uuid
   /// Stable member URL, assigned on insert by assign_member_slug.
@@ -2518,6 +2520,7 @@ model Connector {
   webhookSecret       String? @map("webhook_secret")
 
   lastRunId    String?   @map("last_run_id") @db.Uuid
+  codeSubmodules Json    @default("[]") @map("code_submodules")
   lastSyncedAt DateTime? @map("last_synced_at") @db.Timestamptz
   /// Where the next incremental pull reads the source's change feed from
   /// (#338: the Drive Changes API page token). Null = never read: the next run
@@ -2597,6 +2600,7 @@ model Connector {
 ///
 /// No FK on workspace_id or created_by, per house policy.
 model Connection {
+  codeRepositories CodeRepository[]
   id          String  @id @default(uuid()) @db.Uuid
   workspaceId String  @map("workspace_id") @db.Uuid
   /// ConnectionProvider, derived from the connector kind by `connectionProviderFor`.
@@ -6142,4 +6146,55 @@ model BoardTask {
   @@index([projectId, id])
   @@index([releaseId])
   @@map("board_tasks")
+}
+
+/// A read-only checkout index shared by all scopes of one account, URL and ref.
+/// Empty branch follows the remote default. No publication destination required.
+model CodeRepository {
+  id           String    @id @default(uuid()) @db.Uuid
+  workspaceId  String    @map("workspace_id") @db.Uuid
+  connectionId String    @map("connection_id") @db.Uuid
+  repoUrl      String    @map("repo_url")
+  branch       String    @default("")
+  headSha      String?   @map("head_sha")
+  indexedAt    DateTime? @map("indexed_at") @db.Timestamptz
+  pendingId    String?   @map("pending_id") @db.Uuid
+  failed       Boolean   @default(false)
+  submodules   Json      @default("[]")
+  connection   Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  bindings     CodeBinding[]
+  imports      CodeRepositoryImport[]
+
+  @@unique([connectionId, repoUrl, branch])
+  @@index([workspaceId])
+  @@map("code_repositories")
+}
+
+/// A document link always has its project. A workspace link has neither.
+model CodeBinding {
+  id           String  @id @default(uuid()) @db.Uuid
+  repositoryId String  @map("repository_id") @db.Uuid
+  target       String
+  projectId    String? @map("project_id") @db.Uuid
+  documentId   String? @map("document_id") @db.Uuid
+  folder       String  @default("")
+  project      Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document     Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  repository   CodeRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, target, folder])
+  @@index([projectId])
+  @@index([documentId])
+  @@map("code_bindings")
+}
+
+model CodeRepositoryImport {
+  repositoryId String @map("repository_id") @db.Uuid
+  importerPath String @map("importer_path")
+  importedPath String @map("imported_path")
+  names        String[]
+  repository   CodeRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@id([repositoryId, importedPath, importerPath])
+  @@map("code_repository_imports")
 }

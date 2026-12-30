@@ -46,6 +46,7 @@ const remove = useApiMutation('delete', '/v1/connections/{id}', { invalidates })
 const rotate = useApiMutation('patch', '/v1/connections/{id}', { invalidates })
 
 const adding = ref(false)
+const manageCode = ref<ConnectionSummary>()
 
 async function confirmRemove(connection: ConnectionSummary) {
   const ok = await confirm({
@@ -165,17 +166,20 @@ async function submitRotate(secret: string) {
             </li>
           </ul>
         </details>
-        <span v-else class="text-muted-foreground text-xs">{{ t('connectors.connections.unused') }}</span>
+        <span v-else-if="!connection.codeIndexCount" class="text-muted-foreground text-xs">{{ t('connectors.connections.unused') }}</span>
 
         <span class="text-muted-foreground hidden text-xs md:inline" :title="connection.updatedAt">
           {{ relativeTime(connection.updatedAt) }}
         </span>
 
-        <div v-if="canManage" class="ms-auto flex items-center gap-1">
+        <div v-if="canManage" class="ms-auto flex flex-wrap items-center gap-1">
+          <Button v-if="['github', 'gitlab'].includes(connection.provider)" size="sm" variant="outline" @click="manageCode = connection; adding = true">
+            {{ t('connectors.link.code.manage') }}<template v-if="connection.codeIndexCount"> ({{ connection.codeIndexCount }})</template>
+          </Button>
           <Button v-if="connection.method === 'token'" size="sm" :variant="connection.ownerLeft ? 'outline' : 'ghost'" @click="openRotate(connection)">
             {{ connection.ownerLeft ? t('connectors.connections.reconnect') : t('connectors.connections.rotate') }}
           </Button>
-          <TooltipProvider v-if="connection.connectors.length" :delay-duration="200">
+          <TooltipProvider v-if="connection.connectors.length || connection.codeIndexCount" :delay-duration="200">
             <Tooltip>
               <TooltipTrigger as-child>
                 <!-- Focusable while disabled, so keyboard users reach the reason too. -->
@@ -213,6 +217,6 @@ async function submitRotate(secret: string) {
       @submit="submitRotate"
     />
 
-    <ConnectDialog v-model:open="adding" :methods="data?.methods ?? { app: false, oauth: false }" :can-store-secrets="data?.canStoreSecrets ?? false" :connections="connections" />
+    <ConnectDialog v-model:open="adding" :initial-connection="manageCode" @update:open="manageCode = undefined" :methods="data?.methods ?? { app: false, oauth: false }" :can-store-secrets="data?.canStoreSecrets ?? false" :connections="connections" />
   </div>
 </template>

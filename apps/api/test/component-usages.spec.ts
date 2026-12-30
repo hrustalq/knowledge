@@ -80,17 +80,20 @@ describe('ComponentUsagesService', () => {
     [WIKI_DOC]: 'apps/web',
   };
 
-  function service(opts: { visible: string[]; view?: Record<string, unknown> | null }) {
+  function service(opts: { visible: string[]; view?: Record<string, unknown> | null; filesOnly?: { headSha: string | null } }) {
     const prisma = {
       connector: { findUnique: async () => ({ id: CONNECTOR, name: 'This repo' }) },
+      codeBinding: { findMany: async () => [] },
       codeImport: {
-        findMany: async () => ROWS.map((r) => ({ ...r, headSha: 'abc123' })),
-        findFirst: async () => ({ headSha: 'abc123' }),
+        findMany: async () => opts.filesOnly ? [] : ROWS.map((r) => ({ ...r, headSha: 'abc123' })),
+        findFirst: async () => opts.filesOnly ? null : { headSha: 'abc123' },
       },
+      codeFile: { findFirst: async () => opts.filesOnly ?? null },
       componentDeclaration: { findMany: async () => declarations },
       connectorLink: { findMany: async () => [{ externalId: 'module:apps/web', documentId: WIKI_DOC }] },
       // Archived pages are filtered by the query; the stub drops the one archived row.
       document: {
+        findFirst: async () => ({ projectId: 'p' }),
         findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
           where.id.in.filter((id) => titles[id]).map((id) => ({ id, title: titles[id] })),
       },
@@ -100,7 +103,7 @@ describe('ComponentUsagesService', () => {
         opts.view === undefined
           ? { documentId: COMPONENT, connector: { id: CONNECTOR, name: 'This repo' }, paths: [POPOVER], symbols: [], warning: null }
           : opts.view,
-      codeConnectors: async () => [{ id: CONNECTOR, repoUrl: 'https://github.com/hrustalq/knowledge' }],
+      codeConnectors: async () => [{ id: CONNECTOR, projectId: 'p', repoUrl: 'https://github.com/hrustalq/knowledge' }],
     } as unknown as ComponentsService;
     const permissions = {
       visibleDocumentIds: async (_: AccessScope, ids: string[]) => new Set(ids.filter((id) => opts.visible.includes(id))),
@@ -108,7 +111,7 @@ describe('ComponentUsagesService', () => {
     return new ComponentUsagesService(prisma, components, permissions);
   }
 
-  const scope = { workspaceId: 'w' } as AccessScope;
+  const scope = { workspaceId: 'w', bypass: true } as AccessScope;
 
   it('lists every usage path, titles only the pages the caller may open, and counts the rest', async () => {
     const res = await service({ visible: [PAGES_DOC, WIKI_DOC] }).forDocument(scope, COMPONENT);
@@ -141,6 +144,11 @@ describe('ComponentUsagesService', () => {
     expect(byPath.usages).toEqual(byPage.usages);
   });
 
+  it.each(['abc123', null])('recognizes an indexed repository with no import edges (head %s)', async (headSha) => {
+    const svc = service({ visible: [], filesOnly: { headSha } });
+    expect(await svc.forDocument(scope, COMPONENT)).toMatchObject({ indexStatus: 'indexed', headSha, usages: [] });
+  });
+
   it('counts sites past the limit instead of listing them', async () => {
     const res = await service({ visible: [] }).forDocument(scope, COMPONENT, { limit: 1 });
     expect(res.usages).toHaveLength(1);
@@ -150,7 +158,7 @@ describe('ComponentUsagesService', () => {
   it('answers empty, with the warning, for a declaration that resolved to no connector', async () => {
     const res = await service({
       visible: [],
-      view: { documentId: COMPONENT, connector: null, paths: [POPOVER], symbols: [], warning: 'unknown-repository' },
+      view: { documentId: COMPONENT, repository: 'unknown', connector: null, paths: [POPOVER], symbols: [], warning: 'unknown-repository' },
     }).forDocument(scope, COMPONENT);
     expect(res).toMatchObject({ connector: null, usages: [], warning: 'unknown-repository' });
   });

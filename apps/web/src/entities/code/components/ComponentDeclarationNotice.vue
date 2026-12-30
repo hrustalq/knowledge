@@ -2,9 +2,9 @@
 /**
  * A page's `component:` block that resolved to no code connector (#236).
  *
- * Such a page gets no usage index and no derived edges, and nothing else on
- * the page would say so — the declaration would just look like it matched
- * nothing. Also a declaration that resolved but names paths no file matches
+ * A shared code index can answer a declaration without a publishing connector.
+ * Check the same query the Used by rail reads before displaying a warning.
+ * Also covers a declaration that resolved but names paths no file matches
  * at the indexed head (phase 6). Renders nothing when the page declares no
  * component, or when its declaration resolved and every path still exists.
  */
@@ -22,12 +22,17 @@ const query = useQuery(
   computed(() => apiQueryOptions('/v1/documents/{id}/component', { path: { id: props.documentId } })),
 )
 const declaration = computed(() => query.data.value as ComponentDeclarationView | null | undefined)
+const usages = useQuery(computed(() => ({
+  ...apiQueryOptions('/v1/documents/{id}/component/usages', { path: { id: props.documentId } }),
+  enabled: !!declaration.value?.warning,
+})))
+const unresolved = computed(() => usages.isError.value || usages.data.value?.indexStatus === 'unresolved')
 const missing = computed(() => (declaration.value?.warning ? [] : (declaration.value?.missingPaths ?? [])))
 </script>
 
 <template>
   <p
-    v-if="declaration?.warning"
+    v-if="declaration?.warning && unresolved"
     role="status"
     class="flex items-start gap-2 rounded-md border kn-callout-warning px-3 py-2 text-xs"
   >

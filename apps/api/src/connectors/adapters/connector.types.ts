@@ -155,6 +155,7 @@ export interface CodeImportEdge {
 }
 
 export interface CodeImportIndex {
+  submodules?: import('@knowledge/contracts').CodeSubmodule[];
   /** The commit the edges were read at, or null when the host did not say. */
   headSha: string | null;
   edges: CodeImportEdge[];

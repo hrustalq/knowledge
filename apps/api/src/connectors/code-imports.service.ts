@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Connector } from '@prisma/client';
+import type { Connector, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CodeImportIndex } from './adapters/connector.types.js';
 
@@ -51,6 +51,9 @@ export class CodeImportsService {
     }));
     await this.prisma.$transaction(
       async (tx) => {
+        await tx.connector.update({
+          where: { id: connector.id }, data: { codeSubmodules: (index.submodules ?? []) as unknown as Prisma.InputJsonValue },
+        });
         await tx.codeImport.deleteMany({ where: { connectorId: connector.id } });
         for (let i = 0; i < rows.length; i += INSERT_BATCH) {
           await tx.codeImport.createMany({ data: rows.slice(i, i + INSERT_BATCH) });

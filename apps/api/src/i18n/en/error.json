@@ -577,6 +577,8 @@
     "notionDatabaseRequired": "A database id is required to create Notion pages",
     "pullRequestsReadGitOnly": "Pull requests can only be read from GitHub and GitLab repositories",
     "pullRequestsCommentGitOnly": "Pull requests can only be commented on in GitHub and GitLab repositories",
+    "codeLocation": "Enter a GitHub or GitLab repository URL and a folder relative to its root.",
+    "codeScope": "Choose the project and page required by the selected scope.",
     "repoUrlShape": "Repository URL must look like https://host/owner/repo",
     "repoNotFound": "{slug} was not found, or the credential cannot read it — check that the repository exists and that the token or GitHub App installation has read access to it",
     "repoNotFoundNoCredential": "{slug} was not found, and no credential is configured — a private repository needs a token or a GitHub App installation with read access",

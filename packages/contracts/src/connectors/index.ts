@@ -866,6 +866,8 @@ export interface ConnectionSummary {
    * Derived from membership on every read, never stored.
    */
   ownerLeft: boolean;
+  /** Shared indexes still in use, irrespective of how many scope links each has. */
+  codeIndexCount?: number;
   /** The connectors dialing through it — what a delete would strand. */
   connectors: Array<{ id: string; name: string; kind: ConnectorKind; projectId: string }>;
   createdAt: string;
@@ -2734,8 +2736,41 @@ export interface CodeUsagePage {
   title: string;
 }
 
-/** One file that uses a component, and the pages that document that file. */
+/** A gitlink at the parent revision and the outcome of mounting its pinned commit. */
+export interface CodeSubmodule {
+  path: string;
+  repoUrl: string | null;
+  commit: string | null;
+  status: 'indexed' | 'unavailable' | 'limit' | 'cycle';
+}
+
+export interface CodeLink {
+  id: string;
+  repositoryId: string;
+  repoUrl: string;
+  branch: string;
+  folder: string;
+  projectId: string | null;
+  documentId: string | null;
+  status: 'indexing' | 'indexed' | 'partial' | 'failed' | 'unavailable';
+  headSha: string | null;
+  indexedAt: string | null;
+  submodules: CodeSubmodule[];
+}
+export interface CodeLinksResponse { links: CodeLink[] }
+
+export interface CodeUsageSource {
+  id: string;
+  repoUrl: string;
+  branch: string;
+  headSha: string | null;
+  status: CodeLink['status'];
+  submodules: CodeSubmodule[];
+}
+
 export interface CodeUsageSite {
+  /** Contributing indexes when results span scopes or repositories. */
+  sourceIds?: string[];
   /** The importing file. */
   path: string;
   /** The component's files it imports, and the names it takes from each (`default`, `*`, or none for a side-effect import). */
@@ -2753,7 +2788,10 @@ export interface CodeUsageSite {
  */
 export interface CodeUsagesResponse {
   connector: { id: string; name: string } | null;
-  /** The head the usage index was built from; null when the connector has none yet. */
+  /** Partial means an index or pinned child is missing or stale. Unavailable means no usable index. */
+  indexStatus: 'unresolved' | 'unavailable' | 'indexed' | 'partial';
+  sources?: CodeUsageSource[];
+  /** The head the usage index was built from, if the host reported it. */
   headSha: string | null;
   /** The files or globs asked about. */
   paths: string[];

@@ -12,10 +12,12 @@ import { CONNECTOR_QUEUE } from './connector.constants.js';
 import { ConnectorAclService } from './connector-acl.service.js';
 import {
   ConnectorProducer,
+  type CodeJobData,
   type ConnectorAclJobData,
   type ConnectorJobData,
   type ConnectorTask,
 } from './connector.producer.js';
+import { CodeRepositoriesService } from './code-repositories.service.js';
 import { ConnectorSyncService } from './connector-sync.service.js';
 import { addToRun, ConnectorsService, NO_COUNTS } from './connectors.service.js';
 
@@ -46,12 +48,17 @@ export class ConnectorProcessor extends WorkerHost {
     private readonly producer: ConnectorProducer,
     private readonly events: EventsPublisher,
     private readonly acl: ConnectorAclService,
+    private readonly repositories: CodeRepositoriesService,
   ) {
     super();
     this.timeoutMs = this.config.get('CONNECTOR_SYNC_TIMEOUT_MS', { infer: true });
   }
 
-  async process(job: Job<ConnectorJobData | ConnectorAclJobData>): Promise<void> {
+  async process(job: Job<ConnectorJobData | ConnectorAclJobData | CodeJobData>): Promise<void> {
+    if (job.name === 'code-index') {
+      const { repositoryId, pendingId } = job.data as CodeJobData;
+      return this.repositories.index(repositoryId, pendingId);
+    }
     if (job.name === 'acl') return this.refreshAcl((job.data as ConnectorAclJobData).connectorId);
     const data = job.data as ConnectorJobData;
     const run = await this.prisma.connectorRun.findUnique({ where: { id: data.runId } });

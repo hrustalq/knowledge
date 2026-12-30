@@ -218,6 +218,7 @@ function fakePrisma(seed: Seed = {}) {
         return { id: row.id };
       }),
     },
+    codeRepository: { findMany: vi.fn(async () => []) },
     connectorScope: {
       findUnique: vi.fn(async ({ where, select }: { where: Record<string, never> & { id?: string }; select?: Record<string, boolean> }) => {
         const key = (where as unknown as { connectionId_kind_scopeType_externalId_projectId?: Record<string, string> })
@@ -838,6 +839,13 @@ describe('the connection delete (#1676)', () => {
       scopes: ['acme/platform'],
     });
     expect(((error as { getResponse: () => { message: string } }).getResponse().message)).toContain('error.connection.scopeInUse');
+    expect(prisma.connection.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps a connection while a code-only link depends on it', async () => {
+    const { connections, prisma } = harness(world({ connections: [connection(CONN)] }));
+    prisma.codeRepository.findMany.mockResolvedValueOnce([{ repoUrl: 'https://github.com/org/repo' }] as never);
+    await expect(connections.remove(CONN)).rejects.toMatchObject({ response: { statusCode: 409, connectors: ['https://github.com/org/repo'] } });
     expect(prisma.connection.delete).not.toHaveBeenCalled();
   });
 

@@ -619,7 +619,7 @@ export class ConnectorsService {
    * suspended org. The adapter then behaves exactly as it would for a missing
    * token, and the 404 classifier in `repo-archive.ts` says so in words.
    */
-  private async credentialFor(row: Connector): Promise<Pick<ConnectorContext, 'credential' | 'bearer' | 'renewCredential'>> {
+  private async credentialFor(row: Pick<Connector, 'connectionId' | 'workspaceId'>): Promise<Pick<ConnectorContext, 'credential' | 'bearer' | 'renewCredential'>> {
     // The connection (#564) is the only source, dialing with its credential (#857). None = nothing to send.
     if (!row.connectionId) return { credential: null };
     const connection = await this.prisma.connection.findUnique({ where: { id: row.connectionId } });
@@ -633,6 +633,26 @@ export class ConnectorsService {
     }
     if (connection.method === 'oauth') return this.figmaGrant(connection.externalRef ?? '');
     return { credential: await connectionSecret(this.prisma, connection, this.key) };
+  }
+
+  async validateCodeRepository(workspaceId: string, connectionId: string, repoUrl: string, reach: InstallationReach) {
+    this.assertKindEnabled('codebase');
+    const config = { repoUrl };
+    await this.validateConfig('codebase', config);
+    await this.viaConnection(workspaceId, 'codebase', connectionId, config, reach);
+  }
+
+  async codeIndexContext(row: Pick<import('@prisma/client').CodeRepository, 'id' | 'connectionId' | 'workspaceId' | 'repoUrl' | 'branch'>): Promise<ConnectorContext> {
+    const config = { repoUrl: row.repoUrl, branch: row.branch };
+    return {
+      connectorId: row.id, workspaceId: row.workspaceId, config,
+      pipeline: resolveConnectorPipeline({ config, pipeline: null }),
+      ...(await this.credentialFor(row)),
+      allowPrivate: this.allowPrivateFor('codebase'),
+      archiveMaxBytes: this.config.get('ARCHIVE_MAX_INFLATED_BYTES', { infer: true }),
+      userId: null, locale: 'en', debug: () => undefined, onStage: async () => undefined,
+      signal: AbortSignal.timeout(this.config.get('CONNECTOR_SYNC_TIMEOUT_MS', { infer: true })),
+    };
   }
 
   private async figmaGrant(grant: string): Promise<Pick<ConnectorContext, 'credential' | 'bearer' | 'renewCredential'>> {

@@ -19,6 +19,11 @@ import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { MAX_PAGES } from './adapters/connection-providers.js';
+import type { CodeLinksResponse } from '@knowledge/contracts';
+import { PermissionService } from '../permissions/permission.service.js';
+import { GithubBrowseService } from './github/github-browse.service.js';
+import { CodeRepositoriesService } from './code-repositories.service.js';
+import { LinkCodeDto } from './connections.dto.js';
 import { ConnectionsService } from './connections.service.js';
 import { CreateConnectionLinksDto, CreateTokenConnectionDto, UpdateConnectionDto } from './connections.dto.js';
 
@@ -33,6 +38,9 @@ export class ConnectionsController {
   constructor(
     private readonly connections: ConnectionsService,
     private readonly activity: ActivityService,
+    private readonly repositories: CodeRepositoriesService,
+    private readonly permissions: PermissionService,
+    private readonly browse: GithubBrowseService,
   ) {}
 
   @Get()
@@ -154,6 +162,41 @@ export class ConnectionsController {
     @CurrentPrincipal() principal?: Principal,
   ): Promise<ConnectionBranchesResponse> {
     return this.connections.branches(id, String(repo ?? '').slice(0, 300), principal?.userId ?? '');
+  }
+
+  @Get(':id/code-links')
+  @Returns('CodeLinksResponse')
+  @Access('admin', 'connection')
+  @ApiOperation({ summary: 'List shared repository indexes and the scopes that use them' })
+  async codeLinks(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<CodeLinksResponse> {
+    const { workspaceId } = await this.connections.require(id);
+    return this.repositories.list(id, await this.permissions.scopeFor(principal, workspaceId));
+  }
+
+  @Post(':id/code-links')
+  @Returns('CodeLinksResponse')
+  @Access('admin', 'connection')
+  @ApiOperation({ summary: 'Link a code index to a workspace, project or document without publishing pages' })
+  async linkCode(@Param('id', ParseUUIDPipe) id: string, @Body() input: LinkCodeDto, @CurrentPrincipal() principal: Principal): Promise<CodeLinksResponse> {
+    const { workspaceId } = await this.connections.require(id);
+    await this.repositories.link(id, workspaceId, input, installation => this.browse.reaches(principal.userId, installation));
+    return this.codeLinks(id, principal);
+  }
+
+  @Post(':id/code-indexes/:repositoryId/refresh')
+  @Access('admin', 'connection')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Refresh a shared index at its selected branch with pinned submodules' })
+  async refreshCode(@Param('id', ParseUUIDPipe) id: string, @Param('repositoryId', ParseUUIDPipe) repositoryId: string): Promise<void> {
+    await this.repositories.refresh(id, repositoryId);
+  }
+
+  @Delete(':id/code-links/:bindingId')
+  @Access('admin', 'connection')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Remove one code link, retaining indexes still used elsewhere' })
+  async unlinkCode(@Param('id', ParseUUIDPipe) id: string, @Param('bindingId', ParseUUIDPipe) bindingId: string): Promise<void> {
+    await this.repositories.unlink(id, bindingId);
   }
 
   @Post(':id/links')

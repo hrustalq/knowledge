@@ -98,7 +98,6 @@ const PLAIN: Record<string, string> = {
   knowledge_list_workflows: 'workflow definitions an admin wrote',
   knowledge_list_agents: 'agent configuration an admin wrote',
   knowledge_document_component: 'the queued run',
-  knowledge_list_connectors: 'connector settings an admin wrote',
   knowledge_sync_connector: 'the queued run',
   knowledge_regenerate_wiki: 'the queued run',
   knowledge_create_branch: 'the branch the caller made',

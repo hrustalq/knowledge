@@ -1,4 +1,5 @@
-import { collectImportEdges, SFC_FILE, sfcOutline } from '../import-edges.js';
+import { mountSubmodules } from '../code-checkout.js';
+import { collectImportEdges, importOutline, SFC_FILE } from '../import-edges.js';
 import { createFileResolver } from '../import-resolver.js';
 import { TreeSitterService } from '../tree-sitter.service.js';
 import {
@@ -37,15 +38,19 @@ export class ImportsParser implements BuiltInParser {
 
   async parse(run: PipelineRun): Promise<ParsedUnits> {
     const { ctx, plan } = run;
-    const { files, headSha, skippedPaths = [] } = plan.archive;
+    const { headSha, skippedPaths = [] } = plan.archive;
+    const { files, submodules } = plan.archive.files.has('.gitmodules')
+      ? await mountSubmodules(ctx, plan.archive)
+      : { files: plan.archive.files, submodules: [] };
     const { edges, barrels, exported } = await collectImportEdges(files.keys(), createFileResolver(files), (path) =>
-      SFC_FILE.test(path) ? sfcOutline(this.treeSitter, files.get(path)) : run.outline(path),
+      SFC_FILE.test(path) || !plan.archive.files.has(path) ? importOutline(this.treeSitter, path, files) : run.outline(path),
     );
     ctx.debug('code imports indexed', { files: files.size, edges: edges.length, barrels, headSha });
     return {
       units: [],
       codeIndex: {
         headSha,
+        submodules,
         edges,
         files: [...files.keys(), ...skippedPaths].sort(),
         exports: exportedNamesByFile(files.keys(), exported),

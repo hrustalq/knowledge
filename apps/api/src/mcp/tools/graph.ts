@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 import { RELATION_EDGE_TYPES, CONFLICT_STATUSES, RELEASE_TAG_NAME_PATTERN } from '@knowledge/contracts';
 import { MCP_AS_OF, MCP_KNOWN_AT } from '../mcp-tools.js';
@@ -25,6 +26,33 @@ export function registerGraphTools(ctx: McpToolContext): void {
       if (asOf || knownAt) await guard.history(workspaceId);
       const at = await svc.temporal.resolve(workspaceId, asOf, knownAt);
       return pageJson('knowledge_get_workspace_graph', withAsOf(await svc.documents.getWorkspaceGraph(await guard.scope(workspaceId), projectId, at), at));
+    },
+  );
+
+  server.registerTool(
+    'knowledge_work_graph',
+    {
+      description:
+        'Trace nearby work in one project. Choose one root: taskId, documentId, or an exact path with sourceId from knowledge_code_usages. ' +
+        'Follow board links, published page links, component declarations and static imports with names. Imports do not prove runtime calls. ' +
+        'The root is nodes[0]. Directed edges use zero-based node indexes. Check notices and truncated before relying on missing paths.',
+      inputSchema: {
+        projectId: z.uuid(),
+        taskId: z.int32().positive().optional(),
+        documentId: z.uuid().optional(),
+        path: z.string().trim().min(1).max(1024).optional(),
+        sourceId: z.uuid().optional().describe('Publishing connector ID or shared repository ID'),
+        expectedHeadSha: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i).optional(),
+        depth: z.int().min(1).max(4).optional().describe('Hops from the root, default 3'),
+        limit: z.int().min(2).max(24).optional().describe('Maximum nodes, default 16'),
+        budget: z.int().min(600).max(4000).optional().describe('Estimated tokens including the untrusted content wrapper, default 1600'),
+      },
+    },
+    async ({ projectId, ...query }) => {
+      const workspaceId = await guard.project(projectId, 'viewer');
+      if (!ctx.offered('knowledge_read_board') || !ctx.offered('knowledge_code_usages')) throw new ForbiddenException();
+      const scope = await guard.scope(workspaceId);
+      return pageJson('knowledge_work_graph', await svc.workGraph.read(scope, projectId, query, principal.apiKey?.projectIds));
     },
   );
 

@@ -38202,6 +38202,134 @@
         ]
       }
     },
+    "/v1/projects/{id}/work-graph": {
+      "get": {
+        "operationId": "WorkGraphController_read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "documentId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sourceId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedHeadSha",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depth",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "budget",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkGraphResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Trace one task, document or indexed file to nearby work in this project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/documents/{id}/component": {
       "get": {
         "operationId": "ComponentsController_get",
@@ -104416,6 +104544,183 @@
           "data-flow",
           "api",
           "changelog"
+        ]
+      },
+      "WorkGraphEdge": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "uses-page",
+              "links",
+              "documents",
+              "imports",
+              "blocks",
+              "parent",
+              "related"
+            ]
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "relation"
+        ]
+      },
+      "WorkGraphNode": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "task"
+                ]
+              },
+              "taskId": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "version": {
+                "type": "number"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "taskId",
+              "title",
+              "version",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "document"
+                ]
+              },
+              "documentId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "urlSlug": {
+                "type": "string"
+              },
+              "revisionId": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "kind",
+              "documentId",
+              "title",
+              "urlSlug",
+              "revisionId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "sourceId": {
+                "type": "string"
+              },
+              "repository": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "sourceId",
+              "repository",
+              "branch",
+              "headSha"
+            ]
+          }
+        ]
+      },
+      "WorkGraphNotice": {
+        "type": "string",
+        "enum": [
+          "ambiguous-source",
+          "no-index",
+          "partial-index",
+          "head-mismatch",
+          "missing-file",
+          "stale-declaration"
+        ]
+      },
+      "WorkGraphResponse": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkGraphNode"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkGraphEdge"
+            }
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkGraphNotice"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "notices",
+          "truncated"
         ]
       },
       "WorkItemConflictRule": {

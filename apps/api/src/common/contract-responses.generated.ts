@@ -461,6 +461,7 @@ import type {
   VerifySsoDomainResponse,
   VoiceProfileResponse,
   VoiceSettingsResponse,
+  WorkGraphResponse,
   WorkItemRulesResponse,
   WorkflowDefinitionInfo,
   WorkflowNodeEventResponse,
@@ -939,6 +940,7 @@ export interface ContractResponses {
   VerifySsoDomainResponse: VerifySsoDomainResponse;
   VoiceProfileResponse: VoiceProfileResponse;
   VoiceSettingsResponse: VoiceSettingsResponse;
+  WorkGraphResponse: WorkGraphResponse;
   WorkItemRulesResponse: WorkItemRulesResponse;
   WorkflowDefinitionInfo: WorkflowDefinitionInfo;
   WorkflowNodeEventResponse: WorkflowNodeEventResponse;

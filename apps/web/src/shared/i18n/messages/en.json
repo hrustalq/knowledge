@@ -2863,6 +2863,41 @@
     "newChild": "New child page",
     "newChildFromTemplate": "New child page from template…"
   },
+  "workGraph": {
+    "title": "Related work",
+    "refresh": "Refresh related work",
+    "reference": "Already shown",
+    "defaultBranch": "default branch",
+    "unknownHead": "unknown commit",
+    "empty": "No connections found at this depth.",
+    "truncated": "Showing a limited selection. Open a linked item to explore its connections.",
+    "outgoing": {
+      "uses-page": "Uses page",
+      "links": "Links to",
+      "documents": "Documents",
+      "imports": "Imports",
+      "blocks": "Blocks",
+      "parent": "Parent of",
+      "related": "Related to"
+    },
+    "incoming": {
+      "uses-page": "Used by task",
+      "links": "Linked from",
+      "documents": "Documented by",
+      "imports": "Imported by",
+      "blocks": "Blocked by",
+      "parent": "Subtask of",
+      "related": "Related to"
+    },
+    "notices": {
+      "ambiguous-source": "More than one repository matches. Specify the repository in the component declaration.",
+      "no-index": "Some code has no available index.",
+      "partial-index": "Some code indexes are incomplete.",
+      "head-mismatch": "Some indexes use a different commit.",
+      "missing-file": "A declared file is missing from the index.",
+      "stale-declaration": "The page changed since its code links were indexed."
+    }
+  },
   "graph": {
     "centerHere": "Center graph here",
     "depth": "Depth",

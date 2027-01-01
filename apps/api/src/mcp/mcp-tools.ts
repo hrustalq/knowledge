@@ -385,6 +385,7 @@ export function isOffered(
   // A key limited to toolsets is offered those alone (#945).
   const list = principal.apiKey?.toolsets;
   if (list && !list.includes(toolset)) return false;
+  if (name === 'knowledge_work_graph' && list && (!list.includes('projects') || !list.includes('code'))) return false;
   const scope = toolset === 'memory' ? memory.access : (principal.apiKey?.scope ?? 'write');
   if (!scope) return false;
   const readOnly = !WRITE_TOOLS.has(name) && !CAPTURE_TOOLS.has(name);

@@ -65,6 +65,7 @@ import { MemoryReflectService } from '../memory/memory-reflect.service.js';
 import { MemoryWebService } from '../memory/memory-web.service.js';
 import { EmbedsService } from '../embeds/embeds.service.js';
 import { CaptureService } from '../captures/capture.service.js';
+import { WorkGraphService } from '../components/work-graph.service.js';
 import { ComponentUsagesService } from '../components/component-usages.service.js';
 import { ApiSpecDiffService } from '../api-specs/api-spec-diff.service.js';
 import { ApiSpecReadService } from '../api-specs/api-spec-read.service.js';
@@ -169,6 +170,7 @@ export class McpServices {
     readonly scriptBroker: SkillScriptBroker,
     readonly tokens: TokenAuthService,
     readonly sessions: AssistantHistoryService,
+    readonly workGraph: WorkGraphService,
     readonly board: BoardService,
   ) {}
 

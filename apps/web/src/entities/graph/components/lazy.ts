@@ -10,3 +10,5 @@ const CanvasLoading = defineComponent({ inheritAttrs: false, render: () => h(Ske
 
 // For the Pages graph view (#1279): tree and list never download the graph.
 export const LazyGraphCanvas = defineAsyncComponent({ loader: () => import('./GraphCanvas.vue'), loadingComponent: CanvasLoading, delay: 0 })
+
+export const LazyWorkTree = defineAsyncComponent(() => import('./WorkTree.vue'))

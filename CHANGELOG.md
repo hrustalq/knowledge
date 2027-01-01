@@ -15,6 +15,10 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- Open **Related work** on a task or document to trace dependencies into connected repositories. Agents can use `knowledge_work_graph` to follow the same links from one task, page or file within a context budget. (#2258)
+
 ### Fixed
 
 - Code usage lookups now identify mixed commits, missing targets and unavailable indexes. Pass `expectedHeadSha` to select your checkout. Project context follows visible repository links and direct publishing links distinguish branches. (#2254)

@@ -2162,6 +2162,7 @@ export const MCP_TOOLSETS = {
   graph: {
     tools: [
       'knowledge_get_workspace_graph',
+      'knowledge_work_graph',
       'knowledge_find_relations',
       'knowledge_impact_analysis',
       'knowledge_trace_relation',

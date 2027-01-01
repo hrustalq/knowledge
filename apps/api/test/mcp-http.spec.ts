@@ -810,6 +810,45 @@ describe('list tools that fit a tool result (#743)', () => {
   });
 });
 
+describe('work graph over MCP', () => {
+  async function setup(toolsets: McpToolset[], role: 'guest' | 'viewer' = 'viewer') {
+    const access = accessWith(role);
+    Object.assign(access, { workspaceOfProject: async () => WS_A });
+    const { mcp } = service(access);
+    const read = vi.fn(async () => ({ nodes: [{ kind: 'file', title: 'untrusted-path.ts' }], edges: [], notices: [], truncated: false }));
+    Object.assign(mcp, { workGraph: { read } });
+    const client = await connect(mcp, keyPrincipal({ id: MEMO_ID, scope: 'read', workspaceId: WS_A, toolsets }));
+    return { client, read };
+  }
+  const call = { name: 'knowledge_work_graph', arguments: { projectId: FLOW_PROJECT, taskId: 8, depth: 2 } };
+  it('checks the project and wraps labels on a read-only key', async () => {
+    const { client, read } = await setup(['code', 'projects', 'graph']);
+    const response = await client.callTool(call);
+    const wire = (response.content as { text: string }[])[0].text;
+    expect(wire.split('\n')[0]).not.toContain('untrusted-path.ts');
+    expect(readPageText(wire)).toMatchObject({ nodes: [{ title: 'untrusted-path.ts' }] });
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS_A }), FLOW_PROJECT, { taskId: 8, depth: 2 }, undefined);
+    for (const depth of [0, 5]) {
+      expect((await client.callTool({ ...call, arguments: { ...call.arguments, depth } })).isError).toBe(true);
+    }
+    expect(read).toHaveBeenCalledOnce();
+    await client.close();
+  });
+  it('never widens a key into another toolset or admits guests', async () => {
+    for (const groups of [['code', 'graph'], ['projects', 'graph'], ['projects', 'code']] as McpToolset[][]) {
+      const { client, read } = await setup(groups);
+      expect((await client.listTools()).tools.map(tool => tool.name)).not.toContain(call.name);
+      await client.callTool(call).catch(() => undefined);
+      expect(read).not.toHaveBeenCalled();
+      await client.close();
+    }
+    const { client, read } = await setup(['code', 'projects', 'graph'], 'guest');
+    expect((await client.callTool(call)).isError).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    await client.close();
+  });
+});
+
 describe('code usages over MCP', () => {
   it('selects one visible binding of a shared repository and reports whether it has an index', async () => {
     const { mcp } = service(accessWith('viewer'));

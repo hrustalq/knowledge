@@ -6301,6 +6301,16 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/{id}/work-graph",
+      "tag": "projects",
+      "summary": "Trace one task, document or indexed file to nearby work in this project",
+      "role": "viewer",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/scaffold",
       "tag": "projects",
@@ -10537,6 +10547,48 @@
       "name": "knowledge_whoami",
       "description": "Start here. Who this connection acts as, what its API key is limited to, and every workspace it can reach with your role in it and its projects (ids included). Every other tool takes one of these workspaceIds. `toolsets` names the toolsets it is offered, so a missing group of tools is explained rather than absent. `skill.stamp` is the stamp a knowledge skill generated now would carry: an installed one naming another stamp, or none, is out of date, so tell the person once.",
       "inputs": []
+    },
+    {
+      "name": "knowledge_work_graph",
+      "description": "Trace nearby work in one project. Choose one root: taskId, documentId, or an exact path with sourceId from knowledge_code_usages. Follow board links, published page links, component declarations and static imports with names. Imports do not prove runtime calls. The root is nodes[0]. Directed edges use zero-based node indexes. Check notices and truncated before relying on missing paths.",
+      "inputs": [
+        {
+          "name": "projectId",
+          "optional": false
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "documentId",
+          "optional": true
+        },
+        {
+          "name": "path",
+          "optional": true
+        },
+        {
+          "name": "sourceId",
+          "optional": true
+        },
+        {
+          "name": "expectedHeadSha",
+          "optional": true
+        },
+        {
+          "name": "depth",
+          "optional": true
+        },
+        {
+          "name": "limit",
+          "optional": true
+        },
+        {
+          "name": "budget",
+          "optional": true
+        }
+      ]
     }
   ]
 }

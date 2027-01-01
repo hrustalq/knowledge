@@ -31,6 +31,22 @@ knowledge_context / POST /v1/context ─▶ ContextService.context      ▼
    └─ AnalyticsRecorder.search(mode 'context', tokens)     → Usage analytics → Agents
 ```
 
+## Choose one MCP mode
+
+Every `knowledge_context` call takes `workspaceId` and accepts an optional `budget`.
+
+| Goal | Example |
+| --- | --- |
+| Discover pages, terms and memory for a repository | `knowledge_context({ workspaceId, query, repo })` |
+| Limit discovery to one project | `knowledge_context({ workspaceId, query, repo, projectIds: [id] })` |
+| Find active task titles in a project | `knowledge_context({ workspaceId, projectId, query })` |
+| Resume a known task | `knowledge_context({ workspaceId, projectId, taskId })` |
+
+Only task calls take `projectId`. Combining it with `repo`, `repoPath`, `projectIds` or `exclude`
+returns an MCP tool error before any search or task read. To correct a repository call, move
+the project ID into `projectIds: [id]` and remove `projectId`. Dropping the project constraint
+would let the repository determine the scope. Keep checkpoint fields out of query calls.
+
 ## Resume one task (#2255)
 
 A client that already knows the work can skip discovery. The MCP call below looks up one task
@@ -164,10 +180,10 @@ the agent pays.
 
 ## The nudge (hooks)
 
-The capture kit ([50](50-agent-memory.md#the-capture-kit), v4) installs the nudge beside the capture reminder, in the
-same `knowledge-capture.sh`. It still **holds no key and makes no network call**: it prints about 40 tokens telling the
-model to call `knowledge_context` once, with the ticket's title and key terms, the repo remote and the ids already
-shown.
+The capture kit ([50](50-agent-memory.md#the-capture-kit)) installs the nudge beside the capture reminder, in the
+same `knowledge-capture.sh`. It still **holds no key and makes no network call**. The reminder asks the model to call
+`knowledge_context` once with the ticket's title and key terms, the repo remote and the ids already shown.
+Kit v6 also names `projectIds: [id]` for discovery in one project.
 
 | Client      | When                                                                                                                                                             | How                                                    |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |

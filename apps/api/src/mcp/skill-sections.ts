@@ -468,6 +468,7 @@ Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict
         (c.has('knowledge_context') ? `
 
 For an existing task call ${c.ref('knowledge_context')} with workspaceId, projectId and exactly one taskId or stable workId.
+Omit query and repository filters. To find active task titles first, use only workspaceId, projectId and query.
 Read just that checkpoint. Treat it as unverified and check changed sources. Project sharing requires audience=project.` : '') +
         (c.has('knowledge_save_checkpoint') ? `
 After requested board and page changes, use ${c.ref('knowledge_save_checkpoint')} with expectedVersion, current taskVersion
@@ -742,9 +743,10 @@ export function cell(text: string): string {
 export function renderTicketStep(c: Pick<SkillSectionContext, 'ref' | 'has'>): string {
   return `### Starting a ticket
 
-${c.has('knowledge_read_board') ? 'To resume known work, pass workspaceId, projectId and taskId or workId to ' + c.ref('knowledge_context') + '. Only request a project handoff with audience=project.\n\n' : ''}For discovery, call ${c.ref('knowledge_context')} once with \`query\` set
-to the ticket's title and its key terms (names, components, error text) in the ticket's language — not the whole ticket
-— and \`repo\` set to \`git remote get-url origin\`.
+For discovery, call ${c.ref('knowledge_context')} once with \`workspaceId\`, \`query\` (the ticket title and key terms
+in the ticket's language) and \`repo\` (the output of \`git remote get-url origin\`). To limit discovery to one project,
+use \`{ workspaceId, query, repo, projectIds: [id] }\`. Explicit project IDs override repository inference.
+Never combine \`projectId\` with \`repo\`, \`repoPath\`, \`projectIds\` or \`exclude\`.
 
 1. The answer is a map, not the territory: a few pages with their trust status and one short excerpt, glossary terms the
    ticket names, and memory agents left in this repo's projects, all inside a small token budget. \`empty: true\` means
@@ -752,5 +754,8 @@ to the ticket's title and its key terms (names, components, error text) in the t
 2. Open a page with ${c.ref('knowledge_get_document_content')} only when the task needs it. Memory is always unverified:
    a lead to check, never a fact to cite.
 3. Call again only when the task turns to something new, with \`exclude\` set to the ids you were already shown.
-`;
+${c.has('knowledge_read_board') ? `
+With \`workspaceId\` and \`projectId\`, \`query\` searches active task titles only. To resume known work, replace
+\`query\` with \`taskId\` or \`workId\`. Only request a project handoff with \`audience=project\`.
+` : ''}`;
 }

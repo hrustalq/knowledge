@@ -669,6 +669,66 @@ describe('task checkpoints over MCP', () => {
     return { client, checkpoints, discovery, mcp };
   }
 
+  it('shows the single-project discovery form before the first call, even on a core-only key', async () => {
+    const { client } = await setup('read', 'viewer', ['core']);
+    const tool = (await client.listTools()).tools.find(t => t.name === 'knowledge_context')!;
+    expect(client.getInstructions()).toContain('projectIds: [id]');
+    expect(tool.description).toContain('Never combine projectId with repo');
+    expect(tool.description).toContain('projectIds: [id]');
+    expect(tool.inputSchema.properties).toMatchObject({
+      projectId: { description: expect.stringContaining('repo') },
+      projectIds: { description: expect.stringContaining('projectIds: [id]') },
+      repo: { description: expect.stringContaining('Never pass projectId') },
+      query: { description: expect.stringContaining('task titles') },
+    });
+  });
+
+  it('passes the repository and explicit project scope through discovery unchanged', async () => {
+    const { client, discovery, checkpoints } = await setup('read', 'viewer', ['core']);
+    const remote = { workspaceId: WS_A, repo: 'git@example.org:team/app.git', query: 'Import' };
+    for (const args of [remote, { ...remote, projectIds: [FLOW_PROJECT], repoPath: 'src/app.ts', exclude: ['seen'] }]) {
+      const res = await client.callTool({ name: 'knowledge_context', arguments: args });
+      expect(res.isError).toBeFalsy();
+      expect(discovery).toHaveBeenLastCalledWith(expect.objectContaining(args), expect.anything(), expect.anything());
+    }
+    expect(discovery).toHaveBeenCalledTimes(2);
+    expect(checkpoints.read).not.toHaveBeenCalled();
+    expect(checkpoints.candidates).not.toHaveBeenCalled();
+  });
+
+  it('rejects mixed modes over MCP with a safe correction before any discovery, task or tracker read', async () => {
+    const { client, discovery, checkpoints, mcp } = await setup('read', 'viewer');
+    const findFirst = vi.fn();
+    Object.assign(mcp.prisma, { connectorWorkItem: { findFirst } });
+    const title = { workspaceId: WS_A, projectId: FLOW_PROJECT, query: 'private-query' };
+    const repo = 'git@example.org:private/repo.git';
+    const tracker = { workItemId: MEMO_ID, connectorId: FLOW_CHILD_A };
+    const reject = async (args: Record<string, unknown>, hint: string) => {
+      const res = await client.callTool({ name: 'knowledge_context', arguments: args });
+      expect(res.isError).toBe(true);
+      expect(res.content).toMatchObject([{ type: 'text', text: expect.stringContaining(hint) }]);
+      for (const value of Object.values(args).flat()) {
+        if (value) expect(JSON.stringify(res.content)).not.toContain(String(value));
+      }
+    };
+    for (const fields of [{ repo }, { repo: '' }, { repoPath: 'private/path' }, { projectIds: [MEMO_PROJECT] }, { exclude: ['private-id'] }]) {
+      await reject({ ...title, ...fields }, 'projectIds: [id]');
+    }
+    await reject({ ...target, repo }, 'Never combine projectId with repo');
+    await reject({ ...title, taskId: 4 }, 'query');
+    await reject({ ...title, audience: 'private' }, 'query');
+    await reject({ ...title, ...tracker }, 'query');
+    await reject({ ...target, ...tracker }, 'taskId');
+    await reject({ ...target, workId: 'private-work' }, 'taskId');
+    await reject({ workspaceId: WS_A, projectId: FLOW_PROJECT }, 'taskId');
+    await reject({ workspaceId: WS_A, query: title.query, taskId: 4 }, 'projectId');
+    await reject({ workspaceId: WS_A, repo }, 'query');
+    expect(discovery).not.toHaveBeenCalled();
+    expect(checkpoints.candidates).not.toHaveBeenCalled();
+    expect(checkpoints.read).not.toHaveBeenCalled();
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
   it('resumes exactly one task within the wire budget, with no search or memory recall', async () => {
     const { client, checkpoints, discovery } = await setup('write', 'editor');
     const res = await client.callTool({ name: 'knowledge_context', arguments: { ...target, budget: 600 } });
@@ -680,6 +740,8 @@ describe('task checkpoints over MCP', () => {
     expect((await client.callTool({ name: 'knowledge_save_checkpoint', arguments: save })).isError).toBeFalsy();
     expect(checkpoints.save).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS_A }), save, MEMO_ID, undefined);
     const choice = await client.callTool({ name: 'knowledge_context', arguments: { ...target, taskId: undefined, query: 'Import' } });
+    expect(choice.isError).toBeFalsy();
+    expect(checkpoints.candidates).toHaveBeenCalledWith(expect.anything(), FLOW_PROJECT, 'Import');
     expect(JSON.stringify(choice.content)).toContain('Import B');
     expect(checkpoints.read).toHaveBeenCalledOnce();
     expect(discovery).not.toHaveBeenCalled();

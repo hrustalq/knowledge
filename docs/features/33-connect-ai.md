@@ -299,7 +299,9 @@ Most clients load a skill's description and the server instructions, never the s
 reached no model without a hook (#1362). Where `knowledge_context` is offered, the rule is also in both places a
 model reads first: the `knowledge-core` description adds "or when starting work on a ticket or issue in a
 repository", and the server instructions add a line that names `knowledge_context`, with `repo` from
-`git remote get-url origin`. A caller not offered the tool gets neither. The core's connection line tells a model
+`git remote get-url origin`. Both the instructions and the skill explain that repository discovery takes
+`projectIds: [id]` even for a single project. The task selector `projectId` is incompatible with `repo`.
+A caller not offered the tool gets neither. The core's connection line tells a model
 whose client loads tools on demand (Hermes, pi) to search for `knowledge` before it calls the server not connected.
 pi's snippet marks `knowledge_whoami` and `knowledge_context` `toolExposure: "direct"`, which `pi mcp add` cannot set.
 

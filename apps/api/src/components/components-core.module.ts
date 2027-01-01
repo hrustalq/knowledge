@@ -5,6 +5,7 @@ import { PluginResolverModule } from '../connectors/plugin-resolver.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { ComponentUsagesService } from './component-usages.service.js';
+import { WorkGraphService } from './work-graph.service.js';
 import { ComponentsService } from './components.service.js';
 
 /**
@@ -25,7 +26,7 @@ import { ComponentsService } from './components.service.js';
  */
 @Module({
   imports: [PrismaModule, GraphModule, PermissionsCoreModule, StorageModule, PluginResolverModule],
-  providers: [ComponentsService, ComponentUsagesService],
-  exports: [ComponentsService, ComponentUsagesService],
+  providers: [ComponentsService, ComponentUsagesService, WorkGraphService],
+  exports: [ComponentsService, ComponentUsagesService, WorkGraphService],
 })
 export class ComponentsCoreModule {}

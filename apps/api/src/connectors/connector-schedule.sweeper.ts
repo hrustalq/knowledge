@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ConnectorProducer } from './connector.producer.js';
 import { aclSyncDue } from './connector-acl.js';
 import { ConnectorsService } from './connectors.service.js';
+import { CodeRepositoriesService } from './code-repositories.service.js';
 import { Ticker } from '../common/ticker.js';
 
 const SWEEP_INTERVAL_MS = 5 * 60_000;
@@ -41,6 +42,7 @@ export class ConnectorScheduleSweeper implements OnModuleInit, OnModuleDestroy {
     private readonly connectors: ConnectorsService,
     private readonly producer: ConnectorProducer,
     private readonly config: ConfigService<Env, true>,
+    private readonly repositories: CodeRepositoriesService,
   ) {}
 
   onModuleInit(): void {
@@ -120,6 +122,7 @@ export class ConnectorScheduleSweeper implements OnModuleInit, OnModuleDestroy {
       // the relay would enqueue it a second time in the same tick.
       await this.requeueStuck();
       if (!this.schedulesEnabled) return;
+      await this.repositories.refreshDue().catch(err => this.logger.warn({ msg: 'Code refresh failed', err }));
       const due = await this.prisma.connector.findMany({
         where: {
           enabled: true,

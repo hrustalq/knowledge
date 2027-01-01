@@ -935,7 +935,7 @@ describe('pause means paused (#1683)', () => {
         return key === 'CONNECTOR_SCHEDULE_ENABLED' ? true : 60;
       },
     };
-    const sweeper = new ConnectorScheduleSweeper(prisma as never, connectorsService as never, producer as never, config as never);
+    const sweeper = new ConnectorScheduleSweeper(prisma as never, connectorsService as never, producer as never, config as never, { refreshDue: async () => {} } as never);
     sweeper.onModuleInit();
     sweeper.onModuleDestroy();
 

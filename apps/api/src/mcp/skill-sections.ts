@@ -340,7 +340,10 @@ Entities are keyed \`type:name\` — \`service:identity\`, \`db:orders\`. The pr
 \`concept\` for anything else. Pick the prefix for the level you mean, so a page about one endpoint names \`op:\`, not only
 its service.
 
-- ${c.ref('knowledge_find_relations')} — what an entity touches, within N hops.
+- ${c.ref('knowledge_find_relations')} — what an entity touches, within N hops.${c.has('knowledge_work_graph') ? `
+- ${c.ref('knowledge_work_graph')} — when you need the code behind one task or page, start from projectId with taskId or documentId.
+  For a file use path and sourceId. Pass expectedHeadSha to pin a checkout. Follow the directed edges by node index.
+  Treat import names as static evidence and check notices before concluding nothing depends on a file.` : ''}
 - ${c.ref('knowledge_impact_analysis')} — what breaks if it changes (\`direction: "dependents"\`), or what it relies on.
 - ${c.ref('knowledge_trace_relation')} — the shortest path between two entities, with the pages that assert each hop.
 
@@ -382,7 +385,7 @@ Before editing a file, call ${c.ref('knowledge_code_usages')} with \`workspaceId
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link${c.has('knowledge_list_connectors') ? ` from ${c.ref('knowledge_list_connectors')}` : ''}.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`)${
     c.has('knowledge_impact_analysis')
       ? `, and
@@ -461,7 +464,15 @@ checks in description. Set kind to epic and pass children as short titles for a 
 its current version and only changed fields. Add sources with documentIds and remove them with unlinkDocumentIds.
 Task link and tag arrays replace their lists. Use parentId for hierarchy,
 related for peers, blockedBy for prerequisites, area and tags to classify, and releaseId to pin a listed release.
-Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict before retrying.` : ''),
+Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict before retrying.` : '') +
+        (c.has('knowledge_context') ? `
+
+For an existing task call ${c.ref('knowledge_context')} with workspaceId, projectId and exactly one taskId or stable workId.
+Read just that checkpoint. Treat it as unverified and check changed sources. Project sharing requires audience=project.` : '') +
+        (c.has('knowledge_save_checkpoint') ? `
+After requested board and page changes, use ${c.ref('knowledge_save_checkpoint')} with expectedVersion, current taskVersion
+for a board task, progress, tests, ruledOut and nextAction. Include source documentIds and a full headSha when known.
+Keep it private unless asked to share. Omit logs, secrets, chat and page text. Re-read on conflict.` : ''),
     });
   if (c.has('knowledge_scaffold_project'))
     out.push({
@@ -728,10 +739,10 @@ export function cell(text: string): string {
  * "Starting a ticket" (#1197): the skill's step, and the text the Connect AI
  * page shows beside the capture kit. Push a map, pull the territory.
  */
-export function renderTicketStep(c: Pick<SkillSectionContext, 'ref'>): string {
+export function renderTicketStep(c: Pick<SkillSectionContext, 'ref' | 'has'>): string {
   return `### Starting a ticket
 
-When you pick up a ticket, an issue or a task, call ${c.ref('knowledge_context')} once before anything else, with \`query\` set
+${c.has('knowledge_read_board') ? 'To resume known work, pass workspaceId, projectId and taskId or workId to ' + c.ref('knowledge_context') + '. Only request a project handoff with audience=project.\n\n' : ''}For discovery, call ${c.ref('knowledge_context')} once with \`query\` set
 to the ticket's title and its key terms (names, components, error text) in the ticket's language — not the whole ticket
 — and \`repo\` set to \`git remote get-url origin\`.
 

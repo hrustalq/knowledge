@@ -1044,6 +1044,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{id}/board/{taskId}/checkpoint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect one private or explicitly shared task checkpoint */
+        get: operations["BoardController_checkpoint"];
+        /** Correct a checkpoint or erase its history at the expected version */
+        put: operations["BoardController_updateCheckpoint"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{id}/board/{taskId}": {
         parameters: {
             query?: never;
@@ -6993,6 +7011,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{id}/work-graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trace one task, document or indexed file to nearby work in this project */
+        get: operations["WorkGraphController_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}/component": {
         parameters: {
             query?: never;
@@ -11004,6 +11039,21 @@ export interface components {
             /** @description New child tasks, created in the same transaction. */
             children?: string[];
         };
+        EditCheckpointDto: {
+            /** @enum {string} */
+            audience: "private" | "project";
+            expectedVersion: number;
+            taskVersion: number;
+            delete?: boolean;
+            progress?: string;
+            nextAction?: string;
+            tests?: string;
+            ruledOut?: string;
+            headSha?: string;
+            files?: string[];
+            documentIds?: string[];
+            proposalId?: string;
+        };
         EditBoardTaskDto: {
             title: string;
             description: string;
@@ -11668,7 +11718,9 @@ export interface components {
             query: string;
             /** @description The repo's git remote (git@host:org/repo.git, https://host/org/repo); memory comes from the projects whose code or docs connector reads it */
             repo?: string;
-            /** @description Projects to read memory from, beside what repo resolves to */
+            /** @description Repository-relative file to match folder links */
+            repoPath?: string;
+            /** @description Scope pages, terms and memory to these projects, overriding repo inference */
             projectIds?: string[];
             /** @description Page, term or memory ids an earlier call already showed */
             exclude?: string[];
@@ -17230,6 +17282,14 @@ export interface components {
             matchedPattern: string | null;
             effective: components["schemas"]["WebAccessMode"];
         };
+        CheckpointNote: {
+            progress: string;
+            nextAction: string;
+            tests?: string;
+            ruledOut?: string;
+            files?: string[];
+            headSha?: string;
+        };
         ChunkSummary: {
             chunkId: string;
             headingPath: string[];
@@ -17243,6 +17303,7 @@ export interface components {
             folder: string;
             projectId: string | null;
             documentId: string | null;
+            hasInventory?: boolean;
             /** @enum {string} */
             status: "indexing" | "indexed" | "partial" | "failed" | "unavailable";
             headSha: string | null;
@@ -17268,6 +17329,8 @@ export interface components {
             /** @enum {string} */
             status: "indexed" | "unavailable" | "limit" | "cycle";
         };
+        /** @enum {string} */
+        CodeTargetStatus: "present" | "missing" | "unsupported" | "unknown";
         CodeUsagePage: {
             id: string;
             title: string;
@@ -17283,6 +17346,12 @@ export interface components {
             hiddenPages: number;
         };
         CodeUsageSource: {
+            folders?: string[];
+            indexedAt?: string | null;
+            targetStatus?: components["schemas"]["CodeTargetStatus"];
+            /** @enum {string} */
+            issue?: "first-pull" | "disabled" | "failed" | "no-index" | "refreshing" | "stale";
+            matchesExpectedHead?: boolean;
             id: string;
             repoUrl: string;
             branch: string;
@@ -17299,6 +17368,10 @@ export interface components {
             /** @enum {string} */
             indexStatus: "unresolved" | "unavailable" | "indexed" | "partial";
             sources?: components["schemas"]["CodeUsageSource"][];
+            mixedRevisions?: boolean;
+            targetStatus?: components["schemas"]["CodeTargetStatus"];
+            matchesExpectedHead?: boolean;
+            importCoverage?: string[];
             headSha: string | null;
             paths: string[];
             symbols: string[];
@@ -22753,6 +22826,44 @@ export interface components {
         };
         /** @enum {string} */
         SuitePrerequisiteSource: "link" | "path-param";
+        TaskCheckpointResponse: {
+            /** @enum {string} */
+            audience: "private" | "project";
+            version: number;
+            note: components["schemas"]["CheckpointNote"] | null;
+            savedAt?: string;
+            task?: {
+                id: number;
+                title: string;
+                status: string;
+                version: number;
+                blockedBy: number[];
+            };
+            tracker?: {
+                id: string;
+                title: string;
+                state: string;
+                updatedAt: string;
+            };
+            proposal?: {
+                id: string;
+                status: string;
+            };
+            pages: {
+                id: string;
+                title: string;
+                revisionId: string | null;
+            }[];
+            changes?: {
+                /** @enum {string} */
+                task: "changed" | "same" | "unknown";
+                /** @enum {string} */
+                code: "changed" | "same" | "unknown";
+                documents: string[];
+                proposal?: boolean;
+            };
+            eraseOnly?: boolean;
+        };
         TemplateDetail: {
             ref: components["schemas"]["TemplateRef"];
             id: string | null;
@@ -23103,6 +23214,44 @@ export interface components {
         WikiEffort: "low" | "medium" | "high";
         /** @enum {string} */
         WikiSection: "overview" | "architecture" | "modules" | "data-flow" | "api" | "changelog";
+        WorkGraphEdge: {
+            from: number;
+            to: number;
+            /** @enum {string} */
+            relation: "uses-page" | "links" | "documents" | "imports" | "blocks" | "parent" | "related";
+            names?: string[];
+        };
+        WorkGraphNode: {
+            /** @enum {string} */
+            kind: "task";
+            taskId: number;
+            title: string;
+            version: number;
+            status: string;
+        } | {
+            /** @enum {string} */
+            kind: "document";
+            documentId: string;
+            title: string;
+            urlSlug: string;
+            revisionId: string | null;
+        } | {
+            /** @enum {string} */
+            kind: "file";
+            title: string;
+            sourceId: string;
+            repository: string;
+            branch: string;
+            headSha: string | null;
+        };
+        /** @enum {string} */
+        WorkGraphNotice: "ambiguous-source" | "no-index" | "partial-index" | "head-mismatch" | "missing-file" | "stale-declaration";
+        WorkGraphResponse: {
+            nodes: components["schemas"]["WorkGraphNode"][];
+            edges: components["schemas"]["WorkGraphEdge"][];
+            notices: components["schemas"]["WorkGraphNotice"][];
+            truncated: boolean;
+        };
         /** @enum {string} */
         WorkItemConflictRule: "off" | "on";
         /** @enum {string} */
@@ -26863,6 +27012,98 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardWriteResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    BoardController_checkpoint: {
+        parameters: {
+            query: {
+                audience: "private" | "project";
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCheckpointResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    BoardController_updateCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditCheckpointDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCheckpointResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
@@ -46809,6 +47050,57 @@ export interface operations {
             };
         };
     };
+    WorkGraphController_read: {
+        parameters: {
+            query?: {
+                taskId?: number;
+                documentId?: string;
+                path?: string;
+                sourceId?: string;
+                expectedHeadSha?: string;
+                depth?: number;
+                limit?: number;
+                budget?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkGraphResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     ComponentsController_get: {
         parameters: {
             query?: never;
@@ -46852,6 +47144,8 @@ export interface operations {
     ComponentsController_usagesOf: {
         parameters: {
             query?: {
+                /** @description Only include usages at this full Git commit SHA */
+                expectedHeadSha?: string;
                 /** @description Comma-separated export names a use must import; replaces the page's declared `symbols` when given */
                 symbols?: string;
                 /** @description Usage sites to list; defaults to 200 */
@@ -46899,6 +47193,8 @@ export interface operations {
     CodeUsagesController_list: {
         parameters: {
             query: {
+                /** @description Only include usages at this full Git commit SHA */
+                expectedHeadSha?: string;
                 /** @description Comma-separated export names a use must import; replaces the page's declared `symbols` when given */
                 symbols?: string;
                 /** @description Usage sites to list; defaults to 200 */

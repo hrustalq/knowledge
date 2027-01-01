@@ -52,7 +52,7 @@ export class CodeImportsService {
     await this.prisma.$transaction(
       async (tx) => {
         await tx.connector.update({
-          where: { id: connector.id }, data: { codeSubmodules: (index.submodules ?? []) as unknown as Prisma.InputJsonValue },
+          where: { id: connector.id }, data: { codeIndexedAt: new Date(), codeIndexIssue: null, codeSubmodules: (index.submodules ?? []) as unknown as Prisma.InputJsonValue },
         });
         await tx.codeImport.deleteMany({ where: { connectorId: connector.id } });
         for (let i = 0; i < rows.length; i += INSERT_BATCH) {

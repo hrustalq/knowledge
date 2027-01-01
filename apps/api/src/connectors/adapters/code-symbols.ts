@@ -131,11 +131,8 @@ export interface ImportRef {
  * repository layout, which this file deliberately knows nothing about.
  *
  * ECMAScript re-exports (`export … from`) count as imports, because a barrel
- * file uses what it re-exports. Python yields its relative imports only
- * (`from .x import y`, specifier `.x`): an absolute one names a package root
- * this file cannot know, and the callers before #236 never saw Python imports
- * at all, so adding the absolute ones would change every wiki page that lists
- * dependencies.
+ * file uses what it re-exports. Python roots and Go modules resolve against
+ * the checkout. Resolution drops third-party packages.
  */
 export function extractImports(language: CodeLanguage, tree: Tree): ImportRef[] {
   const out = new Map<string, Set<string>>();
@@ -148,7 +145,7 @@ export function extractImports(language: CodeLanguage, tree: Tree): ImportRef[] 
   };
   const ecma = language === 'typescript' || language === 'tsx' || language === 'javascript';
   const visit = (node: Node, depth: number): void => {
-    if (depth > 2) return; // imports live at the top; do not walk whole bodies
+    if (depth > (language === 'go' ? 3 : 2)) return; // imports live at the top; do not walk whole bodies
     const type = node.type;
     if (ecma && type === 'import_statement') {
       add(sourceOf(node), ecmaImportNames(node));
@@ -162,10 +159,14 @@ export function extractImports(language: CodeLanguage, tree: Tree): ImportRef[] 
       }
     } else if (type === 'import_from_statement') {
       const module = node.childForFieldName('module_name');
-      if (module?.type === 'relative_import') add(module.text, pythonNames(node));
+      if (module) add(module.text, pythonNames(node));
+    } else if (language === 'python' && type === 'import_statement') {
+      for (const name of pythonNames(node)) add(name, ['*']);
+    } else if (language === 'go' && type === 'import_spec') {
+      add(firstString(node), node.childForFieldName('name')?.text === '_' ? [] : ['*']);
     } else if (
       type === 'import_statement' ||
-      type === 'import_declaration' ||
+      (language !== 'go' && type === 'import_declaration') ||
       type === 'import_spec' ||
       type === 'use_declaration'
     ) {

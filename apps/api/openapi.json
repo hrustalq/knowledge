@@ -6213,6 +6213,170 @@
         ]
       }
     },
+    "/v1/projects/{id}/board/{taskId}/checkpoint": {
+      "get": {
+        "operationId": "BoardController_checkpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "audience",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "private",
+                "project"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCheckpointResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect one private or explicitly shared task checkpoint",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "operationId": "BoardController_updateCheckpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCheckpointDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCheckpointResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Correct a checkpoint or erase its history at the expected version",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/projects/{id}/board/{taskId}": {
       "put": {
         "operationId": "BoardController_edit",
@@ -38202,6 +38366,134 @@
         ]
       }
     },
+    "/v1/projects/{id}/work-graph": {
+      "get": {
+        "operationId": "WorkGraphController_read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "documentId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sourceId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedHeadSha",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "depth",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "budget",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkGraphResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Trace one task, document or indexed file to nearby work in this project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/documents/{id}/component": {
       "get": {
         "operationId": "ComponentsController_get",
@@ -38267,6 +38559,15 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expectedHeadSha",
+            "required": false,
+            "in": "query",
+            "description": "Only include usages at this full Git commit SHA",
             "schema": {
               "type": "string"
             }
@@ -38347,6 +38648,15 @@
       "get": {
         "operationId": "CodeUsagesController_list",
         "parameters": [
+          {
+            "name": "expectedHeadSha",
+            "required": false,
+            "in": "query",
+            "description": "Only include usages at this full Git commit SHA",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "symbols",
             "required": false,
@@ -57586,7 +57896,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.87.0",
+    "version": "0.88.0",
     "contact": {}
   },
   "tags": [],
@@ -58593,6 +58903,62 @@
           "documentIds",
           "area",
           "tags"
+        ]
+      },
+      "EditCheckpointDto": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ]
+          },
+          "expectedVersion": {
+            "type": "number"
+          },
+          "taskVersion": {
+            "type": "number"
+          },
+          "delete": {
+            "type": "boolean"
+          },
+          "progress": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": "string"
+          },
+          "tests": {
+            "type": "string"
+          },
+          "ruledOut": {
+            "type": "string"
+          },
+          "headSha": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposalId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "audience",
+          "expectedVersion",
+          "taskVersion"
         ]
       },
       "EditBoardTaskDto": {
@@ -60492,8 +60858,12 @@
             "type": "string",
             "description": "The repo's git remote (git@host:org/repo.git, https://host/org/repo); memory comes from the projects whose code or docs connector reads it"
           },
+          "repoPath": {
+            "type": "string",
+            "description": "Repository-relative file to match folder links"
+          },
           "projectIds": {
-            "description": "Projects to read memory from, beside what repo resolves to",
+            "description": "Scope pages, terms and memory to these projects, overriding repo inference",
             "type": "array",
             "items": {
               "type": "string",
@@ -78736,6 +79106,36 @@
           "effective"
         ]
       },
+      "CheckpointNote": {
+        "type": "object",
+        "properties": {
+          "progress": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": "string"
+          },
+          "tests": {
+            "type": "string"
+          },
+          "ruledOut": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "headSha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "progress",
+          "nextAction"
+        ]
+      },
       "ChunkSummary": {
         "type": "object",
         "properties": {
@@ -78783,6 +79183,9 @@
           "documentId": {
             "type": "string",
             "nullable": true
+          },
+          "hasInventory": {
+            "type": "boolean"
           },
           "status": {
             "type": "string",
@@ -78905,6 +79308,15 @@
           "status"
         ]
       },
+      "CodeTargetStatus": {
+        "type": "string",
+        "enum": [
+          "present",
+          "missing",
+          "unsupported",
+          "unknown"
+        ]
+      },
       "CodeUsagePage": {
         "type": "object",
         "properties": {
@@ -78973,6 +79385,33 @@
       "CodeUsageSource": {
         "type": "object",
         "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "indexedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetStatus": {
+            "$ref": "#/components/schemas/CodeTargetStatus"
+          },
+          "issue": {
+            "type": "string",
+            "enum": [
+              "first-pull",
+              "disabled",
+              "failed",
+              "no-index",
+              "refreshing",
+              "stale"
+            ]
+          },
+          "matchesExpectedHead": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -79048,6 +79487,21 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CodeUsageSource"
+            }
+          },
+          "mixedRevisions": {
+            "type": "boolean"
+          },
+          "targetStatus": {
+            "$ref": "#/components/schemas/CodeTargetStatus"
+          },
+          "matchesExpectedHead": {
+            "type": "boolean"
+          },
+          "importCoverage": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "headSha": {
@@ -102839,6 +103293,167 @@
           "path-param"
         ]
       },
+      "TaskCheckpointResponse": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ]
+          },
+          "version": {
+            "type": "number"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckpointNote"
+              }
+            ],
+            "nullable": true
+          },
+          "savedAt": {
+            "type": "string"
+          },
+          "task": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "version": {
+                "type": "number"
+              },
+              "blockedBy": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "version",
+              "blockedBy"
+            ]
+          },
+          "tracker": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "state",
+              "updatedAt"
+            ]
+          },
+          "proposal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "status"
+            ]
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "revisionId": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "revisionId"
+              ]
+            }
+          },
+          "changes": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "same",
+                  "unknown"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "same",
+                  "unknown"
+                ]
+              },
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "proposal": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "task",
+              "code",
+              "documents"
+            ]
+          },
+          "eraseOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audience",
+          "version",
+          "note",
+          "pages"
+        ]
+      },
       "TemplateDetail": {
         "type": "object",
         "properties": {
@@ -104340,6 +104955,183 @@
           "data-flow",
           "api",
           "changelog"
+        ]
+      },
+      "WorkGraphEdge": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "number"
+          },
+          "to": {
+            "type": "number"
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "uses-page",
+              "links",
+              "documents",
+              "imports",
+              "blocks",
+              "parent",
+              "related"
+            ]
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "relation"
+        ]
+      },
+      "WorkGraphNode": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "task"
+                ]
+              },
+              "taskId": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "version": {
+                "type": "number"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "taskId",
+              "title",
+              "version",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "document"
+                ]
+              },
+              "documentId": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "urlSlug": {
+                "type": "string"
+              },
+              "revisionId": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "kind",
+              "documentId",
+              "title",
+              "urlSlug",
+              "revisionId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "file"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "sourceId": {
+                "type": "string"
+              },
+              "repository": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "headSha": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "sourceId",
+              "repository",
+              "branch",
+              "headSha"
+            ]
+          }
+        ]
+      },
+      "WorkGraphNotice": {
+        "type": "string",
+        "enum": [
+          "ambiguous-source",
+          "no-index",
+          "partial-index",
+          "head-mismatch",
+          "missing-file",
+          "stale-declaration"
+        ]
+      },
+      "WorkGraphResponse": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkGraphNode"
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkGraphEdge"
+            }
+          },
+          "notices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkGraphNotice"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "notices",
+          "truncated"
         ]
       },
       "WorkItemConflictRule": {

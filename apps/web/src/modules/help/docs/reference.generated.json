@@ -6152,6 +6152,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/{id}/board/{taskId}/checkpoint",
+      "tag": "projects",
+      "summary": "Inspect one private or explicitly shared task checkpoint",
+      "role": "viewer",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/{id}/board/{taskId}/checkpoint",
+      "tag": "projects",
+      "summary": "Correct a checkpoint or erase its history at the expected version",
+      "role": "editor",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/{id}/deletion-preview",
       "tag": "projects",
       "summary": "What deleting this project would relocate (pass ?target= for glossary conflicts)",
@@ -6297,6 +6317,16 @@
       "summary": "Set a project's handoff rules (workspace admin or the project's maintainer); null inherits, off opts out",
       "role": null,
       "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/{id}/work-graph",
+      "tag": "projects",
+      "summary": "Trace one task, document or indexed file to nearby work in this project",
+      "role": "viewer",
+      "source": "project",
       "public": false,
       "platformAdmin": false
     },
@@ -8016,7 +8046,7 @@
     },
     {
       "name": "knowledge_code_usages",
-      "description": "Where code is used, from a codebase connector's import index at its indexed head: every file importing the given path (a file, directory or glob) or the code a component page declares, what each imports, and the pages documenting each usage site — component pages covering it first, else its repo wiki module page. Also lists the component pages covering the path. Give documentId, or workspaceId + path. Use it with projectId or contextDocumentId to include project or document links. Matching scopes combine. Use connectorId to narrow to one link. Check sources for commits and submodule coverage. Only indexStatus=\"indexed\" can establish that the index has no matching callers. Imports inside the queried paths are excluded. TS/JS resolves relative imports, tsconfig path aliases and workspace packages; other languages relative imports only.",
+      "description": "Where code is used, from a codebase connector's import index at its indexed head: every file importing the given path (a file, directory or glob) or the code a component page declares, what each imports, and the pages documenting each usage site — component pages covering it first, else its repo wiki module page. Also lists the component pages covering the path. Give documentId, or workspaceId + path. Use it with projectId or contextDocumentId to include project or document links. Matching scopes combine. Use connectorId to narrow to one link. Check sources for commits and submodule coverage. Pass expectedHeadSha to select a commit. Check matchesExpectedHead, mixedRevisions, targetStatus and source coverage before trusting an empty result. Imports inside the queried paths are excluded. TS/JS resolves relative imports, tsconfig aliases and workspace packages. Also supports Python relative and root/src imports and local Go packages.",
       "inputs": [
         {
           "name": "documentId",
@@ -8032,6 +8062,10 @@
         },
         {
           "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "expectedHeadSha",
           "optional": true
         },
         {
@@ -8102,18 +8136,50 @@
     },
     {
       "name": "knowledge_context",
-      "description": "Call first when you start on a ticket, an issue or a task: what this workspace already knows about it, as pointers inside a small token budget. Pages (title, id, trust status, one short excerpt; outdated and expired pages are flagged and ranked below verified ones), glossary terms the query names, and memory agents left in the projects this repo belongs to (always unverified). Open a page with knowledge_get_document_content only when the task needs it. empty: true means nothing relevant is known; carry on without it. A second call passes the ids already shown in exclude.",
+      "description": "Resume one task with projectId plus taskId, workId or workItemId and connectorId. Returns only live state and one unverified checkpoint. With projectId and query alone, choose from active task titles. Never guess a task from a repo. For discovery omit projectId and provide query. Get what this workspace already knows as pointers inside a small token budget. Pages (title, id, trust status, one short excerpt; outdated and expired pages are flagged and ranked below verified ones), glossary terms the query names, and memory agents left in the projects this repo belongs to (always unverified). Open a page with knowledge_get_document_content only when the task needs it. empty: true means nothing relevant is known; carry on without it. A second call passes the ids already shown in exclude.",
       "inputs": [
         {
           "name": "workspaceId",
           "optional": false
         },
         {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "workId",
+          "optional": true
+        },
+        {
+          "name": "workItemId",
+          "optional": true
+        },
+        {
+          "name": "connectorId",
+          "optional": true
+        },
+        {
+          "name": "audience",
+          "optional": true
+        },
+        {
+          "name": "headSha",
+          "optional": true
+        },
+        {
           "name": "query",
-          "optional": false
+          "optional": true
         },
         {
           "name": "repo",
+          "optional": true
+        },
+        {
+          "name": "repoPath",
           "optional": true
         },
         {
@@ -10191,6 +10257,84 @@
       ]
     },
     {
+      "name": "knowledge_save_checkpoint",
+      "description": "Save a short unverified progress note and nextAction after requested page and board updates. Use one taskId, workId or tracker workItemId with connectorId. Read knowledge_context first for expectedVersion. Keep it private unless the user explicitly asks for audience=project. No logs, page bodies, secrets or private chat. Use delete=true only on request to erase that audience’s history.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": false
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "workId",
+          "optional": true
+        },
+        {
+          "name": "workItemId",
+          "optional": true
+        },
+        {
+          "name": "connectorId",
+          "optional": true
+        },
+        {
+          "name": "audience",
+          "optional": true
+        },
+        {
+          "name": "headSha",
+          "optional": true
+        },
+        {
+          "name": "expectedVersion",
+          "optional": false
+        },
+        {
+          "name": "taskVersion",
+          "optional": true
+        },
+        {
+          "name": "progress",
+          "optional": true
+        },
+        {
+          "name": "nextAction",
+          "optional": true
+        },
+        {
+          "name": "tests",
+          "optional": true
+        },
+        {
+          "name": "ruledOut",
+          "optional": true
+        },
+        {
+          "name": "files",
+          "optional": true
+        },
+        {
+          "name": "documentIds",
+          "optional": true
+        },
+        {
+          "name": "proposalId",
+          "optional": true
+        },
+        {
+          "name": "delete",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_scaffold_project",
       "description": "Create a project from a blueprint in one transaction: the project, its conventions (styleguide, templates, glossary) and every page of its tree, published at once. Pages nobody has written yet stay out of search until their first real edit. Pass exactly one of blueprintKey (from knowledge_list_blueprints) or blueprint (inline JSON of the same shape as an entry's blueprint, validated server-side). A blueprint with a styleguide needs a workspace admin. With parentId the tree is added under that page of its existing project and no conventions are written. Returns the project and how many pages were created.",
       "inputs": [
@@ -10529,6 +10673,48 @@
       "name": "knowledge_whoami",
       "description": "Start here. Who this connection acts as, what its API key is limited to, and every workspace it can reach with your role in it and its projects (ids included). Every other tool takes one of these workspaceIds. `toolsets` names the toolsets it is offered, so a missing group of tools is explained rather than absent. `skill.stamp` is the stamp a knowledge skill generated now would carry: an installed one naming another stamp, or none, is out of date, so tell the person once.",
       "inputs": []
+    },
+    {
+      "name": "knowledge_work_graph",
+      "description": "Trace nearby work in one project. Choose one root: taskId, documentId, or an exact path with sourceId from knowledge_code_usages. Follow board links, published page links, component declarations and static imports with names. Imports do not prove runtime calls. The root is nodes[0]. Directed edges use zero-based node indexes. Check notices and truncated before relying on missing paths.",
+      "inputs": [
+        {
+          "name": "projectId",
+          "optional": false
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "documentId",
+          "optional": true
+        },
+        {
+          "name": "path",
+          "optional": true
+        },
+        {
+          "name": "sourceId",
+          "optional": true
+        },
+        {
+          "name": "expectedHeadSha",
+          "optional": true
+        },
+        {
+          "name": "depth",
+          "optional": true
+        },
+        {
+          "name": "limit",
+          "optional": true
+        },
+        {
+          "name": "budget",
+          "optional": true
+        }
+      ]
     }
   ]
 }

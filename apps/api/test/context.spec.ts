@@ -136,6 +136,7 @@ describe('ContextService', () => {
 
   function build(results: SearchResult[]) {
     const prisma = {
+      codeBinding: { findMany: async () => [] },
       connector: {
         findMany: vi.fn(async () => [
           { projectId: OPEN, config: { repoUrl: 'https://github.com/org/repo' } },
@@ -176,10 +177,19 @@ describe('ContextService', () => {
   });
 
   it('resolves the repo to the projects the caller may see, and reads memory from those alone', async () => {
-    const { svc, memory } = build([]);
+    const { svc, memory, search } = build([]);
     const res = await svc.context({ workspaceId: WS, query: 'q', repo: 'git@github.com:org/repo.git' }, outsider, caller);
     expect(res.projectIds).toEqual([OPEN]);
+    expect(search.search).toHaveBeenCalledWith(expect.objectContaining({ filters: { projectIds: [OPEN] } }), outsider);
     expect(memory.recallProjects).toHaveBeenCalledWith(expect.objectContaining({ projectIds: [OPEN] }));
+  });
+
+  it('does not widen an inaccessible or missing selection to workspace search', async () => {
+    const { svc, search } = build([hit('other', 0.9)]);
+    for (const filter of [{ projectIds: [SECRET] }, { repo: 'https://github.com/org/missing' }]) {
+      expect(await svc.context({ workspaceId: WS, query: 'billing', ...filter }, outsider, caller)).toMatchObject({ empty: true });
+    }
+    expect(search.search).not.toHaveBeenCalled();
   });
 
   it('answers empty when nothing passes a floor', async () => {

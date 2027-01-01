@@ -441,6 +441,7 @@ import type {
   StyleguideSummary,
   SubmitImportResponse,
   SuggestGlossaryTermsResponse,
+  TaskCheckpointResponse,
   TemplateDetail,
   TestFixtureResponse,
   TestIdentityProviderResponse,
@@ -461,6 +462,7 @@ import type {
   VerifySsoDomainResponse,
   VoiceProfileResponse,
   VoiceSettingsResponse,
+  WorkGraphResponse,
   WorkItemRulesResponse,
   WorkflowDefinitionInfo,
   WorkflowNodeEventResponse,
@@ -919,6 +921,7 @@ export interface ContractResponses {
   StyleguideSummary: StyleguideSummary;
   SubmitImportResponse: SubmitImportResponse;
   SuggestGlossaryTermsResponse: SuggestGlossaryTermsResponse;
+  TaskCheckpointResponse: TaskCheckpointResponse;
   TemplateDetail: TemplateDetail;
   TestFixtureResponse: TestFixtureResponse;
   TestIdentityProviderResponse: TestIdentityProviderResponse;
@@ -939,6 +942,7 @@ export interface ContractResponses {
   VerifySsoDomainResponse: VerifySsoDomainResponse;
   VoiceProfileResponse: VoiceProfileResponse;
   VoiceSettingsResponse: VoiceSettingsResponse;
+  WorkGraphResponse: WorkGraphResponse;
   WorkItemRulesResponse: WorkItemRulesResponse;
   WorkflowDefinitionInfo: WorkflowDefinitionInfo;
   WorkflowNodeEventResponse: WorkflowNodeEventResponse;

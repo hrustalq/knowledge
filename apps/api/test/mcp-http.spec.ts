@@ -647,6 +647,84 @@ describe('project board MCP tools', () => {
   });
 });
 
+describe('task checkpoints over MCP', () => {
+  const target = { workspaceId: WS_A, projectId: FLOW_PROJECT, taskId: 4 };
+  const save = { ...target, expectedVersion: 0, taskVersion: 3, progress: 'Reproduced', nextAction: 'Try again' };
+  async function setup(scope: 'read' | 'write', role: 'editor' | 'viewer', toolsets?: ('core' | 'projects')[]) {
+    const access = accessWith(role);
+    Object.assign(access, { workspaceOfProject: async () => WS_A });
+    const { mcp } = service(access);
+    const checkpoints = {
+      read: vi.fn(async () => ({
+        audience: 'private', version: 1, task: { id: 4, status: 'ready', version: 3, title: 'Import A', blockedBy: [] },
+        note: { nextAction: 'Try again', progress: 'A'.repeat(800), ruledOut: 'B'.repeat(400), files: Array(8).fill('x'.repeat(240)) },
+        pages: [],
+      })),
+      candidates: vi.fn(async () => [{ id: 4, title: 'Import A' }, { id: 5, title: 'Import B' }]),
+      save: vi.fn(async () => ({ version: 2 })),
+    };
+    const discovery = vi.fn(async () => ({ empty: true }));
+    Object.assign(mcp, { checkpoints, context: { context: discovery } });
+    const client = await connect(mcp, keyPrincipal({ id: MEMO_ID, scope, workspaceId: WS_A, toolsets }));
+    return { client, checkpoints, discovery, mcp };
+  }
+
+  it('resumes exactly one task within the wire budget, with no search or memory recall', async () => {
+    const { client, checkpoints, discovery } = await setup('write', 'editor');
+    const res = await client.callTool({ name: 'knowledge_context', arguments: { ...target, budget: 600 } });
+    const text = (res.content as { text: string }[])[0].text;
+    expect(text.length).toBeLessThanOrEqual(2400);
+    expect(text.split('\n')[0]).not.toContain('Try again');
+    expect(readPageText(text)).toMatchObject({ version: 1, truncated: true, note: { nextAction: 'Try again' } });
+    expect(checkpoints.read).toHaveBeenCalledOnce();
+    expect((await client.callTool({ name: 'knowledge_save_checkpoint', arguments: save })).isError).toBeFalsy();
+    expect(checkpoints.save).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS_A }), save, MEMO_ID, undefined);
+    const choice = await client.callTool({ name: 'knowledge_context', arguments: { ...target, taskId: undefined, query: 'Import' } });
+    expect(JSON.stringify(choice.content)).toContain('Import B');
+    expect(checkpoints.read).toHaveBeenCalledOnce();
+    expect(discovery).not.toHaveBeenCalled();
+    await client.callTool({ name: 'knowledge_context', arguments: { workspaceId: WS_A, query: 'Import' } });
+    expect(discovery).toHaveBeenCalledOnce();
+  });
+
+  it('prevents core-only keys using project context and rejects writes without project edit rights', async () => {
+    const { client, checkpoints } = await setup('read', 'editor', ['core']);
+    expect((await client.callTool({ name: 'knowledge_context', arguments: target })).isError).toBe(true);
+    expect(checkpoints.read).not.toHaveBeenCalled();
+    expect((await client.listTools()).tools.map(t => t.name)).not.toContain('knowledge_save_checkpoint');
+    const pinned = await connect((await setup('read', 'editor')).mcp, keyPrincipal({
+      id: MEMO_ID, scope: 'capture', workspaceId: WS_A, projectIds: [MEMO_PROJECT],
+    }));
+    expect((await pinned.callTool({ name: 'knowledge_context', arguments: target })).isError).toBe(true);
+    const viewer = await setup('write', 'viewer');
+    expect((await viewer.client.callTool({ name: 'knowledge_save_checkpoint', arguments: save })).isError).toBe(true);
+    expect(viewer.checkpoints.save).not.toHaveBeenCalled();
+    const editor = await setup('write', 'editor');
+    expect((await editor.client.callTool({ name: 'knowledge_save_checkpoint', arguments: { ...save, workspaceId: WS_B } })).isError).toBe(true);
+    expect(editor.checkpoints.save).not.toHaveBeenCalled();
+    expect((await editor.client.callTool({ name: 'knowledge_context', arguments: { workspaceId: WS_A, query: 'Import', taskId: 4 } })).isError).toBe(true);
+    expect(editor.discovery).not.toHaveBeenCalled();
+  });
+
+  it('requires connector access and the tracker projection’s own page visibility', async () => {
+    const { client, mcp, checkpoints } = await setup('read', 'viewer');
+    const tracker = { ...target, taskId: undefined, workItemId: MEMO_ID, connectorId: FLOW_CHILD_A };
+    const item = { id: MEMO_ID, connectorId: FLOW_CHILD_A };
+    const findFirst = vi.fn(async () => item);
+    Object.assign(mcp.prisma, { connectorWorkItem: { findFirst } });
+    const visible = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([item]);
+    Object.assign(mcp, { workItems: { visible } });
+    const call = () => client.callTool({ name: 'knowledge_context', arguments: tracker });
+    expect((await call()).isError).toBe(true);
+    expect(checkpoints.read).not.toHaveBeenCalled();
+    expect((await call()).isError).toBeFalsy();
+    expect(visible).toHaveBeenCalledTimes(2);
+    expect(findFirst.mock.calls[0][0].where).toMatchObject({
+      workspaceId: WS_A, id: MEMO_ID, connectorId: FLOW_CHILD_A, connector: { projectId: FLOW_PROJECT },
+    });
+  });
+});
+
 describe('member paths and project search', () => {
   const url = 'https://knowledge.hrustalq.dev/personal/network/documents';
   async function scoped() {
@@ -810,6 +888,45 @@ describe('list tools that fit a tool result (#743)', () => {
   });
 });
 
+describe('work graph over MCP', () => {
+  async function setup(toolsets: McpToolset[], role: 'guest' | 'viewer' = 'viewer') {
+    const access = accessWith(role);
+    Object.assign(access, { workspaceOfProject: async () => WS_A });
+    const { mcp } = service(access);
+    const read = vi.fn(async () => ({ nodes: [{ kind: 'file', title: 'untrusted-path.ts' }], edges: [], notices: [], truncated: false }));
+    Object.assign(mcp, { workGraph: { read } });
+    const client = await connect(mcp, keyPrincipal({ id: MEMO_ID, scope: 'read', workspaceId: WS_A, toolsets }));
+    return { client, read };
+  }
+  const call = { name: 'knowledge_work_graph', arguments: { projectId: FLOW_PROJECT, taskId: 8, depth: 2 } };
+  it('checks the project and wraps labels on a read-only key', async () => {
+    const { client, read } = await setup(['code', 'projects', 'graph']);
+    const response = await client.callTool(call);
+    const wire = (response.content as { text: string }[])[0].text;
+    expect(wire.split('\n')[0]).not.toContain('untrusted-path.ts');
+    expect(readPageText(wire)).toMatchObject({ nodes: [{ title: 'untrusted-path.ts' }] });
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS_A }), FLOW_PROJECT, { taskId: 8, depth: 2 }, undefined);
+    for (const depth of [0, 5]) {
+      expect((await client.callTool({ ...call, arguments: { ...call.arguments, depth } })).isError).toBe(true);
+    }
+    expect(read).toHaveBeenCalledOnce();
+    await client.close();
+  });
+  it('never widens a key into another toolset or admits guests', async () => {
+    for (const groups of [['code', 'graph'], ['projects', 'graph'], ['projects', 'code']] as McpToolset[][]) {
+      const { client, read } = await setup(groups);
+      expect((await client.listTools()).tools.map(tool => tool.name)).not.toContain(call.name);
+      await client.callTool(call).catch(() => undefined);
+      expect(read).not.toHaveBeenCalled();
+      await client.close();
+    }
+    const { client, read } = await setup(['code', 'projects', 'graph'], 'guest');
+    expect((await client.callTool(call)).isError).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    await client.close();
+  });
+});
+
 describe('code usages over MCP', () => {
   it('selects one visible binding of a shared repository and reports whether it has an index', async () => {
     const { mcp } = service(accessWith('viewer'));
@@ -824,11 +941,11 @@ describe('code usages over MCP', () => {
     const prisma = {
       connector: {
         findMany: async () => bindings,
-        findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, name: repository }),
+        findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, name: repository, config: { repoUrl: 'https://github.com/org/repo.git' } }),
       },
       codeBinding: { findMany: async () => [] },
       codeImport: { findMany, findFirst: async () => null },
-      codeFile: { findFirst: async () => null },
+      codeFile: { findMany: async () => [], findFirst: async () => null },
       componentDeclaration: { findMany: async () => [] },
       connectorLink: { findMany: async () => [] },
       document: { findMany: async () => [] },
@@ -881,6 +998,7 @@ describe('code usages over MCP', () => {
     const findMany = vi.fn(async () => [{ importerPath: 'lib/app.ts', importedPath: 'lib/run.ts', names: ['run'] }]);
     const prisma = {
       connector: { findMany: async () => [] }, codeBinding: { findMany: async () => links },
+      codeRepository: { findFirst: async () => ({ id: repository.id }) },
       codeRepositoryImport: { findMany }, componentDeclaration: { findMany: async () => [] },
       document: { findFirst: async () => ({ projectId: project.id }) },
     };

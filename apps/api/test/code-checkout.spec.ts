@@ -90,12 +90,16 @@ describe('pinned code checkout', () => {
     github();
     const imports = { deleteMany: vi.fn(), createMany: vi.fn() };
     const repo = { findFirst: vi.fn(async () => ({ id: 'r' })), updateMany: vi.fn(async () => ({ count: 1 })) };
-    const prisma = { codeRepository: repo, codeRepositoryImport: imports, $transaction: (cb: (tx: unknown) => unknown) => cb(prisma) };
+    const inventory = { deleteMany: vi.fn(), createMany: vi.fn() };
+    const prisma = { codeRepositoryFile: inventory, codeRepository: repo, codeRepositoryImport: imports, $transaction: (cb: (tx: unknown) => unknown) => cb(prisma) };
     const service = new CodeRepositoriesService(prisma as never, { codeIndexContext: ctx } as never, {} as never, new TreeSitterService());
     await service.index('r', 'first');
     expect(imports.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
       { repositoryId: 'r', importerPath: 'app.ts', importedPath: 'packages/lib/math.ts', names: ['add'] },
     ]) });
+    expect(inventory.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.arrayContaining([expect.objectContaining({ path: 'packages/lib/math.ts' })]),
+    }));
     repo.updateMany.mockResolvedValueOnce({ count: 0 });
     await service.index('r', 'stale');
     expect(imports.deleteMany).toHaveBeenCalledTimes(1);

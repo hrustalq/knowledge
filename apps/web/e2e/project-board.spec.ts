@@ -76,6 +76,10 @@ test('review a checklist, move a child and resolve its blocker on the project bo
   await expect(page.locator('[data-status="done"]')).toContainText('Prepare changelog')
   await page.setViewportSize({ width: 390, height: 844 })
   await blocker.click()
+  const related = sheet.locator('details').filter({ hasText: 'Related work' })
+  await related.locator('summary').click()
+  await expect(related.getByText('Blocks', { exact: true })).toBeVisible()
+  await expect(related.getByRole('link', { name: /Check rollback/ })).toHaveCount(1)
   await sheet.getByRole('button', { name: 'Edit task' }).click()
   await expect(sheet.getByLabel('Area')).toHaveValue('Delivery')
   await expect(sheet.getByLabel('Pin to release')).toContainText('preview-')
@@ -228,4 +232,35 @@ test('workspace board remembers projects, opens details and protects edits on ou
   await expect(sheet).toBeVisible()
   await page.mouse.click(384, 310)
   await expect(sheet).toHaveCount(0)
+})
+
+test('inspect, correct and erase one private agent checkpoint from task details', async ({ page, request, context, baseURL }) => {
+  await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
+  const { project } = await (await request.post(api + '/projects', { data: { workspaceId, name: 'Checkpoint ' + Date.now() } })).json()
+  const board = api + '/projects/' + project.projectId + '/board'
+  const { id } = await (await request.post(board, { data: {
+    title: 'Checkout retry', description: '', status: 'ready', kind: 'task', area: '',
+    documentIds: [], tags: [], blockedBy: [], related: [],
+  } })).json()
+  const write = await request.put(board + '/' + id + '/checkpoint', { data: {
+    audience: 'private', expectedVersion: 0, taskVersion: 1, progress: 'Two tabs reproduced it', nextAction: 'Check order IDs',
+  } })
+  expect(write.ok()).toBeTruthy()
+  expect(await (await request.get(board)).text()).not.toContain('Check order IDs')
+  await page.goto('/projects/' + project.projectId)
+  await page.locator('main').getByRole('link', { name: 'Board', exact: true }).click()
+  await page.locator('[data-task="' + id + '"]').click()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByText('Agent checkpoint', { exact: true }).click()
+  await expect(sheet.getByText('Check order IDs')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Project', exact: true }).click()
+  await expect(sheet.getByText('No checkpoint saved for this task.')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Private', exact: true }).click()
+  await sheet.getByRole('button', { name: 'Edit checkpoint' }).click()
+  await sheet.getByLabel('Next action').fill('Verify the count')
+  await sheet.getByRole('button', { name: 'Save checkpoint' }).click()
+  await expect(sheet.getByText('Verify the count')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Delete checkpoint' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(sheet.getByText('No checkpoint saved for this task.')).toBeVisible()
 })

@@ -50,16 +50,16 @@ export class ContextService {
     const startedAt = Date.now();
     const exclude = new Set(dto.exclude ?? []);
     const budget = clampBudget(dto.budget);
-    const [hits, projectIds] = await Promise.all([
-      this.search.search(
-        // A page per hit, and enough of them that the excluded ones leave four.
-        { workspaceId: dto.workspaceId, query: dto.query, groupBy: 'page', limit: CONTEXT_LIMITS.pages + Math.min(exclude.size, 20) },
-        scope,
-      ),
-      visibleMemoryProjects(this.prisma, scope, dto),
-    ]);
-    const [terms, memories] = await Promise.all([
-      this.termsFor(dto.workspaceId, dto.query, projectIds),
+    const projectIds = await visibleMemoryProjects(this.prisma, scope, dto);
+    // An unresolved scope must not silently broaden to every page in the workspace.
+    const unresolved = !!(dto.repo || dto.projectIds?.length) && !projectIds.length;
+    const [hits, terms, memories] = await Promise.all([
+      unresolved ? { results: [] } : this.search.search({
+        workspaceId: dto.workspaceId, query: dto.query, groupBy: 'page',
+        limit: CONTEXT_LIMITS.pages + Math.min(exclude.size, 20),
+        ...(projectIds.length && { filters: { projectIds } }),
+      }, scope),
+      unresolved ? [] : this.termsFor(dto.workspaceId, dto.query, projectIds),
       this.memory.recallProjects({
         principal: caller.principal,
         workspaceId: dto.workspaceId,

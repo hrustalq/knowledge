@@ -24,6 +24,7 @@ import { ResourceAccessService } from '../permissions/resource-access.service.js
 import { AccessRequestsService } from '../permissions/access-requests.service.js';
 import { HistoryService } from '../documents/history.service.js';
 import { IngestionAdminService } from '../ingestion/ingestion-admin.service.js';
+import { CheckpointService } from '../projects/checkpoint.service.js';
 import { BoardService } from '../projects/board.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { ProjectScaffoldService } from '../projects/project-scaffold.service.js';
@@ -65,6 +66,7 @@ import { MemoryReflectService } from '../memory/memory-reflect.service.js';
 import { MemoryWebService } from '../memory/memory-web.service.js';
 import { EmbedsService } from '../embeds/embeds.service.js';
 import { CaptureService } from '../captures/capture.service.js';
+import { WorkGraphService } from '../components/work-graph.service.js';
 import { ComponentUsagesService } from '../components/component-usages.service.js';
 import { ApiSpecDiffService } from '../api-specs/api-spec-diff.service.js';
 import { ApiSpecReadService } from '../api-specs/api-spec-read.service.js';
@@ -169,7 +171,9 @@ export class McpServices {
     readonly scriptBroker: SkillScriptBroker,
     readonly tokens: TokenAuthService,
     readonly sessions: AssistantHistoryService,
+    readonly workGraph: WorkGraphService,
     readonly board: BoardService,
+    readonly checkpoints: CheckpointService,
   ) {}
 
   /**

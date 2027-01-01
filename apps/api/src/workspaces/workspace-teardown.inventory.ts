@@ -56,9 +56,11 @@ export const WORKSPACE_TEARDOWN = {
   WorkflowDefinition: 'workspace',
   // Connector children (all cascade, listed for the ones that outlive a connector row).
   ConnectorRun: 'workspace',
+  TaskCheckpoint: 'workspace',
   ConnectorWorkItem: 'workspace',
   ConnectorHarvest: 'workspace',
   ExternalIdentity: 'workspace',
+  CodeRepositoryFile: 'parent',
   CodeRepositoryImport: 'parent',
   CodeBinding: 'parent',
   CodeRepository: 'workspace',

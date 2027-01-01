@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { NotFoundException } from '@nestjs/common';
+import { checkpointSave } from '../../projects/checkpoint-tools.js';
+import { checkpointAccess } from './checkpoint.js';
 import { boardRead, boardSave, READ_BOARD, SAVE_BOARD } from '../../projects/board-tools.js';
 import type { ScaffoldProjectDto } from '../../projects/projects.dto.js';
 import { SUPPORTED_LOCALES } from '@knowledge/contracts';
@@ -79,6 +82,23 @@ export function registerWorkspaceTools(ctx: McpToolContext): void {
     async (input) => {
       const workspaceId = await guard.project(input.projectId, 'editor');
       return pageJson('knowledge_save_board_task', await svc.board.saveFromTool(input, await guard.pages(workspaceId)));
+    },
+  );
+
+  server.registerTool(
+    'knowledge_save_checkpoint',
+    {
+      description: 'Save a short unverified progress note and nextAction after requested page and board updates. ' +
+        'Use one taskId, workId or tracker workItemId with connectorId. Read knowledge_context first for expectedVersion. ' +
+        'Keep it private unless the user explicitly asks for audience=project. No logs, page bodies, secrets or private chat. ' +
+        'Use delete=true only on request to erase that audience’s history.',
+      inputSchema: checkpointSave,
+    },
+    async input => {
+      const workspaceId = await guard.project(input.projectId, 'editor');
+      if (workspaceId !== input.workspaceId) throw new NotFoundException();
+      const { scope, item } = await checkpointAccess(ctx, workspaceId, input);
+      return pageJson('knowledge_save_checkpoint', await svc.checkpoints.save(scope, input, principal.apiKey?.id, item));
     },
   );
 

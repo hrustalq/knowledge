@@ -131,7 +131,7 @@ import { ApiReferenceView, TestFixtureView } from '@/entities/api-operation'
 import { MergeRequestList } from '@/entities/merge-request'
 import GraphLightbox from '@/modules/documents/components/GraphLightbox.vue'
 import { ActivityFeed } from '@/entities/document'
-import { LazyGraphView as GraphView } from '@/entities/graph'
+import { LazyGraphView as GraphView, LazyWorkTree as WorkTree } from '@/entities/graph'
 import { WorkflowRail } from '@/entities/workflow'
 import { ConnectorRail } from '@/entities/connector'
 import ConflictsRail from '@/modules/documents/components/ConflictsRail.vue'
@@ -1440,7 +1440,10 @@ watch(visibility, (now, before) => {
           <template #widget-quality>
             <QualityRail v-if="quality?.score" :quality="quality" />
           </template>
-          <template #widget-graph><GraphView :document-id="documentId" /></template>
+          <template #widget-graph>
+            <GraphView :document-id="documentId" />
+            <WorkTree v-if="detail && !archived" class="mt-4" :project-id="detail.document.projectId" :document-id="documentId" />
+          </template>
           <template #widget-backlinks><BacklinksRail :document-id="documentId" /></template>
           <template #widget-insights>
             <PageInsightsRail v-if="insights" :insights="insights" />

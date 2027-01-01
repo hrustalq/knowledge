@@ -7,13 +7,17 @@ export function inside(folder: string, path: string) {
   return !folder || path === folder || path.startsWith(folder + '/');
 }
 
-export async function codeLinksFor(prisma: PrismaService, scope: AccessScope, connectionId?: string): Promise<CodeLink[]> {
+export async function codeLinksFor(
+  prisma: PrismaService, scope: AccessScope, connectionId?: string, filter?: { projectId: string; repositoryId?: string },
+): Promise<CodeLink[]> {
   const workspaceId = scope.workspaceId;
   // Keep inactive links removable in account settings, but never use them for a lookup.
   const managing = !!connectionId && scope.bypass;
   const rows = await prisma.codeBinding.findMany({
     where: {
       repository: { workspaceId, connectionId },
+      repositoryId: filter?.repositoryId,
+      AND: filter && { OR: [{ projectId: null }, { projectId: filter.projectId }] },
       OR: [
         { documentId: null },
         { document: { workspaceId, ...(!managing && { archivedAt: null, ...LISTED_PAGE }), ...visibilityWhere(scope) } },
@@ -40,7 +44,7 @@ export async function codeLinksFor(prisma: PrismaService, scope: AccessScope, co
     if (inactive) status = 'unavailable';
     links.push({
       id, repositoryId: repo.id, repoUrl: repo.repoUrl, branch: repo.branch, folder, projectId, documentId,
-      status, indexedAt: repo.indexedAt?.toISOString() ?? null, headSha: repo.headSha, submodules,
+      status, hasInventory: repo.hasInventory, indexedAt: repo.indexedAt?.toISOString() ?? null, headSha: repo.headSha, submodules,
     });
   }
   return links;

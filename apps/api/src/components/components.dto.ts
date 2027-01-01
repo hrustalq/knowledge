@@ -13,6 +13,12 @@ const toList = ({ value }: { value: unknown }) =>
     .filter(Boolean);
 
 export class ComponentUsagesQueryDto {
+  @ApiPropertyOptional({ description: 'Only include usages at this full Git commit SHA' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{40}$/i)
+  expectedHeadSha?: string;
+
   @ApiPropertyOptional({
     type: String,
     description: 'Comma-separated export names a use must import; replaces the page\'s declared `symbols` when given',

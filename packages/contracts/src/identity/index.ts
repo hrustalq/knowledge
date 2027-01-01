@@ -2162,6 +2162,7 @@ export const MCP_TOOLSETS = {
   graph: {
     tools: [
       'knowledge_get_workspace_graph',
+      'knowledge_work_graph',
       'knowledge_find_relations',
       'knowledge_impact_analysis',
       'knowledge_trace_relation',
@@ -2255,7 +2256,7 @@ export const MCP_TOOLSETS = {
   embeds: { tools: ['knowledge_get_embed', 'knowledge_find_embeds'] },
   chat: { tools: ['knowledge_search_chat'] },
   sessions: { feature: 'assistant', tools: ['knowledge_list_sessions', 'knowledge_search_sessions', 'knowledge_read_session'] },
-  projects: { tools: ['knowledge_list_blueprints', 'knowledge_scaffold_project', 'knowledge_read_board', 'knowledge_save_board_task'] },
+  projects: { tools: ['knowledge_list_blueprints', 'knowledge_scaffold_project', 'knowledge_read_board', 'knowledge_save_board_task', 'knowledge_save_checkpoint'] },
   // Registered over HTTP only, with COLLAB_ENABLED (#316).
   drafts: { tools: ['knowledge_get_draft', 'knowledge_suggest_draft_edit'] },
 } as const satisfies Record<string, { feature?: WorkspaceFeature; tools: readonly string[] }>;
@@ -2297,6 +2298,34 @@ export const BOARD_SKILL_ID = '6dcf568e-3408-41a0-b06e-99932bcebfd4';
 export const BOARD_STATUSES = ['backlog', 'ready', 'in-progress', 'review', 'done'] as const;
 export const BOARD_KINDS = ['task', 'epic', 'bug'] as const;
 export type BoardStatus = (typeof BOARD_STATUSES)[number];
+export interface CheckpointNote {
+  progress: string;
+  nextAction: string;
+  tests?: string;
+  ruledOut?: string;
+  files?: string[];
+  headSha?: string;
+}
+
+export interface TaskCheckpointResponse {
+  audience: 'private' | 'project';
+  version: number;
+  note: CheckpointNote | null;
+  savedAt?: string;
+  task?: { id: number; title: string; status: string; version: number; blockedBy: number[] };
+  tracker?: { id: string; title: string; state: string; updatedAt: string };
+  proposal?: { id: string; status: string };
+  pages: { id: string; title: string; revisionId: string | null }[];
+  changes?: {
+    task: 'changed' | 'same' | 'unknown';
+    code: 'changed' | 'same' | 'unknown';
+    documents: string[];
+    proposal?: boolean;
+  };
+  /** Only the author can see that a note they can no longer open is available for erasure. */
+  eraseOnly?: boolean;
+}
+
 export interface BoardTaskInfo {
   id: number;
   version: number;

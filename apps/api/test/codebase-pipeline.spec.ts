@@ -427,8 +427,9 @@ describe('CodebaseAdapter through the pipeline host', () => {
   it('leaves the stored index alone when the resolved pipeline selects no knowledge.imports', async () => {
     const replace = vi.fn(async () => 1);
     const codeImports = vi.fn(async () => ({ headSha: null, edges: [], files: [] }));
+    const updateMany = vi.fn();
     const service = new ConnectorSyncService(
-      {} as never,
+      { connector: { updateMany } } as never,
       { get: () => 12 } as never,
       {} as never,
       {} as never,
@@ -459,6 +460,7 @@ describe('CodebaseAdapter through the pipeline host', () => {
     ).indexCode.bind(service);
 
     await indexCode(row, adapterView, ctx({}), []);
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { codeIndexIssue: 'disabled' } });
     expect(codeImports).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
 

@@ -94,6 +94,48 @@ settling input stays responsive; small graphs preserve the old low-latency
 path. These are desktop synthetic fixtures, not a physical lower-end device
 validation.
 
+## Related work on a task or document (#2258)
+
+Open **Related work** in task details or in a document’s Graph widget. Start at
+one hop for immediate dependencies. At three hops a task can lead to a linked
+component page, the file it documents, and a consumer of that file. Expand the
+section to load it, change the depth to follow more connections, or refresh
+after a connector pull. A repeated path ends in a reference. Two directions
+between the same pair appear together.
+
+The read-only MCP tool `knowledge_work_graph` accepts one project and one root.
+For example, to investigate task 42, call it with
+
+```json
+{"projectId":"11111111-1111-4111-8111-111111111111","taskId":42,"depth":3,"budget":1200}
+```
+
+Replace `taskId` with `documentId` or with an exact repository-relative `path`
+and `sourceId` (a publishing connector or shared repository ID from
+`knowledge_code_usages` sources). Optionally pin a source or an
+`expectedHeadSha` on a task or document. The REST equivalent is
+`GET /v1/projects/{id}/work-graph` with the same query fields.
+
+- Read `nodes[0]` first. Each edge points from one zero-based node index to
+  another. A blocker points at the task it blocks. A page points at a file it
+  declares. An importer points at its dependency. Names on these last two
+  edges are declared exports and statically imported names, respectively.
+  Runtime calls and inferred text matches are outside this graph.
+- The default is 3 hops, 16 nodes and 1,600 estimated tokens including the
+  MCP wrapper. The ranges are 1–4 hops, 2–24 nodes and 600–4,000 tokens.
+  Check `notices` and `truncated` before treating an absent edge as evidence.
+  Index availability, commit mismatches, stale declarations and ambiguous
+  sources can leave gaps. A file lookup can have an empty result.
+- A task root shows its direct board relationships. Other tasks are leaves.
+  Sharing a page does not add another task to a task-rooted query. Page and
+  file roots can reach tasks through visible linked documents. The response
+  excludes page bodies, file contents, task descriptions and checkpoints.
+- The read respects workspace and project access, page visibility, current
+  default-branch links, folder and page bindings, and API key project pins.
+  Guests cannot use it. Restricted MCP keys need the `graph`, `projects` and
+  `code` toolsets. It uses the existing indexes on demand in one database
+  snapshot and adds nothing to a regular context request.
+
 ## Future work
 
 - Neighbourhood expansion on click.

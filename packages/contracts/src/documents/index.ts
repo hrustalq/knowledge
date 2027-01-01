@@ -257,7 +257,9 @@ export interface ContextRequest {
   query: string;
   /** The repo's git remote, in any common form; resolves to the projects whose code or docs connector reads it. */
   repo?: string;
-  /** Projects to read memory from, beside (or instead of) what `repo` resolves to. */
+  /** Repository-relative file when resolving a folder link. */
+  repoPath?: string;
+  /** Explicit projects for pages, terms and memory override repository inference. */
   projectIds?: string[];
   /** Page, term or memory ids an earlier call already showed: skipped. */
   exclude?: string[];

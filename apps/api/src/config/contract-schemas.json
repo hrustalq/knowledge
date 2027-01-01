@@ -9623,6 +9623,36 @@
       "effective"
     ]
   },
+  "CheckpointNote": {
+    "type": "object",
+    "properties": {
+      "progress": {
+        "type": "string"
+      },
+      "nextAction": {
+        "type": "string"
+      },
+      "tests": {
+        "type": "string"
+      },
+      "ruledOut": {
+        "type": "string"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "headSha": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "progress",
+      "nextAction"
+    ]
+  },
   "ChunkSummary": {
     "type": "object",
     "properties": {
@@ -9670,6 +9700,9 @@
       "documentId": {
         "type": "string",
         "nullable": true
+      },
+      "hasInventory": {
+        "type": "boolean"
       },
       "status": {
         "type": "string",
@@ -9792,6 +9825,15 @@
       "status"
     ]
   },
+  "CodeTargetStatus": {
+    "type": "string",
+    "enum": [
+      "present",
+      "missing",
+      "unsupported",
+      "unknown"
+    ]
+  },
   "CodeUsagePage": {
     "type": "object",
     "properties": {
@@ -9860,6 +9902,33 @@
   "CodeUsageSource": {
     "type": "object",
     "properties": {
+      "folders": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "indexedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "targetStatus": {
+        "$ref": "#/components/schemas/CodeTargetStatus"
+      },
+      "issue": {
+        "type": "string",
+        "enum": [
+          "first-pull",
+          "disabled",
+          "failed",
+          "no-index",
+          "refreshing",
+          "stale"
+        ]
+      },
+      "matchesExpectedHead": {
+        "type": "boolean"
+      },
       "id": {
         "type": "string"
       },
@@ -9935,6 +10004,21 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/CodeUsageSource"
+        }
+      },
+      "mixedRevisions": {
+        "type": "boolean"
+      },
+      "targetStatus": {
+        "$ref": "#/components/schemas/CodeTargetStatus"
+      },
+      "matchesExpectedHead": {
+        "type": "boolean"
+      },
+      "importCoverage": {
+        "type": "array",
+        "items": {
+          "type": "string"
         }
       },
       "headSha": {
@@ -33726,6 +33810,167 @@
       "path-param"
     ]
   },
+  "TaskCheckpointResponse": {
+    "type": "object",
+    "properties": {
+      "audience": {
+        "type": "string",
+        "enum": [
+          "private",
+          "project"
+        ]
+      },
+      "version": {
+        "type": "number"
+      },
+      "note": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CheckpointNote"
+          }
+        ],
+        "nullable": true
+      },
+      "savedAt": {
+        "type": "string"
+      },
+      "task": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "blockedBy": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "version",
+          "blockedBy"
+        ]
+      },
+      "tracker": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "updatedAt"
+        ]
+      },
+      "proposal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "pages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "revisionId": {
+              "type": "string",
+              "nullable": true
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "revisionId"
+          ]
+        }
+      },
+      "changes": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "same",
+              "unknown"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "same",
+              "unknown"
+            ]
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "task",
+          "code",
+          "documents"
+        ]
+      },
+      "eraseOnly": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "audience",
+      "version",
+      "note",
+      "pages"
+    ]
+  },
   "TemplateDetail": {
     "type": "object",
     "properties": {
@@ -35227,6 +35472,183 @@
       "data-flow",
       "api",
       "changelog"
+    ]
+  },
+  "WorkGraphEdge": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "number"
+      },
+      "to": {
+        "type": "number"
+      },
+      "relation": {
+        "type": "string",
+        "enum": [
+          "uses-page",
+          "links",
+          "documents",
+          "imports",
+          "blocks",
+          "parent",
+          "related"
+        ]
+      },
+      "names": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "from",
+      "to",
+      "relation"
+    ]
+  },
+  "WorkGraphNode": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task"
+            ]
+          },
+          "taskId": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "taskId",
+          "title",
+          "version",
+          "status"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "document"
+            ]
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "urlSlug": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "kind",
+          "documentId",
+          "title",
+          "urlSlug",
+          "revisionId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "headSha": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "sourceId",
+          "repository",
+          "branch",
+          "headSha"
+        ]
+      }
+    ]
+  },
+  "WorkGraphNotice": {
+    "type": "string",
+    "enum": [
+      "ambiguous-source",
+      "no-index",
+      "partial-index",
+      "head-mismatch",
+      "missing-file",
+      "stale-declaration"
+    ]
+  },
+  "WorkGraphResponse": {
+    "type": "object",
+    "properties": {
+      "nodes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkGraphNode"
+        }
+      },
+      "edges": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkGraphEdge"
+        }
+      },
+      "notices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkGraphNotice"
+        }
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "nodes",
+      "edges",
+      "notices",
+      "truncated"
     ]
   },
   "WorkItemConflictRule": {

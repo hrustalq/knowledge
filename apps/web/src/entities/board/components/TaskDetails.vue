@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import TaskCheckpoint from './TaskCheckpoint.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Ban, FileText } from 'lucide-vue-next'
 import type { BoardTaskInfo, ProjectBoardResponse } from '@knowledge/contracts'
+import { LazyWorkTree as WorkTree } from '@/entities/graph'
 import { Badge } from '@knowledge/ui/badge'
 import { Button } from '@knowledge/ui/button'
 import { useRouteScope } from '@/shared/route-scope'
 
-const props = defineProps<{ task: BoardTaskInfo; board: ProjectBoardResponse; projectId: string }>()
+const props = defineProps<{ editable: boolean; task: BoardTaskInfo; board: ProjectBoardResponse; projectId: string }>()
 defineEmits<{ navigate: [id: number] }>()
 const scope = useRouteScope()
 const { t } = useI18n()
@@ -47,11 +49,13 @@ const links = computed(() => {
         <span class="ml-auto shrink-0 text-xs text-muted-foreground">{{ t(`board.statuses.${item.status}`) }}</span>
       </Button>
     </section>
+    <WorkTree :project-id="projectId" :task-id="task.id" />
     <section v-if="documents.length">
       <h3 class="mb-1 font-semibold">{{ t('board.documents') }}</h3>
       <RouterLink v-for="doc in documents" :key="doc.id" class="flex items-center gap-2 py-2 text-primary hover:underline" :to="scope.projectPath(projectId, '/documents/' + encodeURIComponent(doc.urlSlug))">
         <FileText class="size-4 shrink-0" />{{ doc.title }}
       </RouterLink>
     </section>
+    <TaskCheckpoint :key="projectId + ':' + task.id" :project-id="projectId" :task-id="task.id" :editable="editable" />
   </div>
 </template>

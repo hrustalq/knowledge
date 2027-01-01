@@ -235,6 +235,16 @@ describe('credentials (#857)', () => {
 });
 
 describe('links', () => {
+  it('keeps explicitly chosen branches and case-sensitive folders separate', async () => {
+    const { service } = setup();
+    const ann = await service.saveToken({ workspaceId: WS, provider: 'github', credential: 'ghp_ann_1' }, null);
+    const links = [['main','App'], ['dev','App'], ['Dev','App'], ['Dev','app'], ['Dev','app/']].map(([branch, subdir]) => ({
+      kind: 'codebase' as const, projectId: 'p1', label: 'api', config: { repoUrl: 'https://github.com/acme/api', branch, subdir },
+    }));
+    const results = await service.link(ann.id, { links }, null);
+    expect(results.map(r => r.status)).toEqual(['created','created','created','created','exists']);
+  });
+
   it('creates one connector per pair, reports existing pairs and refuses a duplicate in the same request', async () => {
     const { service, create, connectors } = setup();
     const ann = await service.saveToken({ workspaceId: WS, provider: 'github', credential: 'ghp_ann_1' }, null);

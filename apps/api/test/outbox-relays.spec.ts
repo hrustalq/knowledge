@@ -23,7 +23,7 @@ describe('ConnectorScheduleSweeper — queued-run relay', () => {
     };
     const producer = { enqueue: vi.fn(async () => undefined), enqueueRetry: vi.fn(async () => undefined) };
     const config = { get: (key: string) => (key === 'CONNECTOR_SYNC_TIMEOUT_MS' ? 600_000 : schedulesEnabled) };
-    const sweeper = new ConnectorScheduleSweeper(prisma as never, {} as never, producer as never, config as never);
+    const sweeper = new ConnectorScheduleSweeper(prisma as never, {} as never, producer as never, config as never, { refreshDue: async () => {} } as never);
     sweeper.onModuleInit();
     sweeper.onModuleDestroy();
     return { sweeper, prisma, producer };

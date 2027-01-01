@@ -833,7 +833,10 @@ export const CONNECTOR_RESOURCE_KEYS: Record<ConnectorKind, readonly string[]> =
 export function connectorResourceKey(kind: ConnectorKind, config: Record<string, unknown>): string {
   return [
     kind,
+    // Git refs and folders are case-sensitive. An empty ref follows the default branch.
+    ...(['codebase', 'markdown-git'].includes(kind) ? [String(config.branch ?? '').trim()] : []),
     ...CONNECTOR_RESOURCE_KEYS[kind].map((key) =>
+      key === 'subdir' ? String(config[key] ?? '').trim().replace(/^\/+|\/+$/g, '') :
       String(config[key] ?? '')
         .trim()
         .toLowerCase()
@@ -2752,6 +2755,7 @@ export interface CodeLink {
   folder: string;
   projectId: string | null;
   documentId: string | null;
+  hasInventory?: boolean;
   status: 'indexing' | 'indexed' | 'partial' | 'failed' | 'unavailable';
   headSha: string | null;
   indexedAt: string | null;
@@ -2759,7 +2763,14 @@ export interface CodeLink {
 }
 export interface CodeLinksResponse { links: CodeLink[] }
 
+export type CodeTargetStatus = 'present' | 'missing' | 'unsupported' | 'unknown';
+
 export interface CodeUsageSource {
+  folders?: string[];
+  indexedAt?: string | null;
+  targetStatus?: CodeTargetStatus;
+  issue?: 'first-pull' | 'disabled' | 'failed' | 'no-index' | 'refreshing' | 'stale';
+  matchesExpectedHead?: boolean;
   id: string;
   repoUrl: string;
   branch: string;
@@ -2791,6 +2802,10 @@ export interface CodeUsagesResponse {
   /** Partial means an index or pinned child is missing or stale. Unavailable means no usable index. */
   indexStatus: 'unresolved' | 'unavailable' | 'indexed' | 'partial';
   sources?: CodeUsageSource[];
+  mixedRevisions?: boolean;
+  targetStatus?: CodeTargetStatus;
+  matchesExpectedHead?: boolean;
+  importCoverage?: string[];
   /** The head the usage index was built from, if the host reported it. */
   headSha: string | null;
   /** The files or globs asked about. */

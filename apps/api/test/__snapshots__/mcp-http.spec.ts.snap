@@ -430,7 +430,7 @@ Before editing a file, call \`knowledge_code_usages\` with \`workspaceId\` and a
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link from \`knowledge_list_connectors\`.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`), and
 \`knowledge_impact_analysis("component:<name>")\` walks the same usages through the graph.
 
@@ -553,7 +553,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`92fe739d9f3c\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`e757004021d4\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -828,7 +828,7 @@ Before editing a file, call \`knowledge_code_usages\` with \`workspaceId\` and a
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link from \`knowledge_list_connectors\`.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`), and
 \`knowledge_impact_analysis("component:<name>")\` walks the same usages through the graph.
 
@@ -890,7 +890,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`a8d4d5cc459e\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`a22dfc64aea6\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -1186,7 +1186,7 @@ Before editing a file, call \`knowledge_code_usages\` with \`workspaceId\` and a
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link from \`knowledge_list_connectors\`.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`), and
 \`knowledge_impact_analysis("component:<name>")\` walks the same usages through the graph. When code you touched has no page, \`knowledge_document_component\` drafts one from the files and opens it as a merge request.
 
@@ -1390,7 +1390,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`42731bc64298\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`9e5a4acea65f\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -1724,7 +1724,7 @@ Before editing a file, call \`knowledge_code_usages\` with \`workspaceId\` and a
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link from \`knowledge_list_connectors\`.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`), and
 \`knowledge_impact_analysis("component:<name>")\` walks the same usages through the graph.
 
@@ -1847,7 +1847,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`b8b6b9342dd8\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`cad8f212496d\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2136,7 +2136,7 @@ Before editing a file, call \`knowledge_code_usages\` with \`workspaceId\` and a
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link from \`knowledge_list_connectors\`.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`), and
 \`knowledge_impact_analysis("component:<name>")\` walks the same usages through the graph.
 
@@ -2198,7 +2198,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`557e5528be8a\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`6418e685c4e8\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2508,7 +2508,7 @@ Before editing a file, call \`knowledge_code_usages\` with \`workspaceId\` and a
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link from \`knowledge_list_connectors\`.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`), and
 \`knowledge_impact_analysis("component:<name>")\` walks the same usages through the graph. When code you touched has no page, \`knowledge_document_component\` drafts one from the files and opens it as a merge request.
 
@@ -2712,7 +2712,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`2695a37faf3d\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`8ad83a168464\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Follow the live tool list. Ask the person to run
 \`knowledge install\` and restart the session, or refresh this file with the command below:
@@ -2902,7 +2902,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_code_usages",
-      "schema": "c31d87f47d3cd886",
+      "schema": "177a9c5d4b0adbb1",
     },
     {
       "annotations": {
@@ -2916,7 +2916,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_context",
-      "schema": "9f99a7899c9c135e",
+      "schema": "69704e01cd507c8b",
     },
     {
       "annotations": {
@@ -3435,7 +3435,7 @@ exports[`the offered tool set (#822) > a read key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_code_usages",
-      "schema": "c31d87f47d3cd886",
+      "schema": "177a9c5d4b0adbb1",
     },
     {
       "annotations": {
@@ -3449,7 +3449,7 @@ exports[`the offered tool set (#822) > a read key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_context",
-      "schema": "9f99a7899c9c135e",
+      "schema": "69704e01cd507c8b",
     },
     {
       "annotations": {
@@ -3971,7 +3971,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_code_usages",
-      "schema": "c31d87f47d3cd886",
+      "schema": "177a9c5d4b0adbb1",
     },
     {
       "annotations": {
@@ -3992,7 +3992,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_context",
-      "schema": "9f99a7899c9c135e",
+      "schema": "69704e01cd507c8b",
     },
     {
       "annotations": {
@@ -4780,7 +4780,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_code_usages",
-      "schema": "c31d87f47d3cd886",
+      "schema": "177a9c5d4b0adbb1",
     },
     {
       "annotations": {
@@ -4801,7 +4801,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_context",
-      "schema": "9f99a7899c9c135e",
+      "schema": "69704e01cd507c8b",
     },
     {
       "annotations": {

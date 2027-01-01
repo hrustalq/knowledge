@@ -13,6 +13,16 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Code usage lookups now identify mixed commits, missing targets and unavailable indexes. Pass `expectedHeadSha` to select your checkout. Project context follows visible repository links and direct publishing links distinguish branches. (#2254)
+
+### Operations
+
+- Apply the additive code inventory migration before upgrading. Older workers remain compatible. With connector scheduling enabled, code-only links check for changes hourly. Refresh once after a rollback to rebuild inventory. Publishing connectors still require an explicit first pull or configured schedule.
+
 ## [0.88.0] — 2026-12-30
 
 ### Added

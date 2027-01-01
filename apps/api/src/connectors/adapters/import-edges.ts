@@ -113,11 +113,12 @@ function exportedNames(language: CodeLanguage, tree: Tree): string[] {
  * defines — so each is tried as a module first.
  */
 export function importTargets(resolve: FileResolver, importer: string, ref: ImportRef): Array<[string, string[]]> {
-  if (/\.pyi?$/.test(importer) && /^\.+$/.test(ref.specifier)) {
+  if (importer.endsWith('.go')) return (resolve.goPackage?.(ref.specifier) ?? []).map(path => [path, ref.names]);
+  if (/\.pyi?$/.test(importer)) {
     const out: Array<[string, string[]]> = [];
     const rest: string[] = [];
     for (const name of ref.names) {
-      const module = name === '*' ? null : resolve(importer, `${ref.specifier}${name}`);
+      const module = name === '*' ? null : resolve(importer, ref.specifier.endsWith('.') ? ref.specifier + name : ref.specifier + '.' + name);
       if (module) out.push([module, ['*']]);
       else rest.push(name);
     }

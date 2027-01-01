@@ -550,8 +550,9 @@ describe('indexCode follows the effective pipeline (#1735)', () => {
   it('leaves the stored index alone when the repository file disables knowledge.imports', async () => {
     const replace = vi.fn(async () => 1);
     const codeImports = vi.fn(async () => ({ headSha: null, edges: [], files: [], exports: [] }));
+    const updateMany = vi.fn(async () => ({ count: 1 }));
     const service = new ConnectorSyncService(
-      {} as never,
+      { connector: { updateMany } } as never,
       { get: () => 12 } as never,
       {} as never,
       {} as never,
@@ -579,12 +580,13 @@ describe('indexCode follows the effective pipeline (#1735)', () => {
     await indexCode(row, { codeImports, effectiveParserIds: async () => ['knowledge.repo-map'] }, {}, warnings);
     expect(codeImports).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+    expect(updateMany).toHaveBeenCalledWith({ where: { id: row.id }, data: { codeIndexIssue: 'disabled' } });
 
     // The positive control: the effective pipeline still runs imports.
     await indexCode(
       row,
       { codeImports, effectiveParserIds: async () => ['knowledge.repo-map', 'knowledge.imports'] },
-      {},
+      { debug: vi.fn() },
       warnings,
     );
     expect(codeImports).toHaveBeenCalledTimes(1);

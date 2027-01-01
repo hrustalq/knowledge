@@ -38272,6 +38272,15 @@
             }
           },
           {
+            "name": "expectedHeadSha",
+            "required": false,
+            "in": "query",
+            "description": "Only include usages at this full Git commit SHA",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "symbols",
             "required": false,
             "in": "query",
@@ -38347,6 +38356,15 @@
       "get": {
         "operationId": "CodeUsagesController_list",
         "parameters": [
+          {
+            "name": "expectedHeadSha",
+            "required": false,
+            "in": "query",
+            "description": "Only include usages at this full Git commit SHA",
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "symbols",
             "required": false,
@@ -57586,7 +57604,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.87.0",
+    "version": "0.88.0",
     "contact": {}
   },
   "tags": [],
@@ -60492,8 +60510,12 @@
             "type": "string",
             "description": "The repo's git remote (git@host:org/repo.git, https://host/org/repo); memory comes from the projects whose code or docs connector reads it"
           },
+          "repoPath": {
+            "type": "string",
+            "description": "Repository-relative file to match folder links"
+          },
           "projectIds": {
-            "description": "Projects to read memory from, beside what repo resolves to",
+            "description": "Scope pages, terms and memory to these projects, overriding repo inference",
             "type": "array",
             "items": {
               "type": "string",
@@ -78784,6 +78806,9 @@
             "type": "string",
             "nullable": true
           },
+          "hasInventory": {
+            "type": "boolean"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -78905,6 +78930,15 @@
           "status"
         ]
       },
+      "CodeTargetStatus": {
+        "type": "string",
+        "enum": [
+          "present",
+          "missing",
+          "unsupported",
+          "unknown"
+        ]
+      },
       "CodeUsagePage": {
         "type": "object",
         "properties": {
@@ -78973,6 +79007,33 @@
       "CodeUsageSource": {
         "type": "object",
         "properties": {
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "indexedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetStatus": {
+            "$ref": "#/components/schemas/CodeTargetStatus"
+          },
+          "issue": {
+            "type": "string",
+            "enum": [
+              "first-pull",
+              "disabled",
+              "failed",
+              "no-index",
+              "refreshing",
+              "stale"
+            ]
+          },
+          "matchesExpectedHead": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -79048,6 +79109,21 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CodeUsageSource"
+            }
+          },
+          "mixedRevisions": {
+            "type": "boolean"
+          },
+          "targetStatus": {
+            "$ref": "#/components/schemas/CodeTargetStatus"
+          },
+          "matchesExpectedHead": {
+            "type": "boolean"
+          },
+          "importCoverage": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "headSha": {

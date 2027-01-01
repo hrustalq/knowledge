@@ -215,6 +215,9 @@ function tokenExpiry(connector: ConnectorSummary) {
               {{ t('connectors.linkCount', { count: connector.linkCount }, connector.linkCount) }}
               </template>
               <template v-if="connector.lastSyncedAt"> · {{ relativeTime(connector.lastSyncedAt) }}</template>
+              <span v-if="connector.kind === 'codebase' && connector.enabled && !connector.scopePaused && !connector.lastRun && !connector.lastSyncedAt" class="text-panel-warning-ink">
+                · {{ t('connectors.link.code.firstPull') }}
+              </span>
               <template v-if="connector.syncIntervalMinutes">
                 · {{ t('connectors.everyMinutes', { count: connector.syncIntervalMinutes }, connector.syncIntervalMinutes) }}
               </template>

@@ -82,13 +82,13 @@ describe('ComponentUsagesService', () => {
 
   function service(opts: { visible: string[]; view?: Record<string, unknown> | null; filesOnly?: { headSha: string | null } }) {
     const prisma = {
-      connector: { findUnique: async () => ({ id: CONNECTOR, name: 'This repo' }) },
+      connector: { findUnique: async () => ({ id: CONNECTOR, name: 'This repo', config: { repoUrl: 'https://github.com/hrustalq/knowledge' } }) },
       codeBinding: { findMany: async () => [] },
       codeImport: {
         findMany: async () => opts.filesOnly ? [] : ROWS.map((r) => ({ ...r, headSha: 'abc123' })),
         findFirst: async () => opts.filesOnly ? null : { headSha: 'abc123' },
       },
-      codeFile: { findFirst: async () => opts.filesOnly ?? null },
+      codeFile: { findMany: async () => [], findFirst: async () => opts.filesOnly ?? null },
       componentDeclaration: { findMany: async () => declarations },
       connectorLink: { findMany: async () => [{ externalId: 'module:apps/web', documentId: WIKI_DOC }] },
       // Archived pages are filtered by the query; the stub drops the one archived row.

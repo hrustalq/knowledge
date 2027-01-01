@@ -17,11 +17,13 @@ const path = 'lib/math.ts';
 const edges = ['lib/util.ts', 'apps/web.ts', 'apps2/private.ts', 'docs/code.ts', 'lib2/private.ts']
   .map(importerPath => ({ importedPath: path, importerPath, names: ['add'] }));
 
-function reader(bindings: ReturnType<typeof link>[]) {
+function reader(bindings: ReturnType<typeof link>[], refreshed = false) {
   const imports = vi.fn(async () => edges);
   const prisma = {
     codeBinding: { findMany: async () => bindings },
+    codeRepository: { findFirst: async () => refreshed ? null : { id: 'r' } },
     codeRepositoryImport: { findMany: imports },
+    codeRepositoryFile: { findMany: async () => [{ path: 'lib/alone.ts' }, { path: 'lib/java.java' }, { path: 'private/x.ts' }] },
     componentDeclaration: { findMany: async () => [] },
     document: { findFirst: async ({ where }: { where: { id: string; projectId?: string } }) =>
       where.id === 'doc' && (!where.projectId || where.projectId === 'p') ? { projectId: 'p' } : null },
@@ -53,6 +55,33 @@ describe('scope union', () => {
     expect(await usage.forPath(scope, { path, contextDocumentId: 'doc', limit: 1 })).toMatchObject({ truncated: 2 });
   });
 
+  it('drops rows when the checkout changed during the read', async () => {
+    const { usage } = reader([link('w', 'lib')], true);
+    expect(await usage.forPath(scope, { path, expectedHeadSha: 'abc' })).toMatchObject({
+      matchesExpectedHead: false, sources: [{ issue: 'stale' }], usages: [],
+    });
+  });
+
+  it('keeps source evidence but excludes other commits, including a complete miss', async () => {
+    const { usage } = reader(['abc', 'def'].map(headSha => ({
+      ...link(headSha, 'lib'), repository: { ...base, id: headSha, headSha },
+    })));
+    const res = await usage.forPath(scope, { path, expectedHeadSha: 'def' });
+    expect(res).toMatchObject({ matchesExpectedHead: true, mixedRevisions: true, headSha: 'def', usages: [{ sourceIds: ['def'] }] });
+    expect(res.sources).toHaveLength(2);
+    expect(await usage.forPath(scope, { path, expectedHeadSha: 'other' })).toMatchObject({
+      indexStatus: 'unavailable', targetStatus: 'unknown', matchesExpectedHead: false, headSha: null, usages: [],
+    });
+  });
+
+  it('distinguishes a known file, an unsupported one and a missing path without exposing siblings', async () => {
+    const { usage } = reader([{ ...link('w', 'lib'), repository: { ...base, hasInventory: true } }]);
+    for (const [path, targetStatus] of [['lib/alone.ts','present'], ['lib/java.java','unsupported'], ['lib/missing.ts','missing'], ['**/x.ts','missing']]) {
+      expect(await usage.forPath(scope, { path })).toMatchObject({ targetStatus, usages: [] });
+    }
+    expect((await reader([link('w', 'lib')]).usage.forPath(scope, { path: 'lib/alone.ts' })).targetStatus).toBe('unknown');
+  });
+
   it('deduplicates equal checkouts across connections, keeping unequal repos and heads separate', async () => {
     const bindings = ['r', 'dup', 'different', 'newer'].map(id => ({
       ...link(id, 'lib'), repository: { ...base, id, repoUrl: id === 'different' ? repoUrl + '2' : repoUrl, headSha: id === 'newer' ? 'def' : 'abc' },
@@ -80,7 +109,7 @@ describe('scope union', () => {
 describe('code repository lifecycle', () => {
   function setup() {
     const enqueueCode = vi.fn();
-    const repository = { upsert: vi.fn(async () => ({ id: 'r' })), updateMany: vi.fn(async () => ({ count: 1 })), deleteMany: vi.fn() };
+    const repository = { findMany: vi.fn(async () => [{ id: 'r', connectionId: 'c', requestedAt: null }]), upsert: vi.fn(async () => ({ id: 'r' })), updateMany: vi.fn(async () => ({ count: 1 })), deleteMany: vi.fn() };
     const binding = { upsert: vi.fn(), findFirst: vi.fn(async () => ({ repositoryId: 'r' })), delete: vi.fn() };
     const prisma = {
       project: { count: vi.fn(async () => 1) }, document: { count: vi.fn(async () => 0) },
@@ -90,6 +119,17 @@ describe('code repository lifecycle', () => {
     return { service, enqueueCode, repository, binding, prisma };
   }
 
+  it('claims a due refresh once across competing sweepers', async () => {
+    const { service, repository, enqueueCode } = setup();
+    repository.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await Promise.all([service.refreshDue(), service.refreshDue()]);
+    expect(repository.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 'r', requestedAt: null }),
+    }));
+    expect(enqueueCode).toHaveBeenCalledTimes(1);
+    expect(enqueueCode).toHaveBeenCalledWith('r', expect.any(String), true);
+  });
+
   it('does not require a project, uses a canonical identity and only drops the last unlinked index', async () => {
     const { service, enqueueCode, repository, binding, prisma } = setup();
     await service.link('connection', 'ws', { scope: 'workspace', repoUrl: 'git@github.com:Org/App.git', branch: 'Dev', folder: '/apps/web/' }, vi.fn());
@@ -98,7 +138,7 @@ describe('code repository lifecycle', () => {
     expect(binding.upsert).toHaveBeenCalledWith(expect.objectContaining({
       create: { repositoryId: 'r', projectId: null, documentId: null, target: 'workspace:ws', folder: 'apps/web' },
     }));
-    expect(enqueueCode).toHaveBeenCalledWith('r', expect.any(String));
+    expect(enqueueCode).toHaveBeenCalledWith('r', expect.any(String), false);
     await service.unlink('connection', 'w');
     expect(repository.deleteMany).toHaveBeenCalledWith({ where: { connectionId: 'connection', id: 'r', bindings: { none: {} } } });
   });

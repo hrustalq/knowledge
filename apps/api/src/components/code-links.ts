@@ -40,7 +40,7 @@ export async function codeLinksFor(prisma: PrismaService, scope: AccessScope, co
     if (inactive) status = 'unavailable';
     links.push({
       id, repositoryId: repo.id, repoUrl: repo.repoUrl, branch: repo.branch, folder, projectId, documentId,
-      status, indexedAt: repo.indexedAt?.toISOString() ?? null, headSha: repo.headSha, submodules,
+      status, hasInventory: repo.hasInventory, indexedAt: repo.indexedAt?.toISOString() ?? null, headSha: repo.headSha, submodules,
     });
   }
   return links;

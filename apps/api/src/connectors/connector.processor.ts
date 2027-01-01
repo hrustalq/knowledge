@@ -56,8 +56,8 @@ export class ConnectorProcessor extends WorkerHost {
 
   async process(job: Job<ConnectorJobData | ConnectorAclJobData | CodeJobData>): Promise<void> {
     if (job.name === 'code-index') {
-      const { repositoryId, pendingId } = job.data as CodeJobData;
-      return this.repositories.index(repositoryId, pendingId);
+      const { repositoryId, pendingId, scheduled } = job.data as CodeJobData;
+      return this.repositories.index(repositoryId, pendingId, scheduled);
     }
     if (job.name === 'acl') return this.refreshAcl((job.data as ConnectorAclJobData).connectorId);
     const data = job.data as ConnectorJobData;

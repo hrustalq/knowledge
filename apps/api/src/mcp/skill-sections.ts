@@ -382,7 +382,7 @@ Before editing a file, call ${c.ref('knowledge_code_usages')} with \`workspaceId
 It lists importers outside that path and the pages documenting them. For multiple repositories, pass \`repository\`.
 Pass \`projectId\` or \`contextDocumentId\` to include project or page links. Matching scopes combine and identical results appear once.
 Use \`connectorId\` to narrow to one link${c.has('knowledge_list_connectors') ? ` from ${c.ref('knowledge_list_connectors')}` : ''}.
-Check \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
+Pass \`expectedHeadSha\` for your checkout. Check \`mixedRevisions\`, \`matchesExpectedHead\`, \`targetStatus\` and \`indexStatus\` before interpreting an empty list. Only \`indexed\` means all matching indexes are available. For \`partial\`, check \`sources\` for missing indexes or submodules.
 A component page declares its code in a \`component:\` frontmatter block (\`paths\`, optional \`symbols\`)${
     c.has('knowledge_impact_analysis')
       ? `, and

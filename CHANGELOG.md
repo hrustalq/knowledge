@@ -13,6 +13,16 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- Resume one task through `knowledge_context` and save a short handoff with `knowledge_save_checkpoint`. Checkpoints are private by default. Project sharing is explicit. Inspect, correct or erase notes from the task on the board. (#2255)
+
+### Operations
+
+- Apply the additive task checkpoint migration before updating the API. Older versions ignore the new table on rollback.
+
 ## [0.88.0] — 2026-12-30
 
 ### Added

@@ -34,7 +34,11 @@ export function mcpInstructions(has: (tool: string) => boolean, authoring: Autho
       'Private content leaves Knowledge. Revoking this grant stops subsequent reads.',
     // #1362: most clients load only descriptions and these lines, never the skill body.
     has('knowledge_context') &&
-      'Starting work on a ticket or issue in a repository: before anything else, call knowledge_context once with query = its title and key terms and repo = the output of `git remote get-url origin`.',
+      'Starting work on a ticket or issue in a repository, call knowledge_context once. ' +
+      (has('knowledge_read_board') ? 'Resume exact work with workspaceId, projectId and taskId or workId. ' : '') +
+      'For discovery use query = its title and key terms and repo = the output of `git remote get-url origin`.',
+    has('knowledge_save_checkpoint') &&
+      'After requested board and page changes, save a private handoff with knowledge_save_checkpoint. Share only on explicit request.',
     [
       has('knowledge_feedback') && 'Rate an answer you built from knowledge_search with knowledge_feedback (quote its traceId).',
       has('knowledge_report_issue') &&
@@ -161,6 +165,7 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   // Resolves or dismisses a contradiction between pages (#81).
   'knowledge_resolve_conflict',
   'knowledge_save_board_task',
+  'knowledge_save_checkpoint',
   // Creates a project with its conventions and every page of a blueprint (#716).
   'knowledge_scaffold_project',
   // Writes a note into the person's own archive (#1447). A `read` or `capture`

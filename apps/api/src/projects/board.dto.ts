@@ -150,3 +150,26 @@ export class EditBoardTaskDto extends BoardTaskDto {
   @Min(1)
   version!: number;
 }
+
+export class CheckpointQuery {
+  @ApiProperty({ enum: ['private', 'project'] })
+  @IsIn(['private', 'project'])
+  audience!: 'private' | 'project';
+}
+
+/** Validated again by checkpointSave so REST and MCP accept the same note. */
+export class EditCheckpointDto extends CheckpointQuery {
+  @ApiProperty() @IsInt() @Min(0) expectedVersion!: number;
+  @ApiProperty() @IsInt() @Min(1) taskVersion!: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() delete?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(800) progress?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(360) nextAction?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(400) tests?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(400) ruledOut?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(64) headSha?: string;
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(8)
+  @IsString({ each: true }) @MaxLength(240, { each: true }) files?: string[];
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(2)
+  @IsUUID('all', { each: true }) documentIds?: string[];
+  @ApiPropertyOptional() @IsOptional() @IsUUID() proposalId?: string;
+}

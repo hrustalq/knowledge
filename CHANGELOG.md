@@ -13,7 +13,7 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
-## [Unreleased]
+## [0.89.0] — 2027-01-01
 
 ### Added
 
@@ -10408,7 +10408,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.88.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.89.0...HEAD
+[0.89.0]: https://github.com/hrustalq/knowledge/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/hrustalq/knowledge/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/hrustalq/knowledge/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/hrustalq/knowledge/compare/v0.85.0...v0.86.0

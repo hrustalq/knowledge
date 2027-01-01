@@ -45,7 +45,7 @@
     "@knowledge/tsconfig": "workspace:*",
     "@types/node": "^24.0.0",
     "@types/semver": "^7.8.0",
-    "oxlint": "^1.98.0",
+    "oxlint": "^1.99.0",
     "tsup": "^9.0.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript7": "npm:typescript@^7.0.2",

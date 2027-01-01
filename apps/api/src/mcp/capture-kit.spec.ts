@@ -137,6 +137,7 @@ describe('the hook script', () => {
     const first = JSON.parse(run('ticket', bash('s-1', 'gh issue view 123 --repo org/repo')));
     expect(first.hookSpecificOutput.hookEventName).toBe('PostToolUse');
     expect(first.hookSpecificOutput.additionalContext).toMatch(/^Ticket 123: .*knowledge_context/);
+    expect(first.hookSpecificOutput.additionalContext).toContain('projectIds: [id]');
     expect(run('ticket', bash('s-1', 'gh issue view 123'))).toBe('');
     expect(nudged(run('ticket', bash('s-1', 'gh issue view https://github.com/org/repo/issues/124')))).toContain('Ticket 124');
     expect(run('ticket', bash('s-1', 'ls -la', 'see ABC-1 and https://x.atlassian.net/browse/ABC-2'))).toBe('');

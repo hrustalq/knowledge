@@ -30,9 +30,13 @@ function invalid(): never {
   throw new BadRequestException(t('error.checkpoint.invalid'));
 }
 
+export function hasSingleCheckpointTarget({ taskId, workId, workItemId, connectorId }: CheckpointTarget) {
+  return [taskId, workId, workItemId].filter(Boolean).length === 1 && !!workItemId === !!connectorId;
+}
+
 function key(scope: AccessScope, target: CheckpointTarget) {
-  const { taskId, workId, workItemId, connectorId } = target;
-  if ([taskId, workId, workItemId].filter(Boolean).length !== 1 || !!workItemId !== !!connectorId) invalid();
+  if (!hasSingleCheckpointTarget(target)) invalid();
+  const { taskId, workId, workItemId } = target;
   let workKey = 'work:' + workId;
   if (taskId) workKey = 'task:' + taskId;
   if (workItemId) workKey = 'tracker:' + workItemId.toLowerCase();

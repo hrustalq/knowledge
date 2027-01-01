@@ -8,6 +8,10 @@ import type { RecordedToolCall } from '../analytics/analytics.recorder.js';
 /** The key every generated client config files this server under. */
 export const MCP_SERVER_NAME = 'knowledge';
 
+export const MCP_CONTEXT_SCOPE =
+  'Never combine projectId with repo, repoPath, projectIds or exclude. ' +
+  'For repository discovery in one project use { workspaceId, query, repo, projectIds: [id] }.';
+
 /**
  * Sent in `initialize`. Clients that surface server instructions (Claude Code
  * does) give the model this before it has called anything — so it is the
@@ -35,8 +39,9 @@ export function mcpInstructions(has: (tool: string) => boolean, authoring: Autho
     // #1362: most clients load only descriptions and these lines, never the skill body.
     has('knowledge_context') &&
       'Starting work on a ticket or issue in a repository, call knowledge_context once. ' +
-      (has('knowledge_read_board') ? 'Resume exact work with workspaceId, projectId and taskId or workId. ' : '') +
-      'For discovery use query = its title and key terms and repo = the output of `git remote get-url origin`.',
+      (has('knowledge_read_board') ? 'With workspaceId and projectId, use taskId or workId to resume work, or query alone to find task titles. ' : '') +
+      'For discovery use workspaceId, query = its title and key terms and repo = the output of `git remote get-url origin`. ' +
+      MCP_CONTEXT_SCOPE,
     has('knowledge_save_checkpoint') &&
       'After requested board and page changes, save a private handoff with knowledge_save_checkpoint. Share only on explicit request.',
     [

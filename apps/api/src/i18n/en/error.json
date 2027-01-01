@@ -1,4 +1,8 @@
 {
+  "checkpoint": {
+    "stale": "This checkpoint changed. Read it again before saving.",
+    "invalid": "Choose one task, tracker item or work ID. Include progress and the next action to save."
+  },
   "board": {
     "title": "Enter a task title.",
     "link": "Check your links. Use tasks, documents and releases available in this project. Epics must be top-level and dependencies cannot form cycles.",

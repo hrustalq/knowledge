@@ -752,6 +752,7 @@ model Workspace {
 // to its workspace. No FK on workspace_id, mirroring documents.workspace_id:
 // in AUTH_MODE=none the demo workspace row need not exist.
 model Project {
+  checkpoints TaskCheckpoint[]
   codeBindings CodeBinding[]
   boardTasks BoardTask[]
   id              String    @id @default(uuid()) @db.Uuid
@@ -6216,4 +6217,23 @@ model CodeRepositoryImport {
 
   @@id([repositoryId, importedPath, importerPath])
   @@map("code_repository_imports")
+}
+
+/// One bounded handoff per exact work key and audience. Never a page, search hit or memory.
+/// The audience key is 'project' or the authenticated owner's UUID. Null content marks erasure.
+model TaskCheckpoint {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  projectId   String   @map("project_id") @db.Uuid
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workKey     String   @map("work_key")
+  audience    String
+  version     Int
+  authorId    String   @map("author_id") @db.Uuid
+  agentId     String?  @map("agent_id") @db.Uuid
+  content     Json?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([workspaceId, projectId, workKey, audience, version], map: "task_checkpoints_version_key")
+  @@map("task_checkpoints")
 }

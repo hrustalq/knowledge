@@ -31,7 +31,74 @@ knowledge_context / POST /v1/context ─▶ ContextService.context      ▼
    └─ AnalyticsRecorder.search(mode 'context', tokens)     → Usage analytics → Agents
 ```
 
-## The tool
+## Resume one task (#2255)
+
+A client that already knows the work can skip discovery. The MCP call below looks up one task
+in one project, with no semantic search, general memory, transcript retrieval or model call.
+The board remains authoritative for the goal, status, blockers and acceptance checks.
+The note holds the few details that would be expensive to rediscover.
+
+```js
+const task = { workspaceId, projectId, taskId: 42 }
+const state = await knowledge_context({ ...task, headSha, budget: 600 })
+
+// After the requested page and board updates, use the latest board version.
+await knowledge_save_checkpoint({
+  ...task,
+  expectedVersion: state.version,
+  taskVersion: updatedTask.version,
+  progress: "Reproduced duplicate orders with two tabs.",
+  ruledOut: "Disabling client retries had no effect.",
+  tests: "The single-tab checkout passes.",
+  nextAction: "Submit both tabs with one request ID and check the order count.",
+  files: ["checkout/submit.ts"],
+  headSha,
+  documentIds: [specId],
+})
+```
+
+- Use the same selector on both calls. For a connected issue or pull request, replace
+  `taskId` with `connectorId` and `workItemId` from `knowledge_list_work_items`. This reads the
+  last stored tracker projection. Outside a board or tracker, choose a stable project-local
+  `workId` such as `billing/checkout-42`. Omit `taskVersion` for these two cases.
+- If the task is ambiguous, use `projectId` and `query` to get up to five active board
+  titles and IDs. Select one explicitly. A remote, branch or recently active agent never
+  selects a note. Completed tasks can still be read by ID. Use the query mode below for
+  discovery without an exact task.
+- The default audience is private to the authenticated account, across its agents and keys.
+  For an explicitly requested handoff, set `audience: "project"` on **both** calls. This
+  uses a separate history. Any editor of that project with access to the sources can
+  continue or erase the shared handoff. Project viewers may read. Guests are excluded.
+  MCP requires the core and projects toolsets, plus connectors for a tracker. Writes require
+  project edit rights and a write-capable credential. Workspace and project pins apply.
+- Use concise original summaries. Keep secrets, private conversations, page bodies and raw logs
+  out of the note. Text is unverified, rendered in an untrusted task block. The tool never
+  copies page or chat text into a note. Always verify the output against the current task.
+- A missing note returns the live task and visible links, with initial checkpoint version 0.
+  `task.version` tracks the board separately. A save requires both current versions on a board.
+  Repeat the same payload after a lost reply. On a conflict, fetch again and reconcile.
+- List up to two published sources in `documentIds`. By default the service uses up to two
+  visible board links or the tracker's attached page. It records their default-branch heads.
+  A pending Knowledge merge request belongs in `proposalId` and has its own live status.
+  Lost source access suppresses the note. `changes` compares board versions or tracker
+  timestamps, linked revisions, proposal status and the supplied full checkout SHA. Missing
+  commit evidence is unknown. Re-read changed sources before acting.
+- The answer uses the existing 600–4,000 estimated-token budget, including the MCP wrapper.
+  The next action has priority. If `truncated` is true, request more only when necessary.
+  Use `knowledge_read_board` for full details or open a linked document by ID.
+- On the board, open a task and expand **Agent checkpoint** to inspect, correct or erase
+  the selected audience's note. The page loads checkpoint text only when expanded. For any
+  selector, send `delete: true` with the current versions to erase all its history.
+  The next version marker prevents a delayed save from recreating erased text.
+
+The additive migration creates `task_checkpoints`. Apply it before upgrading the API.
+Each work key and audience retains at most 20 versions. Deleting the project or workspace
+removes them. Old servers ignore the table on rollback. The records have no entry in
+page trees, search, activity feeds, ordinary memory or document exports. REST board reads
+remain unchanged. The dedicated GET and PUT routes end in `/board/{taskId}/checkpoint`
+and return private, non-cacheable responses.
+
+## Discovery by query
 
 `knowledge_context` (MCP, `core` toolset, read-only) and `POST /v1/context` (`@Access('viewer', 'body')`, no guests)
 take `{ workspaceId, query, repo?, repoPath?, projectIds?, exclude?, budget? }` and answer `ContextResponse`

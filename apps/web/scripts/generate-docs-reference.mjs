@@ -180,7 +180,7 @@ function readMcpTools() {
 /** Some definitions are shared with chat. Follow the named import without executing API modules. */
 function resolveToolFields(file, src, config) {
   const shape = config.match(/inputSchema:\s*(\w+)(?:\.shape)?(?=\s*(?:,|$))/)?.[1]
-  if (!shape) return config
+  if (!shape) return expandSharedInputs(file, src, config)
   const description = config.match(/description:\s*(\w+)/)?.[1]
   for (const [, names, path] of src.matchAll(/import\s*\{([^}]+)\}\s*from\s*'(\.[^']+)\.js'/g)) {
     if (!names.split(',').map(s => s.trim()).includes(shape)) continue
@@ -188,9 +188,25 @@ function resolveToolFields(file, src, config) {
     const start = shared.indexOf('export const ' + shape + ' = z.strictObject({')
     const inputs = start < 0 ? null : balanced(shared, shared.indexOf('{', start))
     const literal = shared.split('export const ' + description + ' = ')[1]?.split('\n')[0]
-    if (inputs && literal) return 'description: ' + literal + '\ninputSchema: {' + inputs + '}'
+    if (!inputs) continue
+    const prefix = literal ? 'description: ' + literal + '\n' : config.slice(0, config.indexOf('inputSchema:'))
+    return expandSharedInputs(file, shared, prefix + 'inputSchema: {' + inputs + '}')
   }
   throw new Error('Cannot resolve shared MCP fields for ' + shape + ' in ' + file)
+}
+
+// Zod schemas can reuse an exported field group, either locally or by named import.
+function expandSharedInputs(file, src, config) {
+  return config.replace(/\.\.\.(\w+)\s*,/g, (spread, name) => {
+    let source = src
+    for (const [, names, path] of src.matchAll(/import\s*\{([^}]+)\}\s*from\s*'(\.[^']+)\.js'/g)) {
+      if (names.split(',').map(s => s.trim()).includes(name)) source = readFileSync(resolve(dirname(file), path + '.ts'), 'utf8')
+    }
+    const start = source.indexOf('export const ' + name + ' = {')
+    if (start < 0) return spread
+    const fields = balanced(source, source.indexOf('{', start))
+    return fields ? fields.trimEnd().replace(/,?$/, ',') : spread
+  })
 }
 
 /** Text inside the braces starting at `open`, brace-balanced, quotes skipped. */

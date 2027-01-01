@@ -441,6 +441,7 @@ import type {
   StyleguideSummary,
   SubmitImportResponse,
   SuggestGlossaryTermsResponse,
+  TaskCheckpointResponse,
   TemplateDetail,
   TestFixtureResponse,
   TestIdentityProviderResponse,
@@ -920,6 +921,7 @@ export interface ContractResponses {
   StyleguideSummary: StyleguideSummary;
   SubmitImportResponse: SubmitImportResponse;
   SuggestGlossaryTermsResponse: SuggestGlossaryTermsResponse;
+  TaskCheckpointResponse: TaskCheckpointResponse;
   TemplateDetail: TemplateDetail;
   TestFixtureResponse: TestFixtureResponse;
   TestIdentityProviderResponse: TestIdentityProviderResponse;

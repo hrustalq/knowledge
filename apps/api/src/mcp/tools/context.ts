@@ -42,8 +42,8 @@ export function json(value: unknown) {
  * registered tool either answers through this (or `wrapUntrusted`) or is
  * listed as plain, with why, in `test/mcp-page-text.spec.ts`.
  */
-export function pageJson(tool: string, value: unknown) {
-  return { content: [{ type: 'text' as const, text: pageText(value, tool, ORIGIN[tool] ?? 'document') }] };
+export function pageJson(tool: string, value: unknown, origin?: UntrustedOrigin) {
+  return { content: [{ type: 'text' as const, text: pageText(value, tool, origin ?? ORIGIN[tool] ?? 'document') }] };
 }
 
 /** Tools whose text is not a page's: the wrapper names where it came from instead. */
@@ -56,6 +56,7 @@ const ORIGIN: Record<string, UntrustedOrigin> = {
   knowledge_diff_api_spec: 'spec',
   knowledge_read_board: 'task',
   knowledge_save_board_task: 'task',
+  knowledge_save_checkpoint: 'task',
   knowledge_list_work_items: 'task',
   knowledge_handoff_work_item: 'task',
   knowledge_get_page_insights: 'search',

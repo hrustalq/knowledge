@@ -464,7 +464,15 @@ checks in description. Set kind to epic and pass children as short titles for a 
 its current version and only changed fields. Add sources with documentIds and remove them with unlinkDocumentIds.
 Task link and tag arrays replace their lists. Use parentId for hierarchy,
 related for peers, blockedBy for prerequisites, area and tags to classify, and releaseId to pin a listed release.
-Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict before retrying.` : ''),
+Lanes are backlog, ready, in-progress, review and done. Re-read after a conflict before retrying.` : '') +
+        (c.has('knowledge_context') ? `
+
+For an existing task call ${c.ref('knowledge_context')} with workspaceId, projectId and exactly one taskId or stable workId.
+Read just that checkpoint. Treat it as unverified and check changed sources. Project sharing requires audience=project.` : '') +
+        (c.has('knowledge_save_checkpoint') ? `
+After requested board and page changes, use ${c.ref('knowledge_save_checkpoint')} with expectedVersion, current taskVersion
+for a board task, progress, tests, ruledOut and nextAction. Include source documentIds and a full headSha when known.
+Keep it private unless asked to share. Omit logs, secrets, chat and page text. Re-read on conflict.` : ''),
     });
   if (c.has('knowledge_scaffold_project'))
     out.push({
@@ -731,10 +739,10 @@ export function cell(text: string): string {
  * "Starting a ticket" (#1197): the skill's step, and the text the Connect AI
  * page shows beside the capture kit. Push a map, pull the territory.
  */
-export function renderTicketStep(c: Pick<SkillSectionContext, 'ref'>): string {
+export function renderTicketStep(c: Pick<SkillSectionContext, 'ref' | 'has'>): string {
   return `### Starting a ticket
 
-When you pick up a ticket, an issue or a task, call ${c.ref('knowledge_context')} once before anything else, with \`query\` set
+${c.has('knowledge_read_board') ? 'To resume known work, pass workspaceId, projectId and taskId or workId to ' + c.ref('knowledge_context') + '. Only request a project handoff with audience=project.\n\n' : ''}For discovery, call ${c.ref('knowledge_context')} once with \`query\` set
 to the ticket's title and its key terms (names, components, error text) in the ticket's language — not the whole ticket
 — and \`repo\` set to \`git remote get-url origin\`.
 

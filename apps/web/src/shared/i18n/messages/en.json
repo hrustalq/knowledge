@@ -1,5 +1,25 @@
 {
   "board": {
+    "checkpoint": {
+      "title": "Agent checkpoint",
+      "private": "Private",
+      "project": "Project",
+      "personalHint": "Only you and agents using your account can read this note.",
+      "projectHint": "Project members with access to the sources can read this note.",
+      "empty": "No checkpoint saved for this task.",
+      "restricted": "A source is no longer available. You can delete your checkpoint.",
+      "version": "Version {version}",
+      "changed": "The task or its sources changed. Check them before continuing.",
+      "nextAction": "Next action",
+      "progress": "Progress",
+      "tests": "Tests",
+      "ruledOut": "Ruled out",
+      "correct": "Edit checkpoint",
+      "save": "Save checkpoint",
+      "erase": "Delete checkpoint",
+      "eraseTitle": "Delete this checkpoint?",
+      "eraseBody": "This erases every version of the selected note. The task and its pages stay unchanged."
+    },
     "filters": "Filters",
     "project": "Project",
     "allProjects": "All projects",

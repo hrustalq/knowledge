@@ -175,7 +175,7 @@ async function save() {
         <SheetDescription class="mt-1 text-xs">{{ t('board.visibility') }}</SheetDescription>
       </div>
       <template v-if="!editing">
-        <TaskDetails :task="task" :board="board" :project-id="projectId" @navigate="leave" />
+        <TaskDetails :editable="editable" :task="task" :board="board" :project-id="projectId" @navigate="leave" />
         <footer class="flex flex-wrap justify-end gap-2 border-t p-4">
           <Button v-if="refreshError" variant="link" @click="emit('retry')">{{ t('common.retry') }}</Button>
           <Button variant="outline" @click="leave()">{{ t('common.close') }}</Button>

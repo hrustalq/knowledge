@@ -124,12 +124,13 @@ describe('extractImports', () => {
     ]);
   });
 
-  it('yields Python relative imports with their names, and no absolute ones', async () => {
+  it('extracts Python names before checking which imports are local', async () => {
     const refs = await importsOf('python', 'from .mod import a, b as c\nfrom .. import pkg\nfrom . import *\nimport os\n');
     expect(refs).toEqual([
       { specifier: '.mod', names: ['a', 'b'] },
       { specifier: '..', names: ['pkg'] },
       { specifier: '.', names: ['*'] },
+      { specifier: 'os', names: ['*'] },
     ]);
   });
 });
@@ -169,7 +170,7 @@ describe('createFileResolver', () => {
     expect(resolve(main, './missing')).toBeNull();
   });
 
-  it('resolves Python relative imports only', () => {
+  it('resolves relative Python imports and ignores the standard library', () => {
     expect(resolve('svc/pkg/sub/b.py', '..a')).toBe('svc/pkg/a.py');
     expect(resolve('svc/pkg/sub/b.py', '..')).toBe('svc/pkg/__init__.py');
     expect(resolve('svc/pkg/sub/b.py', 'os')).toBeNull();
@@ -207,6 +208,21 @@ function ctx() {
 }
 
 describe('CodebaseAdapter.codeImports', () => {
+  it('indexes local Go packages and absolute Python imports without guessing ambiguous roots', async () => {
+    download.mockResolvedValue({ skipped: { oversize: 0, binary: 0 }, branch: 'main', headSha: 'abc', files: files({
+      'svc/go.mod': 'module example.org/app\n',
+      'svc/main.go': 'package main\nimport (\n \"fmt\"\n foo \"example.org/app/lib\"\n)\n',
+      'svc/lib/run.go': 'package lib\nfunc Run() {}',
+      'svc/lib/data.go': 'package lib',
+      'svc/lib/run_test.go': 'package lib',
+      'src/tool.py': 'from pkg.worker import run as go\nimport pkg.dep as dep\nimport absent\nimport ambiguous',
+      'src/pkg/worker.py': 'def run(): pass', 'src/pkg/dep.py': 'x=1',
+      'src/ambiguous.py': 'x=1', 'ambiguous.py': 'x=2',
+    }) });
+    const index = await adapter().codeImports(ctx());
+    expect(index.edges.map(e => e.imported).sort()).toEqual(['src/pkg/dep.py','src/pkg/worker.py','svc/lib/data.go','svc/lib/run.go']);
+  });
+
   it('indexes every importer with the names it takes, single-file components included', async () => {
     download.mockResolvedValue({ files: files(REPO), skipped: { oversize: 0, binary: 0 }, branch: 'main', headSha: 'abc' });
     const index = await adapter().codeImports(ctx());

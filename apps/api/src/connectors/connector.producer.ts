@@ -15,7 +15,7 @@ import { CONNECTOR_QUEUE, CONNECTOR_SCOPE_QUEUE } from './connector.constants.js
  */
 export type ConnectorTask = { kind: 'fill'; itemIds: string[] } | { kind: 'apply' };
 
-export interface CodeJobData { repositoryId: string; pendingId: string }
+export interface CodeJobData { scheduled?: boolean; repositoryId: string; pendingId: string }
 
 export interface ConnectorJobData {
   runId: string;
@@ -39,8 +39,8 @@ export class ConnectorProducer {
     @InjectQueue(CONNECTOR_SCOPE_QUEUE) private readonly scopeQueue: Queue<ConnectorScopeJobData>,
   ) {}
 
-  async enqueueCode(repositoryId: string, pendingId: string) {
-    await this.queue.add('code-index', { repositoryId, pendingId }, {
+  async enqueueCode(repositoryId: string, pendingId: string, scheduled = false) {
+    await this.queue.add('code-index', { repositoryId, pendingId, scheduled }, {
       jobId: pendingId, attempts: 1, removeOnComplete: true, removeOnFail: 100,
     });
   }

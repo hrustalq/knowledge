@@ -33,7 +33,12 @@ A code-only link indexes imports without writing pages or graph edges. Each
 connection, normalized repository URL and case-sensitive branch has one
 `code_repositories` row. A blank branch follows the default. Repeated links to
 the same scope and folder reuse a `code_bindings` row. The worker runs on first
-link and manual refresh. It atomically replaces `code_repository_imports` only
+link and manual refresh. With connector scheduling enabled, every five minutes
+it claims up to 20 checkouts due for an hourly head check, oldest first. A
+healthy unchanged checkout skips the archive. A lost job can be reclaimed
+after an hour. Publication remains a separate pull, with branch and folder
+case preserved for direct links. The worker atomically replaces
+`code_repository_files` and `code_repository_imports` only
 for the current refresh. Failure retains the previous index. Removing a link
 keeps the index while another link uses it. An account in use cannot be deleted.
 

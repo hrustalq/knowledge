@@ -101,13 +101,13 @@ and return private, non-cacheable responses.
 ## Discovery by query
 
 `knowledge_context` (MCP, `core` toolset, read-only) and `POST /v1/context` (`@Access('viewer', 'body')`, no guests)
-take `{ workspaceId, query, repo?, projectIds?, exclude?, budget? }` and answer `ContextResponse`
+take `{ workspaceId, query, repo?, repoPath?, projectIds?, exclude?, budget? }` and answer `ContextResponse`
 (`@knowledge/contracts`): `pages`, `memories`, `terms`, the `projectIds` memory was read from, `tokens`, `empty` and,
 when empty, `reason: 'nothing-relevant'`. No model call: the search's one embedding, then SQL.
 
 - **`query`** is condensed by the model: the ticket's title and key terms in the ticket's language, not the raw
   ticket. A whole ticket as a query matches everything a little.
-- **Pages**, at most 4 (`CONTEXT_LIMITS`), are workspace-wide: the same hybrid search, ACL and trust re-rank as
+- **Pages**, at most 4 (`CONTEXT_LIMITS`), use the selected projects or, without a selection, the workspace. The same hybrid search, ACL and trust re-rank as
   `knowledge_search`, one result per page. Each carries `title`, `documentId`, `status` (the page's
   `verificationStateFor`), `match` (the longest query word the best chunk matched; absent for a match on meaning
   alone) and `excerpt`: at most `CONTEXT_EXCERPT_CHARS` (200) of the best chunk, plain text. Outdated and expired pages
@@ -131,7 +131,11 @@ when empty, `reason: 'nothing-relevant'`. No model call: the search's one embedd
 `ssh://git@host/org/repo.git`. `repositorySegments` (`apps/api/src/components/component-match.ts`, the folding
 component pages already use, which now also reads the scp form) folds each to `host/owner/repo`, lower case, no `.git`.
 A project matches when one of its `codebase` or `markdown-git` connectors has a `repoUrl` that folds to the same
-segments; several projects may match. `projectIds` adds projects directly. Either way, a project is kept only when it is
+segments and the connector is enabled and active. A project code link also
+matches, with `repoPath` required for a folder link. A document or workspace
+link alone never selects a project. Explicit `projectIds` override the remote
+for pages, glossary and memory. A supplied scope resolving to no visible
+project gives an empty response. A project is kept only when it is
 this workspace's and `canSeeProject` passes for the caller: a restricted project's id is never echoed back, and its bank
 and terms are never read for someone outside it.
 

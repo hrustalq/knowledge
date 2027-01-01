@@ -8036,7 +8036,7 @@
     },
     {
       "name": "knowledge_code_usages",
-      "description": "Where code is used, from a codebase connector's import index at its indexed head: every file importing the given path (a file, directory or glob) or the code a component page declares, what each imports, and the pages documenting each usage site — component pages covering it first, else its repo wiki module page. Also lists the component pages covering the path. Give documentId, or workspaceId + path. Use it with projectId or contextDocumentId to include project or document links. Matching scopes combine. Use connectorId to narrow to one link. Check sources for commits and submodule coverage. Only indexStatus=\"indexed\" can establish that the index has no matching callers. Imports inside the queried paths are excluded. TS/JS resolves relative imports, tsconfig path aliases and workspace packages; other languages relative imports only.",
+      "description": "Where code is used, from a codebase connector's import index at its indexed head: every file importing the given path (a file, directory or glob) or the code a component page declares, what each imports, and the pages documenting each usage site — component pages covering it first, else its repo wiki module page. Also lists the component pages covering the path. Give documentId, or workspaceId + path. Use it with projectId or contextDocumentId to include project or document links. Matching scopes combine. Use connectorId to narrow to one link. Check sources for commits and submodule coverage. Pass expectedHeadSha to select a commit. Check matchesExpectedHead, mixedRevisions, targetStatus and source coverage before trusting an empty result. Imports inside the queried paths are excluded. TS/JS resolves relative imports, tsconfig aliases and workspace packages. Also supports Python relative and root/src imports and local Go packages.",
       "inputs": [
         {
           "name": "documentId",
@@ -8052,6 +8052,10 @@
         },
         {
           "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "expectedHeadSha",
           "optional": true
         },
         {
@@ -8162,6 +8166,10 @@
         },
         {
           "name": "repo",
+          "optional": true
+        },
+        {
+          "name": "repoPath",
           "optional": true
         },
         {

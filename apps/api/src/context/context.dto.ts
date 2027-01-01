@@ -20,7 +20,13 @@ export class ContextDto implements ContextRequest {
   @MaxLength(500, { message: vmsg('maxLength') })
   repo?: string;
 
-  @ApiPropertyOptional({ type: [String], format: 'uuid', description: 'Projects to read memory from, beside what repo resolves to' })
+  @ApiPropertyOptional({ description: 'Repository-relative file to match folder links' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  repoPath?: string;
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid', description: 'Scope pages, terms and memory to these projects, overriding repo inference' })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(20, { message: vmsg('arrayMaxSize') })

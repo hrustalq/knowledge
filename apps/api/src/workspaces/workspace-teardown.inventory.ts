@@ -60,6 +60,7 @@ export const WORKSPACE_TEARDOWN = {
   ConnectorWorkItem: 'workspace',
   ConnectorHarvest: 'workspace',
   ExternalIdentity: 'workspace',
+  CodeRepositoryFile: 'parent',
   CodeRepositoryImport: 'parent',
   CodeBinding: 'parent',
   CodeRepository: 'workspace',

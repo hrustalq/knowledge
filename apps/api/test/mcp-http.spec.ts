@@ -902,11 +902,11 @@ describe('code usages over MCP', () => {
     const prisma = {
       connector: {
         findMany: async () => bindings,
-        findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, name: repository }),
+        findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, name: repository, config: { repoUrl: 'https://github.com/org/repo.git' } }),
       },
       codeBinding: { findMany: async () => [] },
       codeImport: { findMany, findFirst: async () => null },
-      codeFile: { findFirst: async () => null },
+      codeFile: { findMany: async () => [], findFirst: async () => null },
       componentDeclaration: { findMany: async () => [] },
       connectorLink: { findMany: async () => [] },
       document: { findMany: async () => [] },
@@ -959,6 +959,7 @@ describe('code usages over MCP', () => {
     const findMany = vi.fn(async () => [{ importerPath: 'lib/app.ts', importedPath: 'lib/run.ts', names: ['run'] }]);
     const prisma = {
       connector: { findMany: async () => [] }, codeBinding: { findMany: async () => links },
+      codeRepository: { findFirst: async () => ({ id: repository.id }) },
       codeRepositoryImport: { findMany }, componentDeclaration: { findMany: async () => [] },
       document: { findFirst: async () => ({ projectId: project.id }) },
     };

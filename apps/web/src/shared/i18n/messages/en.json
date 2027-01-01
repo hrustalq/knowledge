@@ -1726,7 +1726,8 @@
       "code": {
         "manage": "Manage code",
         "publish": "Publish pages to a project",
-        "publishHint": "Choose a destination for the repository wiki and its code index.",
+        "firstPull": "Awaiting first pull. Sync to index imports and publish the configured pages.",
+        "publishHint": "Select a project, then run Sync in Connectors to create pages and build the import index.",
         "hint": "Index imports without publishing pages. Each link makes code available within its scope. Leave the folder blank for the whole repository.",
         "linked": "Code links",
         "workspace": "Workspace",

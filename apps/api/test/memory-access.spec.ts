@@ -218,12 +218,18 @@ describe('external session project selection (#1830)', () => {
     const config = { repoUrl: 'https://example.test/org/repo' };
     const connectors = [{ projectId: PROJECT, config }, { projectId: PROJECT, config }];
     const prisma = {
+      codeBinding: { findMany: async () => [
+        { projectId: PROJECT, project: { id: PROJECT, workspaceId: WS }, folder: '', repository: { id: 'r', repoUrl: 'https://example.test/org/code', submodules: [] } },
+        { projectId: OTHER, documentId: 'd', document: { projectId: OTHER }, project: { id: OTHER, workspaceId: WS }, folder: '',
+          repository: { id: 's', repoUrl: 'https://example.test/org/code', submodules: [] } },
+      ] },
       connector: { findMany: vi.fn(async () => connectors) },
       project: { findMany: vi.fn(async ({ where }) => [PROJECT, OTHER].filter((id) => where.id.in.includes(id)).map((id) => ({ id, restricted: id === OTHER }))) },
     };
     const access = new MemoryAccessService(prisma as never, {} as never, {} as never, {} as never);
     const caller = { principal: keyed({}), workspaceId: WS, scope: scope() };
     expect(await access.sessionProject(caller, {})).toBeNull();
+    expect(await access.sessionProject(caller, { repo: 'git@example.test:org/code.git' })).toBe(PROJECT);
     expect(await access.sessionProject(caller, { repo: 'git@example.test:org/missing.git' })).toBeNull();
     expect(await access.sessionProject(caller, { repo })).toBe(PROJECT);
     expect(prisma.connector.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ workspaceId: WS, enabled: true }) }));

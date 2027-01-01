@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { CodeSubmodule } from '@knowledge/contracts';
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { LISTED_PAGE } from '../common/listed-page.js';
@@ -6,6 +7,8 @@ import { codeLinksFor } from '../components/code-links.js';
 import type { AccessScope } from '../permissions/access-scope.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { resolveHeadSha } from './adapters/repo-history.js';
+import { resolveBranch } from './adapters/repo-archive.js';
 import { codeCheckout, remoteUrl } from './adapters/code-checkout.js';
 import { collectImportEdges, importOutline } from './adapters/import-edges.js';
 import { createFileResolver } from './adapters/import-resolver.js';
@@ -59,18 +62,32 @@ export class CodeRepositoriesService {
     if (!repo.indexedAt || repo.failed) await this.refresh(connectionId, repo.id, false);
   }
 
-  async refresh(connectionId: string, id: string, force = true) {
+  /** One hourly check per checkout, including recovery of a lost job. Never publishes. */
+  async refreshDue() {
+    const cutoff = new Date(Date.now() - 60 * 60_000);
+    const due = await this.prisma.codeRepository.findMany({
+      where: { bindings: { some: {} }, OR: [{ requestedAt: null }, { requestedAt: { lt: cutoff } }] },
+      select: { id: true, connectionId: true, requestedAt: true },
+      orderBy: { requestedAt: { sort: 'asc', nulls: 'first' } }, take: 20,
+    });
+    for (const row of due) await this.refresh(row.connectionId, row.id, false, row.requestedAt);
+  }
+
+  async refresh(connectionId: string, id: string, force = true, scheduledAt?: Date | null) {
     const pendingId = randomUUID();
+    const where: Prisma.CodeRepositoryWhereInput = { id, connectionId, bindings: { some: {} } };
+    if (scheduledAt !== undefined) where.requestedAt = scheduledAt;
+    else if (!force) where.pendingId = null;
     const claimed = await this.prisma.codeRepository.updateMany({
-      where: { id, connectionId, bindings: { some: {} }, ...(!force && { pendingId: null }) },
-      data: { pendingId, failed: false },
+      where,
+      data: { pendingId, requestedAt: new Date(), failed: false },
     });
     if (!claimed.count) {
       if (force) throw new NotFoundException();
       return;
     }
     try {
-      await this.producer.enqueueCode(id, pendingId);
+      await this.producer.enqueueCode(id, pendingId, scheduledAt !== undefined);
     } catch (err) {
       await this.fail(id, pendingId);
       throw err;
@@ -90,12 +107,19 @@ export class CodeRepositoriesService {
     return this.prisma.codeRepository.updateMany({ where: { id, pendingId }, data: { pendingId: null, failed: true } });
   }
 
-  async index(id: string, pendingId: string) {
+  async index(id: string, pendingId: string, scheduled = false) {
     const repo = await this.prisma.codeRepository.findFirst({ where: { id, pendingId, bindings: { some: {} } } });
     if (!repo) return;
     try {
       const ctx = await this.connectors.codeIndexContext(repo);
-      const { files, headSha, submodules } = await codeCheckout(ctx);
+      if (scheduled && repo.hasInventory && repo.headSha && !(repo.submodules as unknown as CodeSubmodule[]).some(m => m.status !== 'indexed')) {
+        const head = await resolveHeadSha(ctx, await resolveBranch(ctx));
+        if (head === repo.headSha) {
+          await this.prisma.codeRepository.updateMany({ where: { id, pendingId }, data: { pendingId: null } });
+          return;
+        }
+      }
+      const { files, headSha, submodules, skippedPaths } = await codeCheckout(ctx);
       const { edges } = await collectImportEdges(files.keys(), createFileResolver(files), path => {
         ctx.signal?.throwIfAborted();
         return importOutline(this.parser, path, files);
@@ -105,9 +129,15 @@ export class CodeRepositoriesService {
         // Compare-and-set inside the replacement transaction. A superseded download cannot overwrite a newer index.
         const current = await tx.codeRepository.updateMany({
           where: { id, pendingId },
-          data: { headSha, submodules: submodules as unknown as Prisma.InputJsonValue, indexedAt: new Date(), pendingId: null, failed: false },
+          data: { headSha, hasInventory: true, submodules: submodules as unknown as Prisma.InputJsonValue, indexedAt: new Date(), pendingId: null, failed: false },
         });
         if (!current.count) return;
+        const inventory = [...files.keys()].map(path => ({ repositoryId: id, path, skipped: false }));
+        for (const path of skippedPaths) inventory.push({ repositoryId: id, path, skipped: true });
+        await tx.codeRepositoryFile.deleteMany({ where: { repositoryId: id } });
+        for (let i = 0; i < inventory.length; i += 5000) {
+          await tx.codeRepositoryFile.createMany({ data: inventory.slice(i, i + 5000), skipDuplicates: true });
+        }
         await tx.codeRepositoryImport.deleteMany({ where: { repositoryId: id } });
         for (let i = 0; i < edges.length; i += 5000) {
           await tx.codeRepositoryImport.createMany({

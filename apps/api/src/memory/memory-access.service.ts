@@ -134,7 +134,7 @@ export class MemoryAccessService {
 
   /** An explicit project takes precedence. Never guess between visible repository bindings. */
   async sessionProject(caller: MemoryCaller, input: { projectId?: string; repo?: string }): Promise<string | null> {
-    const ids = await visibleMemoryProjects(this.prisma, caller.scope, input.projectId ? { projectIds: [input.projectId] } : { repo: input.repo }, true);
+    const ids = await visibleMemoryProjects(this.prisma, caller.scope, input.projectId ? { projectIds: [input.projectId] } : { repo: input.repo });
     const pin = caller.principal.apiKey?.projectIds;
     const eligible = pin?.length ? ids.filter((id) => pin.includes(id)) : ids;
     return eligible.length === 1 ? eligible[0]! : null;

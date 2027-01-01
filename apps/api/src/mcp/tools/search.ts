@@ -156,7 +156,8 @@ export function registerSearchTools(ctx: McpToolContext): void {
           .optional()
           .describe("The ticket's title and its key terms (names, components, error text), in the ticket's language; not the whole ticket"),
         repo: z.string().max(500).optional().describe('The git remote of the repo you are working in (`git remote get-url origin`)'),
-        projectIds: z.array(z.string().uuid()).max(20).optional().describe('Projects to read memory from, beside what repo resolves to'),
+        repoPath: z.string().max(1000).optional().describe('Repository-relative file to match folder links'),
+        projectIds: z.array(z.string().uuid()).max(20).optional().describe('Scope pages, terms and memory to these projects, overriding repo inference'),
         exclude: z.array(z.string().max(64)).max(50).optional().describe('Page, term or memory ids an earlier call already showed'),
         budget: z
           .number()
@@ -165,11 +166,11 @@ export function registerSearchTools(ctx: McpToolContext): void {
           .describe(`Tokens for the answer: ${CONTEXT_BUDGET.default} by default, held to ${CONTEXT_BUDGET.min}–${CONTEXT_BUDGET.max}`),
       },
     },
-    async ({ workspaceId, query, repo, projectIds, exclude, budget, projectId, ...work }) => {
+    async ({ workspaceId, query, repo, repoPath, projectIds, exclude, budget, projectId, ...work }) => {
       await guard.ws(workspaceId, 'viewer');
       const hasWork = Object.values(work).some(value => value !== undefined);
       if (projectId) {
-        if (repo || projectIds || exclude) throw new BadRequestException();
+        if (repo || repoPath || projectIds || exclude) throw new BadRequestException();
         if (await guard.project(projectId, 'viewer') !== workspaceId) throw new NotFoundException();
         const target = { projectId, ...work };
         const { scope, item } = await checkpointAccess(ctx, workspaceId, target);
@@ -180,7 +181,7 @@ export function registerSearchTools(ctx: McpToolContext): void {
         return pageJson('knowledge_context', packCheckpoint(await svc.checkpoints.read(scope, target, item), budget), 'task');
       }
       if (!query || hasWork) throw new BadRequestException();
-      const res = await svc.context.context({ workspaceId, query, repo, projectIds, exclude, budget }, await guard.scope(workspaceId), caller);
+      const res = await svc.context.context({ workspaceId, query, repo, repoPath, projectIds, exclude, budget }, await guard.scope(workspaceId), caller);
       return pageJson('knowledge_context', res);
     },
   );

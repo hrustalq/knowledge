@@ -52,7 +52,7 @@ export class ComponentsController {
     @Query() query: ComponentUsagesQueryDto,
   ): Promise<CodeUsagesResponse> {
     const scope = await this.permissions.scopeForDocument(principal, id);
-    return this.usages.forDocument(scope, id, { symbols: query.symbols, limit: query.limit });
+    return this.usages.forDocument(scope, id, query);
   }
 }
 

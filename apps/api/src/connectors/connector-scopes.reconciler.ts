@@ -262,7 +262,8 @@ export class ConnectorScopeReconciler {
     const loose = new Map<string, Connector>();
     const otherScope = new Set<string>();
     for (const row of projectRows) {
-      const key = connectorResourceKey(kind, (row.config ?? {}) as Record<string, unknown>);
+      // A scope follows a repository even when someone pins its child to another branch.
+      const key = connectorResourceKey(kind, { ...(row.config as Record<string, unknown>), branch: '' });
       if (row.scopeId === scope.id) own.set(key, row);
       else if (row.scopeId === null) loose.set(key, row);
       else otherScope.add(key);
@@ -272,7 +273,7 @@ export class ConnectorScopeReconciler {
     const wanted = new Set<string>();
     for (const resource of desired) {
       const config = childConfig(settings.subdir, resource);
-      const key = connectorResourceKey(kind, config);
+      const key = connectorResourceKey(kind, { ...config, branch: '' });
       wanted.add(key);
 
       const child = own.get(key);

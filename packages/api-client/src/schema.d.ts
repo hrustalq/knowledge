@@ -11668,7 +11668,9 @@ export interface components {
             query: string;
             /** @description The repo's git remote (git@host:org/repo.git, https://host/org/repo); memory comes from the projects whose code or docs connector reads it */
             repo?: string;
-            /** @description Projects to read memory from, beside what repo resolves to */
+            /** @description Repository-relative file to match folder links */
+            repoPath?: string;
+            /** @description Scope pages, terms and memory to these projects, overriding repo inference */
             projectIds?: string[];
             /** @description Page, term or memory ids an earlier call already showed */
             exclude?: string[];
@@ -17243,6 +17245,7 @@ export interface components {
             folder: string;
             projectId: string | null;
             documentId: string | null;
+            hasInventory?: boolean;
             /** @enum {string} */
             status: "indexing" | "indexed" | "partial" | "failed" | "unavailable";
             headSha: string | null;
@@ -17268,6 +17271,8 @@ export interface components {
             /** @enum {string} */
             status: "indexed" | "unavailable" | "limit" | "cycle";
         };
+        /** @enum {string} */
+        CodeTargetStatus: "present" | "missing" | "unsupported" | "unknown";
         CodeUsagePage: {
             id: string;
             title: string;
@@ -17283,6 +17288,12 @@ export interface components {
             hiddenPages: number;
         };
         CodeUsageSource: {
+            folders?: string[];
+            indexedAt?: string | null;
+            targetStatus?: components["schemas"]["CodeTargetStatus"];
+            /** @enum {string} */
+            issue?: "first-pull" | "disabled" | "failed" | "no-index" | "refreshing" | "stale";
+            matchesExpectedHead?: boolean;
             id: string;
             repoUrl: string;
             branch: string;
@@ -17299,6 +17310,10 @@ export interface components {
             /** @enum {string} */
             indexStatus: "unresolved" | "unavailable" | "indexed" | "partial";
             sources?: components["schemas"]["CodeUsageSource"][];
+            mixedRevisions?: boolean;
+            targetStatus?: components["schemas"]["CodeTargetStatus"];
+            matchesExpectedHead?: boolean;
+            importCoverage?: string[];
             headSha: string | null;
             paths: string[];
             symbols: string[];
@@ -46852,6 +46867,8 @@ export interface operations {
     ComponentsController_usagesOf: {
         parameters: {
             query?: {
+                /** @description Only include usages at this full Git commit SHA */
+                expectedHeadSha?: string;
                 /** @description Comma-separated export names a use must import; replaces the page's declared `symbols` when given */
                 symbols?: string;
                 /** @description Usage sites to list; defaults to 200 */
@@ -46899,6 +46916,8 @@ export interface operations {
     CodeUsagesController_list: {
         parameters: {
             query: {
+                /** @description Only include usages at this full Git commit SHA */
+                expectedHeadSha?: string;
                 /** @description Comma-separated export names a use must import; replaces the page's declared `symbols` when given */
                 symbols?: string;
                 /** @description Usage sites to list; defaults to 200 */

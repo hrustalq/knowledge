@@ -9671,6 +9671,9 @@
         "type": "string",
         "nullable": true
       },
+      "hasInventory": {
+        "type": "boolean"
+      },
       "status": {
         "type": "string",
         "enum": [
@@ -9792,6 +9795,15 @@
       "status"
     ]
   },
+  "CodeTargetStatus": {
+    "type": "string",
+    "enum": [
+      "present",
+      "missing",
+      "unsupported",
+      "unknown"
+    ]
+  },
   "CodeUsagePage": {
     "type": "object",
     "properties": {
@@ -9860,6 +9872,33 @@
   "CodeUsageSource": {
     "type": "object",
     "properties": {
+      "folders": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "indexedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "targetStatus": {
+        "$ref": "#/components/schemas/CodeTargetStatus"
+      },
+      "issue": {
+        "type": "string",
+        "enum": [
+          "first-pull",
+          "disabled",
+          "failed",
+          "no-index",
+          "refreshing",
+          "stale"
+        ]
+      },
+      "matchesExpectedHead": {
+        "type": "boolean"
+      },
       "id": {
         "type": "string"
       },
@@ -9935,6 +9974,21 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/CodeUsageSource"
+        }
+      },
+      "mixedRevisions": {
+        "type": "boolean"
+      },
+      "targetStatus": {
+        "$ref": "#/components/schemas/CodeTargetStatus"
+      },
+      "matchesExpectedHead": {
+        "type": "boolean"
+      },
+      "importCoverage": {
+        "type": "array",
+        "items": {
+          "type": "string"
         }
       },
       "headSha": {

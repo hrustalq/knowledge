@@ -96,8 +96,10 @@ the defining file knows (`default` for a `.vue` re-exported as `Popover`).
 **Resolution covers what a TS/JS monorepo uses**: relative imports, `tsconfig`
 `paths` aliases (through `extends`) and workspace packages (`package.json`
 `name` + `exports`). `.vue` and `.svelte` `<script>` blocks are parsed for the
-index only. Other languages resolve relative imports only: Python relative
-imports, nothing else. Python package roots and Go module paths are follow-ups.
+index only. Python resolves relative imports and unique absolute modules at
+the root or under `src/`. Go resolves local `go.mod` package paths to the
+package's non-test source files. This is package usage, not a call graph.
+Build tags, vendoring and runtime path modifications are outside coverage.
 
 **One head at a time.** A pull replaces `code_imports` and `code_files` whole,
 in one transaction, so a reader sees one head or the next. An index failure
@@ -124,6 +126,15 @@ revision and importer merge before the limit is applied. Different commits or
 repositories retain separate entries even for equal paths. Use `sourceIds`
 and `sources` for provenance. The single `connector` field identifies a
 publishing destination only when the answer has one unambiguous publisher.
+
+Use `expectedHeadSha` with a full Git SHA to filter callers. A mismatch yields
+`matchesExpectedHead: false`, no callers and the available source metadata.
+`mixedRevisions` flags distinct indexed commits, even with a filter. Inspect
+each source's folders, indexed time, issue and `targetStatus`. A known target
+is `present`, a complete inventory can establish `missing`, an unsupported
+extension or skipped shared file gives `unsupported`, and incomplete evidence
+gives `unknown`. A present file can have no resolved importers. Check
+`importCoverage` and compare the commit to your checkout before relying on it.
 
 Read `indexStatus` before interpreting an empty `usages` list.
 

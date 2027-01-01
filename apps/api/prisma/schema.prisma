@@ -2522,6 +2522,8 @@ model Connector {
   webhookSecret       String? @map("webhook_secret")
 
   lastRunId    String?   @map("last_run_id") @db.Uuid
+  codeIndexedAt DateTime? @map("code_indexed_at") @db.Timestamptz
+  codeIndexIssue String? @map("code_index_issue")
   codeSubmodules Json    @default("[]") @map("code_submodules")
   lastSyncedAt DateTime? @map("last_synced_at") @db.Timestamptz
   /// Where the next incremental pull reads the source's change feed from
@@ -6165,7 +6167,12 @@ model CodeRepository {
   submodules   Json      @default("[]")
   connection   Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   bindings     CodeBinding[]
+  requestedAt  DateTime? @map("requested_at") @db.Timestamptz
+  hasInventory Boolean @default(false) @map("has_inventory")
+  files        CodeRepositoryFile[]
   imports      CodeRepositoryImport[]
+
+  @@index([requestedAt])
 
   @@unique([connectionId, repoUrl, branch])
   @@index([workspaceId])
@@ -6188,6 +6195,16 @@ model CodeBinding {
   @@index([projectId])
   @@index([documentId])
   @@map("code_bindings")
+}
+
+model CodeRepositoryFile {
+  repositoryId String @map("repository_id") @db.Uuid
+  path         String
+  skipped      Boolean @default(false)
+  repository   CodeRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@id([repositoryId, path])
+  @@map("code_repository_files")
 }
 
 model CodeRepositoryImport {

@@ -778,7 +778,7 @@ and `repo`. It returns personal and eligible project bank names and row IDs
 without creating anything. A null row ID means no retain yet. Explicit
 project selection takes priority. Otherwise the CLI sends the host and path
 of the Git origin, without credentials. Only one visible project with an
-enabled codebase or markdown-git connector in this workspace qualifies.
+active codebase or markdown-git connector or whole-repository project code link in this workspace qualifies.
 Missing, ambiguous or inaccessible projects yield no project bank.
 Stale runtime identities fail resolution. The client never retries against
 a workspace bank.

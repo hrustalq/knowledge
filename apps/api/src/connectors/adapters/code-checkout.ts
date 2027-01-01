@@ -123,12 +123,14 @@ export async function codeCheckout(root: ConnectorContext) {
 /** Publishing connectors reuse their downloaded tree. Never consult a moving ref for a missing pin. */
 export async function mountSubmodules(root: ConnectorContext, parent: RepoArchive, headSha = parent.headSha) {
   const submodules: CodeSubmodule[] = [];
+  const skippedPaths: string[] = [];
   const files = new Map<string, Uint8Array>();
   let remaining = root.archiveMaxBytes ?? DEFAULT_ARCHIVE_MAX_INFLATED_BYTES;
   const visit = async (ctx: ConnectorContext, sha: string, prefix: string, ancestors: Set<string>) => {
     const url = String(ctx.config.repoUrl);
     const archive = prefix ? await downloadRepoArchiveAtCommit({ ...ctx, archiveMaxBytes: remaining }, sha) : parent;
     if (archive.headSha && archive.headSha !== sha) throw new Error('Unexpected archive commit');
+    for (const path of archive.skippedPaths ?? []) skippedPaths.push(prefix + path);
     for (const [path, bytes] of archive.files) {
       if (path.split('/').some(s => !s || s === '.' || s === '..') || path.includes('\\')) continue;
       remaining -= bytes.byteLength;
@@ -171,5 +173,5 @@ export async function mountSubmodules(root: ConnectorContext, parent: RepoArchiv
   };
   await visit(root, headSha ?? '', '', new Set());
   root.signal?.throwIfAborted();
-  return { files, submodules };
+  return { files, submodules, skippedPaths };
 }

@@ -470,6 +470,14 @@ export class ConnectorSyncService {
     warnings.length = 0;
   }
 
+  private async recordIndexIssue(id: string, codeIndexIssue: 'disabled' | 'failed') {
+    try {
+      await this.prisma.connector.updateMany({ where: { id }, data: { codeIndexIssue } });
+    } catch (err) {
+      this.logger.warn(`Could not record index status for ${id}: ${errorText(err)}`);
+    }
+  }
+
   /**
    * The code-usage index (#236) follows the head discovery just read — on
    * every pull, reviewed or not, because it describes the code, not the pages.
@@ -492,13 +500,17 @@ export class ConnectorSyncService {
     const parserIds = adapter.effectiveParserIds
       ? await adapter.effectiveParserIds(ctx)
       : resolveConnectorPipeline(row).parsers.map((parser) => parser.id);
-    if (!parserIds.includes('knowledge.imports')) return;
+    if (!parserIds.includes('knowledge.imports')) {
+      await this.recordIndexIssue(row.id, 'disabled');
+      return;
+    }
     try {
       const index = await adapter.codeImports!(ctx);
       const rows = await this.codeImports.replace(row, index);
       ctx.debug('code imports stored', { rows, headSha: index.headSha });
     } catch (err) {
       const message = errorText(err);
+      await this.recordIndexIssue(row.id, 'failed');
       this.logger.warn(`code index for connector ${row.id} failed: ${message}`);
       pushWarning(warnings, null, null, t('connector.warning.codebase.indexFailed', { error: message }));
       return;

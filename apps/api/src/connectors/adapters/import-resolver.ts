@@ -160,11 +160,39 @@ function firstFile(path: string, files: Map<string, Uint8Array>): string | null 
  *   `exports` map (conditions tried in order, subpath patterns allowed) or its
  *   `main` when it has none.
  *
- * For Python only relative imports resolve (`.x` → `x.py` or `x/__init__.py`).
- * Every other language resolves nothing: a Go import path, a Rust `use` or a
- * Java package needs a module root this does not model.
+ * Python resolves explicit relative imports and unique packages at the
+ * repository root or under src/. Go imports name a whole package.
  */
-export type FileResolver = (fromFile: string, specifier: string) => string | null;
+export interface FileResolver {
+  (fromFile: string, specifier: string): string | null;
+  goPackage?: (specifier: string) => string[];
+}
+
+/** Go names packages, so attribute the use to each non-test source in that package. */
+function goPackages(files: Map<string, Uint8Array>) {
+  const modules = new Map<string, string>();
+  const packages = new Map<string, string[]>();
+  for (const [path, bytes] of files) {
+    if (!/(^|\/)go\.mod$/.test(path)) continue;
+    const name = /^\s*module\s+["`]?([^\s"`]+)/m.exec(Buffer.from(bytes).toString('utf8'))?.[1];
+    if (name) modules.set(dirOf(path), name);
+  }
+  const ambiguous = new Set<string>();
+  for (const path of files.keys()) {
+    if (!path.endsWith('.go') || /(?:_test\.go$|(?:^|\/)(?:vendor\/|[_.]))/.test(path)) continue;
+    const dir = dirOf(path);
+    let root = dir;
+    while (root && !modules.has(root)) root = dirOf(root);
+    const mod = modules.get(root);
+    if (!mod) continue;
+    const key = posix.join(mod, posix.relative(root, dir));
+    const targets = packages.get(key) ?? [];
+    if (targets.length && dirOf(targets[0]) !== dir) ambiguous.add(key);
+    targets.push(path);
+    packages.set(key, targets);
+  }
+  return (specifier: string) => ambiguous.has(specifier) ? [] : packages.get(specifier) ?? [];
+}
 
 const PY_FILE = /\.pyi?$/;
 const TSCONFIG = /(?:^|\/)tsconfig[^/]*\.json$/;
@@ -214,11 +242,18 @@ export function createFileResolver(files: Map<string, Uint8Array>): FileResolver
     return found;
   };
 
-  return (fromFile, specifier) => {
+  const resolve: FileResolver = (fromFile, specifier) => {
     if (specifier.startsWith('.')) {
       return PY_FILE.test(fromFile)
         ? resolvePythonRelative(fromFile, specifier, files)
         : resolveRelativeFile(fromFile, specifier, files);
+    }
+    if (PY_FILE.test(fromFile) && /^[\w]+(?:\.[\w]+)*$/u.test(specifier)) {
+      const base = specifier.replaceAll('.', '/');
+      const candidates = [base, 'src/' + base].map(p =>
+        [p + '.py', p + '.pyi', p + '/__init__.py'].find(file => files.has(file)),
+      ).filter(Boolean);
+      return candidates.length === 1 ? candidates[0]! : null;
     }
     if (!ECMA_FILE.test(fromFile) || specifier.startsWith('/') || specifier.includes(':')) return null;
     const configs = aliasesFor(dirOf(fromFile));
@@ -228,6 +263,8 @@ export function createFileResolver(files: Map<string, Uint8Array>): FileResolver
     }
     return resolvePackage(specifier, packages, files);
   };
+  resolve.goPackage = goPackages(files);
+  return resolve;
 }
 
 /** `.x` → `x.py` | `x/__init__.py` beside the importer; each extra dot climbs one directory. */

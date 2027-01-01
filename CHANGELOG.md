@@ -13,6 +13,12 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `knowledge_context` now explains how to correct mixed task and repository arguments. For repository discovery in one project, pass `projectIds: [id]` and omit `projectId`.
+
 ## [0.89.0] — 2027-01-01
 
 ### Added

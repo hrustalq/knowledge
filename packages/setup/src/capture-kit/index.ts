@@ -29,7 +29,7 @@ import { PUT_FN } from '@knowledge/setup/installer-shell';
  * one changes, bump CAPTURE_KIT_VERSION: an installed kit names its version,
  * and re-fetching is how it updates.
  */
-export const CAPTURE_KIT_VERSION = 5;
+export const CAPTURE_KIT_VERSION = 6;
 
 /** The marker the installer looks for when it merges hook entries — and the script's file name. */
 const HOOK_FILE = 'knowledge-capture.sh';
@@ -324,10 +324,11 @@ ${renderCapturePlaybook()}`;
 function hookScript(input: CaptureKitInput, client: CaptureKitClient): string {
   // Claude Code and Codex share a hook protocol; Cursor has its own.
   const claude = client !== 'cursor';
-  // About 40 tokens, no double quotes: printed into a JSON string as is.
+  // No double quotes: printed into a JSON string as is.
   const nudge =
-    'Ticket %s: before you start, call knowledge_context once per ticket with query = the ticket title and key terms, ' +
-    'repo = git remote get-url origin, exclude = ids already shown. Open a page only if the task needs it.';
+    'Ticket %s: call knowledge_context once with workspaceId, query = ticket title and key terms, ' +
+    'repo = git remote get-url origin, exclude = ids already shown. For one project use projectIds: [id]. ' +
+    'Never combine repo with projectId. Open a page only if needed.';
   const emitNudge = (event: string) =>
     claude
       ? `printf '{"hookSpecificOutput":{"hookEventName":"${event}","additionalContext":"%s"}}\\n' "$msg"`

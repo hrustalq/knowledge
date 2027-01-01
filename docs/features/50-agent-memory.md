@@ -326,8 +326,9 @@ The hook does exactly this:
   `/issue/KEY`), `owner/repo#N`, a `KEY-123` that is not a standard
   (`UTF-8`, `ISO-8601`), or the number after `issue view`. The first read of
   a ticket creates `<id>.ticket.<key>` with `mkdir`; every later read of it
-  is silent. The nudge is about 40 tokens: call `knowledge_context` with the
+  is silent. The nudge asks for `knowledge_context` with the
   ticket's title and key terms, the repo remote, and the ids already shown.
+  To scope discovery to one project, pass `projectIds: [id]` and omit `projectId`.
   Claude Code and Codex receive it as `additionalContext` on `PostToolUse` /
   `UserPromptSubmit`, Cursor as `additional_context` on `postToolUse`.
   Cursor's `beforeSubmitPrompt` cannot add context, so a ticket pasted into a
@@ -342,7 +343,7 @@ kit's entries in, first dropping any earlier entry whose JSON mentions
 `jq`, it prints the entries for the person to add. The kit's own skill lists
 the workspaces and projects the caller may capture into, with the key's pin
 applied, and names no person, so a team can commit it. `CAPTURE_KIT_VERSION`
-(currently 5, for Codex's `Stop` output) is printed in every installed script. Bump it when a vendor
+(currently 6, for the single-project discovery reminder) is printed in every installed script. Bump it when a vendor
 changes its hook contract; re-fetching is how a kit updates.
 
 `knowledge_whoami` returns `apiKey.projectIds`, and the generated skill's key

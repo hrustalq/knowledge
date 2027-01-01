@@ -1,14 +1,19 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { checkpointTarget } from '../../projects/checkpoint-tools.js';
+import { hasSingleCheckpointTarget } from '../../projects/checkpoint.service.js';
 import { checkpointAccess, packCheckpoint, taskChoices } from './checkpoint.js';
 import { SESSION_INPUTS, sessionResult } from '../../assistant/session-tools.js';
 import { z } from 'zod';
 import { CONTEXT_BUDGET, ANSWER_FEEDBACK_REASONS, ANSWER_RATINGS, KNOWLEDGE_ISSUE_DETAIL_MAX_CHARS, KNOWLEDGE_ISSUE_EVIDENCE_ITEM_MAX_CHARS, KNOWLEDGE_ISSUE_EVIDENCE_MAX, KNOWLEDGE_ISSUE_KINDS, KNOWLEDGE_ISSUE_SUGGESTION_MAX_CHARS, ANALYTICS_MAX_DAYS } from '@knowledge/contracts';
 import { currentTrace, newTraceId } from '@knowledge/observability';
-import { MCP_AS_OF, MCP_KNOWN_AT } from '../mcp-tools.js';
+import { MCP_AS_OF, MCP_CONTEXT_SCOPE, MCP_KNOWN_AT } from '../mcp-tools.js';
 import { SEARCH_QUERY_RULE } from '../../assistant/assistant-tool-types.js';
 import { wrapUntrusted } from '../../common/untrusted.js';
 import { json, pageJson, type McpToolContext } from './context.js';
+
+const RESUME_TASK =
+  'To resume work, use workspaceId and projectId with exactly one of taskId, workId or the pair workItemId and connectorId. ' +
+  'Omit query and discovery filters.';
 
 /** Search, answer feedback, issue reports, chat search and search usage (docs/features/38, #79, #339). */
 export function registerSearchTools(ctx: McpToolContext): void {
@@ -137,28 +142,29 @@ export function registerSearchTools(ctx: McpToolContext): void {
     'knowledge_context',
     {
       description:
-        'Resume one task with projectId plus taskId, workId or workItemId and connectorId. Returns only live state and one unverified checkpoint. ' +
-        'With projectId and query alone, choose from active task titles. Never guess a task from a repo. ' +
-        'For discovery omit projectId and provide query. Get what this workspace already knows as ' +
-        'pointers inside a small token budget. Pages (title, id, trust status, one short excerpt; outdated and ' +
-        'expired pages are flagged and ranked below verified ones), glossary terms the query names, and memory ' +
-        'agents left in the projects this repo belongs to (always unverified). Open a page with ' +
+        'Discover ticket context with workspaceId and query, or use projectId for tasks only. ' +
+        MCP_CONTEXT_SCOPE + ' ' +
+        'With projectId and query alone, choose from active task titles. Never guess a task from a repo. ' + RESUME_TASK + ' ' +
+        'Resuming returns only live state and one unverified checkpoint. ' +
+        'Discovery returns pages (title, id, trust status and one short excerpt), matching glossary terms and unverified ' +
+        'agent memory from the selected projects within a small token budget. Outdated and expired pages are flagged ' +
+        'and ranked below verified ones. Open a page with ' +
         'knowledge_get_document_content only when the task needs it. empty: true means nothing relevant is known; ' +
         'carry on without it. A second call passes the ids already shown in exclude.',
       inputSchema: {
         workspaceId: z.string().uuid(),
-        projectId: z.uuid().optional(),
+        projectId: z.uuid().optional().describe('Task lookup only. ' + MCP_CONTEXT_SCOPE),
         ...checkpointTarget,
         query: z
           .string()
           .min(1)
           .max(2000)
           .optional()
-          .describe("The ticket's title and its key terms (names, components, error text), in the ticket's language; not the whole ticket"),
-        repo: z.string().max(500).optional().describe('The git remote of the repo you are working in (`git remote get-url origin`)'),
-        repoPath: z.string().max(1000).optional().describe('Repository-relative file to match folder links'),
-        projectIds: z.array(z.string().uuid()).max(20).optional().describe('Scope pages, terms and memory to these projects, overriding repo inference'),
-        exclude: z.array(z.string().max(64)).max(50).optional().describe('Page, term or memory ids an earlier call already showed'),
+          .describe("Ticket title and key terms in the ticket's language. With projectId, searches active task titles only. Omit when resuming a task."),
+        repo: z.string().max(500).optional().describe('Git remote (`git remote get-url origin`). For one project use projectIds: [id]. Never pass projectId.'),
+        repoPath: z.string().max(1000).optional().describe('Discovery only, incompatible with projectId. Repository-relative file to match folder links'),
+        projectIds: z.array(z.string().uuid()).max(20).optional().describe('Overrides repo inference for pages, terms and memory. Use projectIds: [id] even for one project. Omit projectId.'),
+        exclude: z.array(z.string().max(64)).max(50).optional().describe('Discovery only, incompatible with projectId. Page, term or memory ids an earlier call already showed'),
         budget: z
           .number()
           .int()
@@ -170,17 +176,22 @@ export function registerSearchTools(ctx: McpToolContext): void {
       await guard.ws(workspaceId, 'viewer');
       const hasWork = Object.values(work).some(value => value !== undefined);
       if (projectId) {
-        if (repo || repoPath || projectIds || exclude) throw new BadRequestException();
-        if (await guard.project(projectId, 'viewer') !== workspaceId) throw new NotFoundException();
+        if (repo !== undefined || repoPath !== undefined || projectIds || exclude) {
+          throw new BadRequestException(MCP_CONTEXT_SCOPE + (hasWork ? ' ' + RESUME_TASK : ''));
+        }
         const target = { projectId, ...work };
+        if (query ? hasWork : !hasSingleCheckpointTarget(target)) {
+          throw new BadRequestException('For task titles use only workspaceId, projectId and query. ' + RESUME_TASK);
+        }
+        if (await guard.project(projectId, 'viewer') !== workspaceId) throw new NotFoundException();
         const { scope, item } = await checkpointAccess(ctx, workspaceId, target);
-        if (query && !hasWork) {
+        if (query) {
           return pageJson('knowledge_context', taskChoices(await svc.checkpoints.candidates(scope, projectId, query), budget), 'task');
         }
-        if (query) throw new BadRequestException();
         return pageJson('knowledge_context', packCheckpoint(await svc.checkpoints.read(scope, target, item), budget), 'task');
       }
-      if (!query || hasWork) throw new BadRequestException();
+      if (hasWork) throw new BadRequestException('Task and checkpoint fields require projectId. ' + RESUME_TASK);
+      if (!query) throw new BadRequestException('Discovery requires workspaceId and query. ' + MCP_CONTEXT_SCOPE);
       const res = await svc.context.context({ workspaceId, query, repo, repoPath, projectIds, exclude, budget }, await guard.scope(workspaceId), caller);
       return pageJson('knowledge_context', res);
     },

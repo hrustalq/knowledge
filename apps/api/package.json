@@ -79,7 +79,7 @@
     "marked": "^18.4.0",
     "nestjs-i18n": "^10.8.5",
     "node-diff3": "4.0.0",
-    "nodemailer": "^10.6.7",
+    "nodemailer": "^11.2.0",
     "onnxruntime-node": "1.31.1",
     "openai": "^7.77.0",
     "openid-client": "6.9.1",

@@ -6152,6 +6152,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/{id}/board/{taskId}/checkpoint",
+      "tag": "projects",
+      "summary": "Inspect one private or explicitly shared task checkpoint",
+      "role": "viewer",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/{id}/board/{taskId}/checkpoint",
+      "tag": "projects",
+      "summary": "Correct a checkpoint or erase its history at the expected version",
+      "role": "editor",
+      "source": "project",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/{id}/deletion-preview",
       "tag": "projects",
       "summary": "What deleting this project would relocate (pass ?target= for glossary conflicts)",
@@ -8106,15 +8126,43 @@
     },
     {
       "name": "knowledge_context",
-      "description": "Call first when you start on a ticket, an issue or a task: what this workspace already knows about it, as pointers inside a small token budget. Pages (title, id, trust status, one short excerpt; outdated and expired pages are flagged and ranked below verified ones), glossary terms the query names, and memory agents left in the projects this repo belongs to (always unverified). Open a page with knowledge_get_document_content only when the task needs it. empty: true means nothing relevant is known; carry on without it. A second call passes the ids already shown in exclude.",
+      "description": "Resume one task with projectId plus taskId, workId or workItemId and connectorId. Returns only live state and one unverified checkpoint. With projectId and query alone, choose from active task titles. Never guess a task from a repo. For discovery omit projectId and provide query. Get what this workspace already knows as pointers inside a small token budget. Pages (title, id, trust status, one short excerpt; outdated and expired pages are flagged and ranked below verified ones), glossary terms the query names, and memory agents left in the projects this repo belongs to (always unverified). Open a page with knowledge_get_document_content only when the task needs it. empty: true means nothing relevant is known; carry on without it. A second call passes the ids already shown in exclude.",
       "inputs": [
         {
           "name": "workspaceId",
           "optional": false
         },
         {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "workId",
+          "optional": true
+        },
+        {
+          "name": "workItemId",
+          "optional": true
+        },
+        {
+          "name": "connectorId",
+          "optional": true
+        },
+        {
+          "name": "audience",
+          "optional": true
+        },
+        {
+          "name": "headSha",
+          "optional": true
+        },
+        {
           "name": "query",
-          "optional": false
+          "optional": true
         },
         {
           "name": "repo",
@@ -10194,6 +10242,84 @@
         },
         {
           "name": "children",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_save_checkpoint",
+      "description": "Save a short unverified progress note and nextAction after requested page and board updates. Use one taskId, workId or tracker workItemId with connectorId. Read knowledge_context first for expectedVersion. Keep it private unless the user explicitly asks for audience=project. No logs, page bodies, secrets or private chat. Use delete=true only on request to erase that audience’s history.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": false
+        },
+        {
+          "name": "taskId",
+          "optional": true
+        },
+        {
+          "name": "workId",
+          "optional": true
+        },
+        {
+          "name": "workItemId",
+          "optional": true
+        },
+        {
+          "name": "connectorId",
+          "optional": true
+        },
+        {
+          "name": "audience",
+          "optional": true
+        },
+        {
+          "name": "headSha",
+          "optional": true
+        },
+        {
+          "name": "expectedVersion",
+          "optional": false
+        },
+        {
+          "name": "taskVersion",
+          "optional": true
+        },
+        {
+          "name": "progress",
+          "optional": true
+        },
+        {
+          "name": "nextAction",
+          "optional": true
+        },
+        {
+          "name": "tests",
+          "optional": true
+        },
+        {
+          "name": "ruledOut",
+          "optional": true
+        },
+        {
+          "name": "files",
+          "optional": true
+        },
+        {
+          "name": "documentIds",
+          "optional": true
+        },
+        {
+          "name": "proposalId",
+          "optional": true
+        },
+        {
+          "name": "delete",
           "optional": true
         }
       ]

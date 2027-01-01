@@ -6213,6 +6213,170 @@
         ]
       }
     },
+    "/v1/projects/{id}/board/{taskId}/checkpoint": {
+      "get": {
+        "operationId": "BoardController_checkpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "audience",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "private",
+                "project"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCheckpointResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect one private or explicitly shared task checkpoint",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "operationId": "BoardController_updateCheckpoint",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "taskId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCheckpointDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCheckpointResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Correct a checkpoint or erase its history at the expected version",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/v1/projects/{id}/board/{taskId}": {
       "put": {
         "operationId": "BoardController_edit",
@@ -58613,6 +58777,62 @@
           "tags"
         ]
       },
+      "EditCheckpointDto": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ]
+          },
+          "expectedVersion": {
+            "type": "number"
+          },
+          "taskVersion": {
+            "type": "number"
+          },
+          "delete": {
+            "type": "boolean"
+          },
+          "progress": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": "string"
+          },
+          "tests": {
+            "type": "string"
+          },
+          "ruledOut": {
+            "type": "string"
+          },
+          "headSha": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "documentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposalId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "audience",
+          "expectedVersion",
+          "taskVersion"
+        ]
+      },
       "EditBoardTaskDto": {
         "type": "object",
         "properties": {
@@ -78756,6 +78976,36 @@
           "host",
           "matchedPattern",
           "effective"
+        ]
+      },
+      "CheckpointNote": {
+        "type": "object",
+        "properties": {
+          "progress": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": "string"
+          },
+          "tests": {
+            "type": "string"
+          },
+          "ruledOut": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "headSha": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "progress",
+          "nextAction"
         ]
       },
       "ChunkSummary": {
@@ -102913,6 +103163,167 @@
         "enum": [
           "link",
           "path-param"
+        ]
+      },
+      "TaskCheckpointResponse": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ]
+          },
+          "version": {
+            "type": "number"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckpointNote"
+              }
+            ],
+            "nullable": true
+          },
+          "savedAt": {
+            "type": "string"
+          },
+          "task": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "version": {
+                "type": "number"
+              },
+              "blockedBy": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "version",
+              "blockedBy"
+            ]
+          },
+          "tracker": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "state",
+              "updatedAt"
+            ]
+          },
+          "proposal": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "status"
+            ]
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "revisionId": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "revisionId"
+              ]
+            }
+          },
+          "changes": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "same",
+                  "unknown"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "changed",
+                  "same",
+                  "unknown"
+                ]
+              },
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "proposal": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "task",
+              "code",
+              "documents"
+            ]
+          },
+          "eraseOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "audience",
+          "version",
+          "note",
+          "pages"
         ]
       },
       "TemplateDetail": {

@@ -1044,6 +1044,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/projects/{id}/board/{taskId}/checkpoint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect one private or explicitly shared task checkpoint */
+        get: operations["BoardController_checkpoint"];
+        /** Correct a checkpoint or erase its history at the expected version */
+        put: operations["BoardController_updateCheckpoint"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/projects/{id}/board/{taskId}": {
         parameters: {
             query?: never;
@@ -11004,6 +11022,21 @@ export interface components {
             /** @description New child tasks, created in the same transaction. */
             children?: string[];
         };
+        EditCheckpointDto: {
+            /** @enum {string} */
+            audience: "private" | "project";
+            expectedVersion: number;
+            taskVersion: number;
+            delete?: boolean;
+            progress?: string;
+            nextAction?: string;
+            tests?: string;
+            ruledOut?: string;
+            headSha?: string;
+            files?: string[];
+            documentIds?: string[];
+            proposalId?: string;
+        };
         EditBoardTaskDto: {
             title: string;
             description: string;
@@ -17232,6 +17265,14 @@ export interface components {
             matchedPattern: string | null;
             effective: components["schemas"]["WebAccessMode"];
         };
+        CheckpointNote: {
+            progress: string;
+            nextAction: string;
+            tests?: string;
+            ruledOut?: string;
+            files?: string[];
+            headSha?: string;
+        };
         ChunkSummary: {
             chunkId: string;
             headingPath: string[];
@@ -22768,6 +22809,44 @@ export interface components {
         };
         /** @enum {string} */
         SuitePrerequisiteSource: "link" | "path-param";
+        TaskCheckpointResponse: {
+            /** @enum {string} */
+            audience: "private" | "project";
+            version: number;
+            note: components["schemas"]["CheckpointNote"] | null;
+            savedAt?: string;
+            task?: {
+                id: number;
+                title: string;
+                status: string;
+                version: number;
+                blockedBy: number[];
+            };
+            tracker?: {
+                id: string;
+                title: string;
+                state: string;
+                updatedAt: string;
+            };
+            proposal?: {
+                id: string;
+                status: string;
+            };
+            pages: {
+                id: string;
+                title: string;
+                revisionId: string | null;
+            }[];
+            changes?: {
+                /** @enum {string} */
+                task: "changed" | "same" | "unknown";
+                /** @enum {string} */
+                code: "changed" | "same" | "unknown";
+                documents: string[];
+                proposal?: boolean;
+            };
+            eraseOnly?: boolean;
+        };
         TemplateDetail: {
             ref: components["schemas"]["TemplateRef"];
             id: string | null;
@@ -26878,6 +26957,98 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardWriteResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    BoardController_checkpoint: {
+        parameters: {
+            query: {
+                audience: "private" | "project";
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCheckpointResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    BoardController_updateCheckpoint: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditCheckpointDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCheckpointResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

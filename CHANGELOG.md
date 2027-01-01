@@ -15,12 +15,17 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- Resume one task through `knowledge_context` and save a short handoff with `knowledge_save_checkpoint`. Checkpoints are private by default. Project sharing is explicit. Inspect, correct or erase notes from the task on the board. (#2255)
+
 ### Fixed
 
 - Code usage lookups now identify mixed commits, missing targets and unavailable indexes. Pass `expectedHeadSha` to select your checkout. Project context follows visible repository links and direct publishing links distinguish branches. (#2254)
 
 ### Operations
 
+- Apply the additive task checkpoint migration before updating the API. Older versions ignore the new table on rollback.
 - Apply the additive code inventory migration before upgrading. Older workers remain compatible. With connector scheduling enabled, code-only links check for changes hourly. Refresh once after a rollback to rebuild inventory. Publishing connectors still require an explicit first pull or configured schedule.
 
 ## [0.88.0] — 2026-12-30

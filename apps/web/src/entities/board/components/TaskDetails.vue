@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskCheckpoint from './TaskCheckpoint.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Ban, FileText } from 'lucide-vue-next'
@@ -7,7 +8,7 @@ import { Badge } from '@knowledge/ui/badge'
 import { Button } from '@knowledge/ui/button'
 import { useRouteScope } from '@/shared/route-scope'
 
-const props = defineProps<{ task: BoardTaskInfo; board: ProjectBoardResponse; projectId: string }>()
+const props = defineProps<{ editable: boolean; task: BoardTaskInfo; board: ProjectBoardResponse; projectId: string }>()
 defineEmits<{ navigate: [id: number] }>()
 const scope = useRouteScope()
 const { t } = useI18n()
@@ -53,5 +54,6 @@ const links = computed(() => {
         <FileText class="size-4 shrink-0" />{{ doc.title }}
       </RouterLink>
     </section>
+    <TaskCheckpoint :key="projectId + ':' + task.id" :project-id="projectId" :task-id="task.id" :editable="editable" />
   </div>
 </template>

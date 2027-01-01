@@ -17,6 +17,7 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Open **Related work** on a task or document to trace dependencies into connected repositories. Agents can use `knowledge_work_graph` to follow the same links from one task, page or file within a context budget. (#2258)
 - Resume one task through `knowledge_context` and save a short handoff with `knowledge_save_checkpoint`. Checkpoints are private by default. Project sharing is explicit. Inspect, correct or erase notes from the task on the board. (#2255)
 
 ### Fixed

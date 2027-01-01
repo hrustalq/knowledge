@@ -35474,6 +35474,183 @@
       "changelog"
     ]
   },
+  "WorkGraphEdge": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "number"
+      },
+      "to": {
+        "type": "number"
+      },
+      "relation": {
+        "type": "string",
+        "enum": [
+          "uses-page",
+          "links",
+          "documents",
+          "imports",
+          "blocks",
+          "parent",
+          "related"
+        ]
+      },
+      "names": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "from",
+      "to",
+      "relation"
+    ]
+  },
+  "WorkGraphNode": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "task"
+            ]
+          },
+          "taskId": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "taskId",
+          "title",
+          "version",
+          "status"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "document"
+            ]
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "urlSlug": {
+            "type": "string"
+          },
+          "revisionId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "kind",
+          "documentId",
+          "title",
+          "urlSlug",
+          "revisionId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "headSha": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "sourceId",
+          "repository",
+          "branch",
+          "headSha"
+        ]
+      }
+    ]
+  },
+  "WorkGraphNotice": {
+    "type": "string",
+    "enum": [
+      "ambiguous-source",
+      "no-index",
+      "partial-index",
+      "head-mismatch",
+      "missing-file",
+      "stale-declaration"
+    ]
+  },
+  "WorkGraphResponse": {
+    "type": "object",
+    "properties": {
+      "nodes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkGraphNode"
+        }
+      },
+      "edges": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkGraphEdge"
+        }
+      },
+      "notices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/WorkGraphNotice"
+        }
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "nodes",
+      "edges",
+      "notices",
+      "truncated"
+    ]
+  },
   "WorkItemConflictRule": {
     "type": "string",
     "enum": [

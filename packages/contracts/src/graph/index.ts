@@ -464,3 +464,37 @@ export interface CommunitySummaryDto {
 export interface ListCommunitiesResponse {
   communities: CommunitySummaryDto[];
 }
+
+/** In the work graph edge endpoints are zero-based indexes into nodes. The root is always first. */
+export interface WorkGraphRequest {
+  taskId?: number;
+  documentId?: string;
+  /** An exact repository-relative file. Requires a sourceId from knowledge_code_usages. */
+  path?: string;
+  sourceId?: string;
+  expectedHeadSha?: string;
+  depth?: number;
+  limit?: number;
+  budget?: number;
+}
+
+export type WorkGraphNode =
+  | { kind: 'task'; taskId: number; title: string; version: number; status: string }
+  | { kind: 'document'; documentId: string; title: string; urlSlug: string; revisionId: string | null }
+  | { kind: 'file'; title: string; sourceId: string; repository: string; branch: string; headSha: string | null };
+
+export interface WorkGraphEdge {
+  from: number;
+  to: number;
+  relation: 'uses-page' | 'links' | 'documents' | 'imports' | 'blocks' | 'parent' | 'related';
+  /** Declared symbols for documents, or names taken by a static import. */
+  names?: string[];
+}
+
+export type WorkGraphNotice = 'ambiguous-source' | 'no-index' | 'partial-index' | 'head-mismatch' | 'missing-file' | 'stale-declaration';
+export interface WorkGraphResponse {
+  nodes: WorkGraphNode[];
+  edges: WorkGraphEdge[];
+  notices: WorkGraphNotice[];
+  truncated: boolean;
+}

@@ -48,6 +48,7 @@ export function pageJson(tool: string, value: unknown, origin?: UntrustedOrigin)
 
 /** Tools whose text is not a page's: the wrapper names where it came from instead. */
 const ORIGIN: Record<string, UntrustedOrigin> = {
+  knowledge_work_graph: 'repo',
   knowledge_code_usages: 'repo',
   knowledge_list_connectors: 'repo',
   knowledge_list_api_operations: 'spec',

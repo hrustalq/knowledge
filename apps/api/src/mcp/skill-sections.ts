@@ -340,7 +340,10 @@ Entities are keyed \`type:name\` — \`service:identity\`, \`db:orders\`. The pr
 \`concept\` for anything else. Pick the prefix for the level you mean, so a page about one endpoint names \`op:\`, not only
 its service.
 
-- ${c.ref('knowledge_find_relations')} — what an entity touches, within N hops.
+- ${c.ref('knowledge_find_relations')} — what an entity touches, within N hops.${c.has('knowledge_work_graph') ? `
+- ${c.ref('knowledge_work_graph')} — when you need the code behind one task or page, start from projectId with taskId or documentId.
+  For a file use path and sourceId. Pass expectedHeadSha to pin a checkout. Follow the directed edges by node index.
+  Treat import names as static evidence and check notices before concluding nothing depends on a file.` : ''}
 - ${c.ref('knowledge_impact_analysis')} — what breaks if it changes (\`direction: "dependents"\`), or what it relies on.
 - ${c.ref('knowledge_trace_relation')} — the shortest path between two entities, with the pages that assert each hop.
 

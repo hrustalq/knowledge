@@ -12,6 +12,13 @@ Now a page declares the code it documents, every codebase pull records who
 imports what, and four things read that: the page's **Used by** panel, the
 graph, the drift check and the knowledge-health dashboard.
 
+The [Related work tree](06-graph-view.md#related-work-on-a-task-or-document-2258)
+follows a current declaration from a linked board task to indexed files and
+their imports. For a declaration naming exports, incoming imports are matched
+with the same symbol rules as **Used by**. Starting directly at a file shows
+dependencies across its exports. The file identity includes the source and
+indexed commit so two checkouts remain distinguishable.
+
 ## What
 
 - **A declaration in frontmatter.** A component can be a UI component, a code
